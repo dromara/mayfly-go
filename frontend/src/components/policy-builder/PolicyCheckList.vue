@@ -121,79 +121,67 @@ const onParam = (check: PolicyCheck, param: PolicyCheckParam, value: unknown) =>
 };
 </script>
 
-<style lang="scss" scoped>
+<style scoped>
 .policy-check-list {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-
-    .check-empty {
-        font-size: 12px;
-        color: var(--el-text-color-secondary);
-        padding: 8px 0;
-    }
-
-    .check-item {
-        border: 1px solid var(--el-border-color-lighter);
-        border-radius: var(--el-border-radius-base);
-        padding: 8px 10px;
-        transition: border-color 0.2s ease;
-
-        &.is-enabled {
-            border-color: var(--el-color-primary-light-7);
-            background: var(--el-fill-color-lighter);
-        }
-    }
-
-    .check-head {
-        display: flex;
-        align-items: flex-start;
-        gap: 10px;
-        min-width: 0;
-    }
-
-    .check-title {
-        flex: 1;
-        min-width: 0;
-        display: flex;
-        flex-direction: column;
-        gap: 2px;
-    }
-
-    .check-name {
-        font-size: 13px;
-        line-height: 24px;
-        // 名称与括号内的取值示例同宽换行时，缩进对齐到首行文字而不是顶到左边
-        text-wrap: pretty;
-    }
-
-    .check-desc {
-        font-size: 12px;
-        color: var(--el-text-color-secondary);
-    }
-
-    .check-severity {
-        width: 104px;
-        flex-shrink: 0;
-    }
-
-    .check-params {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 12px;
-        margin-top: 8px;
-        padding-left: 42px;
-    }
-
-    .param-item {
-        display: flex;
-        align-items: center;
-        gap: 6px;
-    }
-
-    .param-label {
-        font-size: 12px;
-        color: var(--el-text-color-secondary);
-    }
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.policy-check-list .check-empty {
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+  padding: 8px 0;
+}
+.policy-check-list .check-item {
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: var(--el-border-radius-base);
+  padding: 8px 10px;
+  transition: border-color 0.2s ease;
+}
+.policy-check-list .check-item.is-enabled {
+  border-color: var(--el-color-primary-light-7);
+  background: var(--el-fill-color-lighter);
+}
+.policy-check-list .check-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+}
+.policy-check-list .check-title {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.policy-check-list .check-name {
+  font-size: 13px;
+  line-height: 24px;
+  text-wrap: pretty;
+}
+.policy-check-list .check-desc {
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+}
+.policy-check-list .check-severity {
+  width: 104px;
+  flex-shrink: 0;
+}
+.policy-check-list .check-params {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 8px;
+  padding-left: 42px;
+}
+.policy-check-list .param-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.policy-check-list .param-label {
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
 }
 </style>

@@ -183,4 +183,6 @@ const onConfirm = async () => {
     Msg.saveSuccess();
 };
 </script>
-<style lang="scss"></style>
+<style>
+
+</style>

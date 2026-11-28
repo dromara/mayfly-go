@@ -11,6 +11,7 @@ package sqlexec
 import (
 	"context"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -214,7 +215,7 @@ func TestAclTableScopeMarksUntrustworthyRefs(t *testing.T) {
 		{"解析失败一律不可信", "call some_proc()", nil, false},
 	}
 	for _, c := range cases {
-		if _, resolvable := aclTableScope(c.sql, c.stmt); resolvable != c.resolvable {
+		if _, resolvable := aclTableScope(c.sql, c.stmt, dbi.GetDialect("mysql").GetSQLParser()); resolvable != c.resolvable {
 			t.Fatalf("%s: resolvable = %v, want %v", c.name, resolvable, c.resolvable)
 		}
 	}
@@ -243,29 +244,69 @@ func TestAssertStatementAllowedFailsClosedOnUnresolvable(t *testing.T) {
 }
 
 // TestAclOtherStatementClassification OTHER 类语句的两难必须用白名单解：
-// SHOW/EXPLAIN/SET 不读业务表，挡了就没法用；CALL/EXECUTE 的过程体在客户端看不见，
+// SHOW/SET 不读业务表，挡了就没法用；CALL/EXECUTE 的过程体在客户端看不见，
 // 放行就是一条稳定的绕过通道。新增形态默认「不可判定」。
+//
+// 元数据类语句（DESC/DESCRIBE、SHOW CREATE TABLE）单独一档：它们确实会读指定表的结构，
+// 必须把表名提出来交给表级 ACL 判定，而不是按「无表清单」整体放行。
+// EXPLAIN 则按内层语句的作用域判定（带 ANALYZE 时会真正执行，一律不可判定）。
 func TestAclOtherStatementClassification(t *testing.T) {
 	other := func() sqlstmt.Stmt { return &sqlstmt.OtherStmt{} }
+	parser := dbi.GetDialect("mysql").GetSQLParser()
 	safe := []string{
 		"SHOW TABLES",
 		"show processlist",
-		"EXPLAIN SELECT 1",
-		"DESC t_a",
 		"SET @x = 1",
 		"-- 注释\nSHOW VARIABLES LIKE 'log_bin'",
 		"/* 块注释 */ SHOW STATUS",
 	}
 	for _, sql := range safe {
-		if _, resolvable := aclTableScope(sql, other()); !resolvable {
+		if _, resolvable := aclTableScope(sql, other(), parser); !resolvable {
 			t.Fatalf("%q must be treated as table-free", sql)
 		}
 	}
 	unsafe := []string{"CALL some_proc()", "EXECUTE stmt1", "DO SLEEP(1)", "PREPARE s FROM 'select 1'"}
 	for _, sql := range unsafe {
-		if _, resolvable := aclTableScope(sql, other()); resolvable {
+		if _, resolvable := aclTableScope(sql, other(), parser); resolvable {
 			t.Fatalf("%q must be treated as unresolvable", sql)
 		}
+	}
+}
+
+// TestAclMetadataStatementNamesTable 元数据类语句必须把目标表提出来（而不是当成无表语句）
+func TestAclMetadataStatementNamesTable(t *testing.T) {
+	parser := dbi.GetDialect("mysql").GetSQLParser()
+	for _, sql := range []string{"DESC t_secret", "describe `t_secret`", "SHOW CREATE TABLE t_secret"} {
+		tables, resolvable := aclTableScope(sql, &sqlstmt.OtherStmt{}, parser)
+		if !resolvable {
+			t.Fatalf("%q must be resolvable (the table is known)", sql)
+		}
+		if len(tables) != 1 || tables[0] != "t_secret" {
+			t.Fatalf("%q tables = %v, want [t_secret]", sql, tables)
+		}
+	}
+}
+
+// TestAclExplainUsesInnerScope EXPLAIN 按内层语句的作用域判定：
+// 内层引用被保护表时必须能被表级 ACL 挡住；EXPLAIN ANALYZE 会真正执行，一律不可判定。
+func TestAclExplainUsesInnerScope(t *testing.T) {
+	parser := dbi.GetDialect("mysql").GetSQLParser()
+
+	stmt, err := parser.Parse("EXPLAIN SELECT * FROM t_secret")
+	if err != nil {
+		t.Fatalf("parse failed: %v", err)
+	}
+	tables, resolvable := aclTableScope("EXPLAIN SELECT * FROM t_secret", stmt, parser)
+	if !resolvable || len(tables) != 1 || tables[0] != "t_secret" {
+		t.Fatalf("explain scope = (%v, %v), want ([t_secret], true)", tables, resolvable)
+	}
+
+	stmt, err = parser.Parse("EXPLAIN ANALYZE DELETE FROM t_secret")
+	if err != nil {
+		t.Fatalf("parse failed: %v", err)
+	}
+	if _, resolvable := aclTableScope("EXPLAIN ANALYZE DELETE FROM t_secret", stmt, parser); resolvable {
+		t.Fatal("EXPLAIN ANALYZE must be treated as unresolvable")
 	}
 }
 
@@ -296,24 +337,38 @@ func TestTrimDeniedColumnsSkipsWhenNoTables(t *testing.T) {
 // 视图是解析盲区：语句里只有视图名，真正被读的基表在定义里。提取不到就必须判「不可解析」，
 // 让 ACL 层按有规则即拒绝处理——宁拒不放。
 func TestViewDefinitionTables(t *testing.T) {
+	parser := dbi.GetDialect("mysql").GetSQLParser()
 	ddl := "CREATE ALGORITHM=UNDEFINED VIEW `v_acl_probe` AS select `id`,`name` from `t_ai_skill`"
-	refs := viewDefinitionTables(ddl)
-	if len(refs) != 1 || refs[0] != "t_ai_skill" {
-		t.Fatalf("refs = %v, want [t_ai_skill]", refs)
+	refs, resolvable := viewDefinitionTables(ddl, parser)
+	if !resolvable || len(refs) != 1 || refs[0] != "t_ai_skill" {
+		t.Fatalf("refs = %v, resolvable=%v, want [t_ai_skill]", refs, resolvable)
 	}
 
 	// JOIN 多表 + schema 限定 + 去重
 	ddl = "CREATE VIEW v AS SELECT * FROM mayfly_go.t_a a JOIN `t_b` b ON a.id=b.id JOIN t_a c ON 1=1"
-	refs = viewDefinitionTables(ddl)
+	refs, resolvable = viewDefinitionTables(ddl, parser)
 	joined := strings.Join(refs, ",")
-	if joined != "t_a,t_b" {
-		t.Fatalf("refs = %v", refs)
+	if !resolvable || joined != "t_a,t_b" {
+		t.Fatalf("refs = %v, resolvable=%v", refs, resolvable)
 	}
 
-	// 视图定义里套子查询时，内层的表同样要被提取出来（多提取是偏安全的：
-	// 只要定义中出现过被保护表，这个视图就不该被放行）
-	if refs := viewDefinitionTables("CREATE VIEW v AS SELECT * FROM (SELECT * FROM t_secret) x"); len(refs) != 1 || refs[0] != "t_secret" {
-		t.Fatalf("nested view refs = %v, want [t_secret]", refs)
+	// 逗号连接不能再漏掉第二张表（旧正则会漏扫 secret_table）
+	ddl = "CREATE VIEW v AS SELECT * FROM allowed_table, secret_table"
+	refs, resolvable = viewDefinitionTables(ddl, parser)
+	if !resolvable || !slices.Contains(refs, "secret_table") {
+		t.Fatalf("comma join refs = %v, resolvable=%v, want secret_table", refs, resolvable)
+	}
+
+	// UNION 各分支都必须收齐
+	ddl = "CREATE VIEW v AS SELECT id FROM t_a UNION ALL SELECT id FROM t_b"
+	refs, resolvable = viewDefinitionTables(ddl, parser)
+	if !resolvable || !slices.Contains(refs, "t_a") || !slices.Contains(refs, "t_b") {
+		t.Fatalf("union refs = %v, resolvable=%v", refs, resolvable)
+	}
+
+	// 视图定义里套子查询时无法给出完整可信清单，必须 fail-closed
+	if refs, resolvable := viewDefinitionTables("CREATE VIEW v AS SELECT * FROM (SELECT * FROM t_secret) x", parser); resolvable {
+		t.Fatalf("nested view refs must be unresolvable, got %v", refs)
 	}
 }
 

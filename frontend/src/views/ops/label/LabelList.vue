@@ -146,4 +146,6 @@ const onDelete = async (row: LabelVO) => {
 };
 </script>
 
-<style lang="scss" scoped></style>
+<style scoped>
+
+</style>

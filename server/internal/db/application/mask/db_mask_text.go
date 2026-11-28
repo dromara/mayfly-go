@@ -75,9 +75,11 @@ func stripExprAliasSuffix(text string) string {
 
 // exprColRef 查询内列引用的血缘信息（供表达式项token匹配与派生表血缘传播）
 type exprColRef struct {
-	colName string // 源列名（保留原始大小写）
-	table   string // 来源表（限定名场景）；空串且locked=true表示确定无来源表，仅全局规则解析
-	locked  bool   // 血缘是否锁定（锁定后不再按tables列表顺序逐表尝试兜底）
+	colName      string       // 源列名（保留原始大小写）
+	table        string       // 来源表（限定名场景）；空串且locked=true表示确定无来源表，仅全局规则解析
+	locked       bool         // 血缘是否锁定（锁定后不再按tables列表顺序逐表尝试兜底）
+	alternatives []exprColRef // UNION 等集合操作的同输出列其他分支血缘，供计划层选择敏感分支
+	forceFull    bool         // 无法证明血缘安全时强制完整遮盖
 }
 
 // isExprItem 判断select项是否为表达式/函数项。

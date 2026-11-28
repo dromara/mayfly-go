@@ -9,6 +9,7 @@ import (
 	"mayfly-go/pkg/logx"
 	"mayfly-go/pkg/model"
 	"net"
+	"sync"
 	"time"
 )
 
@@ -101,8 +102,8 @@ type DbInfo struct {
 	// 生命周期与连接池绑定：建立时创建，DbConn.Close 时删除
 	tlsFiles *tlsx.FileSet
 
-	// db 底层连接池，由 Conn() 建立后赋值，方言通过 GetDb() 访问
-	db *sql.DB
+	// dbState 底层连接池的安全发布/读取/关闭状态。指针嵌入，保持 DbInfo 可按值拷贝。
+	dbState *dbState
 
 	// schemaCache 服务端元数据缓存（跨请求存活，按逻辑库连接单例），由 Conn() 建立连接时初始化；
 	// 未建立连接的 DbInfo（如纯 SQL 生成）为 nil。用指针（非内嵌互斥量）以保持 DbInfo 可安全按值拷贝。
@@ -118,10 +119,54 @@ func (di *DbInfo) GetLogDesc() string {
 	return fmt.Sprintf("DB[id=%d, tag=%s, name=%s, ip=%s:%d, database=%s]", di.Id, di.CodePath, di.Name, di.Host, di.Port, di.Database)
 }
 
+type dbState struct {
+	mu sync.RWMutex
+	db *sql.DB
+}
+
+var dbStateMu sync.Mutex
+
+func newDBState(db *sql.DB) *dbState {
+	return &dbState{db: db}
+}
+
+// setDB 每次建连都发布新的状态，而不是改写旧指针。
+// DbInfo 经常按值复制；若副本共享旧状态，后建的连接会覆盖先建连接，导致两个逻辑库意外共用同一个池。
+func (di *DbInfo) setDB(db *sql.DB) {
+	dbStateMu.Lock()
+	di.dbState = newDBState(db)
+	dbStateMu.Unlock()
+}
+
+func (di *DbInfo) currentDBState() *dbState {
+	dbStateMu.Lock()
+	state := di.dbState
+	dbStateMu.Unlock()
+	return state
+}
+
+func (di *DbInfo) takeDB() *sql.DB {
+	state := di.currentDBState()
+	if state == nil {
+		return nil
+	}
+	state.mu.Lock()
+	db := state.db
+	state.db = nil
+	state.mu.Unlock()
+	return db
+}
+
 // GetDb 获取底层连接池。方言的 Metadata/Dialect 实现通过此方法执行 SQL，
 // 不再依赖 *DbConn，解耦工厂方法与连接容器。
 func (di *DbInfo) GetDb() *sql.DB {
-	return di.db
+	state := di.currentDBState()
+	if state == nil {
+		return nil
+	}
+	state.mu.RLock()
+	defer state.mu.RUnlock()
+	return state.db
 }
 
 // dbOrErr 取底层连接池，池不存在时返回错误而不是解引用。
@@ -130,10 +175,11 @@ func (di *DbInfo) GetDb() *sql.DB {
 // 实例缓存/健康巡检等路径持有。此前 QueryContext/ExecContext/Ping 直接解引用，
 // 后台巡检协程撞上正在关闭的实例就会 panic 并把整个进程带走（真机复现过）。
 func (di *DbInfo) dbOrErr() (*sql.DB, error) {
-	if di.db == nil {
+	db := di.GetDb()
+	if db == nil {
 		return nil, errorx.NewBizf("database connection is not available (closed or never opened): %s", di.GetLogDesc())
 	}
-	return di.db, nil
+	return db, nil
 }
 
 // QueryContext 执行查询语句，返回列信息、结果集和错误。
@@ -281,7 +327,7 @@ func (di *DbInfo) Conn(ctx context.Context, backend DbBackend) (*DbConn, error) 
 	conn.SetMaxIdleConns(maxIdle)
 
 	// 将底层连接存入 DbInfo，方言通过 di.GetDb() 访问
-	di.db = conn
+	di.setDB(conn)
 
 	// 建立连接即初始化该逻辑库的元数据缓存；DbInfo 随连接池单例存活，后续读取 happens-after 本次写入
 	di.schemaCache = newSchemaCache()

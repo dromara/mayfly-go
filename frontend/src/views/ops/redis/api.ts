@@ -1,5 +1,5 @@
 import Api from '@/common/Api';
-import type { PageResult } from '@/types/common';
+import type { ConnTestResult, PageResult } from '@/types/common';
 import type {
     Redis,
     RedisKeyMeta,
@@ -23,7 +23,7 @@ export const redisApi = {
     /** INFO 按分段解析（后端 map[string]map[string]string）：{ Server: { redis_version: ... }, Keyspace: { db0: 'keys=5,...' } } */
     redisInfo: Api.newGet<Record<string, Record<string, string>>>('/redis/{id}/info'),
     clusterInfo: Api.newGet<Record<string, unknown>>('/redis/{id}/cluster-info'),
-    testConn: Api.newPost<void>('/redis/test-conn'),
+    testConn: Api.newPost<ConnTestResult>('/redis/test-conn'),
     saveRedis: Api.newPost<number>('/redis'),
     delRedis: Api.newDelete<void>('/redis/{id}'),
 

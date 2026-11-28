@@ -157,8 +157,8 @@
             </el-table>
 
             <!-- 底部动作条：常态是「加载更多」，选择态原位换成删除，工具条与表格都不重排 -->
-            <div v-if="batchMode || store.hasMore.value" class="list-bar">
-                <el-button v-if="!batchMode" class="load-more" text :loading="store.loading.value" @click="store.loadMembers()">
+            <div v-if="batchMode || store.hasMore.value" class="ops-list-bar">
+                <el-button v-if="!batchMode" class="ops-load-more" text :loading="store.loading.value" @click="store.loadMembers()">
                     <SvgIcon name="ArrowDown" :size="14" />
                     <span class="ml-1">{{ $t('redis.loadMore') }}</span>
                 </el-button>
@@ -404,47 +404,45 @@ watch(
 );
 </script>
 
-<style lang="scss" scoped>
-@use './toolbar.scss' as *;
-
+<style scoped>
 .member-table {
     border: 1px solid var(--el-border-color-lighter);
-    border-radius: $redis-radius;
-
-    :deep(.el-table__inner-wrapper::before) {
-        display: none;
-    }
-
-    :deep(th.el-table__cell) {
-        background-color: var(--el-fill-color-lighter);
-        color: var(--el-text-color-secondary);
-        font-weight: 500;
-    }
-
-    :deep(td.el-table__cell) {
-        padding: 7px 0;
-    }
-
-    .row-btn {
-        // 行内三个图标按钮必须在一行 128px 内排下：组件库默认的小尺寸按钮内边距 +
-        // 12px 相邻间距会算出 ~135px，导致图标折行、行高撑开
-        height: 24px;
-        margin: 0 !important;
-        padding: 0 5px;
-        color: var(--el-text-color-secondary);
-        transition: color $redis-duration $redis-ease;
-    }
-
-    .row-btn:hover {
-        color: var(--el-color-primary);
-    }
-
-    .row-btn--danger:hover {
-        color: var(--el-color-danger);
-    }
+    border-radius: var(--ops-radius);
 }
 
-// 行操作容器：固定列宽下靠 flex 排开，不依赖组件库的相邻按钮外边距
+.member-table :deep(.el-table__inner-wrapper::before) {
+    display: none;
+}
+
+.member-table :deep(th.el-table__cell) {
+    background-color: var(--el-fill-color-lighter);
+    color: var(--el-text-color-secondary);
+    font-weight: 500;
+}
+
+.member-table :deep(td.el-table__cell) {
+    padding: 7px 0;
+}
+
+/* 行内三个图标按钮必须在一行 128px 内排下：组件库默认的小尺寸按钮内边距 +
+   12px 相邻间距会算出 ~135px，导致图标折行、行高撑开 */
+.member-table .row-btn {
+    height: 24px;
+    margin: 0 !important;
+    padding: 0 5px;
+    color: var(--el-text-color-secondary);
+    transition: color var(--ops-duration) var(--ops-ease);
+}
+
+.member-table .row-btn:hover {
+    color: var(--el-color-primary);
+}
+
+.member-table .row-btn--danger:hover {
+    color: var(--el-color-danger);
+}
+
+/* 行操作容器：固定列宽下靠 flex 排开，不依赖组件库的相邻按钮外边距 */
 .row-actions {
     display: flex;
     align-items: center;
@@ -452,7 +450,7 @@ watch(
     gap: 2px;
 }
 
-// 值列用等宽字体，长值省略号 + tooltip，行高更从容
+/* 值列用等宽字体，长值省略号 + tooltip，行高更从容 */
 .member-table :deep(.cell) {
     line-height: 20px;
 }
@@ -472,20 +470,20 @@ watch(
     min-width: 0;
 }
 
-// 未保存提示：小圆点 + 文字，只在正文与服务端不一致时出现
+/* 未保存提示：小圆点 + 文字，只在正文与服务端不一致时出现 */
 .dirty-flag {
     display: inline-flex;
     align-items: center;
     gap: 5px;
     color: var(--el-color-warning);
     font-size: 12px;
+}
 
-    .dirty-dot {
-        width: 6px;
-        height: 6px;
-        border-radius: 50%;
-        background-color: currentColor;
-    }
+.dirty-flag .dirty-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background-color: currentColor;
 }
 
 .op-result {

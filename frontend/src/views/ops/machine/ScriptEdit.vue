@@ -147,4 +147,6 @@ const onConfirm = async () => {
     await machineApi.saveScript.request(form);
 };
 </script>
-<style lang="scss"></style>
+<style>
+
+</style>

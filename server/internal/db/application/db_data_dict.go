@@ -13,6 +13,7 @@ import (
 	"sort"
 	"strings"
 
+	"mayfly-go/internal/db/application/sqlexec"
 	"mayfly-go/internal/db/dbm/dbi"
 	"mayfly-go/pkg/biz"
 	"mayfly-go/pkg/ioc"
@@ -71,7 +72,8 @@ func GetDataDictApp() DataDictApp {
 }
 
 type dataDictAppImpl struct {
-	dbApp Db `inject:"T"`
+	dbApp    Db               `inject:"T"`
+	tableAcl sqlexec.TableAcl `inject:"T"`
 }
 
 var _ DataDictApp = (*dataDictAppImpl)(nil)
@@ -88,6 +90,25 @@ func (a *dataDictAppImpl) Build(ctx context.Context, dbId uint64, dbName string,
 	if err != nil {
 		return nil, err
 	}
+	allNames := make([]string, 0, len(allTables))
+	for _, table := range allTables {
+		allNames = append(allNames, table.TableName)
+	}
+	visible, err := a.tableAcl.VisibleTables(ctx, dbId, allNames)
+	if err != nil {
+		return nil, err
+	}
+	visibleSet := make(map[string]struct{}, len(visible))
+	for _, name := range visible {
+		visibleSet[strings.ToLower(name)] = struct{}{}
+	}
+	filtered := allTables[:0]
+	for _, table := range allTables {
+		if _, ok := visibleSet[strings.ToLower(table.TableName)]; ok {
+			filtered = append(filtered, table)
+		}
+	}
+	allTables = filtered
 	wanted := make(map[string]bool, len(tables))
 	for _, table := range tables {
 		wanted[table] = true
@@ -111,6 +132,13 @@ func (a *dataDictAppImpl) Build(ctx context.Context, dbId uint64, dbName string,
 		return nil, err
 	}
 	for _, column := range columns {
+		denied, denyErr := a.tableAcl.DeniedColumns(ctx, dbId, []string{column.TableName})
+		if denyErr != nil {
+			return nil, denyErr
+		}
+		if _, blocked := denied[strings.ToLower(column.ColumnName)]; blocked {
+			continue
+		}
 		dict.Columns = append(dict.Columns, DictColumn{
 			Table:         column.TableName,
 			Name:          column.ColumnName,

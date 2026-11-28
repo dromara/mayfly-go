@@ -365,8 +365,14 @@ export interface TableOpData {
 export interface DbNodeParams {
     /** 实例 id */
     id: number;
+    /** 所属实例 id，选库回填与脱敏标签保存依赖 */
+    instanceId?: number;
     /** 库名 */
     db: string;
+    /** 库记录稳定 code，用于资源路径展示与任务身份 */
+    dbCode?: string;
+    /** 当前真实树节点 key，供宿主在新表单中直接水合同一选择状态 */
+    nodeKey?: string;
     /** 实例下的库名列表（SQL 补全需要，可能尚未加载） */
     dbs?: string[];
     /** 数据库类型（mysql / oracle / ...） */

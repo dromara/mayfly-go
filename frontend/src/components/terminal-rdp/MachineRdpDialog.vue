@@ -102,31 +102,26 @@ const handleClose = () => {
     rdpRef.value?.disconnect();
 };
 </script>
-<style lang="scss">
-.rdpDialog {
-    .el-dialog {
-        padding: 0;
-        .el-dialog__header {
-            padding: 10px;
-        }
-    }
-
-    .el-overlay .el-overlay-dialog .el-dialog .el-dialog__body {
-        max-height: 100% !important;
-        padding: 0 !important;
-    }
-
-    .terminal-title-wrapper {
-        display: flex;
-        justify-content: space-between;
-        font-size: 16px;
-
-        .title-right-fixed {
-            display: flex;
-            align-items: center;
-            font-size: 20px;
-            text-align: end;
-        }
-    }
+<style>
+.rdpDialog .el-dialog {
+  padding: 0;
+}
+.rdpDialog .el-dialog .el-dialog__header {
+  padding: 10px;
+}
+.rdpDialog .el-overlay .el-overlay-dialog .el-dialog .el-dialog__body {
+  max-height: 100% !important;
+  padding: 0 !important;
+}
+.rdpDialog .terminal-title-wrapper {
+  display: flex;
+  justify-content: space-between;
+  font-size: 16px;
+}
+.rdpDialog .terminal-title-wrapper .title-right-fixed {
+  display: flex;
+  align-items: center;
+  font-size: 20px;
+  text-align: end;
 }
 </style>

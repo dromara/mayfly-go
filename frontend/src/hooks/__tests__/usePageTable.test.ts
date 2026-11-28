@@ -41,6 +41,38 @@ describe('usePageTable', () => {
         expect(total.value).toBe(50);
     });
 
+    it('只接受最后一次列表请求，迟到响应不得覆盖新数据或提前结束 loading', async () => {
+        let resolveFirst!: (value: any) => void;
+        let resolveSecond!: (value: any) => void;
+        mockApi.request
+            .mockImplementationOnce(
+                () =>
+                    new Promise((resolve) => {
+                        resolveFirst = resolve;
+                    })
+            )
+            .mockImplementationOnce(
+                () =>
+                    new Promise((resolve) => {
+                        resolveSecond = resolve;
+                    })
+            );
+
+        const { getTableData, tableData, loading } = usePageTable(true, mockApi as any);
+        const first = getTableData();
+        const second = getTableData();
+
+        resolveFirst({ list: [{ id: 1, runningState: 1 }], total: 1 });
+        await first;
+        expect(tableData.value).toEqual([]);
+        expect(loading.value).toBe(true);
+
+        resolveSecond({ list: [{ id: 1, runningState: -2 }], total: 1 });
+        await second;
+        expect(tableData.value).toEqual([{ id: 1, runningState: -2 }]);
+        expect(loading.value).toBe(false);
+    });
+
     it('getTableData 非分页模式', async () => {
         mockApi.request.mockResolvedValue([{ id: 1 }, { id: 2 }, { id: 3 }]);
         const { getTableData, tableData } = usePageTable(false, mockApi as any);

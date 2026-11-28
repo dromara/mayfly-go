@@ -90,6 +90,23 @@ func getLog(t *testing.T, db *gorm.DB, logId uint64) *entity.DbTransferLog {
 	return log
 }
 
+func TestResetStaleRunningLogsKeepsActiveRun(t *testing.T) {
+	db := setupTransferLogDb(t)
+	app := newLogTestApp()
+	task := newTestTask(t, db)
+	logId := insertRunningLog(t, db, task.Id)
+	runId, ok := app.runGuard.AcquireWithRunId(task.Id)
+	require.True(t, ok)
+	require.NoError(t, db.Model(&entity.DbTransferLog{}).Where("id = ?", logId).Update("run_id", runId).Error)
+
+	require.NoError(t, app.ResetStaleRunningLogs(context.Background()))
+	assert.Equal(t, entity.DbTransferLogStatusRunning, getLog(t, db, logId).Status)
+
+	app.runGuard.ReleaseWithRunId(task.Id, runId)
+	require.NoError(t, app.ResetStaleRunningLogs(context.Background()))
+	assert.Equal(t, entity.DbTransferLogStatusFail, getLog(t, db, logId).Status)
+}
+
 // TestEndTransferFailPersistsFailStatus 执行失败收尾：日志状态必须落库为「失败」，而非停留在「执行中」
 func TestEndTransferFailPersistsFailStatus(t *testing.T) {
 	db := setupTransferLogDb(t)

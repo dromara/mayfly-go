@@ -5,7 +5,6 @@ import (
 	"strings"
 
 	"mayfly-go/internal/db/dbm/dbi"
-	"mayfly-go/pkg/logx"
 	"mayfly-go/pkg/utils/collx"
 )
 
@@ -79,10 +78,9 @@ func (csg *SQLGenerator) columnType(col dbi.Column) string {
 	return colType
 }
 
-func (csg *SQLGenerator) GenIndexDDL(table dbi.Table, indexes []dbi.Index) []string {
-	// MergeTree引擎不支持传统二级索引，源库索引在迁移时统一忽略；
-	// 数据去重依赖建表时的主键排序键（见GenTableDDL）
-	return []string{}
+func (csg *SQLGenerator) GenIndexDDL(table dbi.Table, indexes []dbi.Index) ([]string, error) {
+	// MergeTree引擎不支持传统二级索引，不能把“忽略”伪装成成功生成空语句。
+	return nil, dbi.ErrUnsupportedSQL
 }
 
 func (csg *SQLGenerator) GenInsert(tableName string, columns []dbi.Column, values [][]any, duplicateStrategy int, targetTableMeta *dbi.TargetTableMeta) []string {
@@ -169,19 +167,22 @@ func (csg *SQLGenerator) GenInsert(tableName string, columns []dbi.Column, value
 	return []string{deleteSQL, insertSQL}
 }
 
-// GenTruncate ClickHouse 不支持 TRUNCATE TABLE，返回空切片并记录日志告警
-func (csg *SQLGenerator) GenTruncate(tableName string) []string {
-	logx.Warnf("ClickHouse does not support TRUNCATE TABLE, skipping truncate for table [%s]", tableName)
-	return nil
+// GenTruncate ClickHouse 不支持 TRUNCATE TABLE，明确返回 ErrUnsupportedSQL。
+func (csg *SQLGenerator) GenTruncate(tableName string) ([]string, error) {
+	return nil, dbi.ErrUnsupportedSQL
+}
+
+func (csg *SQLGenerator) GenDeleteAll(tableName string) ([]string, error) {
+	return nil, dbi.ErrUnsupportedSQL
 }
 
 // GenBatchDelete 生成按主键/唯一键批量删除语句（删除 NOT IN 给定值的记录）。
 // 用于硬删除/软删除同步：源库不存在但目标库存在的记录需删除。
 // ClickHouse 使用 ALTER TABLE t DELETE WHERE（DELETE 后不重复表名），
 // 无法直接复用 dbi.BuildBatchDelete，改用 BuildBatchDeleteWhere 构建 WHERE 子句。
-func (csg *SQLGenerator) GenBatchDelete(tableName string, keyColumns []string, keyValues [][]any, targetTableMeta *dbi.TargetTableMeta) []string {
+func (csg *SQLGenerator) GenBatchDelete(tableName string, keyColumns []string, keyValues [][]any, targetTableMeta *dbi.TargetTableMeta) ([]string, error) {
 	if len(keyColumns) == 0 || len(keyValues) == 0 {
-		return nil
+		return nil, nil
 	}
 	quote := csg.dialect.Quoter().QuoteIdent
 
@@ -200,5 +201,5 @@ func (csg *SQLGenerator) GenBatchDelete(tableName string, keyColumns []string, k
 	}
 
 	where := dbi.BuildBatchDeleteWhere(keyColumns, tuples, quote)
-	return []string{fmt.Sprintf("ALTER TABLE %s DELETE WHERE %s", quote(tableName), where)}
+	return []string{fmt.Sprintf("ALTER TABLE %s DELETE WHERE %s", quote(tableName), where)}, nil
 }

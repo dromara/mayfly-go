@@ -59,7 +59,8 @@ func TestITMssqlReconcileDelete(t *testing.T) {
 		keys[i] = []any{i + 1}
 	}
 	gen := conn.GetDialect().GetSQLGenerator()
-	statements := gen.GenBatchDelete("it_delete_single", []string{"id"}, keys, nil)
+	statements, err := gen.GenBatchDelete("it_delete_single", []string{"id"}, keys, nil)
+	require.NoError(t, err)
 	require.Len(t, statements, 1)
 	affected, err := conn.Exec(statements[0])
 	require.NoError(t, err)
@@ -71,7 +72,8 @@ func TestITMssqlReconcileDelete(t *testing.T) {
 
 	mustExec(t, conn, "CREATE TABLE it_delete_composite (k1 int, k2 nvarchar(30), PRIMARY KEY(k1,k2))")
 	mustExec(t, conn, "INSERT INTO it_delete_composite VALUES (1,N'中文'),(1,N'b'),(2,N'b')")
-	statements = gen.GenBatchDelete("it_delete_composite", []string{"k1", "k2"}, [][]any{{1, "中文"}, {2, "b"}}, nil)
+	statements, err = gen.GenBatchDelete("it_delete_composite", []string{"k1", "k2"}, [][]any{{1, "中文"}, {2, "b"}}, nil)
+	require.NoError(t, err)
 	require.Len(t, statements, 1)
 	affected, err = conn.Exec(statements[0])
 	require.NoError(t, err)

@@ -315,4 +315,6 @@ onMounted(() => {
     nextTick(getScripts);
 });
 </script>
-<style lang="scss"></style>
+<style>
+
+</style>

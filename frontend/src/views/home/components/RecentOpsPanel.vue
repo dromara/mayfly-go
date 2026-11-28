@@ -62,131 +62,123 @@ defineEmits<{
 }>();
 </script>
 
-<style scoped lang="scss">
+<style scoped>
 .op-list {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px;
 }
 
 /* 操作列表信息短、行宽大：宽屏改为双列，一行不再只占左侧一小段 */
-@media (min-width: 1200px) {
-    .op-list {
-        display: grid;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: 2px 16px;
-    }
+@container (min-width: 1200px) {
+  .op-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 2px 16px;
+  }
 }
-
 .op-item {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    width: 100%;
-    padding: 9px 10px;
-    font: inherit;
-    text-align: left;
-    border: 0;
-    border-radius: 10px;
-    background: transparent;
-    cursor: pointer;
-    transition: background-color 0.18s ease;
-
-    &:hover {
-        background: var(--el-fill-color-light);
-    }
-
-    /* 无资源页权限时行不可点，也不给 hover 反馈 */
-    &.is-static {
-        cursor: default;
-
-        &:hover {
-            background: transparent;
-        }
-    }
-
-    &:focus-visible {
-        outline: 2px solid var(--el-color-primary);
-        outline-offset: -2px;
-    }
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 9px 10px;
+  font: inherit;
+  text-align: left;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  cursor: pointer;
+  transition: background-color 0.18s ease;
+}
+.op-item:hover {
+  background: var(--el-fill-color-light);
+}
+.op-item {
+  /* 无资源页权限时行不可点，也不给 hover 反馈 */
+}
+.op-item.is-static {
+  cursor: default;
+}
+.op-item.is-static:hover {
+  background: transparent;
+}
+.op-item:focus-visible {
+  outline: 2px solid var(--el-color-primary);
+  outline-offset: -2px;
 }
 
 .op-item__time {
-    flex-shrink: 0;
-    width: 82px;
-    font-size: 11px;
-    color: var(--el-text-color-placeholder);
-    font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+  width: 82px;
+  font-size: 11px;
+  color: var(--el-text-color-placeholder);
+  font-variant-numeric: tabular-nums;
 }
 
 .op-item__path {
-    flex: 1;
-    min-width: 0;
-    overflow: hidden;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
 }
 
 .op-item__action {
-    display: inline-flex;
-    align-items: center;
-    gap: 2px;
-    flex-shrink: 0;
-    font-size: 12px;
-    font-weight: 500;
-    color: var(--el-color-primary);
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--el-color-primary);
 }
 
 .feed-skeleton {
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-    padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px 18px;
 }
 
 .feed-skeleton__row {
-    height: 14px;
-    border-radius: 6px;
-    background: var(--el-fill-color);
-    animation: feed-pulse 1.2s ease-in-out infinite;
-
-    &:nth-child(2n) {
-        width: 78%;
-    }
-
-    &:nth-child(3n) {
-        width: 64%;
-    }
+  height: 14px;
+  border-radius: 6px;
+  background: var(--el-fill-color);
+  animation: feed-pulse 1.2s ease-in-out infinite;
+}
+.feed-skeleton__row:nth-child(2n) {
+  width: 78%;
+}
+.feed-skeleton__row:nth-child(3n) {
+  width: 64%;
 }
 
 .feed-failed {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 10px;
-    padding: 36px 20px;
-    font-size: 12px;
-    color: var(--el-text-color-secondary);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 36px 20px;
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
 }
 
-@media (max-width: 640px) {
-    .op-item__time {
-        width: 72px;
-    }
+@container (max-width: 640px) {
+  .op-item__time {
+    width: 72px;
+  }
 }
-
 @keyframes feed-pulse {
-    0%,
-    100% {
-        opacity: 0.45;
-    }
-    50% {
-        opacity: 1;
-    }
+  0%, 100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 1;
+  }
 }
-
 @media (prefers-reduced-motion: reduce) {
-    .feed-skeleton__row {
-        animation: none;
-    }
+  .feed-skeleton__row {
+    animation: none;
+  }
 }
 </style>

@@ -112,71 +112,58 @@ function handleApply() {
 defineExpose({ open });
 </script>
 
-<style scoped lang="scss">
-.template-selector {
-    &__search {
-        display: flex;
-        gap: 12px;
-        margin-bottom: 16px;
-    }
-
-    &__list {
-        display: grid;
-        grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
-        gap: 12px;
-        max-height: 300px;
-        overflow-y: auto;
-        margin-bottom: 16px;
-    }
-
-    &__item {
-        padding: 12px;
-        border: 1px solid var(--el-border-color-light);
-        border-radius: 6px;
-        cursor: pointer;
-        transition: all 0.2s;
-
-        &:hover {
-            border-color: var(--el-color-primary);
-            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
-        }
-
-        &.is-active {
-            border-color: var(--el-color-primary);
-            background: var(--el-color-primary-light-9);
-        }
-
-        &-header {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            margin-bottom: 8px;
-        }
-
-        &-name {
-            font-weight: 600;
-            font-size: 14px;
-        }
-
-        &-desc {
-            font-size: 12px;
-            color: var(--el-text-color-secondary);
-            margin-bottom: 8px;
-        }
-
-        &-meta {
-            display: flex;
-            gap: 12px;
-            font-size: 12px;
-            color: var(--el-text-color-placeholder);
-        }
-    }
-
-    &__preview {
-        h4 {
-            margin: 0 0 12px;
-            font-size: 14px;
-        }
-    }
+<style scoped>
+.template-selector__search {
+  display: flex;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.template-selector__list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 12px;
+  max-height: 300px;
+  overflow-y: auto;
+  margin-bottom: 16px;
+}
+.template-selector__item {
+  padding: 12px;
+  border: 1px solid var(--el-border-color-light);
+  border-radius: 6px;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+.template-selector__item:hover {
+  border-color: var(--el-color-primary);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+}
+.template-selector__item.is-active {
+  border-color: var(--el-color-primary);
+  background: var(--el-color-primary-light-9);
+}
+.template-selector__item-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 8px;
+}
+.template-selector__item-name {
+  font-weight: 600;
+  font-size: 14px;
+}
+.template-selector__item-desc {
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+  margin-bottom: 8px;
+}
+.template-selector__item-meta {
+  display: flex;
+  gap: 12px;
+  font-size: 12px;
+  color: var(--el-text-color-placeholder);
+}
+.template-selector__preview h4 {
+  margin: 0 0 12px;
+  font-size: 14px;
 }
 </style>

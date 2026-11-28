@@ -280,39 +280,39 @@ const onDelete = async () => {
 };
 </script>
 
-<style lang="scss" scoped>
+<style scoped>
 .form-grid {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 0 12px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 12px;
 }
 
 .field-tip {
-    font-size: 12px;
-    line-height: 18px;
-    color: var(--el-text-color-secondary);
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--el-text-color-secondary);
 }
 
 .condition-block {
-    width: 100%;
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 
 .condition-tip {
-    font-size: 12px;
-    color: var(--el-text-color-secondary);
-    line-height: 18px;
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+  line-height: 18px;
 }
 
 .condition-issues {
-    font-size: 12px;
-    color: var(--el-color-danger);
+  font-size: 12px;
+  color: var(--el-color-danger);
 }
 
 .rule-preview {
-    font-size: 12px;
-    color: var(--el-text-color-secondary);
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
 }
 </style>

@@ -74,53 +74,44 @@ function rowText(rows: number): string {
 }
 </script>
 
-<style lang="scss" scoped>
+<style scoped>
 .plan-nodes {
-    max-height: 360px;
-    overflow: auto;
+  max-height: 360px;
+  overflow: auto;
 }
 
 .plan-node {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 3px 8px;
-    border-bottom: 1px solid var(--el-border-color-lighter);
-    font-size: 12px;
-    line-height: 18px;
-
-    // 热区底色由 --plan-heat 驱动（0~1 的相对强度），随主题主色派生，不写死色值
-    background-color: color-mix(in srgb, var(--el-color-primary) calc(var(--plan-heat, 0) * 14%), transparent);
-
-    &__kind {
-        min-width: 96px;
-        font-family: var(--el-font-family-mono, ui-monospace, monospace);
-        color: var(--el-text-color-primary);
-    }
-
-    &__table {
-        color: var(--el-text-color-regular);
-    }
-
-    &__index {
-        color: var(--el-color-success);
-    }
-
-    &__rows {
-        margin-left: auto;
-        color: var(--el-text-color-secondary);
-        white-space: nowrap;
-    }
-
-    &__warn {
-        color: var(--el-color-warning);
-        white-space: nowrap;
-    }
-
-    // 全表扫描的判定来自方言，这里只负责让它显眼
-    &.is-full-scan .plan-node__kind {
-        color: var(--el-color-danger);
-        font-weight: 600;
-    }
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 8px;
+  border-bottom: 1px solid var(--el-border-color-lighter);
+  font-size: 12px;
+  line-height: 18px;
+  background-color: color-mix(in srgb, var(--el-color-primary) calc(var(--plan-heat, 0) * 14%), transparent);
+}
+.plan-node__kind {
+  min-width: 96px;
+  font-family: var(--el-font-family-mono, ui-monospace, monospace);
+  color: var(--el-text-color-primary);
+}
+.plan-node__table {
+  color: var(--el-text-color-regular);
+}
+.plan-node__index {
+  color: var(--el-color-success);
+}
+.plan-node__rows {
+  margin-left: auto;
+  color: var(--el-text-color-secondary);
+  white-space: nowrap;
+}
+.plan-node__warn {
+  color: var(--el-color-warning);
+  white-space: nowrap;
+}
+.plan-node.is-full-scan .plan-node__kind {
+  color: var(--el-color-danger);
+  font-weight: 600;
 }
 </style>

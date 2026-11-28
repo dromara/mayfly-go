@@ -33,8 +33,10 @@ type Rule struct {
 }
 
 // ColumnTag 列标签（已限定到实例维度），优先级高于全局规则
-// 空的 DbName/TableName/ColumnName 视为通配
+// DbCode 是数据库资源的稳定身份；DbName 是该资源下的物理库名。
+// 两者同时为空表示实例级通配，只有 DbName 的残缺标签不生效。
 type ColumnTag struct {
+	DbCode     string
 	DbName     string
 	TableName  string
 	ColumnName string
@@ -67,6 +69,9 @@ type Plan struct {
 // tagSpecificity 标签特异性得分，越大越具体
 func tagSpecificity(tag ColumnTag) int {
 	score := 0
+	if tag.DbCode != "" {
+		score += 2
+	}
 	if tag.DbName != "" {
 		score += 1
 	}
@@ -123,6 +128,10 @@ func NewPlan(rules []*Rule, tags []*ColumnTag) (*Plan, error) {
 		if tag == nil {
 			continue
 		}
+		// 数据库级标签必须具备稳定资源 code；迁移无法唯一识别的残缺标签不能按库名猜匹配。
+		if tag.DbCode == "" && tag.DbName != "" {
+			continue
+		}
 		// 豁免标签直接入列；绑定标签需已解析出算法，否则跳过
 		if tag.Action != TagActionExempt && tag.Algorithm == nil {
 			continue
@@ -140,10 +149,15 @@ func NewPlan(rules []*Rule, tags []*ColumnTag) (*Plan, error) {
 	return p, nil
 }
 
-// matchTag 判断标签是否命中指定库表列
-func matchTag(tag ColumnTag, db, table, column string) bool {
-	if tag.DbName != "" && !strings.EqualFold(tag.DbName, db) {
-		return false
+// matchTag 判断标签是否命中指定资源库表列
+func matchTag(tag ColumnTag, dbCode, db, table, column string) bool {
+	if tag.DbCode != "" {
+		if tag.DbCode != dbCode {
+			return false
+		}
+		if tag.DbName != "" && !strings.EqualFold(tag.DbName, db) {
+			return false
+		}
 	}
 	if tag.TableName != "" && !strings.EqualFold(tag.TableName, table) {
 		return false
@@ -154,14 +168,14 @@ func matchTag(tag ColumnTag, db, table, column string) bool {
 	return true
 }
 
-// Resolve 解析指定库表列应使用的脱敏算法，返回nil表示该列不脱敏
-func (p *Plan) Resolve(db, table, column string) (Algorithm, Params) {
+// Resolve 解析指定资源库表列应使用的脱敏算法，返回nil表示该列不脱敏
+func (p *Plan) Resolve(dbCode, db, table, column string) (Algorithm, Params) {
 	if column == "" {
 		return nil, nil
 	}
 	// 先匹配高特异性标签（含豁免，特异性高者先命中）
 	for _, tag := range p.tags {
-		if !matchTag(tag, db, table, column) {
+		if !matchTag(tag, dbCode, db, table, column) {
 			continue
 		}
 		if tag.Action == TagActionExempt {
@@ -187,14 +201,14 @@ func (p *Plan) Resolve(db, table, column string) (Algorithm, Params) {
 	return nil, nil
 }
 
-// MaskValue 对单个值执行脱敏：按(db, table, column)解析命中算法并应用。
+// MaskValue 对单个值执行脱敏：按(dbCode, db, table, column)解析命中算法并应用。
 // nil值原样返回nil；非字符串输入（数值/布尔等）转字符串后脱敏，返回string类型。
 // 未命中任何规则/计划为空时返回原值。通用能力，任意模块可直接调用。
-func (p *Plan) MaskValue(db, table, column string, value any) any {
+func (p *Plan) MaskValue(dbCode, db, table, column string, value any) any {
 	if p.Empty() || column == "" {
 		return value
 	}
-	alg, params := p.Resolve(db, table, column)
+	alg, params := p.Resolve(dbCode, db, table, column)
 	if alg == nil {
 		return value
 	}
@@ -217,21 +231,31 @@ type maskFn struct {
 }
 
 // NewRowMasker 根据脱敏计划构建行脱敏器
-//   - db: 当前库名
+//   - dbCode: 当前数据库资源稳定 code
+//   - db: 当前物理库名
 //   - tables: sql解析出的表名列表，可为空（表达式等场景）
 //   - tableOf: 结果列名 -> 来源表名的精确映射（限定名场景如 t.col AS p）。键存在即锁定归属：
 //     值为空串表示确定无来源表（如表达式无限定token），仅空表上下文解析（全局规则/通配标签）；
 //     键不存在的列才按tables列表顺序尝试兜底
 //   - resultColumns: 查询结果的列名列表
 //   - srcColumnOf: 结果列名 -> 来源真实列名的映射（用于别名场景），未提供的列使用结果列名本身匹配
+//   - forceFullColumns: 可选，无法证明血缘安全的输出列集合，这些列强制完整遮盖，避免复杂 SQL 漏脱敏
 //
 // 返回nil表示本次查询无需脱敏。构建时即标记命中列的Masked标识。
-func NewRowMasker(plan *Plan, db string, tables []string, tableOf map[string]string, resultColumns []string, srcColumnOf map[string]string, markMasked func(colName string)) *RowMasker {
+func NewRowMasker(plan *Plan, dbCode, db string, tables []string, tableOf map[string]string, resultColumns []string, srcColumnOf map[string]string, markMasked func(colName string), forceFullColumns ...map[string]bool) *RowMasker {
 	if plan.Empty() {
 		return nil
 	}
 	m := &RowMasker{maskFns: make(map[string]maskFn)}
+	forceFull := len(forceFullColumns) > 0 && forceFullColumns[0] != nil
 	for _, col := range resultColumns {
+		if forceFull && forceFullColumns[0][col] {
+			m.maskFns[col] = maskFn{alg: fullAlgo{}}
+			if markMasked != nil {
+				markMasked(col)
+			}
+			continue
+		}
 		srcCol := col
 		if mapped, ok := srcColumnOf[col]; ok && mapped != "" {
 			srcCol = mapped
@@ -239,7 +263,7 @@ func NewRowMasker(plan *Plan, db string, tables []string, tableOf map[string]str
 		// 归属已锁定的列（tableOf键存在）仅用指定表解析，未命中时不回退到其他表，
 		// 避免错误归属其他表的标签；值为空串表示确定无来源表，仅空表上下文（全局规则与表无关，不受影响）
 		if table, locked := tableOf[col]; locked {
-			alg, params := plan.Resolve(db, table, srcCol)
+			alg, params := plan.Resolve(dbCode, db, table, srcCol)
 			if alg == nil {
 				continue
 			}
@@ -255,7 +279,7 @@ func NewRowMasker(plan *Plan, db string, tables []string, tableOf map[string]str
 			candidates = []string{""}
 		}
 		for _, table := range candidates {
-			alg, params := plan.Resolve(db, table, srcCol)
+			alg, params := plan.Resolve(dbCode, db, table, srcCol)
 			if alg == nil {
 				continue
 			}

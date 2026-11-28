@@ -77,62 +77,62 @@ const handleSuccess = (_response: unknown, uploadFile: import('element-plus').Up
 };
 </script>
 
-<style scoped lang="scss">
+<style scoped>
 .user-avatar-upload {
-    position: relative;
-    display: block;
-    width: var(--avatar-size, 64px);
-    height: var(--avatar-size, 64px);
-    border-radius: 50%;
-    overflow: hidden;
-    cursor: pointer;
-    background: color-mix(in srgb, var(--el-color-primary) 16%, transparent);
-    box-shadow: 0 0 0 3px color-mix(in srgb, var(--el-color-primary) 14%, transparent);
+  position: relative;
+  display: block;
+  width: var(--avatar-size, 64px);
+  height: var(--avatar-size, 64px);
+  border-radius: 50%;
+  overflow: hidden;
+  cursor: pointer;
+  background: color-mix(in srgb, var(--el-color-primary) 16%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--el-color-primary) 14%, transparent);
 }
 
 .user-avatar-upload__img {
-    position: absolute;
-    inset: 0;
-    display: block;
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 
 .user-avatar-upload__fallback {
-    position: absolute;
-    inset: 0;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: 100%;
-    height: 100%;
-    font-size: calc(var(--avatar-size, 64px) * 0.4);
-    font-weight: 600;
-    color: #fff;
-    background: linear-gradient(135deg, var(--el-color-primary), color-mix(in srgb, var(--el-color-primary) 60%, #10b981));
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  font-size: calc(var(--avatar-size, 64px) * 0.4);
+  font-weight: 600;
+  color: #fff;
+  background: linear-gradient(135deg, var(--el-color-primary), color-mix(in srgb, var(--el-color-primary) 60%, #10b981));
 }
 
 .user-avatar-upload__mask {
-    position: absolute;
-    inset: 0;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    color: #fff;
-    background: rgb(0 0 0 / 42%);
-    opacity: 0;
-    transition: opacity 0.2s ease;
-    pointer-events: none;
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  background: rgba(0, 0, 0, 0.42);
+  opacity: 0;
+  transition: opacity 0.2s ease;
+  pointer-events: none;
 }
 
 .user-avatar-upload:hover .user-avatar-upload__mask {
-    opacity: 1;
+  opacity: 1;
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .user-avatar-upload__mask {
-        transition: none;
-    }
+  .user-avatar-upload__mask {
+    transition: none;
+  }
 }
 </style>

@@ -56,4 +56,6 @@ const change = () => {
     modelValue.value = state.sshTunnelMachineId;
 };
 </script>
-<style lang="scss"></style>
+<style>
+
+</style>

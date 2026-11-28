@@ -1,6 +1,7 @@
 package postgres
 
 import (
+	"context"
 	_ "embed"
 	"fmt"
 	"mayfly-go/internal/db/dbm/dbi"
@@ -19,11 +20,17 @@ var metaSQLFile string
 var metaSQL = dbi.NewSQLTemplates(metaSQLFile)
 
 const (
-	PGSQL_DB_SCHEMAS       = "PGSQL_DB_SCHEMAS"
-	PGSQL_TABLE_INFO_KEY   = "PGSQL_TABLE_INFO"
-	PGSQL_TABLE_SEARCH_KEY = "PGSQL_TABLE_SEARCH"
-	PGSQL_INDEX_INFO_KEY   = "PGSQL_INDEX_INFO"
-	PGSQL_COLUMN_MA_KEY    = "PGSQL_COLUMN_MA"
+	PGSQL_DB_SCHEMAS                       = "PGSQL_DB_SCHEMAS"
+	PGSQL_TABLE_INFO_KEY                   = "PGSQL_TABLE_INFO"
+	PGSQL_TABLE_SEARCH_KEY                 = "PGSQL_TABLE_SEARCH"
+	PGSQL_INDEX_INFO_KEY                   = "PGSQL_INDEX_INFO"
+	PGSQL_INDEX_EXPR_KEY                   = "PGSQL_INDEX_EXPR"
+	PGSQL_INDEX_FEATURES_PROBE_KEY         = "PGSQL_INDEX_FEATURES_PROBE"
+	PGSQL_INDEX_FEATURES_KEY               = "PGSQL_INDEX_FEATURES"
+	PGSQL_COLUMN_MA_KEY                    = "PGSQL_COLUMN_MA"
+	PGSQL_COLUMN_PRIMARY_KEYS_KEY          = "PGSQL_COLUMN_PRIMARY_KEYS"
+	PGSQL_COLUMN_PRIMARY_KEYS_STANDARD_KEY = "PGSQL_COLUMN_PRIMARY_KEYS_STANDARD"
+	PGSQL_GENERATED_COLUMNS_KEY            = "PGSQL_GENERATED_COLUMNS"
 )
 
 var (
@@ -55,16 +62,7 @@ func (pd *PgsqlMetadata) GetDbServer() (*dbi.DbServer, error) {
 
 // GetCompatibleDbVersion 兼容库方言返回对应的 PostgreSQL 兼容版本语义
 func (pd *PgsqlMetadata) GetCompatibleDbVersion() dbi.DbVersion {
-	switch pd.di.Type {
-	case DbTypeGauss:
-		return "gauss"
-	case DbTypeKingbaseEs:
-		return "kingbaseEs"
-	case DbTypeVastbase:
-		return "vastbase"
-	default:
-		return ""
-	}
+	return pgVariantFor(pd.di.Type).CompatibleVersion
 }
 
 func (pd *PgsqlMetadata) GetDbNames() ([]string, error) {
@@ -164,7 +162,6 @@ func (pd *PgsqlMetadata) GetColumns(tableNames ...string) ([]dbi.Column, error) 
 			CharMaxLength: cast.ToInt(re["charMaxLength"]),
 			ColumnComment: cast.ToString(re["columnComment"]),
 			Nullable:      cast.ToString(re["nullable"]) == "YES",
-			IsPrimaryKey:  cast.ToInt(re["isPrimaryKey"]) == 1,
 			AutoIncrement: cast.ToInt(re["autoIncrement"]) == 1,
 			ColumnDefault: cast.ToString(re["columnDefault"]),
 			NumPrecision:  cast.ToInt(re["numPrecision"]),
@@ -174,6 +171,10 @@ func (pd *PgsqlMetadata) GetColumns(tableNames ...string) ([]dbi.Column, error) 
 		pd.di.GetDbDataType(column.DataType).FixColumn(&column)
 		FixColumnDefault(&column)
 		columns = append(columns, column)
+	}
+
+	if err := pd.fillPrimaryKeyMetadata(tableName, columns); err != nil {
+		return nil, err
 	}
 
 	// 补记information_schema无法呈现的两类列语义（生成列/标识列），详见函数注释
@@ -190,11 +191,7 @@ func (pd *PgsqlMetadata) GetColumns(tableNames ...string) ([]dbi.Column, error) 
 // attgenerated/attidentity 自 pg 12/pg 10 引入，GaussDB/Vastbase/Kingbase 等基于 pg 9.x 的兼容库可能无这些列，
 // 若并入主列元数据查询会使整个列信息查询直接报错（影响远大于收益），故单独查询并在失败时静默跳过
 func (pd *PgsqlMetadata) markGeneratedColumns(tableNamesLiteral string, columns []dbi.Column) {
-	sql := fmt.Sprintf(`SELECT c.relname AS "tableName", a.attname AS "columnName", a.attgenerated::text AS "kind", `+
-		`a.attidentity::text AS "identity", pg_get_expr(d.adbin, d.adrelid) AS "expr" FROM pg_attribute a `+
-		`JOIN pg_class c ON c.oid = a.attrelid `+
-		`LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum `+
-		`WHERE c.relname IN (%s) AND a.attnum > 0 AND (a.attgenerated <> '' OR a.attidentity <> '')`, tableNamesLiteral)
+	sql := fmt.Sprintf(metaSQL.Get(PGSQL_GENERATED_COLUMNS_KEY), tableNamesLiteral)
 	_, res, err := pd.di.Query(sql)
 	if err != nil || len(res) == 0 {
 		return
@@ -240,15 +237,19 @@ func (pd *PgsqlMetadata) GetPrimaryKeys(tablename string) ([]string, error) {
 	if len(columns) == 0 {
 		return nil, errorx.NewBizf("[%s] 表不存在", tablename)
 	}
-	pks := make([]string, 0, 2)
-	for _, v := range columns {
-		if v.IsPrimaryKey {
-			pks = append(pks, v.ColumnName)
+	keys, err := pd.GetKeys(context.Background(), pd.di.Schema, tablename)
+	if err != nil {
+		return nil, err
+	}
+	for _, key := range keys {
+		if key.Type == dbi.KeyTypePrimary {
+			if !key.OrderKnown {
+				return nil, errorx.NewBizf("primary key order is unavailable for table [%s]", tablename)
+			}
+			return collx.ArrayMap(key.Columns, func(column dbi.KeyColumn) string { return column.Name }), nil
 		}
 	}
-
-	// 联合主键返回多列；无主键返回空切片（不兜底首列）
-	return pks, nil
+	return []string{}, nil
 }
 
 // 获取表索引信息
@@ -261,37 +262,11 @@ func (pd *PgsqlMetadata) GetTableIndex(tableName string) ([]dbi.Index, error) {
 		return nil, err
 	}
 
-	indexes := make([]dbi.Index, 0)
-	for _, re := range res {
-		indexes = append(indexes, dbi.Index{
-			IndexName:    cast.ToString(re["indexName"]),
-			ColumnName:   cast.ToString(re["columnName"]),
-			IndexType:    cast.ToString(re["IndexType"]),
-			IndexComment: cast.ToString(re["indexComment"]),
-			IsUnique:     cast.ToInt(re["isUnique"]) == 1,
-			SeqInIndex:   cast.ToInt(re["seqInIndex"]),
-			IsPrimaryKey: cast.ToInt(re["isPrimaryKey"]) == 1,
-		})
+	keyCounts, err := pd.indexKeyCounts(escTableName)
+	if err != nil {
+		return nil, err
 	}
-	// 把查询结果以索引名分组，索引字段以逗号连接
-	result := make([]dbi.Index, 0)
-	key := ""
-	for _, v := range indexes {
-		// 当前的索引名
-		in := v.IndexName
-		if key == in {
-			// 索引字段已根据名称和顺序排序，故取最后一个即可
-			i := len(result) - 1
-			// 同索引字段以逗号连接
-			if result[i].ColumnName != v.ColumnName {
-				result[i].ColumnName = result[i].ColumnName + "," + v.ColumnName
-			}
-		} else {
-			key = in
-			result = append(result, v)
-		}
-	}
-	return result, nil
+	return buildPgIndexes(res, pd.di.Type, keyCounts, pd.resolveIndexDefinitions)
 }
 
 // 获取建表ddl
@@ -314,14 +289,5 @@ func (pd *PgsqlMetadata) GetSchemas() ([]string, error) {
 }
 
 func (pd *PgsqlMetadata) GetDefaultDb() string {
-	switch pd.di.Type {
-	case DbTypePostgres, DbTypeGauss:
-		return "postgres"
-	case DbTypeKingbaseEs:
-		return "security"
-	case DbTypeVastbase:
-		return "vastbase"
-	default:
-		return ""
-	}
+	return pgVariantFor(pd.di.Type).DefaultDB
 }

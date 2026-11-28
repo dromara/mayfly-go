@@ -282,10 +282,10 @@ const rebuildColumns = (validation: boolean) => {
     columns.value.splice(0, columns.value.length, ...buildColumns(validation));
 };
 </script>
-<style lang="scss">
+<style>
 .sync-metrics-summary {
-    padding: 12px;
-    background: var(--el-fill-color-lighter);
-    border-radius: 8px;
+  padding: 12px;
+  background: var(--el-fill-color-lighter);
+  border-radius: 8px;
 }
 </style>

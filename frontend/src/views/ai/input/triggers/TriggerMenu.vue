@@ -43,6 +43,7 @@ import { computed, ref, type Component } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { DatabaseIcon, ServerIcon, ZapIcon } from '@lucide/vue';
 import { chipIcon } from '../chipRegistry';
+import './glass.css';
 import type { TriggerMenuItem } from './types';
 
 const props = defineProps<{
@@ -59,7 +60,7 @@ const emit = defineEmits<{
 const { t } = useI18n();
 const menuRef = ref<HTMLElement | null>(null);
 
-/** 图标名 → 渲染组件（名字集合与 chipStyles.scss 的 mask 集合同源，由 SUPPORTED_CHIP_ICONS 单测卡住） */
+/** 图标名 → 渲染组件（名字集合与 chipStyles.css 的 mask 集合同源，由 SUPPORTED_CHIP_ICONS 单测卡住） */
 const MENU_ICONS: Record<string, Component> = { zap: ZapIcon, server: ServerIcon, database: DatabaseIcon };
 
 const iconOf = (item: TriggerMenuItem): Component =>
@@ -80,7 +81,7 @@ const selectItem = (index: number) => {
 <style scoped>
 .trigger-menu {
     position: fixed;
-    z-index: 1000;
+    z-index: var(--z-float);
     min-width: 220px;
     max-width: 360px;
     /* 高度上限声明为变量：useMenuPosition 的 size 中间件据此收缩（贴边不溢出视口），

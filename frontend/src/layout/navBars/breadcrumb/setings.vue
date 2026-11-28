@@ -1,7 +1,7 @@
 <template>
     <div class="layout-breadcrumb-seting">
         <el-drawer :title="$t('layout.config.configTitle')" v-model="themeConfig.isDrawer" direction="rtl" destroy-on-close size="320px" @close="onDrawerClose">
-            <el-scrollbar class="layout-breadcrumb-seting-bar">
+            <el-scrollbar class="layout-breadcrumb-seting-bar h-full">
                 <!-- ssh终端主题 -->
                 <el-divider content-position="left">{{ $t('layout.config.terminalTheme') }}</el-divider>
                 <div class="layout-breadcrumb-seting-bar-flex">
@@ -356,7 +356,7 @@
                     <span></span>
                 </el-upload>
                 <template v-if="themeConfig.glassWallpaper === 'custom' && themeConfig.bgImage">
-                    <!-- 液态玻璃态下壁纸图层钉死"清晰+全不透明"(见 backdrop.scss), 模糊/不透明度滑杆已移除:
+                    <!-- 液态玻璃态下壁纸图层钉死"清晰+全不透明"(见 theme/index.css 的 backdrop 段), 模糊/不透明度滑杆已移除:
                          其缓存值曾把源图糊化/半透明化, 造成整屏底雾且下游任何材质调整都看不出效果 -->
                     <div class="wallpaper-custom-actions mt-3.5! mb-5.5!">
                         <el-button size="small" @click="triggerUpload">{{ $t('layout.config.bgImageReplace') }}</el-button>
@@ -699,268 +699,223 @@ const checkClientWidth = () => {
 };
 </script>
 
-<style scoped lang="scss">
+<style scoped>
 ::v-deep(.el-drawer) {
-    --el-drawer-padding-primary: unset !important;
-
-    .el-drawer__header {
-        padding: 0 15px !important;
-        height: 50px;
-        display: flex;
-        align-items: center;
-        margin-bottom: 0 !important;
-        border-bottom: 1px solid var(--el-border-color);
-    }
-
-    .el-drawer__body {
-        width: 100%;
-        height: 100%;
-        overflow: auto;
-    }
+  --el-drawer-padding-primary: unset !important;
+}
+::v-deep(.el-drawer) .el-drawer__header {
+  padding: 0 15px !important;
+  height: 50px;
+  display: flex;
+  align-items: center;
+  margin-bottom: 0 !important;
+  border-bottom: 1px solid var(--el-border-color);
+}
+::v-deep(.el-drawer) .el-drawer__body {
+  width: 100%;
+  height: 100%;
+  overflow: auto;
 }
 
-.layout-breadcrumb-seting-bar {
-    height: calc(100vh - 50px);
-
-    ::v-deep(.el-scrollbar__view) {
-        // padding 必须挂在 view 上(而非 bar 根): overflow-x 裁剪发生在 view 的 padding box 边缘,
-        // 挂根上时裁剪线贴着内容左缘, 滑杆按钮(左探 10px)/激活缩略图高亮环会被裁掉一半
-        padding: 0 15px;
-        overflow-x: hidden !important;
-    }
-
-    .layout-breadcrumb-seting-bar-flex {
-        display: flex;
-        align-items: center;
-
-        &-label {
-            flex: 1;
-            color: #666666;
-        }
-    }
-
-    .layout-drawer-content-flex {
-        overflow: hidden;
-        display: flex;
-        flex-wrap: wrap;
-        align-content: flex-start;
-        margin: 0 -5px;
-
-        .layout-drawer-content-item {
-            width: 50%;
-            height: 70px;
-            cursor: pointer;
-            border: 1px solid transparent;
-            position: relative;
-            padding: 5px;
-
-            .el-container {
-                height: 100%;
-
-                .el-aside-dark {
-                    background-color: #b3c0d1;
-                }
-
-                .el-aside {
-                    background-color: #d3dce6;
-                }
-
-                .el-header {
-                    background-color: #b3c0d1;
-                }
-
-                .el-main {
-                    background-color: #e9eef3;
-                }
-            }
-
-            .el-circular {
-                border-radius: 2px;
-                overflow: hidden;
-                border: 1px solid transparent;
-                transition: all 0.3s ease-in-out;
-            }
-
-            .drawer-layout-active {
-                border: 1px solid;
-                border-color: var(--el-color-primary);
-            }
-
-            .layout-tips-warp,
-            .layout-tips-warp-active {
-                transition: all 0.3s ease-in-out;
-                position: absolute;
-                left: 50%;
-                top: 50%;
-                transform: translate(-50%, -50%);
-                border: 1px solid;
-                border-color: var(--el-color-primary-light-4);
-                border-radius: 100%;
-                padding: 4px;
-
-                .layout-tips-box {
-                    transition: inherit;
-                    width: 30px;
-                    height: 30px;
-                    z-index: 9;
-                    border: 1px solid;
-                    border-color: var(--el-color-primary-light-4);
-                    border-radius: 100%;
-
-                    .layout-tips-txt {
-                        transition: inherit;
-                        position: relative;
-                        top: 5px;
-                        font-size: 12px;
-                        line-height: 1;
-                        letter-spacing: 2px;
-                        white-space: nowrap;
-                        color: var(--el-color-primary-light-4);
-                        text-align: center;
-                        transform: rotate(30deg);
-                        left: -1px;
-                        background-color: #e9eef3;
-                        width: 32px;
-                        height: 17px;
-                        line-height: 17px;
-                    }
-                }
-            }
-
-            .layout-tips-warp-active {
-                border: 1px solid;
-                border-color: var(--el-color-primary);
-
-                .layout-tips-box {
-                    border: 1px solid;
-                    border-color: var(--el-color-primary);
-
-                    .layout-tips-txt {
-                        color: var(--el-color-primary) !important;
-                        background-color: #e9eef3 !important;
-                    }
-                }
-            }
-
-            &:hover {
-                .el-circular {
-                    transition: all 0.3s ease-in-out;
-                    border: 1px solid;
-                    border-color: var(--el-color-primary);
-                }
-
-                .layout-tips-warp {
-                    transition: all 0.3s ease-in-out;
-                    border-color: var(--el-color-primary);
-
-                    .layout-tips-box {
-                        transition: inherit;
-                        border-color: var(--el-color-primary);
-
-                        .layout-tips-txt {
-                            transition: inherit;
-                            color: var(--el-color-primary) !important;
-                            background-color: #e9eef3 !important;
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    .copy-config {
-        margin: 10px 0;
-
-        .copy-config-btn {
-            width: 100%;
-            margin-top: 15px;
-        }
-
-        .copy-config-last-btn {
-            margin: 10px 0 0;
-        }
-    }
-
-    .wallpaper-grid {
-        display: grid;
-        grid-template-columns: repeat(3, 1fr);
-        gap: 8px;
-        margin-top: 4px;
-    }
-
-    .wallpaper-cell {
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        gap: 4px;
-        cursor: pointer;
-    }
-
-    .wallpaper-thumb {
-        position: relative;
-        width: 100%;
-        height: 44px;
-        border-radius: 8px;
-        background-size: cover;
-        background-position: center;
-        border: 1px solid var(--el-border-color);
-        transition:
-            box-shadow 0.2s ease,
-            transform 0.2s ease;
-
-        &.is-custom {
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            color: var(--el-text-color-secondary);
-            background-color: var(--el-fill-color-lighter);
-            border-style: dashed;
-        }
-
-        &.is-active {
-            box-shadow: 0 0 0 2px var(--el-color-primary);
-            transform: scale(1.04);
-        }
-
-        &__check {
-            position: absolute;
-            top: -6px;
-            right: -6px;
-            width: 16px;
-            height: 16px;
-            font-size: 10px;
-            line-height: 16px;
-            color: #fff;
-            text-align: center;
-            background: var(--el-color-primary);
-            border-radius: 50%;
-        }
-
-        &__plus {
-            font-size: 18px;
-            line-height: 1;
-        }
-    }
-
-    .wallpaper-name {
-        font-size: 11px;
-        line-height: 1;
-        color: var(--el-text-color-secondary);
-
-        &.is-active {
-            font-weight: 500;
-            color: var(--el-color-primary);
-        }
-    }
-
-    .wallpaper-upload-hidden {
-        display: none;
-    }
-
-    .wallpaper-custom-actions {
-        display: flex;
-        gap: 8px;
-        align-items: center;
-    }
+.layout-breadcrumb-seting-bar ::v-deep(.el-scrollbar__view) {
+  padding: 0 15px;
+  overflow-x: hidden !important;
+}
+.layout-breadcrumb-seting-bar .layout-breadcrumb-seting-bar-flex {
+  display: flex;
+  align-items: center;
+}
+.layout-breadcrumb-seting-bar .layout-breadcrumb-seting-bar-flex-label {
+  flex: 1;
+  color: #666666;
+}
+.layout-breadcrumb-seting-bar .layout-drawer-content-flex {
+  overflow: hidden;
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  margin: 0 -5px;
+}
+.layout-breadcrumb-seting-bar .layout-drawer-content-flex .layout-drawer-content-item {
+  width: 50%;
+  height: 70px;
+  cursor: pointer;
+  border: 1px solid transparent;
+  position: relative;
+  padding: 5px;
+}
+.layout-breadcrumb-seting-bar .layout-drawer-content-flex .layout-drawer-content-item .el-container {
+  height: 100%;
+}
+.layout-breadcrumb-seting-bar .layout-drawer-content-flex .layout-drawer-content-item .el-container .el-aside-dark {
+  background-color: #b3c0d1;
+}
+.layout-breadcrumb-seting-bar .layout-drawer-content-flex .layout-drawer-content-item .el-container .el-aside {
+  background-color: #d3dce6;
+}
+.layout-breadcrumb-seting-bar .layout-drawer-content-flex .layout-drawer-content-item .el-container .el-header {
+  background-color: #b3c0d1;
+}
+.layout-breadcrumb-seting-bar .layout-drawer-content-flex .layout-drawer-content-item .el-container .el-main {
+  background-color: #e9eef3;
+}
+.layout-breadcrumb-seting-bar .layout-drawer-content-flex .layout-drawer-content-item .el-circular {
+  border-radius: 2px;
+  overflow: hidden;
+  border: 1px solid transparent;
+  transition: all 0.3s ease-in-out;
+}
+.layout-breadcrumb-seting-bar .layout-drawer-content-flex .layout-drawer-content-item .drawer-layout-active {
+  border: 1px solid;
+  border-color: var(--el-color-primary);
+}
+.layout-breadcrumb-seting-bar .layout-drawer-content-flex .layout-drawer-content-item .layout-tips-warp,
+.layout-breadcrumb-seting-bar .layout-drawer-content-flex .layout-drawer-content-item .layout-tips-warp-active {
+  transition: all 0.3s ease-in-out;
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  border: 1px solid;
+  border-color: var(--el-color-primary-light-4);
+  border-radius: 100%;
+  padding: 4px;
+}
+.layout-breadcrumb-seting-bar .layout-drawer-content-flex .layout-drawer-content-item .layout-tips-warp .layout-tips-box,
+.layout-breadcrumb-seting-bar .layout-drawer-content-flex .layout-drawer-content-item .layout-tips-warp-active .layout-tips-box {
+  transition: inherit;
+  width: 30px;
+  height: 30px;
+  z-index: 9;
+  border: 1px solid;
+  border-color: var(--el-color-primary-light-4);
+  border-radius: 100%;
+}
+.layout-breadcrumb-seting-bar .layout-drawer-content-flex .layout-drawer-content-item .layout-tips-warp .layout-tips-box .layout-tips-txt,
+.layout-breadcrumb-seting-bar .layout-drawer-content-flex .layout-drawer-content-item .layout-tips-warp-active .layout-tips-box .layout-tips-txt {
+  transition: inherit;
+  position: relative;
+  top: 5px;
+  font-size: 12px;
+  line-height: 1;
+  letter-spacing: 2px;
+  white-space: nowrap;
+  color: var(--el-color-primary-light-4);
+  text-align: center;
+  transform: rotate(30deg);
+  left: -1px;
+  background-color: #e9eef3;
+  width: 32px;
+  height: 17px;
+  line-height: 17px;
+}
+.layout-breadcrumb-seting-bar .layout-drawer-content-flex .layout-drawer-content-item .layout-tips-warp-active {
+  border: 1px solid;
+  border-color: var(--el-color-primary);
+}
+.layout-breadcrumb-seting-bar .layout-drawer-content-flex .layout-drawer-content-item .layout-tips-warp-active .layout-tips-box {
+  border: 1px solid;
+  border-color: var(--el-color-primary);
+}
+.layout-breadcrumb-seting-bar .layout-drawer-content-flex .layout-drawer-content-item .layout-tips-warp-active .layout-tips-box .layout-tips-txt {
+  color: var(--el-color-primary) !important;
+  background-color: #e9eef3 !important;
+}
+.layout-breadcrumb-seting-bar .layout-drawer-content-flex .layout-drawer-content-item:hover .el-circular {
+  transition: all 0.3s ease-in-out;
+  border: 1px solid;
+  border-color: var(--el-color-primary);
+}
+.layout-breadcrumb-seting-bar .layout-drawer-content-flex .layout-drawer-content-item:hover .layout-tips-warp {
+  transition: all 0.3s ease-in-out;
+  border-color: var(--el-color-primary);
+}
+.layout-breadcrumb-seting-bar .layout-drawer-content-flex .layout-drawer-content-item:hover .layout-tips-warp .layout-tips-box {
+  transition: inherit;
+  border-color: var(--el-color-primary);
+}
+.layout-breadcrumb-seting-bar .layout-drawer-content-flex .layout-drawer-content-item:hover .layout-tips-warp .layout-tips-box .layout-tips-txt {
+  transition: inherit;
+  color: var(--el-color-primary) !important;
+  background-color: #e9eef3 !important;
+}
+.layout-breadcrumb-seting-bar .copy-config {
+  margin: 10px 0;
+}
+.layout-breadcrumb-seting-bar .copy-config .copy-config-btn {
+  width: 100%;
+  margin-top: 15px;
+}
+.layout-breadcrumb-seting-bar .copy-config .copy-config-last-btn {
+  margin: 10px 0 0;
+}
+.layout-breadcrumb-seting-bar .wallpaper-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-top: 4px;
+}
+.layout-breadcrumb-seting-bar .wallpaper-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+}
+.layout-breadcrumb-seting-bar .wallpaper-thumb {
+  position: relative;
+  width: 100%;
+  height: 44px;
+  border-radius: 8px;
+  background-size: cover;
+  background-position: center;
+  border: 1px solid var(--el-border-color);
+  transition: box-shadow 0.2s ease, transform 0.2s ease;
+}
+.layout-breadcrumb-seting-bar .wallpaper-thumb.is-custom {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--el-text-color-secondary);
+  background-color: var(--el-fill-color-lighter);
+  border-style: dashed;
+}
+.layout-breadcrumb-seting-bar .wallpaper-thumb.is-active {
+  box-shadow: 0 0 0 2px var(--el-color-primary);
+  transform: scale(1.04);
+}
+.layout-breadcrumb-seting-bar .wallpaper-thumb__check {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  width: 16px;
+  height: 16px;
+  font-size: 10px;
+  line-height: 16px;
+  color: #fff;
+  text-align: center;
+  background: var(--el-color-primary);
+  border-radius: 50%;
+}
+.layout-breadcrumb-seting-bar .wallpaper-thumb__plus {
+  font-size: 18px;
+  line-height: 1;
+}
+.layout-breadcrumb-seting-bar .wallpaper-name {
+  font-size: 11px;
+  line-height: 1;
+  color: var(--el-text-color-secondary);
+}
+.layout-breadcrumb-seting-bar .wallpaper-name.is-active {
+  font-weight: 500;
+  color: var(--el-color-primary);
+}
+.layout-breadcrumb-seting-bar .wallpaper-upload-hidden {
+  display: none;
+}
+.layout-breadcrumb-seting-bar .wallpaper-custom-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
 }
 </style>

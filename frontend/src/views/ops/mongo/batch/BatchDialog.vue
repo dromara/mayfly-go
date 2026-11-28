@@ -131,16 +131,16 @@ async function onSubmit() {
 }
 </script>
 
-<style lang="scss" scoped>
+<style scoped>
 .field-label {
-    margin-bottom: 4px;
-    font-size: 13px;
-    color: var(--el-text-color-secondary);
+  margin-bottom: 4px;
+  font-size: 13px;
+  color: var(--el-text-color-secondary);
 }
 
 .mono :deep(.el-textarea__inner) {
-    font-family: var(--el-font-family-mono, monospace);
-    font-size: 12px;
-    line-height: 1.7;
+  font-family: var(--el-font-family-mono, monospace);
+  font-size: 12px;
+  line-height: 1.7;
 }
 </style>

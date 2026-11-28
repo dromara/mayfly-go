@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"mayfly-go/pkg/logx"
 	"mayfly-go/pkg/utils/stringx"
+	"strings"
 )
 
 type Conf struct {
@@ -13,6 +14,8 @@ type Conf struct {
 	Log    LogConf    `yaml:"log"`
 	Redis  RedisConf  `yaml:"redis"`
 
+	// isApplyDefaults 幂等旗标：命中即整体跳过（含归一化/校验），因此 apply 后再改配置必须重新构造 Conf，
+	// 否则改动不会经过归一化与校验（如 context-path 尾斜杠）
 	isApplyDefaults bool
 }
 
@@ -72,6 +75,19 @@ type ServerConf struct {
 	} `yaml:"static-files"`
 }
 
+var _ ConfigItem = (*ServerConf)(nil)
+
+func (s *ServerConf) ApplyDefaults() error {
+	// context-path 归一化：去掉尾斜杠（"/" 即根路径，归一为空）。路由注册（/api 组）与静态前缀判断
+	// 共享这一唯一真源；不归一的话 "/" 或 "/devops/" 会让前缀门禁把所有正常请求误判为「前缀之外」。
+	s.ContextPath = strings.TrimRight(s.ContextPath, "/")
+	// 缺前导斜杠会让 gin 注册路由时直接 panic，在配置加载期给出明确错误
+	if s.ContextPath != "" && !strings.HasPrefix(s.ContextPath, "/") {
+		return NewConfigError("server.context-path", "必须以 / 开头，如 /devops")
+	}
+	return ApplyConfigDefaults(s, "server")
+}
+
 func (s *ServerConf) GetPort() string {
 	return fmt.Sprintf(":%d", s.Port)
 }
@@ -110,9 +126,10 @@ var _ ConfigItem = (*JwtConf)(nil)
 
 func (j *JwtConf) ApplyDefaults() error {
 	if j.Key == "" {
-		// 如果配置文件中的jwt key为空，则随机生成字符串
+		// 如果配置文件中的jwt key为空，则随机生成字符串。
+		// 密钥值绝不能落日志：拿到 key 即可伪造任意用户 token，只提示事实与后果
 		j.Key = stringx.Rand(32)
-		LogDefaultValue("jwt.key", j.Key)
+		logx.Warn("配置项 [jwt.key] 未设置，已随机生成（重启后所有旧 token 失效）；生产环境请显式配置强随机密钥")
 	}
 
 	return ApplyConfigDefaults(j, "jwt")
@@ -146,7 +163,7 @@ func (l *LogConf) ApplyDefaults() error {
 // RedisConf 配置
 type RedisConf struct {
 	Host     string `yaml:"host"`
-	Port     int    `yaml:"port"`
+	Port     int    `yaml:"port" default:"6379"` // 只配 host 不配 port 时按 Redis 默认端口，避免拼出 "host:0" 连接失败难归因
 	Password string `yaml:"password"`
 	Db       int    `yaml:"db"`
 }

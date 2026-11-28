@@ -150,4 +150,6 @@ const onDeleteAc = async (data: ResourceAuthCert) => {
     }
 };
 </script>
-<style lang="scss"></style>
+<style>
+
+</style>

@@ -23,6 +23,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"mayfly-go/internal/db/application/sqlexec"
 	"mayfly-go/internal/db/dbm/dbi"
 	"mayfly-go/internal/db/ititest/scratchclean"
 )
@@ -91,17 +92,28 @@ func (f fakeReader) GetDbConn(_ context.Context, dbId uint64, dbName string) (*d
 	return conn, nil
 }
 
+// allowAllTableAcl 结构对比集成测试用的放行桩。
+//
+// 表级 ACL 是真实业务闸门（IOC 注入），集成测试不走 IOC，必须显式给一个放行实现，
+// 否则应用层拿到 nil 会在判定处直接 panic。内嵌接口只用于保留未覆写方法的编译，
+// 真被调用到会 panic，说明该用例漏了权限维度。
+type allowAllTableAcl struct {
+	sqlexec.TableAcl
+}
+
+func (allowAllTableAcl) AssertTablesAllowed(context.Context, uint64, []string) error { return nil }
+
 func app(conn *dbi.DbConn) *SchemaDiffAppImpl {
 	return &SchemaDiffAppImpl{dbApp: fakeReader{byKey: map[string]*dbi.DbConn{
 		"1/a": conn, "2/b": conn,
-	}}}
+	}}, tableAcl: allowAllTableAcl{}}
 }
 
 // runDiff 用同一个连接充当两侧（同库不同名以便按名取到连接）
 func runDiff(t *testing.T, src, dst *dbi.DbConn, tables []string) (*Result, error) {
 	t.Helper()
 	reader := fakeReader{byKey: map[string]*dbi.DbConn{"1/a": src, "2/b": dst}}
-	svc := &SchemaDiffAppImpl{dbApp: reader}
+	svc := &SchemaDiffAppImpl{dbApp: reader, tableAcl: allowAllTableAcl{}}
 	return svc.Diff(context.Background(), &DiffReq{SrcDbId: 1, SrcDb: "a", DstDbId: 2, DstDb: "b", Tables: tables})
 }
 
@@ -251,7 +263,7 @@ func TestITSchemaDiffRejectsSameDb(t *testing.T) {
 	conn := mustConn(t, "mysql", "same")
 	defer conn.Close()
 
-	svc := &SchemaDiffAppImpl{dbApp: fakeReader{byKey: map[string]*dbi.DbConn{"1/a": conn}}}
+	svc := &SchemaDiffAppImpl{dbApp: fakeReader{byKey: map[string]*dbi.DbConn{"1/a": conn}}, tableAcl: allowAllTableAcl{}}
 	_, err := svc.Diff(context.Background(), &DiffReq{SrcDbId: 1, SrcDb: "a", DstDbId: 1, DstDb: "a"})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "两个不同的库")

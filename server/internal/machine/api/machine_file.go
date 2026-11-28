@@ -1,7 +1,6 @@
 package api
 
 import (
-	"context"
 	"fmt"
 	"github.com/spf13/cast"
 	"io"
@@ -24,6 +23,7 @@ import (
 	"mayfly-go/pkg/req"
 	"mayfly-go/pkg/utils/collx"
 	"mayfly-go/pkg/utils/timex"
+	"net/http"
 	"os"
 	"sort"
 	"strings"
@@ -84,7 +84,6 @@ const (
 type progressReader struct {
 	reader     io.Reader
 	readSize   int64
-	ctx        context.Context
 	onProgress func(readSize int64) // 进度回调函数
 	lastNotify time.Time            // 上次发送通知的时间
 }
@@ -109,6 +108,57 @@ func (r *progressReader) Read(p []byte) (n int, err error) {
 	}
 
 	return n, err
+}
+
+// limitUploadBody 返回可直接读取的上传 body，并保证「超过大小上限」在读取前或读取中被拦住。
+//
+// 已知长度（浏览器上传 File 的常规情况）时，上限已在读取前用 Content-Length 比对过，直接原样返回；
+// 长度未知（chunked 请求）时无法预判，只能用 MaxBytesReader 在读时限流，
+// 此时超限会以 *http.MaxBytesError 的形式从 Read 返回，由上层转成上传失败。
+func limitUploadBody(writer http.ResponseWriter, body io.ReadCloser, contentLength, maxSize int64) io.ReadCloser {
+	if contentLength >= 0 {
+		return body
+	}
+	return http.MaxBytesReader(writer, body, maxSize)
+}
+
+// resolveUploadOutcome 统一判定上传结果，返回最终错误（nil 表示成功）。
+//
+// 两类「HTTP 200 但实际失败」必须显式覆盖：
+// 1. 应用层返回错误：SFTP 建文件/写入失败、读 body 中断、超限等；
+// 2. 已知长度但实际写入字节数不足：客户端中断或连接提前关闭，旧实现会当成功返回。
+// 长度未知（chunked）时无法比对字节数，只能以应用层错误为准。
+func resolveUploadOutcome(uploadedSize, contentLength int64, knownContentLength bool, err error) error {
+	if err != nil {
+		return err
+	}
+	if knownContentLength && uploadedSize < contentLength {
+		return fmt.Errorf("file upload canceled: wrote %d of %d bytes", uploadedSize, contentLength)
+	}
+	return nil
+}
+
+// buildUploadProgressEvent 构造一条上传进度事件。
+//
+// 每次都返回全新的 Params map 与事件指针：事件订阅在独立 goroutine 里异步消费并持有
+// Params 的引用，复用同一个 map 改写再多次 Publish 会造成跨 goroutine 数据竞争
+// （表现为进度乱序、终态被覆盖，极端情况直接 fatal）。
+func buildUploadProgressEvent(
+	tmplChannel *msgdto.MsgTmplChannel,
+	baseParams collx.M,
+	receiverIds []uint64,
+	status string,
+	uploadedSize int64,
+) *msgdto.MsgTmplSendEvent {
+	params := collx.CopyM(baseParams)
+	params["uploadedSize"] = uploadedSize
+	params["status"] = status
+	params["timestamp"] = time.Now().UnixMilli()
+	return &msgdto.MsgTmplSendEvent{
+		TmplChannel: tmplChannel,
+		Params:      params,
+		ReceiverIds: receiverIds,
+	}
 }
 
 func (m *MachineFile) MachineFiles(rc *req.Ctx) {
@@ -281,19 +331,23 @@ func (m *MachineFile) UploadFile(rc *req.Ctx) {
 	uploadId := rc.Query("uploadId")                       // 前端传递的 uploadId
 	isFolderUpload := rc.Query("isFolderUpload") == "true" // 是否是文件夹上传的一部分
 
-	body := rc.GetRequest().Body
-	defer body.Close()
-
 	// 从查询参数获取文件名
 	filename := rc.QueryDefault("filename", "upload_file")
-	// 获取内容长度
+	// 获取内容长度：-1 表示长度未知（chunked 请求），此时不能拿它做上限判断
 	contentLength := rc.GetRequest().ContentLength
+	knownContentLength := contentLength >= 0
 
 	// MetaCtx 用于业务逻辑（如获取登录账号、 EventBus 等）
 	metaCtx := rc.MetaCtx
 
 	maxUploadFileSize := config.GetMachine().UploadMaxFileSize
-	biz.IsTrueI(metaCtx, contentLength <= maxUploadFileSize, imsg.ErrUploadFileOutOfLimit, "size", maxUploadFileSize)
+	if knownContentLength {
+		biz.IsTrueI(metaCtx, contentLength <= maxUploadFileSize, imsg.ErrUploadFileOutOfLimit, "size", maxUploadFileSize)
+	}
+
+	body := rc.GetRequest().Body
+	defer body.Close()
+	body = limitUploadBody(rc.GetWriter(), body, contentLength, maxUploadFileSize)
 
 	// 是否需要推送进度通知
 	hasProgressNotify := uploadId != ""
@@ -303,37 +357,30 @@ func (m *MachineFile) UploadFile(rc *req.Ctx) {
 	if isFolderUpload {
 		progressMsgTmplChannel = msgdto.MsgTmplMachineFolderUploadProgress
 	}
-	// 推送进度
-	var progressMsgEvent *msgdto.MsgTmplSendEvent
-	if hasProgressNotify {
-		progressMsgEvent = &msgdto.MsgTmplSendEvent{
-			TmplChannel: progressMsgTmplChannel,
-			Params: collx.M{
-				"authCertName": authCertName,
-				"path":         path,
-				"uploadId":     uploadId,
-				"filename":     filename,
-				"totalSize":    contentLength,
-				"timestamp":    time.Now().UnixMilli(),
-			},
-			ReceiverIds: []uint64{contextx.GetLoginAccount(metaCtx).Id},
-		}
-	}
 
-	var mi *mcm.MachineInfo
+	// 进度消息的公共字段（每次发布都拷贝成新 map 后再改）
+	baseParams := collx.M{
+		"authCertName": authCertName,
+		"path":         path,
+		"uploadId":     uploadId,
+		"filename":     filename,
+	}
+	if knownContentLength {
+		baseParams["totalSize"] = contentLength
+	}
+	receiverIds := []uint64{contextx.GetLoginAccount(metaCtx).Id}
+
+	// publishProgress 每次都新建事件与参数副本（见 buildUploadProgressEvent 的说明）
+	publishProgress := func(status string, uploadedSize int64) {
+		global.EventBus.Publish(metaCtx, event.EventTopicMsgTmplSend, buildUploadProgressEvent(progressMsgTmplChannel, baseParams, receiverIds, status, uploadedSize))
+	}
 
 	var reader io.Reader = body
 	if hasProgressNotify {
 		reader = &progressReader{
 			reader: body,
-			ctx:    metaCtx,
 			onProgress: func(readSize int64) {
-				parmas := collx.CopyM(progressMsgEvent.Params)
-				parmas["uploadedSize"] = readSize
-				parmas["status"] = "uploading"
-				parmas["timestamp"] = time.Now().UnixMilli()
-				progressMsgEvent.Params = parmas
-				global.EventBus.Publish(metaCtx, event.EventTopicMsgTmplSend, progressMsgEvent)
+				publishProgress("uploading", readSize)
 			},
 		}
 	}
@@ -341,21 +388,17 @@ func (m *MachineFile) UploadFile(rc *req.Ctx) {
 	uploadedSize, mi, err := m.machineFileApp.UploadFile(metaCtx, opForm, filename, reader)
 	rc.ReqParam = collx.Kvs("machine", mi, "path", fmt.Sprintf("%s/%s", path, filename))
 
-	// 检查实际上传的大小（已上传大小 == 总大小）
-	if err == nil && uploadedSize < contentLength {
-		err = fmt.Errorf("File upload canceld")
-	}
+	// 部分写入/应用层失败必须算失败（已知长度时比对实际写入字节数）
+	err = resolveUploadOutcome(uploadedSize, contentLength, knownContentLength, err)
 
 	if hasProgressNotify {
-		params := collx.CopyM(progressMsgEvent.Params)
+		// 终态必须带真实的已上传字节数，否则前端只能停在最后一次节流的进度上
 		if err != nil {
 			logx.WarnfContext(metaCtx, "[UploadFile] File upload incomplete: readSize=%d, total=%d, uploadId: %s", uploadedSize, contentLength, uploadId)
-			params["status"] = "error"
+			publishProgress("error", uploadedSize)
 		} else {
-			params["status"] = "complete"
+			publishProgress("complete", uploadedSize)
 		}
-		progressMsgEvent.Params = params
-		global.EventBus.Publish(metaCtx, event.EventTopicMsgTmplSend, progressMsgEvent)
 	}
 
 	// 发送文件上传结果消息

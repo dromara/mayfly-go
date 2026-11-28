@@ -153,6 +153,9 @@ interface AutoFormItemBase {
     /** 自定义插槽名（缺省使用 prop 作为插槽名，type='custom' 时生效） */
     slot?: string;
 
+    /** 填满宿主剩余高度（仅 custom 插槽；宿主 drawer 需同时开启 fillBody） */
+    fill?: boolean;
+
     /** 透传给底层控件的额外属性（如 monaco 的 language/height、switch 的 active-value 等） */
     props?: Record<string, unknown>;
 
@@ -309,6 +312,9 @@ export interface AutoFormTab {
 
     /** 该 Tab 下的字段配置 */
     items: AutoFormItem[];
+
+    /** 该 Tab 内容填满宿主剩余高度（宿主 drawer 需同时开启 fillBody） */
+    fill?: boolean;
 }
 
 // ── 嵌套路径读写（prop 支持点分路径，如 'extra.qywxUserId'） ──

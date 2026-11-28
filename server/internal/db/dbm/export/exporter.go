@@ -542,7 +542,10 @@ func (e *Exporter) exportIndex(writer *writerx.StringWriter, tableName string, t
 
 	e.log(fmt.Sprintf("generate table [%s] index...", tableName))
 	// 索引 DDL 使用目标侧标识符（表名 + 索引列名按 nameCase 转换），与建表 DDL 保持一致
-	sqlArr := sqlGen.GenIndexDDL(e.convTable(tableInfo), e.convIndexes(indexes))
+	sqlArr, err := sqlGen.GenIndexDDL(e.convTable(tableInfo), e.convIndexes(indexes))
+	if err != nil {
+		return fmt.Errorf("generate indexes for table [%s]: %w", tableName, err)
+	}
 	for _, sqlStr := range sqlArr {
 		if _, err := writer.WriteString(sqlStr + ";\n"); err != nil {
 			return err

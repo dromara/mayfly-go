@@ -94,6 +94,23 @@ func TestITPgTableKeys(t *testing.T) {
 
 	// PG 若误用 key_column_usage.ordinal_position（表内位置）会得到 (b, a)；此处必须为定义序 (x, y)
 	assertKeyColumnOrder(t, keys, dbi.KeyTypeUnique, []string{"x", "y"})
+
+	primaryKeys, err := conn.Metadata().GetPrimaryKeys(table)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"a", "b"}, primaryKeys, "GetPrimaryKeys 必须与 KeyProvider 使用同一约束内顺序")
+
+	columns, err := conn.Metadata().GetColumns(table)
+	require.NoError(t, err)
+	ordinals := make(map[string]int, len(columns))
+	for _, column := range columns {
+		ordinals[column.ColumnName] = column.PrimaryKeyOrdinal
+	}
+	assert.Equal(t, 1, ordinals["a"])
+	assert.Equal(t, 2, ordinals["b"])
+
+	ddls := conn.GetDialect().GetSQLGenerator().GenTableDDL(dbi.Table{TableName: table}, columns, false)
+	require.NotEmpty(t, ddls)
+	assert.Contains(t, ddls[0], `PRIMARY KEY ("a","b")`, "DDL 必须保留联合主键定义顺序")
 }
 
 // SQL Server：主键/唯一键内省（表编辑撤销主键要依赖这里返回的约束名）。

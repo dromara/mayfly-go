@@ -213,7 +213,7 @@
                     </div>
 
                     <el-button @click="handleCount" :loading="state.counting" class="ml-2" text bg size="small">
-                        {{ state.showTotal ? `${state.total} ${$t('db.rows')}` : 'count' }}
+                        {{ state.showTotal ? `${state.total} ${$t('db.rows')}` : $t('db.countRows') }}
                     </el-button>
                 </el-row>
             </el-col>
@@ -369,9 +369,29 @@ watch(
 );
 
 /**
+ * 数据查询的请求序号：只有最新一次请求的结果可以落盘。
+ *
+ * 翻页/刷新时旧请求可能还在路上：先发的那页（慢）后到，会把后发的那页（快）结果覆盖掉，
+ * 界面上就是「第 2 页却显示第 1 页的数据」。序号是唯一的裁决依据。
+ */
+let selectSeq = 0;
+
+/**
+ * 当前未完成查询的中断器：新请求发起前先中断上一次。
+ *
+ * 中断只是省资源，真正的正确性靠序号裁决（中断失败的旧请求仍可能迟到）。
+ */
+let selectAbort: AbortController | null = null;
+
+/**
  * 单表数据信息查询数据
  */
 const selectData = async () => {
+    const seq = ++selectSeq;
+    // 中断上一次未完成的查询：翻页连点时旧请求继续跑只会白耗连接池
+    selectAbort?.abort();
+    const abort = new AbortController();
+    selectAbort = abort;
     state.loading = true;
     state.setPageNum = state.pageNum;
     const dbInst = getNowDbInst();
@@ -389,11 +409,24 @@ const selectData = async () => {
 
         let sql = dbInst.getDefaultSelectSql(db, table, state.condition, state.orderBy, state.pageNum, state.pageSize);
         state.sql = sql;
-        const res = await dbInst.runSql(db, sql);
+        const res = await dbInst.runSql(db, sql, '', false, abort.signal);
+        // 迟到响应丢弃：已被更新的一次请求取代，本次结果不得写页面
+        if (seq !== selectSeq) {
+            return;
+        }
         const colAndData = res[0];
         state.datas = colAndData.res ?? [];
+    } catch (e) {
+        // 被新请求取代或被中断：不写错误态、不清数据（页面仍展示上一次的有效结果）
+        if (seq !== selectSeq || abort.signal.aborted) {
+            return;
+        }
+        throw e;
     } finally {
-        state.loading = false;
+        // 只有当前请求才能收尾 loading：旧请求的 finally 会把新请求的 loading 提前清掉
+        if (seq === selectSeq) {
+            state.loading = false;
+        }
     }
 };
 
@@ -404,17 +437,28 @@ const handleSizeChange = async (size: number) => {
 };
 
 const handleEndPage = async () => {
-    await handleCount();
-    state.pageNum = Math.ceil(state.total / state.pageSize);
+    // count 失败时不知道总页数：保持当前分页不动
+    // （旧实现直接用 total 算页码，total 为 0 时算出第 0 页，表格直接空掉）
+    const counted = await handleCount();
+    if (!counted) {
+        return;
+    }
+    state.pageNum = Math.max(1, Math.ceil(state.total / state.pageSize));
     await selectData();
 };
 
 const handleSetPageNum = async () => {
-    state.pageNum = state.setPageNum;
+    // 页码不得小于 1：0/负数会让查询偏移量为负或直接查空表
+    state.pageNum = Math.max(1, state.setPageNum);
     await selectData();
 };
 
-const handleCount = async () => {
+/**
+ * 统计总行数
+ *
+ * @returns 是否统计成功：失败时保留原有总数与分页状态，不把表格清空
+ */
+const handleCount = async (): Promise<boolean> => {
     state.counting = true;
 
     try {
@@ -425,11 +469,15 @@ const handleCount = async () => {
         const countRow = countRes.res?.[0];
         state.total = parseInt(String(countRow?.count || countRow?.COUNT || 0));
         state.showTotal = true;
+        return true;
     } catch (e) {
-        /* empty */
+        // count 失败：保留上一次的总数与分页状态（不清空、不把页码改成 0），
+        // 只把失败事实告诉用户——静默失败会让人以为表是空的
+        Msg.error('db.countRowsFailed');
+        return false;
+    } finally {
+        state.counting = false;
     }
-
-    state.counting = false;
 };
 
 const handleCheckAllColumnChange = (val: boolean) => {
@@ -604,48 +652,43 @@ defineExpose({
 });
 </script>
 
-<style lang="scss">
+<style>
 .op-page {
-    margin-left: 5px;
+  margin-left: 5px;
 }
 </style>
 
-<style lang="scss" scoped>
-// 生效过滤条件 chips：与 mongo 条件条同一语汇，单条可删、点击回构建器编辑
+<style scoped>
 .filter-chip {
-    display: inline-flex;
-    align-items: center;
-    max-width: 260px;
-    height: 24px;
-    padding-left: 8px;
-    border: 1px solid var(--el-border-color);
-    border-radius: 12px;
-    background: var(--el-fill-color-light);
-    font-size: 12px;
-    color: var(--el-text-color-regular);
-
-    .chip-text {
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-        cursor: pointer;
-    }
-
-    .chip-close {
-        display: inline-flex;
-        align-items: center;
-        margin: 0 4px 0 2px;
-        color: var(--el-text-color-secondary);
-        cursor: pointer;
-
-        &:hover {
-            color: var(--el-color-danger);
-        }
-    }
-
-    &.chip-sql {
-        border-style: dashed;
-        color: var(--el-color-warning);
-    }
+  display: inline-flex;
+  align-items: center;
+  max-width: 260px;
+  height: 24px;
+  padding-left: 8px;
+  border: 1px solid var(--el-border-color);
+  border-radius: 12px;
+  background: var(--el-fill-color-light);
+  font-size: 12px;
+  color: var(--el-text-color-regular);
+}
+.filter-chip .chip-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.filter-chip .chip-close {
+  display: inline-flex;
+  align-items: center;
+  margin: 0 4px 0 2px;
+  color: var(--el-text-color-secondary);
+  cursor: pointer;
+}
+.filter-chip .chip-close:hover {
+  color: var(--el-color-danger);
+}
+.filter-chip.chip-sql {
+  border-style: dashed;
+  color: var(--el-color-warning);
 }
 </style>

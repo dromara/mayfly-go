@@ -9,16 +9,16 @@
                     </el-breadcrumb-item>
                 </el-breadcrumb>
 
-                <div class="tool-group flex items-center">
+                <div class="ops-tool-group flex items-center">
                     <el-tooltip :content="$t('common.refresh')" placement="top">
-                        <el-button class="tool-btn" text :aria-label="$t('common.refresh')" icon="Refresh" @click="refresh()" />
+                        <el-button class="ops-tool-btn" text :aria-label="$t('common.refresh')" icon="Refresh" @click="refresh()" />
                     </el-tooltip>
 
                     <!-- 文件&文件夹上传 -->
                     <el-dropdown class="machine-file-upload-exec" trigger="click" size="small">
                         <span>
                             <el-tooltip :content="$t('machine.fileUpload')" placement="top">
-                                <el-button v-auth="FILE_PERM.upload" class="tool-btn" text :aria-label="$t('machine.fileUpload')" icon="Upload" />
+                                <el-button v-auth="FILE_PERM.upload" class="ops-tool-btn" text :aria-label="$t('machine.fileUpload')" icon="Upload" />
                             </el-tooltip>
                         </span>
                         <template #dropdown>
@@ -58,7 +58,7 @@
                     <el-tooltip :content="$t('machine.createName')" placement="top">
                         <el-button
                             v-auth="FILE_PERM.write"
-                            class="tool-btn"
+                            class="ops-tool-btn"
                             text
                             :aria-label="$t('machine.createName')"
                             icon="FolderAdd"
@@ -69,7 +69,7 @@
                     <!-- 操作说明：hover 即出弹层，不再另套 tooltip（两层弹层会互抢焦点） -->
                     <el-popover placement="bottom-end" :width="320" trigger="hover">
                         <template #reference>
-                            <el-button class="tool-btn" text :aria-label="$t('machine.fileOpTips')" icon="QuestionFilled" />
+                            <el-button class="ops-tool-btn" text :aria-label="$t('machine.fileOpTips')" icon="QuestionFilled" />
                         </template>
                         <p class="text-xs leading-6 text-muted-foreground">{{ $t('machine.fileOpTipsContent') }}</p>
                     </el-popover>
@@ -165,7 +165,7 @@
 
                     <el-table-column :label="$t('common.operation')" width="120">
                         <template #default="scope">
-                            <div class="tool-group flex items-center">
+                            <div class="ops-tool-group flex items-center">
                                 <!-- 文件详情：弹层打开时才拉 stat，单一入口 -->
                                 <el-popover
                                     placement="top-start"
@@ -176,7 +176,7 @@
                                 >
                                     <template #reference>
                                         <el-button
-                                            class="tool-btn"
+                                            class="ops-tool-btn"
                                             text
                                             :loading="scope.row.loadingStat"
                                             :aria-label="$t('machine.fileDetail')"
@@ -189,8 +189,8 @@
                                 <!-- 行内动作：清单与权限/适用条件均来自声明表，新增操作无需改这里 -->
                                 <el-tooltip v-for="action in rowActions(scope.row)" :key="action.id" :content="$t(action.labelKey)" placement="top">
                                     <el-button
-                                        class="tool-btn"
-                                        :class="{ 'tool-btn--danger': action.danger }"
+                                        class="ops-tool-btn"
+                                        :class="{ 'ops-tool-btn--danger': action.danger }"
                                         text
                                         :aria-label="$t(action.labelKey)"
                                         :icon="action.icon"
@@ -213,7 +213,7 @@
             </div>
 
             <!-- 批量动作条：只在有可执行动作或有剪贴板内容时出现，平时不占行 -->
-            <div v-if="copyOrMvFile.paths.length > 0 || batchActions.length > 0" class="list-bar mt-1">
+            <div v-if="copyOrMvFile.paths.length > 0 || batchActions.length > 0" class="ops-list-bar mt-1">
                 <template v-if="copyOrMvFile.paths.length > 0">
                     <el-tooltip effect="customized" raw-content placement="top">
                         <template #content>
@@ -658,22 +658,20 @@ const beforeUpload = (file: File) => {
 
 defineExpose({ showFileContent, onRefresh: refresh });
 </script>
-<style lang="scss" scoped>
-@use '@/theme/common/ops-toolbar.scss' as *;
-
+<style scoped>
 .machine-file-upload-exec {
     display: inline-flex;
     align-items: center;
     vertical-align: middle;
 }
 
-// 键盘入口需要看得到焦点在哪
+/* 键盘入口需要看得到焦点在哪 */
 .file-table-wrap:focus-visible {
     outline: 2px solid var(--el-color-primary);
     outline-offset: -2px;
 }
 
-// stat 原文是多行定长字段对齐输出，用 pre 保留空白并允许换行
+/* stat 原文是多行定长字段对齐输出，用 pre 保留空白并允许换行 */
 .file-stat {
     max-height: 320px;
     margin: 0;

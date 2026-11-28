@@ -1,7 +1,7 @@
 <template>
     <div class="file-conf-table flex min-h-0 flex-col">
         <!-- 工具条：入口带文字；总数不另放读数，分页条已经带 -->
-        <div class="list-bar mb-2">
+        <div class="ops-list-bar mb-2">
             <el-button v-auth="FILE_PERM.add" size="small" type="primary" icon="Plus" :disabled="hasDraft" @click="addDraft">
                 {{ $t('machine.newFileConf') }}
             </el-button>
@@ -185,7 +185,3 @@ async function deleteRow(conf: MachineFileVO) {
 // 供父组件在别处新增/删除配置后主动刷新
 defineExpose({ refresh: getFiles });
 </script>
-
-<style lang="scss" scoped>
-@use '@/theme/common/ops-toolbar.scss' as *;
-</style>

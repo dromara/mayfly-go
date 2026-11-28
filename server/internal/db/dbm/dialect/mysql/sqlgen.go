@@ -55,7 +55,7 @@ func (msg *SQLGenerator) GenTableDDL(table dbi.Table, columns []dbi.Column, drop
 	return sqlArr
 }
 
-func (msg *SQLGenerator) GenIndexDDL(table dbi.Table, indexes []dbi.Index) []string {
+func (msg *SQLGenerator) GenIndexDDL(table dbi.Table, indexes []dbi.Index) ([]string, error) {
 	sqlArr := make([]string, 0)
 	quoter := msg.Dialect.Quoter()
 
@@ -64,10 +64,14 @@ func (msg *SQLGenerator) GenIndexDDL(table dbi.Table, indexes []dbi.Index) []str
 		if index.IsUnique {
 			unique = "unique"
 		}
-		// 取出列名，逐个按标识符引用：不能复用Quotes（其Quote会按空格/点切分片段，
+		names, err := dbi.PortableIndexColumnNames(index)
+		if err != nil {
+			return nil, err
+		}
+		// 逐个按标识符引用：不能复用Quotes（其Quote会按空格/点切分片段，
 		// 含空格的真实列名会被切成两段而生成非法DDL）
-		colNames := make([]string, 0)
-		for _, name := range strings.Split(index.ColumnName, ",") {
+		colNames := make([]string, 0, len(names))
+		for _, name := range names {
 			colNames = append(colNames, quoter.QuoteIdent(name))
 		}
 
@@ -85,24 +89,24 @@ func (msg *SQLGenerator) GenIndexDDL(table dbi.Table, indexes []dbi.Index) []str
 		sqlArr = append(sqlArr, sqlStr)
 	}
 
-	return sqlArr
+	return sqlArr, nil
 }
 
 // GenBatchDelete 使用完整保留键集合。文本键编码为 UTF-8 十六进制字面量，
 // 避免反斜杠转义及 NO_BACKSLASH_ESCAPES 设置改变键值而误删保留行。
-func (msg *SQLGenerator) GenBatchDelete(tableName string, keyColumns []string, keyValues [][]any, _ *dbi.TargetTableMeta) []string {
+func (msg *SQLGenerator) GenBatchDelete(tableName string, keyColumns []string, keyValues [][]any, _ *dbi.TargetTableMeta) ([]string, error) {
 	if len(keyColumns) == 0 || len(keyValues) == 0 {
-		return nil
+		return nil, nil
 	}
 	tuples := make([]string, 0, len(keyValues))
 	for _, row := range keyValues {
 		if len(row) != len(keyColumns) {
-			return nil
+			return nil, fmt.Errorf("key row has %d values for %d columns", len(row), len(keyColumns))
 		}
 		values := make([]string, len(row))
 		for i, v := range row {
 			if v == nil {
-				return nil
+				return nil, fmt.Errorf("nil key value in column %q", keyColumns[i])
 			}
 			switch value := v.(type) {
 			case string:
@@ -120,7 +124,15 @@ func (msg *SQLGenerator) GenBatchDelete(tableName string, keyColumns []string, k
 		tuples = append(tuples, tuple)
 	}
 	quote := msg.Dialect.Quoter().QuoteIdent
-	return []string{fmt.Sprintf("DELETE FROM %s WHERE %s", quote(tableName), dbi.BuildBatchDeleteWhere(keyColumns, tuples, quote))}
+	return []string{fmt.Sprintf("DELETE FROM %s WHERE %s", quote(tableName), dbi.BuildBatchDeleteWhere(keyColumns, tuples, quote))}, nil
+}
+
+func (msg *SQLGenerator) GenTruncate(tableName string) ([]string, error) {
+	return []string{fmt.Sprintf("TRUNCATE TABLE %s", msg.Dialect.Quoter().QuoteIdent(tableName))}, nil
+}
+
+func (msg *SQLGenerator) GenDeleteAll(tableName string) ([]string, error) {
+	return []string{fmt.Sprintf("DELETE FROM %s", msg.Dialect.Quoter().QuoteIdent(tableName))}, nil
 }
 
 func (msg *SQLGenerator) GenInsert(tableName string, columns []dbi.Column, values [][]any, duplicateStrategy int, targetTableMeta *dbi.TargetTableMeta) []string {

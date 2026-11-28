@@ -265,9 +265,9 @@ const onDelete = async (row: AlertEscalationVO) => {
 };
 </script>
 
-<style lang="scss" scoped>
+<style scoped>
 .escalation-table {
-    width: 100%;
-    margin-bottom: 8px;
+  width: 100%;
+  margin-bottom: 8px;
 }
 </style>

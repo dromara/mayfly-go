@@ -4,9 +4,11 @@ import (
 	"context"
 	"sync"
 	"testing"
+	"time"
 
 	"mayfly-go/internal/db/domain/entity"
 	"mayfly-go/pkg/global"
+	"mayfly-go/pkg/model"
 
 	"github.com/glebarez/sqlite"
 	"gorm.io/gorm"
@@ -173,6 +175,82 @@ func TestMaskColumnSaveAllColumnsUnbindsRule(t *testing.T) {
 	}
 	if got.InstanceId != 9 || got.ColumnName != "phone" || got.Action != entity.MaskColumnActionBind {
 		t.Fatalf("非零字段被误改: instanceId=%d columnName=%q action=%d", got.InstanceId, got.ColumnName, got.Action)
+	}
+}
+
+func TestMaskColumnGetPageListScopesAccessibleInstances(t *testing.T) {
+	setupMaskDb(t)
+	repo := &maskColumnRepoImpl{}
+	ctx := context.Background()
+	for _, instanceId := range []uint64{1, 2, 3} {
+		tag := &entity.DbMaskColumn{InstanceId: instanceId, ColumnName: "phone", Action: entity.MaskColumnActionExempt}
+		if err := repo.SaveAllColumns(ctx, tag); err != nil {
+			t.Fatalf("save tag for instance %d failed: %v", instanceId, err)
+		}
+	}
+
+	page, err := repo.GetPageList(&entity.DbMaskColumnQuery{
+		PageParam:             model.PageParam{PageNum: 1, PageSize: 10},
+		AccessibleInstanceIds: []uint64{1, 3},
+	})
+	if err != nil {
+		t.Fatalf("list accessible tags failed: %v", err)
+	}
+	if page.Total != 2 {
+		t.Fatalf("accessible scope total=%d want=2", page.Total)
+	}
+	for _, tag := range page.List {
+		if tag.InstanceId != 1 && tag.InstanceId != 3 {
+			t.Fatalf("inaccessible instance leaked: %d", tag.InstanceId)
+		}
+	}
+
+	empty, err := repo.GetPageList(&entity.DbMaskColumnQuery{
+		PageParam:             model.PageParam{PageNum: 1, PageSize: 10},
+		AccessibleInstanceIds: []uint64{},
+	})
+	if err != nil {
+		t.Fatalf("empty scope query failed: %v", err)
+	}
+	if empty.Total != 0 || len(empty.List) != 0 {
+		t.Fatalf("empty accessible scope must not fall back to all rows: %+v", empty)
+	}
+
+	single, err := repo.GetPageList(&entity.DbMaskColumnQuery{
+		PageParam:  model.PageParam{PageNum: 1, PageSize: 10},
+		InstanceId: 2,
+	})
+	if err != nil {
+		t.Fatalf("single instance query failed: %v", err)
+	}
+	if single.Total != 1 || single.List[0].InstanceId != 2 {
+		t.Fatalf("single instance filter mismatch: %+v", single)
+	}
+}
+
+// TestDbListLookupFiltersByStableCode 列标签编辑按 code 回查时，仓储必须真正收窄到目标资源。
+func TestDbListLookupFiltersByStableCode(t *testing.T) {
+	db := setupMaskDb(t)
+	if err := db.AutoMigrate(&entity.Db{}); err != nil {
+		t.Fatalf("automigrate db failed: %v", err)
+	}
+	now := time.Now()
+	if err := db.Create(&[]entity.Db{
+		{Code: "first", Name: "first-resource", InstanceId: 7, CreateTime: &now, UpdateTime: &now},
+		{Code: "target", Name: "target-resource", InstanceId: 7, CreateTime: &now, UpdateTime: &now},
+	}).Error; err != nil {
+		t.Fatalf("seed db failed: %v", err)
+	}
+
+	page, err := newDbRepo().GetPageList(&entity.DbQuery{
+		PageParam: model.PageParam{PageNum: 1, PageSize: 10},
+		Code:      "target",
+	})
+	if err != nil {
+		t.Fatalf("query db failed: %v", err)
+	}
+	if page.Total != 1 || len(page.List) != 1 || page.List[0].Code != "target" {
+		t.Fatalf("stable code filter failed: total=%d list=%+v", page.Total, page.List)
 	}
 }
 

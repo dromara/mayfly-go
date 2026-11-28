@@ -67,8 +67,8 @@ watch(
 );
 </script>
 
-<style lang="scss" scoped>
+<style scoped>
 .label-association {
-    width: 100%;
+  width: 100%;
 }
 </style>

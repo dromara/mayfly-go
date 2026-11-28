@@ -871,215 +871,196 @@ watch(
 );
 </script>
 
-<style scoped lang="scss">
+<style scoped>
 .empty-state {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    height: 400px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 400px;
 }
 
 .no-collection-hint {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    height: 400px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 400px;
 }
 
 .cell-content {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    padding-right: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-right: 4px;
 }
 
 .cell-value {
-    flex: 1;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font-size: 12px;
-    line-height: 1.5;
-
-    &.url-link {
-        color: #409eff;
-        cursor: pointer;
-        text-decoration: underline;
-
-        &:hover {
-            color: #66b1ff;
-        }
-    }
-    &.vector-cell {
-        font-family: 'Monaco', 'Menlo', 'Courier New', monospace;
-    }
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.cell-value.url-link {
+  color: #409eff;
+  cursor: pointer;
+  text-decoration: underline;
+}
+.cell-value.url-link:hover {
+  color: #66b1ff;
+}
+.cell-value.vector-cell {
+  font-family: "Monaco", "Menlo", "Courier New", monospace;
 }
 
 .cell-actions {
-    display: flex;
-    gap: 4px;
-    flex-shrink: 0;
-    opacity: 0;
-    transition: opacity 0.2s;
-
-    .cell-content:hover & {
-        opacity: 1;
-    }
+  display: flex;
+  gap: 4px;
+  flex-shrink: 0;
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+.cell-content:hover .cell-actions {
+  opacity: 1;
 }
 
 .copy-icon {
-    cursor: pointer;
-    color: #888;
-    font-size: 14px;
-    padding: 2px;
-    transition: color 0.2s;
-
-    &:hover {
-        color: #00ff88;
-    }
+  cursor: pointer;
+  color: #888;
+  font-size: 14px;
+  padding: 2px;
+  transition: color 0.2s;
+}
+.copy-icon:hover {
+  color: #00ff88;
 }
 
 .field-label {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    font-size: 13px;
-    font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 500;
 }
 
-// 字段选择 Dropdown 样式
 .fields-dropdown-menu {
-    min-width: 240px;
-    max-width: 400px;
-    padding: 0;
+  min-width: 240px;
+  max-width: 400px;
+  padding: 0;
 }
 
 .fields-dropdown-header {
-    padding: 5px 16px;
-    position: sticky;
-    top: 0;
-    z-index: 10;
+  padding: 5px 16px;
+  position: sticky;
+  top: 0;
+  z-index: 10;
 }
 
 .fields-dropdown-list {
-    max-height: 400px;
-    overflow-y: auto;
+  max-height: 400px;
+  overflow-y: auto;
 }
 
 .field-item {
-    padding: 2px 16px;
-    cursor: pointer;
-    transition: background 0.2s;
+  padding: 2px 16px;
+  cursor: pointer;
+  transition: background 0.2s;
 }
 
 .field-label {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    font-size: 13px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
 }
 
 .field-icon {
-    font-size: 14px;
-    flex-shrink: 0;
+  font-size: 14px;
+  flex-shrink: 0;
 }
 
-// 滚动条样式
-.fields-dropdown-list {
-    &::-webkit-scrollbar {
-        width: 6px;
-    }
-    &::-webkit-scrollbar-thumb {
-        border-radius: 3px;
-    }
+.fields-dropdown-list::-webkit-scrollbar {
+  width: 6px;
+}
+.fields-dropdown-list::-webkit-scrollbar-thumb {
+  border-radius: 3px;
 }
 
-// 分页控件样式
 .pagination-container {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    margin-top: 15px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: 15px;
 }
 
 .pagination-info {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    font-size: 13px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
 }
 
 .pagination-controls {
-    display: flex;
-    align-items: center;
-    gap: 12px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
 }
 
 .pagination-jump {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    font-size: 13px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
 }
 
-// 样本数据导入对话框样式
-.import-dialog-content {
-    .import-description {
-        color: #909399;
-        font-size: 14px;
-        line-height: 1.6;
-        margin-bottom: 20px;
-    }
-
-    .import-field {
-        margin-bottom: 20px;
-
-        .field-label {
-            display: block;
-            font-size: 14px;
-            color: #606266;
-            margin-bottom: 8px;
-            font-weight: 500;
-        }
-    }
-
-    .import-download-buttons {
-        display: flex;
-        gap: 12px;
-        margin-top: 24px;
-        padding-top: 20px;
-        border-top: 1px solid #e4e7ed;
-
-        .el-button {
-            flex: 1;
-        }
-    }
-
-    .import-download-options {
-        margin-top: 20px;
-        padding-top: 20px;
-        border-top: 1px solid #e4e7ed;
-
-        .field-label {
-            display: block;
-            font-size: 14px;
-            color: #606266;
-            margin-bottom: 12px;
-            font-weight: 500;
-        }
-
-        .download-hint {
-            margin-top: 8px;
-            font-size: 12px;
-            color: #909399;
-        }
-    }
+.import-dialog-content .import-description {
+  color: #909399;
+  font-size: 14px;
+  line-height: 1.6;
+  margin-bottom: 20px;
+}
+.import-dialog-content .import-field {
+  margin-bottom: 20px;
+}
+.import-dialog-content .import-field .field-label {
+  display: block;
+  font-size: 14px;
+  color: #606266;
+  margin-bottom: 8px;
+  font-weight: 500;
+}
+.import-dialog-content .import-download-buttons {
+  display: flex;
+  gap: 12px;
+  margin-top: 24px;
+  padding-top: 20px;
+  border-top: 1px solid #e4e7ed;
+}
+.import-dialog-content .import-download-buttons .el-button {
+  flex: 1;
+}
+.import-dialog-content .import-download-options {
+  margin-top: 20px;
+  padding-top: 20px;
+  border-top: 1px solid #e4e7ed;
+}
+.import-dialog-content .import-download-options .field-label {
+  display: block;
+  font-size: 14px;
+  color: #606266;
+  margin-bottom: 12px;
+  font-weight: 500;
+}
+.import-dialog-content .import-download-options .download-hint {
+  margin-top: 8px;
+  font-size: 12px;
+  color: #909399;
 }
 
 .dialog-footer {
-    display: flex;
-    justify-content: flex-end;
-    gap: 12px;
+  display: flex;
+  justify-content: flex-end;
+  gap: 12px;
 }
 </style>

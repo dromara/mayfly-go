@@ -1,7 +1,7 @@
 <template>
     <!-- 普通模式：直接展示标签路径 -->
     <template v-if="!showPopover">
-        <el-row v-for="(path, idx) in codePaths?.slice(0, 1)" :key="idx" :ref="bindFoldRow" :class="{ 'tag-path-autofold': autoFold }">
+        <el-row v-for="(path, idx) in codePaths?.slice(0, 1)" :key="idx" :ref="bindFoldRow" :class="['tag-path-line', { 'tag-path-autofold': autoFold }]" :title="fullPathText">
             <!-- 折叠由容器宽度驱动：放得下不折，放不下才把前置段收进「…」（悬浮可见段名） -->
             <template v-if="foldedOf(path).length">
                 <el-tooltip :show-after="300" placement="top" :content="foldedTextOf(path)">
@@ -45,6 +45,8 @@ import type { TagTree } from '@/views/ops/tag/types';
 import { computed, nextTick, onMounted, ref, watch, type PropType } from 'vue';
 import TagPathItem from './TagPathItem.vue';
 
+const emit = defineEmits<{ loaded: [width: number] }>();
+
 interface TagPathInfo {
     type: number | string;
     code: string;
@@ -83,6 +85,7 @@ const props = defineProps({
 
 const codePath = ref(props.path);
 const codePaths = ref<TagPathInfo[][]>([]);
+let codePathSeq = 0;
 let allTagInfos: TagInfoMap = {};
 const popoverTagInfos = ref<TagInfoMap>({});
 const isPopoverVisible = ref(false);
@@ -113,6 +116,8 @@ const handlePopoverShow = () => {
     }
 };
 
+const fullPathText = computed(() => codePaths.value[0]?.map((item) => item.name).join(' > ') ?? '');
+
 const paths = computed<string[]>(() => {
     const value = codePath.value;
     // 兼容["default/test1/test2/"] 与 [{id: 1, codePath: "default/test1/test2/"}]
@@ -126,7 +131,7 @@ const paths = computed<string[]>(() => {
 onMounted(() => {
     codePath.value = props.path;
     if (!props.showPopover) {
-        setCodePaths();
+        void setCodePaths(++codePathSeq);
     }
 });
 
@@ -135,7 +140,7 @@ watch(
     () => {
         codePath.value = props.path;
         if (!props.showPopover) {
-            setCodePaths();
+            void setCodePaths(++codePathSeq);
         }
     }
 );
@@ -148,54 +153,70 @@ watch(
             return;
         }
         if (!props.showPopover) {
-            setCodePaths();
+            void setCodePaths(++codePathSeq);
         }
     }
 );
 
-const setCodePaths = async () => {
-    if (props.code) {
-        const tagInfos = await tagApi.listByQuery.request({ codes: props.code });
-        if (tagInfos.length == 0) {
+const setCodePaths = async (seq: number) => {
+    try {
+        if (props.code) {
+            const tagInfos = await tagApi.listByQuery.request({ codes: props.code });
+            if (seq !== codePathSeq) return;
+            if (tagInfos.length == 0) {
+                clear();
+                return;
+            }
+            codePath.value = tagInfos;
+        }
+
+        if (paths.value.length === 0) {
             clear();
             return;
         }
-        codePath.value = tagInfos;
-    }
 
-    if (!paths.value) {
-        clear();
-        return;
+        const tagInfos = (await getAllCodePaths(paths.value)) || {};
+        if (seq !== codePathSeq) return;
+        allTagInfos = tagInfos;
+        codePaths.value = paths.value.map((path) => parseTagPath(path));
+        await nextTick();
+        if (foldRowEl && foldRowEl.scrollWidth > 0) {
+            emit('loaded', foldRowEl.scrollWidth);
+        }
+    } catch {
+        if (seq === codePathSeq) clear();
     }
-
-    allTagInfos = (await getAllCodePaths(paths.value as string[])) || {};
-    codePaths.value = paths.value.filter((p): p is string => typeof p === 'string' && p !== undefined).map((p: string) => parseTagPath(p));
 };
 
 // popover模式下，悬浮时加载tag信息
 const loadPopoverTagInfo = async () => {
-    // if (isPopoverVisible.value) return; // 已经加载过
-
+    const seq = ++codePathSeq;
     isPopoverVisible.value = true;
 
-    if (props.code) {
-        const tagInfos = await tagApi.listByQuery.request({ codes: props.code });
-        if (tagInfos.length > 0) {
-            codePath.value = tagInfos;
+    try {
+        if (props.code) {
+            const tagInfos = await tagApi.listByQuery.request({ codes: props.code });
+            if (seq !== codePathSeq) return;
+            if (tagInfos.length > 0) {
+                codePath.value = tagInfos;
+            }
         }
-    }
 
-    if (!paths.value) {
-        return;
-    }
+        if (paths.value.length === 0) {
+            return;
+        }
 
-    popoverTagInfos.value = (await getAllCodePaths(paths.value as string[])) || {};
-    codePaths.value = paths.value
-        .filter((p): p is string => typeof p === 'string' && p !== undefined)
-        .map((p: string) => parseTagPathWithInfo(p, popoverTagInfos.value));
+        const tagInfos = (await getAllCodePaths(paths.value)) || {};
+        if (seq !== codePathSeq) return;
+        popoverTagInfos.value = tagInfos;
+        codePaths.value = paths.value.map((path) => parseTagPathWithInfo(path, popoverTagInfos.value));
+    } catch {
+        if (seq === codePathSeq) clear();
+    }
 };
 
 const clear = () => {
+    codePathSeq++;
     codePath.value = '';
     codePaths.value = [];
 };
@@ -421,32 +442,33 @@ async function getAllCodePaths(codePaths: string[]) {
 }
 </script>
 
-<style lang="scss" scoped>
+<style scoped>
 .tag-path-fold-marker {
-    cursor: default;
+  cursor: default;
 }
 
 .tag-path-row {
-    padding-bottom: 8px;
-    border-bottom: 1px solid var(--el-border-color-lighter);
-
-    &:last-child {
-        padding-bottom: 0;
-        border-bottom: none;
-    }
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--el-border-color-lighter);
+}
+.tag-path-row:last-child {
+  padding-bottom: 0;
+  border-bottom: none;
 }
 </style>
 
-<style lang="scss">
-/* autoFold 的行必须 nowrap：wrap 会把横向溢出藏成折行，宽度测量就失真；
-   行内子项不允许收缩，溢出必须如实体现为 scrollWidth > clientWidth。
-   子项模板在 TagPathItem 里，不在本组件 scoped 作用域内，故用非 scoped 块 */
-.el-row.tag-path-autofold {
-    flex-wrap: nowrap;
-    white-space: nowrap;
-
-    > * {
-        flex-shrink: 0;
-    }
+<style>
+/* 普通路径与 autoFold 路径都必须 nowrap：wrap 会把横向溢出藏成折行，
+   loaded 事件就量不到真实内容宽，列宽也就无法自适应。
+   子项模板在 TagPathItem 里，不在本组件 scoped 作用域内，故用非 scoped 块。 */
+.el-row.tag-path-line {
+  flex-wrap: nowrap;
+  white-space: nowrap;
+  /* 单行面包屑垂直居中：折叠分隔箭头是裸固定高 SvgIcon 子项，el-row 默认
+     align-items:stretch 对固定高子项按顶对齐，会相对行高居中的文字项上偏。 */
+  align-items: center;
+}
+.el-row.tag-path-line > * {
+  flex-shrink: 0;
 }
 </style>

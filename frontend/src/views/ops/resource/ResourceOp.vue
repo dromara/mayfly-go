@@ -520,22 +520,22 @@ const onResizeOpPanel = () => {
 };
 </script>
 
-<style lang="scss" scoped>
+<style scoped>
 .resource-tab-content {
-    flex: 1;
-    min-height: 0;
-    overflow: hidden;
-    padding: 4px;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  padding: 4px;
 }
 
 /* 悬浮工具行：贴在查找入口左侧（入口占 right:8 的 20px），与它同一套右上角视觉 */
 .tree-view-tools {
-    position: absolute;
-    top: 2px;
-    right: 32px;
-    z-index: 2;
-    display: flex;
-    gap: 2px;
+  position: absolute;
+  top: 2px;
+  right: 32px;
+  z-index: 2;
+  display: flex;
+  gap: 2px;
 }
 
 /* 水平分割面板 flex 最小尺寸修复：
@@ -544,15 +544,15 @@ const onResizeOpPanel = () => {
  * 导致分割线只能向左（面板缩小方向）不能向右（面板需进一步缩小方向）。
  * 设 min-width:0 覆盖自动最小尺寸，允许面板自由收缩。 */
 :deep(.el-splitter__horizontal > .el-splitter-panel) {
-    min-width: 0;
+  min-width: 0;
 }
 </style>
 
-<style lang="scss">
+<style>
 .resource-op-fullscreen {
-    position: fixed !important;
-    inset: 0;
-    z-index: 2000;
-    background: var(--el-bg-color);
+  position: fixed !important;
+  inset: 0;
+  z-index: var(--z-fullscreen);
+  background: var(--el-bg-color);
 }
 </style>

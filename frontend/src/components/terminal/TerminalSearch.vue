@@ -125,30 +125,26 @@ const getSearchOptions = (searchOptions?: ISearchOptions): ISearchOptions => {
 defineExpose({ open });
 </script>
 
-<style lang="scss" scoped>
+<style scoped>
 #search-card {
-    position: absolute;
-    top: 60px;
-    right: 20px;
-    z-index: 1200;
-    width: 270px;
-
-    .search-input {
-        width: 240px;
-    }
-
-    .search-options {
-        margin: 12px 0;
-    }
-
-    .search-buttons {
-        margin-top: 5px;
-        display: flex;
-        justify-content: flex-end;
-    }
-
-    .terminal-search-button {
-        margin-left: 10px;
-    }
+  position: absolute;
+  top: 60px;
+  right: 20px;
+  z-index: 1200;
+  width: 270px;
+}
+#search-card .search-input {
+  width: 240px;
+}
+#search-card .search-options {
+  margin: 12px 0;
+}
+#search-card .search-buttons {
+  margin-top: 5px;
+  display: flex;
+  justify-content: flex-end;
+}
+#search-card .terminal-search-button {
+  margin-left: 10px;
 }
 </style>

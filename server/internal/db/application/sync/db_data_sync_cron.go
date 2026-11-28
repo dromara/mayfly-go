@@ -5,6 +5,7 @@ import (
 	"mayfly-go/internal/db/domain/entity"
 	"mayfly-go/pkg/contextx"
 	"mayfly-go/pkg/logx"
+	"mayfly-go/pkg/model"
 	"mayfly-go/pkg/taskx"
 )
 
@@ -17,8 +18,8 @@ func (app *DataSyncAppImpl) InitCronJob() {
 		}
 	}()
 
-	// 复位进程重启前遗留的「运行中」状态：失败必须留日志，否则任务永远停在运行中而无人知道原因
-	if err := app.UpdateByCond(ctx, &entity.DataSyncTask{RunningState: entity.DataSyncTaskRunStateReady}, &entity.DataSyncTask{RunningState: entity.DataSyncTaskRunStateRunning}); err != nil {
+	// 仅复位确认无人持有的任务；其他实例仍在运行的任务必须保留 Running 状态。
+	if err := app.resetStaleRunningTasks(ctx); err != nil {
 		logx.ErrorfContext(ctx, "failed to reset running data sync tasks on startup: %s", err.Error())
 	}
 
@@ -33,6 +34,21 @@ func (app *DataSyncAppImpl) InitCronJob() {
 	}); err != nil {
 		logx.ErrorTraceContext(ctx, "the db data sync task failed to initialize: %v", err)
 	}
+}
+
+func (app *DataSyncAppImpl) resetStaleRunningTasks(ctx context.Context) error {
+	return app.CursorByCond(&entity.DataSyncTask{RunningState: entity.DataSyncTaskRunStateRunning}, func(task *entity.DataSyncTask) error {
+		running, err := app.runGuard.IsRunning(task.Id)
+		if err != nil {
+			logx.ErrorfContext(ctx, "cannot confirm data sync task [%d] ownership on startup, keep state: %s", task.Id, err.Error())
+			return nil
+		}
+		if running {
+			return nil
+		}
+		upd := &entity.DataSyncTask{Id: task.Id, RunningState: entity.DataSyncTaskRunStateReady}
+		return app.UpdateById(ctx, upd)
+	})
 }
 
 // syncTaskScheduled 同步任务是否会被注册为定时任务：非启用态只解绑。
@@ -51,7 +67,8 @@ func (app *DataSyncAppImpl) addCronJob(ctx context.Context, taskEntity *entity.D
 	taskId := taskEntity.Id
 	logx.InfofContext(ctx, "start add the data sync task job: %s, cron[%s]", taskEntity.TaskName, taskEntity.TaskCron)
 	if err := taskx.BindCronTask(key, taskEntity.TaskCron, true, func() {
-		if err := app.Run(context.Background(), taskId); err != nil {
+		runCtx := contextx.WithLoginAccount(context.WithoutCancel(ctx), &model.LoginAccount{Id: taskEntity.CreatorId, Username: taskEntity.Creator})
+		if err := app.Run(runCtx, taskId); err != nil {
 			logx.ErrorfContext(ctx, "the data sync task failed to execute at a scheduled time: %s", err.Error())
 		}
 	}); err != nil {

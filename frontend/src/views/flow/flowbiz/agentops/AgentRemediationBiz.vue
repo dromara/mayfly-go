@@ -202,25 +202,25 @@ const paramsText = computed(() => {
 });
 </script>
 
-<style lang="scss" scoped>
+<style scoped>
 .flow-proposal-pre {
-    margin: 0;
-    max-height: 240px;
-    overflow: auto;
-    white-space: pre-wrap;
-    word-break: break-word;
-    font-family: var(--el-font-family-mono, monospace);
-    font-size: 12px;
-    line-height: 1.6;
+  margin: 0;
+  max-height: 240px;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: var(--el-font-family-mono, monospace);
+  font-size: 12px;
+  line-height: 1.6;
 }
 
 .flow-proposal-pre--err {
-    color: var(--el-color-danger);
+  color: var(--el-color-danger);
 }
 
 .flow-proposal-md {
-    display: block;
-    max-height: 320px;
-    overflow: auto;
+  display: block;
+  max-height: 320px;
+  overflow: auto;
 }
 </style>

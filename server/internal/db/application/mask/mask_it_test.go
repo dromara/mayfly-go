@@ -26,7 +26,6 @@ import (
 	"mayfly-go/internal/db/dbm/dbi"
 	_ "mayfly-go/internal/db/dbm/dialect/mysql" // 注册mysql方言
 	_ "mayfly-go/internal/db/dbm/dialect/postgres"
-	"mayfly-go/internal/db/dbm/sqlparser/sqlstmt"
 	masksvc "mayfly-go/internal/db/domain/mask"
 	"mayfly-go/internal/db/ititest/scratchclean"
 )
@@ -125,15 +124,13 @@ func maskItHash(v string) string {
 // runMaskQuery 模拟doQuery的真实链路：WalkQueryRows逐行回调内构建脱敏器并脱敏，返回行数据与列元数据
 func runMaskQuery(t *testing.T, conn *dbi.DbConn, plan *masksvc.Plan, sql string) ([]map[string]any, []*dbi.QueryColumn) {
 	t.Helper()
-	var sel *sqlstmt.SelectStmt
-	if stmt, err := conn.GetDialect().GetSQLParser().Parse(sql); err == nil {
-		if s, ok := stmt.(*sqlstmt.SelectStmt); ok {
-			sel = s
-		}
-	}
+	stmt, _ := conn.GetDialect().GetSQLParser().Parse(sql)
 	rows := make([]map[string]any, 0)
 	cols, err := conn.WalkQueryRows(maskItCtx(), sql, func(row map[string]any, columns []*dbi.QueryColumn) error {
-		m := buildRowMaskerFromPlan(plan, conn.Info.Database, sel, columns, conn.GetDialect().GetSQLParser())
+		config := conn.GetDialect().GetSQLSplitter().Config()
+		parser := conn.GetDialect().GetSQLParser()
+		resolver := newMaskViewResolver(maskItCtx(), conn, parser, config)
+		m := buildRowMaskerFromPlan(plan, "", conn.Info.Database, stmt, columns, parser, config, resolver)
 		if m != nil {
 			m.MaskRow(row)
 		}
@@ -700,6 +697,88 @@ func TestMaskITPgKeywordColumn(t *testing.T) {
 	})
 }
 
+// TestMaskITViewMysql 验证视图定义展开、嵌套视图与视图列清单的血缘脱敏。
+func TestMaskITViewMysql(t *testing.T) {
+	conn := maskMysqlConn(t)
+	defer conn.Close()
+	setupMaskMysqlTables(t, conn)
+	plan := maskItPlan(t)
+	for _, ddl := range []string{
+		"DROP VIEW IF EXISTS v_mask_user",
+		"DROP VIEW IF EXISTS v_mask_nested",
+		"DROP VIEW IF EXISTS v_mask_cols",
+		"CREATE VIEW v_mask_user AS SELECT phone AS p, email FROM t_user",
+		"CREATE VIEW v_mask_nested AS SELECT p FROM v_mask_user",
+		"CREATE VIEW v_mask_cols (id, phone, email, address) AS SELECT * FROM t_user",
+	} {
+		maskItExec(t, conn, ddl)
+	}
+	defer func() {
+		maskItExec(t, conn, "DROP VIEW IF EXISTS v_mask_nested")
+		maskItExec(t, conn, "DROP VIEW IF EXISTS v_mask_cols")
+		maskItExec(t, conn, "DROP VIEW IF EXISTS v_mask_user")
+	}()
+
+	rows, cols := runMaskQuery(t, conn, plan, "SELECT p FROM v_mask_user")
+	require.Len(t, rows, 1)
+	assert.Equal(t, maskItHash("13800001234"), rows[0]["p"], "视图别名应保留基表列标签血缘")
+	assertColMasked(t, cols, map[string]bool{"p": true})
+
+	rows, cols = runMaskQuery(t, conn, plan, "SELECT * FROM v_mask_user")
+	require.Len(t, rows, 1)
+	assert.Equal(t, maskItHash("13800001234"), rows[0]["p"])
+	assert.NotEqual(t, "zhangsan@example.com", rows[0]["email"])
+	assertColMasked(t, cols, map[string]bool{"p": true, "email": true})
+
+	rows, cols = runMaskQuery(t, conn, plan, "SELECT p FROM v_mask_nested")
+	require.Len(t, rows, 1)
+	assert.Equal(t, maskItHash("13800001234"), rows[0]["p"], "嵌套视图应跨层保留血缘")
+	assertColMasked(t, cols, map[string]bool{"p": true})
+
+	rows, cols = runMaskQuery(t, conn, plan, "SELECT phone FROM v_mask_cols")
+	require.Len(t, rows, 1)
+	assert.Equal(t, maskItHash("13800001234"), rows[0]["phone"], "MySQL SHOW CREATE VIEW 已展开星号，应按真实列顺序保留血缘")
+	assertColMasked(t, cols, map[string]bool{"phone": true})
+}
+
+// TestMaskITViewPg 验证 PostgreSQL 视图定义中的引号列与别名。
+func TestMaskITViewPg(t *testing.T) {
+	conn := maskPgConn(t)
+	defer conn.Close()
+	setupMaskPgTables(t, conn)
+	plan := maskItPlan(t)
+	maskItExec(t, conn, "DROP VIEW IF EXISTS v_mask_user")
+	maskItExec(t, conn, `CREATE VIEW v_mask_user AS SELECT "PHONE" AS p, "USER_NAME" AS name FROM t_mask_user`)
+	defer maskItExec(t, conn, "DROP VIEW IF EXISTS v_mask_user")
+
+	rows, cols := runMaskQuery(t, conn, plan, `SELECT p FROM v_mask_user`)
+	require.Len(t, rows, 1)
+	assert.Equal(t, "138****1234", rows[0]["p"], "PG 视图别名应保留 PHONE 全局规则血缘")
+	assertColMasked(t, cols, map[string]bool{"p": true})
+
+	maskItExec(t, conn, "DROP MATERIALIZED VIEW IF EXISTS v_mask_mat")
+	maskItExec(t, conn, `CREATE MATERIALIZED VIEW v_mask_mat AS SELECT "PHONE" AS p FROM t_mask_user`)
+	defer maskItExec(t, conn, "DROP MATERIALIZED VIEW IF EXISTS v_mask_mat")
+	rows, cols = runMaskQuery(t, conn, plan, `SELECT p FROM v_mask_mat`)
+	require.Len(t, rows, 1)
+	assert.Equal(t, "138****1234", rows[0]["p"], "PG 物化视图应展开基表列血缘")
+	assertColMasked(t, cols, map[string]bool{"p": true})
+}
+
+// TestMaskITLateralPg 验证 PostgreSQL LATERAL 派生表的列血缘。
+func TestMaskITLateralPg(t *testing.T) {
+	conn := maskPgConn(t)
+	defer conn.Close()
+	setupMaskPgTables(t, conn)
+	plan := maskItPlan(t)
+
+	rows, cols := runMaskQuery(t, conn, plan, `SELECT u."PHONE", s.p FROM t_mask_user u JOIN LATERAL (SELECT "PHONE" AS p FROM t_mask_user) s ON true`)
+	require.Len(t, rows, 1)
+	assert.Equal(t, "138****1234", rows[0]["PHONE"])
+	assert.Equal(t, "138****1234", rows[0]["p"])
+	assertColMasked(t, cols, map[string]bool{"PHONE": true, "p": true})
+}
+
 // ========== MaskEngine 通用脱敏能力集成测试 ==========
 // 验证 Plan.MaskValue 在真实数据库数据上的行为，这是 MaskAppImpl.MaskValue/MaskRowMap
 // 的核心执行路径。其他模块注入 MaskEngine 后最终调用的就是这条链路。
@@ -723,22 +802,22 @@ func TestMaskITPlanMaskValueMysql(t *testing.T) {
 
 	// 用 Plan.MaskValue 对每个值单独脱敏（模拟 MaskAppImpl.MaskValue 的核心路径）
 	phone := rawRows[0]["phone"]
-	maskedPhone := plan.MaskValue(maskItMysqlDatabase, "t_user", "phone", phone)
+	maskedPhone := plan.MaskValue("", maskItMysqlDatabase, "t_user", "phone", phone)
 	// t_user.phone 绑定hash标签
 	assert.Equal(t, maskItHash("13800001234"), maskedPhone, "MaskValue: t_user.phone应命中hash标签")
 
 	email := rawRows[0]["email"]
-	maskedEmail := plan.MaskValue(maskItMysqlDatabase, "t_user", "email", email)
+	maskedEmail := plan.MaskValue("", maskItMysqlDatabase, "t_user", "email", email)
 	// email命中全局正则规则
 	assert.NotEqual(t, "zhangsan@example.com", maskedEmail, "MaskValue: email应被脱敏")
 
 	addr := rawRows[0]["address"]
-	maskedAddr := plan.MaskValue(maskItMysqlDatabase, "t_user", "address", addr)
+	maskedAddr := plan.MaskValue("", maskItMysqlDatabase, "t_user", "address", addr)
 	// address不命中任何规则
 	assert.Equal(t, "北京市朝阳区", maskedAddr, "MaskValue: address不应脱敏")
 
 	// t_log表整表豁免
-	maskedLogPhone := plan.MaskValue(maskItMysqlDatabase, "t_log", "phone", "13700003456")
+	maskedLogPhone := plan.MaskValue("", maskItMysqlDatabase, "t_log", "phone", "13700003456")
 	assert.Equal(t, "13700003456", maskedLogPhone, "MaskValue: t_log.phone应豁免不脱敏")
 }
 
@@ -750,13 +829,13 @@ func TestMaskITPlanMaskValuePg(t *testing.T) {
 	plan := maskItPlan(t)
 
 	// PG大写列名：Plan.MaskValue大小写不敏感匹配
-	maskedPhone := plan.MaskValue(maskItPgDatabase, "t_mask_user", "PHONE", "13800001234")
+	maskedPhone := plan.MaskValue("", maskItPgDatabase, "t_mask_user", "PHONE", "13800001234")
 	assert.NotEqual(t, "13800001234", maskedPhone, "MaskValue: PG大写PHONE应被脱敏")
 
-	maskedName := plan.MaskValue(maskItPgDatabase, "t_mask_user", "USER_NAME", "zhangsan")
+	maskedName := plan.MaskValue("", maskItPgDatabase, "t_mask_user", "USER_NAME", "zhangsan")
 	assert.NotEqual(t, "zhangsan", maskedName, "MaskValue: PG大写USER_NAME应被脱敏")
 
-	maskedAddr := plan.MaskValue(maskItPgDatabase, "t_mask_user", "ADDRESS", "北京市朝阳区")
+	maskedAddr := plan.MaskValue("", maskItPgDatabase, "t_mask_user", "ADDRESS", "北京市朝阳区")
 	assert.Equal(t, "北京市朝阳区", maskedAddr, "MaskValue: PG ADDRESS不应脱敏")
 }
 
@@ -775,7 +854,7 @@ func TestMaskITPlanMaskRowMapPattern(t *testing.T) {
 		"id":      1,
 	}
 	for column, value := range row {
-		row[column] = plan.MaskValue(maskItMysqlDatabase, "t_user", column, value)
+		row[column] = plan.MaskValue("", maskItMysqlDatabase, "t_user", column, value)
 	}
 
 	// phone命中hash标签
@@ -790,7 +869,96 @@ func TestMaskITPlanMaskRowMapPattern(t *testing.T) {
 	// 空map不做任何修改
 	emptyRow := map[string]any{}
 	for column, value := range emptyRow {
-		emptyRow[column] = plan.MaskValue(maskItMysqlDatabase, "t_user", column, value)
+		emptyRow[column] = plan.MaskValue("", maskItMysqlDatabase, "t_user", column, value)
 	}
 	assert.Empty(t, emptyRow)
+}
+
+// TestMaskITCteMysql 验证 CTE 别名、CTE 列清单与多层 CTE 的血缘脱敏。
+func TestMaskITCteMysql(t *testing.T) {
+	conn := maskMysqlConn(t)
+	defer conn.Close()
+	setupMaskMysqlTables(t, conn)
+	plan := maskItPlan(t)
+
+	cases := []struct {
+		name string
+		sql  string
+	}{
+		{"cte alias", "WITH c AS (SELECT phone AS p FROM t_user) SELECT p FROM c"},
+		{"cte column list", "WITH c(p) AS (SELECT phone FROM t_user) SELECT p FROM c"},
+		{"nested cte", "WITH a AS (SELECT phone AS p FROM t_user), b AS (SELECT p FROM a) SELECT p FROM b"},
+		{"cte qualified", "WITH c AS (SELECT phone AS p FROM t_user) SELECT c.p FROM c"},
+		{"cte star", "WITH c AS (SELECT phone AS p FROM t_user) SELECT * FROM c"},
+		{"cte in derived", "SELECT x.p FROM (WITH c AS (SELECT phone AS p FROM t_user) SELECT p FROM c) x"},
+		{"recursive cte anchor", "WITH RECURSIVE c AS (SELECT phone AS p FROM t_user UNION ALL SELECT p FROM c WHERE 1=0) SELECT p FROM c"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			rows, cols := runMaskQuery(t, conn, plan, tc.sql)
+			require.Len(t, rows, 1)
+			assert.Equal(t, maskItHash("13800001234"), rows[0]["p"], "CTE 输出列应保留 t_user.phone 的绑定标签血缘")
+			assertColMasked(t, cols, map[string]bool{"p": true})
+		})
+	}
+
+	rows, cols := runMaskQuery(t, conn, plan, "WITH c AS (SELECT amount AS p FROM t_order UNION SELECT phone AS q FROM t_user) SELECT p FROM c")
+	require.Len(t, rows, 2)
+	assert.NotEqual(t, "99.5", rows[0]["p"], "内层 UNION 必须按输出位置保留后分支敏感血缘")
+	assert.Equal(t, maskItHash("13800001234"), rows[1]["p"])
+	assertColMasked(t, cols, map[string]bool{"p": true})
+
+	rows, cols = runMaskQuery(t, conn, plan, "WITH c AS (SELECT * FROM t_user) SELECT d.phone FROM (SELECT * FROM c) d")
+	require.Len(t, rows, 1)
+	assert.Equal(t, maskItHash("13800001234"), rows[0]["phone"], "CTE 星号在派生表中必须展开到真实来源表")
+	assertColMasked(t, cols, map[string]bool{"phone": true})
+
+	rows, cols = runMaskQuery(t, conn, plan, "SELECT a.*, b.* FROM (SELECT phone FROM t_user) a CROSS JOIN (SELECT phone FROM t_user) b")
+	require.Len(t, rows, 1)
+	assert.NotEqual(t, "13800001234", rows[0]["phone"])
+	assert.NotEqual(t, "13800001234", rows[0]["phone1"], "派生表重名列无法按名称证明归属时必须遮盖")
+	assertColMasked(t, cols, map[string]bool{"phone": true, "phone1": true})
+
+	rows, cols = runMaskQuery(t, conn, plan, "WITH c AS (SELECT COALESCE(address, phone) AS p FROM t_user) SELECT p FROM c")
+	require.Len(t, rows, 1)
+	assert.Equal(t, "******", rows[0]["p"], "内层多源表达式无法证明唯一血缘时必须按结果值长度完整遮盖")
+	assertColMasked(t, cols, map[string]bool{"p": true})
+
+	rows, cols = runMaskQuery(t, conn, plan, "WITH c(id,phone,email,address) AS (SELECT * FROM t_user) SELECT phone FROM c")
+	require.Len(t, rows, 1)
+	assert.Equal(t, "***********", rows[0]["phone"], "CTE 列清单叠加 SELECT * 无法证明源列顺序时必须保守完整遮盖")
+	assertColMasked(t, cols, map[string]bool{"phone": true})
+}
+
+// TestMaskITUnionConflictingSources 验证 UNION 同一输出列来自不同源列时，不能只按首分支血缘放行。
+func TestMaskITUnionConflictingSources(t *testing.T) {
+	conn := maskMysqlConn(t)
+	defer conn.Close()
+	setupMaskMysqlTables(t, conn)
+	plan := maskItPlan(t)
+
+	rows, cols := runMaskQuery(t, conn, plan, "SELECT amount AS p FROM t_order UNION SELECT phone AS p FROM t_user")
+	require.Len(t, rows, 2)
+	assert.NotEqual(t, "99.5", rows[0]["p"], "UNION 输出列存在敏感分支时，整列必须保守脱敏")
+	assert.Equal(t, maskItHash("13800001234"), rows[1]["p"], "UNION 第二分支手机号必须脱敏")
+	assertColMasked(t, cols, map[string]bool{"p": true})
+
+	rows, cols = runMaskQuery(t, conn, plan, "WITH c AS (SELECT amount AS p FROM t_order UNION SELECT phone AS p FROM t_user) SELECT p FROM c")
+	require.Len(t, rows, 2)
+	assert.NotEqual(t, "99.5", rows[0]["p"], "CTE 内 UNION 的敏感分支必须保留")
+	assert.Equal(t, maskItHash("13800001234"), rows[1]["p"], "CTE 内 UNION 第二分支手机号必须脱敏")
+	assertColMasked(t, cols, map[string]bool{"p": true})
+}
+
+// TestMaskITCtePg 验证 PostgreSQL 引号别名与 CTE 列清单。
+func TestMaskITCtePg(t *testing.T) {
+	conn := maskPgConn(t)
+	defer conn.Close()
+	setupMaskPgTables(t, conn)
+	plan := maskItPlan(t)
+
+	rows, cols := runMaskQuery(t, conn, plan, `WITH c("P") AS (SELECT "PHONE" FROM t_mask_user) SELECT "P" FROM c`)
+	require.Len(t, rows, 1)
+	assert.Equal(t, "138****1234", rows[0]["P"], "PG CTE 列清单应保留 PHONE 的全局规则血缘")
+	assertColMasked(t, cols, map[string]bool{"P": true})
 }

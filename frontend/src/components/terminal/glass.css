@@ -1,0 +1,23 @@
+/* 终端 feature 的玻璃态适配：终端是内容面，不参与重磨砂；xterm 内部保持透明，避免滚动时重采样。 */
+body.glass-mode .terminal-wrapper,
+body.glass-mode .terminal-panes,
+body.glass-mode .machine-terminal-tab {
+    background: transparent !important;
+}
+
+body.glass-mode .terminal-container {
+    background: var(--glass-bg-content) !important;
+    backdrop-filter: var(--glass-fx-panel);
+    -webkit-backdrop-filter: var(--glass-fx-panel);
+    box-shadow: var(--glass-edge) !important;
+}
+
+body.glass-mode .terminal-container .xterm,
+body.glass-mode .terminal-container .xterm-viewport,
+body.glass-mode .terminal-container .xterm-screen {
+    background: transparent !important;
+}
+
+body.glass-mode .terminal-container .xterm-viewport {
+    background-color: transparent !important;
+}

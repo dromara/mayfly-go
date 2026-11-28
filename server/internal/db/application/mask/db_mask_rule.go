@@ -23,14 +23,15 @@ func (m *MaskAppImpl) SaveRule(ctx context.Context, rule *entity.DbMaskRule) err
 	if rule.MatchType != entity.MaskMatchTypeRegex && rule.MatchType != entity.MaskMatchTypeExact && rule.MatchType != entity.MaskMatchTypePrefix {
 		return errorx.NewBizf("invalid mask rule match type: %d", rule.MatchType)
 	}
-	if _, err := masksvc.Get(rule.Algorithm); err != nil {
+	algorithm, err := masksvc.Get(rule.Algorithm)
+	if err != nil {
 		return err
 	}
 	if _, err := parseMaskParams(rule.Params); err != nil {
 		return err
 	}
 	if rule.MatchType == entity.MaskMatchTypeRegex && rule.Pattern != "" {
-		if _, err := masksvc.NewPlan([]*masksvc.Rule{{MatchType: masksvc.MatchTypeRegex, Pattern: rule.Pattern}}, nil); err != nil {
+		if _, err := masksvc.NewPlan([]*masksvc.Rule{{MatchType: masksvc.MatchTypeRegex, Pattern: rule.Pattern, Algorithm: algorithm}}, nil); err != nil {
 			return err
 		}
 	}
@@ -52,6 +53,10 @@ func (m *MaskAppImpl) DeleteRule(ctx context.Context, id uint64) error {
 
 // GetTagPageList 分页获取列标签
 func (m *MaskAppImpl) GetTagPageList(condition *entity.DbMaskColumnQuery, orderBy ...string) (*model.PageResult[*entity.DbMaskColumn], error) {
+	// 未指定实例时必须显式携带权限范围；空集合返回空页，绝不能退化成全表查询。
+	if condition.InstanceId == 0 && len(condition.AccessibleInstanceIds) == 0 {
+		return model.NewEmptyPageResultOf[*entity.DbMaskColumn](condition.PageParam), nil
+	}
 	return m.maskColumnRepo.GetPageList(condition, orderBy...)
 }
 

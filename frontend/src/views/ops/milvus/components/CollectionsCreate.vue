@@ -6,11 +6,12 @@
             :title="ctx.drawerTitle.value"
             :items="collectionItems"
             size="80%"
+            fill-body
             @opened="ctx.initForm"
             @cancel="ctx.handleClose"
         >
             <template #schema>
-                <div class="schema-container">
+                <div class="schema-container flex h-full min-h-0 gap-[10px]">
                     <!-- 左侧：字段列表 -->
                     <SchemaFieldEditor />
 
@@ -86,283 +87,277 @@ const collectionItems: AutoFormItem[] = [
     },
     { prop: 'description', label: 'milvus.description', type: 'textarea', props: { rows: 2 }, placeholder: 'milvus.descriptionPlaceholder' },
     { prop: 'schemaDivider', label: 'Schema', type: 'divider' },
-    { prop: 'schema', type: 'custom' },
+    { prop: 'schema', type: 'custom', fill: true },
 ];
 </script>
 
-<style lang="scss" scoped>
-.schema-container {
-    display: flex;
-    gap: 10px;
-    height: calc(100vh - 300px);
-}
-
+<style scoped>
 .schema-left {
-    flex: 0 0 400px;
-    display: flex;
-    flex-direction: column;
-    border: 1px solid var(--el-border-color);
-    border-radius: 4px;
-    overflow: hidden;
+  flex: 0 0 400px;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--el-border-color);
+  border-radius: 4px;
+  overflow: hidden;
 }
 
 .schema-header {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    padding: 12px 16px;
-    border-bottom: 1px solid var(--el-border-color);
-    background: var(--el-fill-color-light);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--el-border-color);
+  background: var(--el-fill-color-light);
 }
 
 .schema-title {
-    font-weight: 600;
-    font-size: 14px;
+  font-weight: 600;
+  font-size: 14px;
 }
 
 .field-list {
-    flex: 1;
-    overflow-y: auto;
-    padding: 8px;
+  flex: 1;
+  overflow-y: auto;
+  padding: 8px;
 }
 
 .field-item {
-    display: flex;
-    align-items: center;
-    padding: 6px;
-    margin-bottom: 8px;
-    border-radius: 4px;
-    cursor: pointer;
-    transition: all 0.2s;
-    background: var(--el-fill-color-lighter);
+  display: flex;
+  align-items: center;
+  padding: 6px;
+  margin-bottom: 8px;
+  border-radius: 4px;
+  cursor: pointer;
+  transition: all 0.2s;
+  background: var(--el-fill-color-lighter);
 }
 
 .field-item:hover {
-    background: var(--el-fill-color);
+  background: var(--el-fill-color);
 }
 
 .field-item.active {
-    background: var(--el-color-primary-light-9);
-    border: 1px solid var(--el-color-primary-light-5);
+  background: var(--el-color-primary-light-9);
+  border: 1px solid var(--el-color-primary-light-5);
 }
 
 .field-icon {
-    margin-right: 12px;
-    font-size: 18px;
-    color: var(--el-text-color-regular);
+  margin-right: 12px;
+  font-size: 18px;
+  color: var(--el-text-color-regular);
 }
 
 .field-info {
-    flex: 1;
-    min-width: 0;
+  flex: 1;
+  min-width: 0;
 }
 
 .field-name {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    margin-bottom: 4px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
 }
 
 .field-name-text {
-    font-weight: 500;
-    font-size: 14px;
+  font-weight: 500;
+  font-size: 14px;
 }
 
 .field-type {
-    font-size: 12px;
-    color: var(--el-text-color-secondary);
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
 }
 
 .field-actions {
-    opacity: 0;
-    transition: opacity 0.2s;
+  opacity: 0;
+  transition: opacity 0.2s;
 }
 
 .field-item:hover .field-actions {
-    opacity: 1;
+  opacity: 1;
 }
 
 /* 只读字段样式 */
 .field-item.readonly {
-    cursor: default;
-    opacity: 0.75;
+  cursor: default;
+  opacity: 0.75;
 }
 
 .field-item.readonly:hover {
-    background: var(--el-fill-color-lighter);
+  background: var(--el-fill-color-lighter);
 }
 
 /* 动态字段样式 */
 .field-item.dynamic-field {
-    background: var(--el-color-warning-light-9);
-    border: 1px dashed var(--el-color-warning-light-5);
+  background: var(--el-color-warning-light-9);
+  border: 1px dashed var(--el-color-warning-light-5);
 }
 
 .field-item.dynamic-field:hover {
-    background: var(--el-color-warning-light-8);
+  background: var(--el-color-warning-light-8);
 }
 
 .field-item.dynamic-field.active {
-    background: var(--el-color-warning-light-9);
-    border: 1px solid var(--el-color-warning-light-5);
+  background: var(--el-color-warning-light-9);
+  border: 1px solid var(--el-color-warning-light-5);
 }
 
 /* 字段索引标签 */
 .field-index-tag {
-    margin: 0 8px;
-    flex-shrink: 0;
+  margin: 0 8px;
+  flex-shrink: 0;
 }
 
 /* 动态索引列表样式 */
 .dynamic-index-list {
-    display: flex;
-    gap: 16px;
+  display: flex;
+  gap: 16px;
 }
 
 .index-list-tabs {
-    flex-direction: column;
-    gap: 4px;
-    max-height: 400px;
-    overflow-y: auto;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 400px;
+  overflow-y: auto;
 }
 
 .index-list-tab {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 8px 12px;
-    border-radius: 4px;
-    cursor: pointer;
-    transition: all 0.2s;
-    background: var(--el-fill-color-lighter);
-    font-size: 13px;
-    margin-top: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px;
+  border-radius: 4px;
+  cursor: pointer;
+  transition: all 0.2s;
+  background: var(--el-fill-color-lighter);
+  font-size: 13px;
+  margin-top: 8px;
 }
 
 .index-list-tab:hover {
-    background: var(--el-fill-color);
+  background: var(--el-fill-color);
 }
 
 .index-list-tab.active {
-    background: var(--el-color-primary-light-9);
-    border: 1px solid var(--el-color-primary-light-5);
-    color: var(--el-color-primary);
+  background: var(--el-color-primary-light-9);
+  border: 1px solid var(--el-color-primary-light-5);
+  color: var(--el-color-primary);
 }
 
 .index-list-tab .delete-icon {
-    opacity: 0;
-    transition: opacity 0.2s;
-    cursor: pointer;
-    color: var(--el-color-danger);
+  opacity: 0;
+  transition: opacity 0.2s;
+  cursor: pointer;
+  color: var(--el-color-danger);
 }
 
 .index-list-tab:hover .delete-icon {
-    opacity: 1;
+  opacity: 1;
 }
 
 .index-empty {
-    padding: 20px 0;
+  padding: 20px 0;
 }
 
 /* 表单提示 */
 .form-tip {
-    font-size: 12px;
-    color: var(--el-text-color-secondary);
-    line-height: 1.5;
-    margin-top: 4px;
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+  line-height: 1.5;
+  margin-top: 4px;
 }
 
 .schema-right {
-    flex: 1;
-    border: 1px solid var(--el-border-color);
-    border-radius: 4px;
-    padding: 16px;
-    overflow-y: auto;
+  flex: 1;
+  border: 1px solid var(--el-border-color);
+  border-radius: 4px;
+  padding: 16px;
+  overflow-y: auto;
 }
 
 .index-config {
-    padding: 8px 0;
+  padding: 8px 0;
 }
 
 .drawer-footer {
-    display: flex;
-    justify-content: flex-end;
-    gap: 12px;
+  display: flex;
+  justify-content: flex-end;
+  gap: 12px;
 }
 
 /* 字段类型选择器样式 */
 .field-type-popover {
-    padding: 0 !important;
+  padding: 0 !important;
 }
 
 .field-type-selector {
-    display: flex;
-    min-height: 300px;
-    max-height: 400px;
+  display: flex;
+  min-height: 300px;
+  max-height: 400px;
 }
 
 .category-list {
-    width: 140px;
-    border-right: 1px solid var(--el-border-color-light);
-    display: flex;
-    flex-direction: column;
-    flex-shrink: 0;
+  width: 140px;
+  border-right: 1px solid var(--el-border-color-light);
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
 }
 
 .type-list {
-    flex: 1;
-    display: flex;
-    flex-direction: column;
-    min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
 }
 
 .category-list-header,
 .type-list-header {
-    padding: 12px 16px;
-    font-size: 12px;
-    color: var(--el-text-color-secondary);
-    background: var(--el-fill-color-light);
-    border-bottom: 1px solid var(--el-border-color-light);
-    font-weight: 500;
+  padding: 12px 16px;
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+  background: var(--el-fill-color-light);
+  border-bottom: 1px solid var(--el-border-color-light);
+  font-weight: 500;
 }
 
 .category-list-body,
 .type-list-body {
-    flex: 1;
-    overflow-y: auto;
+  flex: 1;
+  overflow-y: auto;
 }
 
 .category-item,
 .type-item {
-    padding: 10px 16px;
-    cursor: pointer;
-    transition: all 0.2s;
-    font-size: 14px;
-    color: var(--el-text-color-regular);
+  padding: 10px 16px;
+  cursor: pointer;
+  transition: all 0.2s;
+  font-size: 14px;
+  color: var(--el-text-color-regular);
 }
 
 .category-item:hover,
 .type-item:hover {
-    background: var(--el-fill-color);
+  background: var(--el-fill-color);
 }
 
 .category-item.active {
-    background: var(--el-color-primary-light-9);
-    color: var(--el-color-primary);
-    font-weight: 500;
+  background: var(--el-color-primary-light-9);
+  color: var(--el-color-primary);
+  font-weight: 500;
 }
 
 .type-item {
-    border-bottom: 1px solid var(--el-border-color-lighter);
+  border-bottom: 1px solid var(--el-border-color-lighter);
 }
 
 .type-item:last-child {
-    border-bottom: none;
+  border-bottom: none;
 }
 
 .type-item:hover {
-    background: var(--el-color-primary-light-9);
-    color: var(--el-color-primary);
+  background: var(--el-color-primary-light-9);
+  color: var(--el-color-primary);
 }
 </style>

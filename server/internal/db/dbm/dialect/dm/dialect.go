@@ -6,8 +6,6 @@ import (
 	"mayfly-go/internal/db/dbm/sqlparser"
 	"mayfly-go/internal/db/dbm/sqlparser/dm"
 	"mayfly-go/internal/db/dbm/sqlparser/tokenizer"
-	"mayfly-go/pkg/gox"
-	"mayfly-go/pkg/logx"
 	"mayfly-go/pkg/utils/stringx"
 	"strings"
 	"time"
@@ -46,27 +44,23 @@ func (dd *DMDialect) CopyTable(copy *dbi.DbCopyTable) error {
 		}
 	}
 
-	// 复制数据（异步执行，执行失败仅记录日志）
 	if copy.CopyData {
-		gox.Go(func() {
-			// 设置允许填充自增列之后，显示指定列名可以插入自增列
-			identityInsert := fmt.Sprintf("set identity_insert \"%s\" on", newTableName)
-			// 获取列名
-			columns, err := metadata.GetColumns(tableName)
-			if err != nil {
-				logx.Errorf("dm copy table [%s] failed to get columns: %s", tableName, err.Error())
-				return
-			}
-			columnArr := make([]string, 0)
-			for _, column := range columns {
-				columnArr = append(columnArr, fmt.Sprintf("\"%s\"", column.ColumnName))
-			}
-			columnStr := strings.Join(columnArr, ",")
-			// 插入新数据并显示指定列
-			if _, err := dd.di.Exec(fmt.Sprintf("%s insert into \"%s\" (%s) select %s from \"%s\"", identityInsert, newTableName, columnStr, columnStr, tableName)); err != nil {
-				logx.Errorf("dm copy table [%s] data failed: %s", tableName, err.Error())
-			}
-		})
+		identityInsert := fmt.Sprintf("set identity_insert \"%s\" on", newTableName)
+		columns, err := metadata.GetColumns(tableName)
+		if err != nil {
+			return err
+		}
+		columnArr := make([]string, 0, len(columns))
+		for _, column := range columns {
+			columnArr = append(columnArr, fmt.Sprintf("\"%s\"", column.ColumnName))
+		}
+		columnStr := strings.Join(columnArr, ",")
+		if _, err := dd.di.Exec(fmt.Sprintf("%s insert into \"%s\" (%s) select %s from \"%s\"", identityInsert, newTableName, columnStr, columnStr, tableName)); err != nil {
+			return err
+		}
+		if _, err := dd.di.Exec(fmt.Sprintf("set identity_insert \"%s\" off", newTableName)); err != nil {
+			return err
+		}
 	}
 	return nil
 }

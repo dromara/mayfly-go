@@ -46,16 +46,14 @@ watch(
 );
 </script>
 
-<style scoped lang="scss">
-.layout-link-container {
-    .layout-link-warp {
-        margin: auto;
-        .layout-link-msg {
-            font-size: 12px;
-            color: var(--next-bg-topBarColor);
-            opacity: 0.7;
-            margin-top: 15px;
-        }
-    }
+<style scoped>
+.layout-link-container .layout-link-warp {
+  margin: auto;
+}
+.layout-link-container .layout-link-warp .layout-link-msg {
+  font-size: 12px;
+  color: var(--next-bg-topBarColor);
+  opacity: 0.7;
+  margin-top: 15px;
 }
 </style>

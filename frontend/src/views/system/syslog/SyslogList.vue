@@ -55,4 +55,6 @@ const state = reactive({
 
 const { query } = toRefs(state);
 </script>
-<style lang="scss"></style>
+<style>
+
+</style>

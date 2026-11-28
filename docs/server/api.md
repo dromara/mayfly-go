@@ -34,6 +34,23 @@ func (d *Db) ReqConfs() *req.Confs {
 }
 ```
 
+## 响应结构
+
+`rc.ResData` 承载的"开关/状态"类响应必须是**具名结构体或 VO**，禁止用裸标量：
+
+```go
+// ✅ 前端按 { enabled: boolean } 消费，字段名就是契约
+rc.ResData = &vo.LdapEnabled{Enabled: ldapLoginConfig.Enable}
+
+// 🚫 裸布尔：前端只能读到 true.enabled === undefined（falsy），功能被静默关闭
+rc.ResData = ldapLoginConfig.Enable
+```
+
+判据：响应体若是裸标量，前端声明的任何字段都恒取不到，且 tsc/eslint/build 全绿、HTTP 恒 200。
+`/auth/ldap/enabled` 曾直接返回裸布尔，导致登录页「LDAP 登录」勾选框永不渲染、域账号登录
+全部落到本地账号接口。改完接口跑 `make api-contract` 复核（`scripts/api-contract-audit`，
+覆盖 `**/api.ts` 与 `common/openApi.ts` 两类声明）。
+
 ## 断言边界
 
 **✅ API 层可用断言**：

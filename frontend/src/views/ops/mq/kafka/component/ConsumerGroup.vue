@@ -170,33 +170,30 @@ const getStateTagType = (state: string) => {
 };
 </script>
 
-<style lang="scss" scoped>
-.kafka-consumer-group {
-    :deep(.el-table) {
-        flex: 1;
-        min-height: 0;
-    }
-
-    .toolbar {
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-    }
+<style scoped>
+.kafka-consumer-group :deep(.el-table) {
+  flex: 1;
+  min-height: 0;
+}
+.kafka-consumer-group .toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
 }
 
 .members-drawer :deep(.el-drawer__body) {
-    padding: 8px;
-    overflow: hidden;
+  padding: 8px;
+  overflow: hidden;
 }
 
 .drawer-body {
-    display: flex;
-    flex-direction: column;
-    height: 100%;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
 }
 
 .drawer-body .el-table {
-    flex: 1;
-    min-height: 0;
+  flex: 1;
+  min-height: 0;
 }
 </style>

@@ -75,7 +75,7 @@ func (cm *ClickHouseMetadata) GetKeys(_ context.Context, _, table string) ([]dbi
 	if len(res) == 0 {
 		return nil, nil
 	}
-	pk := dbi.KeyConstraint{Name: "PRIMARY KEY", Type: dbi.KeyTypePrimary}
+	pk := dbi.KeyConstraint{Name: "PRIMARY KEY", Type: dbi.KeyTypePrimary, OrderKnown: true}
 	for i, part := range strings.Split(cast.ToString(res[0]["primary_key"]), ",") {
 		if col := strings.TrimSpace(part); col != "" {
 			pk.Columns = append(pk.Columns, dbi.KeyColumn{Name: col, Ordinal: i + 1})

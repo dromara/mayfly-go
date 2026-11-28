@@ -63,7 +63,6 @@ const setValue = (val: string) => {
 defineExpose({ setValue });
 </script>
 
-<style lang="scss" scoped>
-.clipboard-dialog {
-}
+<style scoped>
+
 </style>

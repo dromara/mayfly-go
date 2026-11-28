@@ -104,6 +104,12 @@ export interface NodeParamsBearer {
     params?: Record<string, unknown>;
 }
 
+/** 数据库资源节点 key：实例 code + 库资源 code。 */
+export const buildDbResourceNodeKey = (instanceCode: string, dbCode: string) => `${instanceCode}.${dbCode}`;
+
+/** 物理库/schema 节点 key：与 contributors 的真实树节点生成规则保持同源。 */
+export const buildDbNodeKey = (instanceCode: string, dbCode: string, dbName: string) => `${buildDbResourceNodeKey(instanceCode, dbCode)}.${dbName}`;
+
 /** 读取库粒度节点 params（DbKind / DbSchemaKind / DbTableMenuKind / DbSqlMenuKind / DbSqlKind） */
 export const dbNodeParams = <T extends DbNodeParams = DbNodeParams>(node: NodeParamsBearer): T => (node.params ?? {}) as T;
 

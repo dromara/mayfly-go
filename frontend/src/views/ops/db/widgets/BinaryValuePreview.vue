@@ -90,19 +90,19 @@ function onCopy() {
 }
 </script>
 
-<style lang="scss" scoped>
+<style scoped>
 .binary-preview__content {
-    max-height: 380px;
-    overflow: auto;
-    margin: 0;
-    padding: 8px;
-    border: 1px solid var(--el-border-color-lighter);
-    border-radius: 4px;
-    background-color: var(--el-fill-color-lighter);
-    font-family: var(--el-font-family-mono, ui-monospace, monospace);
-    font-size: 12px;
-    line-height: 18px;
-    white-space: pre-wrap;
-    word-break: break-all;
+  max-height: 380px;
+  overflow: auto;
+  margin: 0;
+  padding: 8px;
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 4px;
+  background-color: var(--el-fill-color-lighter);
+  font-family: var(--el-font-family-mono, ui-monospace, monospace);
+  font-size: 12px;
+  line-height: 18px;
+  white-space: pre-wrap;
+  word-break: break-all;
 }
 </style>

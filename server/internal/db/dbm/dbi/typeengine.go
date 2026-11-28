@@ -73,8 +73,9 @@ func (e *TypeEngine) resolveArrayType(typeName string) (*DbDataType, bool) {
 }
 
 // ResolveTarget 解析目标类型：先查规则表，未命中则查全局降级表（所有引擎共享的安全网）。
-// 降级表中的类型按 TypeCategory 匹配目标引擎注册表中的等价类型，
-// 确保返回的 DbDataType 在目标引擎中有正确的 SQLValue/Valuer。
+// 降级类别优先经目标引擎自己的规则归一，再按注册类型兜底：
+// 例如 spatial/array 降为 text 时，目标方言可据此选择 nvarchar(max)/String 并清理长度，
+// 而不是绕过规则直接取首个同类别类型（可能落到 char(1) 或根本不存在的类别）。
 func (e *TypeEngine) ResolveTarget(category TypeCategory, col *Column) (*DbDataType, error) {
 	// 1. 查规则表
 	if rule, ok := e.rules[category]; ok && rule != nil {
@@ -86,8 +87,16 @@ func (e *TypeEngine) ResolveTarget(category TypeCategory, col *Column) (*DbDataT
 
 	// 2. 查全局降级表（所有引擎共享的安全网）
 	if gfb, ok := globalFallbackTypes[category]; ok && gfb != nil {
-		// 先按类型名精确命中目标方言的同名类型（降级为 varchar 时目标就该是 varchar），
-		// 名字不命中才按类别取先注册者
+		// 降级类别与源类别不同时，先执行目标方言对该类别的规则，保留其长度/精度归一与专用类型选择。
+		// 这里不递归调用 ResolveTarget，避免 fallback 类别自身再次降级造成环。
+		if gfb.Category() != category {
+			if rule := e.rules[gfb.Category()]; rule != nil {
+				if result := rule(col); result != nil {
+					return result, nil
+				}
+			}
+		}
+		// 无对应规则时，先按类型名精确命中目标方言的同名类型，再按类别取先注册者。
 		if dt, found := e.ResolveType(gfb.Name); found && dt.Category() == gfb.Category() {
 			return dt, nil
 		}
@@ -133,6 +142,28 @@ type TypeEngineBuilder struct {
 	engine *TypeEngine
 }
 
+// clone 复制类型引擎的注册快照，供派生方言在不修改主引擎的前提下应用 overlay。
+func (e *TypeEngine) clone(dbType DbType) *TypeEngine {
+	if e == nil {
+		return nil
+	}
+	clone := &TypeEngine{
+		dbType: dbType, types: make(map[string]*DbDataType, len(e.types)),
+		lowerIndex: make(map[string]*DbDataType, len(e.lowerIndex)), order: append([]*DbDataType(nil), e.order...),
+		arrayTypePrefix: e.arrayTypePrefix, arrayTypeProto: e.arrayTypeProto, rules: make(map[TypeCategory]TypeRule, len(e.rules)),
+	}
+	for key, value := range e.types {
+		clone.types[key] = value
+	}
+	for key, value := range e.lowerIndex {
+		clone.lowerIndex[key] = value
+	}
+	for key, value := range e.rules {
+		clone.rules[key] = value
+	}
+	return clone
+}
+
 // RegisterTypes 批量注册源类型到 TypeEngine（单一数据源）。
 // 同步维护小写索引与注册顺序；同名（仅大小写不同）以先注册者为准，保证查找结果确定。
 func (b *TypeEngineBuilder) RegisterTypes(types ...*DbDataType) {
@@ -148,6 +179,29 @@ func (b *TypeEngineBuilder) RegisterTypes(types ...*DbDataType) {
 		lower := strings.ToLower(dt.Name)
 		if _, ok := b.engine.lowerIndex[lower]; !ok {
 			b.engine.lowerIndex[lower] = dt
+		}
+	}
+}
+
+// RegisterTypeOverrides 覆盖主方言已注册的类型，并同步重建小写索引；新类型仍走 RegisterTypes。
+func (b *TypeEngineBuilder) RegisterTypeOverrides(types ...*DbDataType) {
+	for _, dt := range types {
+		if dt == nil {
+			continue
+		}
+		b.engine.types[dt.Name] = dt
+		lower := strings.ToLower(dt.Name)
+		b.engine.lowerIndex[lower] = dt
+		found := false
+		for i, existing := range b.engine.order {
+			if strings.EqualFold(existing.Name, dt.Name) {
+				b.engine.order[i] = dt
+				found = true
+				break
+			}
+		}
+		if !found {
+			b.engine.order = append(b.engine.order, dt)
 		}
 	}
 }

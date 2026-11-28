@@ -205,15 +205,15 @@ const onDelete = async (row: AlertSilenceVO) => {
 };
 </script>
 
-<style lang="scss" scoped>
+<style scoped>
 .time-range {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
 }
 
 .time-sep {
-    color: var(--el-text-color-secondary);
+  color: var(--el-text-color-secondary);
 }
 </style>

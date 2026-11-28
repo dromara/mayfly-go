@@ -78,9 +78,12 @@ func TestITPaginateTopN(t *testing.T) {
 	}
 }
 
-// TestITDataSyncStopMidRunKeepsCommittedWatermark 未获取守卫（模拟 StopTask 已释放）时，
-// 首批提交后检测到终止并中断，已提交批次的水位落库且不回退。
-func TestITDataSyncStopMidRunKeepsCommittedWatermark(t *testing.T) {
+// TestITDataSyncPreemptedRunCommitsNothing 抢占（本实例无锁）时零提交：
+// 被抢占的执行不得再往目标表写任何数据——新接管者会从同一水位重放，两边同时写就是重复行。
+// 批边界在 flush **之前** 检查归属（runId/停止标记），故抢占态下连首批也不得落库。
+// 同时验证：零提交时水位既不推进（内存）也不落库（DB），
+// 否则新接管者推进的水位会被旧任务默默拉回。
+func TestITDataSyncPreemptedRunCommitsNothing(t *testing.T) {
 	src := lcConn(t, &dbi.DbInfo{Type: "mysql", Host: "127.0.0.1", Port: 3306, Username: "root", Password: "111049", Database: "mayfly_dbm_it"})
 	dst := lcConn(t, &dbi.DbInfo{Type: "postgres", Host: "127.0.0.1", Port: 5432, Username: "postgres", Password: "postgres", Database: "mayfly_pg_it"})
 	t.Cleanup(func() { src.Close(); dst.Close() })
@@ -102,15 +105,15 @@ func TestITDataSyncStopMidRunKeepsCommittedWatermark(t *testing.T) {
 		TargetTableName: "it_lc_stop_tgt", PageSize: 3, UpdField: "id", UpdFieldVal: "0",
 		FieldMap: `[{"src":"id","target":"id"},{"src":"name","target":"name"}]`,
 	}
-	// 不 Acquire：首批（3行）提交后 IsCurrentRun=false → 终止
+	// 不 Acquire：本实例无锁归属 → 每次批边界都判定为已被抢占 → 零提交
 	plan := newSyncQueryPlan("select id, name from it_lc_stop_src", "where 1=1", "", "order by id asc")
-	err := app.doDataSync(context.Background(), plan, task, src, dst, &entity.DataSyncLog{}, &SyncMetrics{})
+	err := app.doDataSync(context.Background(), plan, task, src, dst, &entity.DataSyncLog{RunId: "preempted-run"}, &SyncMetrics{})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "terminated")
-	assert.Equal(t, 3, lcCount(t, dst, "it_lc_stop_tgt"), "仅首批3行应提交")
-	assert.Equal(t, "3", task.UpdFieldVal, "内存水位应为已提交批次末行")
+	assert.Equal(t, 0, lcCount(t, dst, "it_lc_stop_tgt"), "被抢占的执行不得提交任何数据")
+	assert.Equal(t, "0", task.UpdFieldVal, "零提交时水位必须停在原值，不得推进")
 	// 关键断言：preempted（本实例无锁）时 persistUpdFieldVal 必须全链路 skip，
-	// 否则新接管者推进的水位会被旧任务默默拉回。内存推进但 DB 不落，fakeRepo 不得收到任何 Update。
+	// 否则新接管者推进的水位会被旧任务默默拉回。内存不推进且 DB 不落，fakeRepo 不得收到任何 Update。
 	assert.Empty(t, fakeRepo.updated, "preempted 任务不得向 DB 写水位")
 }
 
@@ -187,8 +190,9 @@ func TestITIncrementalFieldIndexValidator(t *testing.T) {
 // TestITCrossInstanceStopTaskAbortsBatch 跨实例停止的端到端语义：
 // 本实例持有 runGuard（IsCurrentRun true），他实例调 RequestStop 写 Redis 停止标记；
 // 本实例的批次边界靠 `IsCurrentRun || IsStopRequested` 合并判定必须能观察到停止意图并中止。
-// 若把 batch check 只留 IsCurrentRun（回归到旧逻辑），本用例首批次边界看到本地 fast path 仍 true，
-// 会默默多跑一批 → 断言失败指向该回归。
+// 若把 batch check 只留 IsCurrentRun（回归到旧逻辑），本用例看不到他实例的停止标记，
+// 会默默跑完全表 → 断言失败指向该回归。
+// 停止标记在 flush **之前** 判定 → 零提交（与「被抢占后零提交」同一口径）。
 func TestITCrossInstanceStopTaskAbortsBatch(t *testing.T) {
 	src := lcConn(t, &dbi.DbInfo{Type: "mysql", Host: "127.0.0.1", Port: 3306, Username: "root", Password: "111049", Database: "mayfly_dbm_it"})
 	dst := lcConn(t, &dbi.DbInfo{Type: "postgres", Host: "127.0.0.1", Port: 5432, Username: "postgres", Password: "postgres", Database: "mayfly_pg_it"})
@@ -221,7 +225,7 @@ func TestITCrossInstanceStopTaskAbortsBatch(t *testing.T) {
 	// 模拟另一实例发起停止：RequestStop 内部 Release 是 no-op（它没持有），只写 Redis 标记
 	remoteStopper := &taskx.RunGuard[uint64]{}
 	remoteStopper.RequestStop(taskId)
-	defer remoteStopper.ClearStopRequest(taskId)
+	defer remoteStopper.ClearStopRequest(taskId, runId)
 
 	task := &entity.DataSyncTask{
 		Id: taskId, SyncMode: entity.DataSyncModeIncrementalAppend,
@@ -233,6 +237,6 @@ func TestITCrossInstanceStopTaskAbortsBatch(t *testing.T) {
 	err := app.doDataSync(context.Background(), plan, task, src, dst, syncLog, &SyncMetrics{})
 	require.Error(t, err, "他实例发起停止后，本实例首批边界必须中止")
 	assert.Contains(t, err.Error(), "terminated")
-	// 首批 PageSize=2 行已提交（批次边界在写完之后检查），后续批次因停止信号中止
-	assert.Equal(t, 2, lcCount(t, dst, "it_lc_xins_tgt"), "仅首批 2 行提交，标记读到即中止")
+	// 他实例的停止标记在本实例的首个批边界即可见 → 零提交
+	assert.Equal(t, 0, lcCount(t, dst, "it_lc_xins_tgt"), "停止标记可见后不得再提交任何数据")
 }

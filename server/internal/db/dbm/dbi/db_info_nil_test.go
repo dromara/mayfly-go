@@ -43,6 +43,35 @@ func TestDbInfoWithoutPoolReturnsErrorInsteadOfPanicking(t *testing.T) {
 		}
 	})
 
+	t.Run("Query2Struct", func(t *testing.T) {
+		conn := &DbConn{Info: info}
+		var dest struct{ Value int }
+		if err := conn.Query2Struct("SELECT 1 AS value", &dest); err == nil {
+			t.Fatal("querying a closed instance must report an error")
+		}
+	})
+
+	t.Run("WalkQueryRows", func(t *testing.T) {
+		conn := &DbConn{Info: info}
+		if _, err := conn.WalkQueryRows(context.Background(), "SELECT 1", func(map[string]any, []*QueryColumn) error { return nil }); err == nil {
+			t.Fatal("walking a closed instance must report an error")
+		}
+	})
+
+	t.Run("TxExecContextWithoutTx", func(t *testing.T) {
+		conn := &DbConn{Info: info}
+		if _, err := conn.TxExecContext(context.Background(), nil, "DELETE FROM t"); err == nil {
+			t.Fatal("executing without a transaction on a closed instance must report an error")
+		}
+	})
+
+	t.Run("Begin", func(t *testing.T) {
+		conn := &DbConn{Info: info}
+		if tx, err := conn.Begin(); err == nil || tx != nil {
+			t.Fatalf("beginning a transaction on a closed instance must return nil tx and an error, got %v / %v", tx, err)
+		}
+	})
+
 	// 错误文案要能指到是哪个实例：巡检会遍历所有实例，没有标识的报错无法定位
 	if _, _, err := info.QueryContext(context.Background(), "SELECT 1"); err == nil || len(err.Error()) < 10 {
 		t.Fatalf("the error must carry the instance description, got %v", err)

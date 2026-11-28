@@ -20,6 +20,10 @@ type DataSyncTaskQuery struct {
 
 	Name   string             `json:"name" form:"name"`
 	Status DataSyncTaskStatus `json:"status" form:"status"`
+	// AccessibleDbIds 由 API 按当前账号可达库集合注入；源与目标都必须落在集合内。
+	// gorm:"-"：该字段不是表列，且切片字段会让 GORM 的结构体条件解析报错
+	// （Where(&DbTransferTaskQuery{...}) 直接失败），必须显式排除。
+	AccessibleDbIds []uint64 `json:"-" form:"-" gorm:"-"`
 }
 type DataSyncLogQuery struct {
 	model.PageParam
@@ -33,6 +37,10 @@ type DbTransferTaskQuery struct {
 	Name        string              `json:"name" form:"name"`
 	Status      TransferTaskStatus  `json:"status" form:"status"`
 	CronEnabled TransferCronEnabled `json:"cronEnabled" form:"cronEnabled"`
+	// AccessibleDbIds 由 API 按当前账号可达库集合注入；源与目标都必须落在集合内。
+	// gorm:"-"：该字段不是表列，且切片字段会让 GORM 的结构体条件解析报错
+	// （Where(&DbTransferTaskQuery{...}) 直接失败），必须显式排除。
+	AccessibleDbIds []uint64 `json:"-" form:"-" gorm:"-"`
 }
 type DbTransferFileQuery struct {
 	model.PageParam
@@ -81,5 +89,10 @@ type DbSQLExecQuery struct {
 	// 执行记录含 SQL 原文与行级旧/新值（真实业务数据），不能只凭「已登录」就全量可见。
 	// 仓储层在集合为空时直接返回空页（fail-closed）：调用方忘了注入时退化为「看不到」，
 	// 而不是退化成「看全部」。
-	ScopeDbIds []uint64 `json:"-"`
+	// gorm:"-"：该字段不是表列，且切片字段会让 GORM 的结构体条件解析报错，必须显式排除。
+	ScopeDbIds []uint64 `json:"-" gorm:"-"`
+
+	// DeniedTables 由 API 按当前账号的表级 ACL 预先计算；仓储在分页前排除这些表，
+	// 避免“先分页再过滤”造成 Total 错误与后续页记录不可达。key 为 dbId，value 为小写表名。
+	DeniedTables map[uint64][]string `json:"-" gorm:"-"`
 }

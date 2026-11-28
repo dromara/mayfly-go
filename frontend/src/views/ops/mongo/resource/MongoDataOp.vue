@@ -709,128 +709,104 @@ defineExpose({
 } satisfies MongoOpTabApi);
 </script>
 
-<style lang="scss" scoped>
-.mongo-data-op {
-    .coll-header {
-        .metric {
-            white-space: nowrap;
-        }
-    }
-
-    .condition-bar {
-        .cond-entry {
-            flex-shrink: 0;
-        }
-
-        .cond-chip {
-            display: inline-flex;
-            align-items: center;
-            max-width: 320px;
-            border: 1px solid var(--el-border-color-lighter);
-            border-radius: 999px;
-            background: var(--el-fill-color-light);
-            font-size: 12px;
-            line-height: 22px;
-
-            .chip-text {
-                min-width: 0;
-                max-width: 270px;
-                padding: 0 4px 0 10px;
-                overflow: hidden;
-                border: 0;
-                background: none;
-                color: inherit;
-                font: inherit;
-                text-align: left;
-                text-overflow: ellipsis;
-                white-space: nowrap;
-                cursor: pointer;
-
-                &:hover {
-                    color: var(--el-color-primary);
-                }
-            }
-
-            .chip-close {
-                display: inline-flex;
-                align-items: center;
-                padding: 0 8px 0 2px;
-                border: 0;
-                background: none;
-                color: var(--el-text-color-secondary);
-                cursor: pointer;
-
-                &:hover {
-                    color: var(--el-color-danger);
-                }
-            }
-        }
-
-        .limit-select {
-            width: 118px;
-        }
-    }
-
-    .state-tip {
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        gap: 8px;
-        padding: 28px 12px;
-        color: var(--el-text-color-secondary);
-
-        &.error {
-            color: var(--el-color-danger);
-            justify-content: flex-start;
-        }
-    }
-
-    .doc-grid {
-        display: grid;
-        grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
-        gap: 10px;
-    }
-
-    .doc-card {
-        :deep(.el-card__header) {
-            padding: 8px 12px;
-        }
-    }
-
-    .doc-id {
-        min-width: 0;
-        overflow: hidden;
-        font-family: var(--el-font-family-mono, monospace);
-        font-size: 12px;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-    }
-
-    .doc-body {
-        margin: 0;
-        padding: 10px 12px;
-        max-height: 260px;
-        overflow: auto;
-        font-family: var(--el-font-family-mono, monospace);
-        font-size: 12px;
-        line-height: 1.6;
-        background: var(--el-fill-color-light);
-    }
-
-    .raw-doc {
-        border-radius: 4px;
-        max-height: 200px;
-    }
-
-    .footer-bar {
-        padding-top: 6px;
-        border-top: 1px solid var(--el-border-color-lighter);
-    }
-
-    .mono :deep(.el-textarea__inner) {
-        font-family: var(--el-font-family-mono, monospace);
-        font-size: 12px;
-        line-height: 1.7;
-    }
+<style scoped>
+.mongo-data-op .coll-header .metric {
+  white-space: nowrap;
+}
+.mongo-data-op .condition-bar .cond-entry {
+  flex-shrink: 0;
+}
+.mongo-data-op .condition-bar .cond-chip {
+  display: inline-flex;
+  align-items: center;
+  max-width: 320px;
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 999px;
+  background: var(--el-fill-color-light);
+  font-size: 12px;
+  line-height: 22px;
+}
+.mongo-data-op .condition-bar .cond-chip .chip-text {
+  min-width: 0;
+  max-width: 270px;
+  padding: 0 4px 0 10px;
+  overflow: hidden;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.mongo-data-op .condition-bar .cond-chip .chip-text:hover {
+  color: var(--el-color-primary);
+}
+.mongo-data-op .condition-bar .cond-chip .chip-close {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 8px 0 2px;
+  border: 0;
+  background: none;
+  color: var(--el-text-color-secondary);
+  cursor: pointer;
+}
+.mongo-data-op .condition-bar .cond-chip .chip-close:hover {
+  color: var(--el-color-danger);
+}
+.mongo-data-op .condition-bar .limit-select {
+  width: 118px;
+}
+.mongo-data-op .state-tip {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 28px 12px;
+  color: var(--el-text-color-secondary);
+}
+.mongo-data-op .state-tip.error {
+  color: var(--el-color-danger);
+  justify-content: flex-start;
+}
+.mongo-data-op .doc-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
+  gap: 10px;
+}
+.mongo-data-op .doc-card :deep(.el-card__header) {
+  padding: 8px 12px;
+}
+.mongo-data-op .doc-id {
+  min-width: 0;
+  overflow: hidden;
+  font-family: var(--el-font-family-mono, monospace);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mongo-data-op .doc-body {
+  margin: 0;
+  padding: 10px 12px;
+  max-height: 260px;
+  overflow: auto;
+  font-family: var(--el-font-family-mono, monospace);
+  font-size: 12px;
+  line-height: 1.6;
+  background: var(--el-fill-color-light);
+}
+.mongo-data-op .raw-doc {
+  border-radius: 4px;
+  max-height: 200px;
+}
+.mongo-data-op .footer-bar {
+  padding-top: 6px;
+  border-top: 1px solid var(--el-border-color-lighter);
+}
+.mongo-data-op .mono :deep(.el-textarea__inner) {
+  font-family: var(--el-font-family-mono, monospace);
+  font-size: 12px;
+  line-height: 1.7;
 }
 </style>

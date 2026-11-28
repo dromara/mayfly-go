@@ -181,4 +181,6 @@ const onDelete = async () => {
     search();
 };
 </script>
-<style lang="scss"></style>
+<style>
+
+</style>

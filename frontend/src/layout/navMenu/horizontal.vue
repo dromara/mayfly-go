@@ -111,36 +111,32 @@ onBeforeRouteUpdate((to) => {
 });
 </script>
 
-<style scoped lang="scss">
+<style scoped>
 .el-menu-horizontal-warp {
-    flex: 1;
-    overflow: hidden;
-    margin-right: 30px;
-
-    ::v-deep(.el-scrollbar__bar.is-vertical) {
-        display: none;
-    }
-
-    ::v-deep(a) {
-        width: 100%;
-    }
-
-    .el-menu.el-menu--horizontal {
-        display: flex;
-        height: 100%;
-        width: 100%;
-        box-sizing: border-box;
-        border-bottom: none !important;
-    }
+  flex: 1;
+  overflow: hidden;
+  margin-right: 30px;
+}
+.el-menu-horizontal-warp ::v-deep(.el-scrollbar__bar.is-vertical) {
+  display: none;
+}
+.el-menu-horizontal-warp ::v-deep(a) {
+  width: 100%;
+}
+.el-menu-horizontal-warp .el-menu.el-menu--horizontal {
+  display: flex;
+  height: 100%;
+  width: 100%;
+  box-sizing: border-box;
+  border-bottom: none !important;
 }
 
-// 菜单项基础样式 - 统一一级菜单和子菜单目录的宽度
 .horizontal-menu :deep(.el-menu-item),
 .horizontal-menu :deep(.el-sub-menu__title) {
-    margin: 0 5px !important;
-    justify-content: center;
-    width: fit-content;
-    text-align: center; // 使文字居中对齐
-    padding: 0 16px !important; // 统一内边距
+  margin: 0 5px !important;
+  justify-content: center;
+  width: fit-content;
+  text-align: center;
+  padding: 0 16px !important;
 }
 </style>

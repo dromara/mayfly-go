@@ -104,20 +104,25 @@
 </template>
 
 <script setup lang="ts" name="loginIndex">
-import { ref, defineAsyncComponent, onMounted, reactive } from 'vue';
+import { ref, defineAsyncComponent, onBeforeUnmount, onMounted, reactive } from 'vue';
 import { useThemeConfig } from '@/store/themeConfig';
 import openApi from '@/common/openApi';
 import config from '@/common/config';
+import { listenOAuth2PopupMessage, OAUTH2_LOGIN_ACTION, OAUTH2_POPUP_ERROR_ACTION } from '@/common/oauth2Popup';
 import { storeToRefs } from 'pinia';
 import { useI18n } from 'vue-i18n';
 import EnumValue from '@/common/Enum';
 import { I18nEnum } from '@/common/commonEnum';
 import { NextLoading } from '@/common/utils/loading';
+import { Msg } from '@/hooks/useI18n';
+import type { LoginResult } from '@/views/system/types';
 
 // 引入组件
 const Account = defineAsyncComponent(() => import('./component/AccountLogin.vue'));
 
-const loginForm = ref<{ loginResDeal: (data: any) => void } | null>(null);
+const loginForm = ref<{ loginResDeal: (data: LoginResult) => void } | null>(null);
+// OAuth2 弹窗消息监听的清理函数
+let oauth2Cleanup: (() => void) | undefined;
 
 // 定义变量内容
 const storesThemeConfig = useThemeConfig();
@@ -155,22 +160,29 @@ const oauth2Login = () => {
     var iTop = (window.screen.height - 30 - height) / 2; //获得窗口的垂直位置;
     var iLeft = (window.screen.width - 10 - width) / 2; //获得窗口的水平位置;
     // 小窗口打开oauth2鉴权
-    let oauthWindow = window.open(config.baseApiUrl + '/auth/oauth2/login', 'oauth2', `height=${height},width=${width},top=${iTop},left=${iLeft},location=no`);
-    if (oauthWindow) {
-        const handler = (e: any) => {
-            window.removeEventListener('message', handler);
-            if (e.data.action === 'oauthLogin') {
-                loginForm.value!.loginResDeal(e.data);
-            }
-        };
-        window.addEventListener('message', handler);
-        setTimeout(() => {
-            if (oauthWindow!.closed) {
-                window.removeEventListener('message', handler);
-            }
-        }, 10000);
+    const oauthWindow = window.open(config.baseApiUrl + '/auth/oauth2/login', 'oauth2', `height=${height},width=${width},top=${iTop},left=${iLeft},location=no`);
+    if (!oauthWindow) {
+        // 弹窗被拦截时 window.open 返回 null，不提示会让用户以为按钮失效
+        Msg.error('system.oauth.popupBlocked');
+        return;
     }
+    // 重复点击时只保留本次弹窗的监听，避免同一回调被处理多次
+    oauth2Cleanup?.();
+    oauth2Cleanup = listenOAuth2PopupMessage<LoginResult>({
+        popup: oauthWindow,
+        action: OAUTH2_LOGIN_ACTION,
+        errorAction: OAUTH2_POPUP_ERROR_ACTION,
+        onMessage: (loginRes) => {
+            loginForm.value?.loginResDeal(loginRes);
+        },
+        onError: (error) => {
+            Msg.error(error.message || 'system.oauth.authFailed');
+        },
+    });
 };
+
+// 离开登录页时收尾，避免监听与轮询常驻
+onBeforeUnmount(() => oauth2Cleanup?.());
 </script>
 
 <style scoped>

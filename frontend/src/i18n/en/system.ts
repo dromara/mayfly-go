@@ -254,6 +254,8 @@ export default {
         },
         oauth: {
             authSuccess: 'Authorization succeeded',
+            authFailed: 'Authorization was not completed, please try again',
+            popupBlocked: 'The authorization popup was blocked by the browser. Please allow popups for this site and try again.',
         },
     },
 };

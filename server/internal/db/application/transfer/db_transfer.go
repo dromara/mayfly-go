@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"mayfly-go/internal/db/application/dto"
+	"mayfly-go/internal/db/application/sqlexec"
 	"mayfly-go/internal/db/application/transfer/backupenc"
 	"mayfly-go/internal/db/dbm/dbi"
 	"mayfly-go/internal/db/dbm/export"
@@ -26,6 +27,7 @@ import (
 	"mayfly-go/pkg/scheduler"
 	"mayfly-go/pkg/taskx"
 	"mayfly-go/pkg/utils/collx"
+	"mayfly-go/pkg/utils/cryptox"
 	"mayfly-go/pkg/utils/stringx"
 	"mayfly-go/pkg/utils/timex"
 	"sort"
@@ -42,6 +44,7 @@ import (
 type DbApp interface {
 	DumpDb(ctx context.Context, reqParam *dto.DumpDb) error
 	GetDbConn(ctx context.Context, dbId uint64, dbName string) (*dbi.DbConn, error)
+	GetDbCodesByDbIds(dbIds []uint64) (map[uint64]string, error)
 }
 
 type DbTransferTask interface {
@@ -51,6 +54,8 @@ type DbTransferTask interface {
 	GetPageList(condition *entity.DbTransferTaskQuery, orderBy ...string) (*model.PageResult[*entity.DbTransferTask], error)
 
 	Save(ctx context.Context, instanceEntity *entity.DbTransferTask) error
+	// ChangeStatus 只修改启停状态，不探测源/目标连接：故障任务必须还能被停用。
+	ChangeStatus(ctx context.Context, taskEntity *entity.DbTransferTask) error
 
 	Delete(ctx context.Context, id uint64) error
 
@@ -64,7 +69,7 @@ type DbTransferTask interface {
 	// return logId, error
 	Verify(ctx context.Context, taskId uint64) (uint64, error)
 
-	IsRunning(taskId uint64) bool
+	IsRunning(taskId uint64) (bool, error)
 
 	Stop(ctx context.Context, taskId uint64) error
 
@@ -86,6 +91,10 @@ type DbTransferAppImpl struct {
 	dbApp           DbApp          `inject:"T"`
 	transferFileApp DbTransferFile `inject:"T"`
 	fileApp         fileapp.File   `inject:"T"`
+
+	// tableAcl 表/列访问控制：迁移会在目标库建表并写入数据，
+	// 目标库同样必须过 ACL（只管源库等于给写入旁路开了口子）
+	tableAcl sqlexec.TableAcl `inject:"T"`
 
 	// runGuard 运行态原子守卫：把 IsRunning 的检查与置位合并为一次原子操作，消除检查-标记间的并发竞态
 	runGuard taskx.RunGuard[uint64]
@@ -128,6 +137,28 @@ func (app *DbTransferAppImpl) GetPageList(condition *entity.DbTransferTaskQuery,
 }
 
 func (app *DbTransferAppImpl) Save(ctx context.Context, taskEntity *entity.DbTransferTask) error {
+	if taskEntity.SrcDbId <= 0 || strings.TrimSpace(taskEntity.SrcDbName) == "" {
+		return errorx.NewBiz("source db is required")
+	}
+
+	// 目标身份只由模式决定：文件模式不保留数据库目标，数据库模式必须指定目标库。
+	switch taskEntity.Mode {
+	case entity.DbTransferTaskModeFile:
+		if strings.TrimSpace(taskEntity.TargetFileDbType) == "" {
+			return errorx.NewBiz("target file db type is required")
+		}
+		taskEntity.TargetDbId = 0
+		taskEntity.TargetDbCode = ""
+		taskEntity.TargetDbName = ""
+		taskEntity.TargetDbType = ""
+	case entity.DbTransferTaskModeDb:
+		if taskEntity.TargetDbId <= 0 || strings.TrimSpace(taskEntity.TargetDbName) == "" {
+			return errorx.NewBiz("target db is required")
+		}
+	default:
+		return errorx.NewBiz("unsupported transfer mode")
+	}
+
 	// 会被调度的任务先校验 cron：绑定失败只写日志，不拦下就是「保存成功但永不执行」
 	if transferTaskScheduled(taskEntity) {
 		if err := scheduler.ValidateSpec(taskEntity.Cron); err != nil {
@@ -135,7 +166,40 @@ func (app *DbTransferAppImpl) Save(ctx context.Context, taskEntity *entity.DbTra
 		}
 	}
 
-	var err error
+	// code 是稳定资源身份，保存时按 dbId 从真源补齐，不信任客户端传入值。
+	dbIds := []uint64{uint64(taskEntity.SrcDbId)}
+	if taskEntity.TargetDbId > 0 && uint64(taskEntity.TargetDbId) != uint64(taskEntity.SrcDbId) {
+		dbIds = append(dbIds, uint64(taskEntity.TargetDbId))
+	}
+	dbCodes, err := app.dbApp.GetDbCodesByDbIds(dbIds)
+	if err != nil {
+		return err
+	}
+	taskEntity.SrcDbCode = dbCodes[uint64(taskEntity.SrcDbId)]
+	if taskEntity.SrcDbCode == "" {
+		return errorx.NewBiz("source db code not found")
+	}
+	if taskEntity.Mode == entity.DbTransferTaskModeDb {
+		taskEntity.TargetDbCode = dbCodes[uint64(taskEntity.TargetDbId)]
+		if taskEntity.TargetDbCode == "" {
+			return errorx.NewBiz("target db code not found")
+		}
+	}
+
+	if _, err := app.dbApp.GetDbConn(ctx, uint64(taskEntity.SrcDbId), taskEntity.SrcDbName); err != nil {
+		return errorx.NewBizf("failed to connect to the source database: %s", err.Error())
+	}
+	if taskEntity.Mode == entity.DbTransferTaskModeDb {
+		targetConn, err := app.dbApp.GetDbConn(ctx, uint64(taskEntity.TargetDbId), taskEntity.TargetDbName)
+		if err != nil {
+			return errorx.NewBizf("failed to connect to the target database: %s", err.Error())
+		}
+		if targetConn == nil || targetConn.Info == nil || targetConn.Info.Type == "" {
+			return errorx.NewBiz("target db type not found")
+		}
+		taskEntity.TargetDbType = string(targetConn.Info.Type)
+	}
+
 	if taskEntity.Id == 0 { // 新建时生成key
 		taskEntity.TaskKey = stringx.RandUUID()
 		err = app.Insert(ctx, taskEntity)
@@ -147,7 +211,21 @@ func (app *DbTransferAppImpl) Save(ctx context.Context, taskEntity *entity.DbTra
 			}
 			taskEntity.TaskKey = task.TaskKey
 		}
-		err = app.UpdateById(ctx, taskEntity)
+		if taskEntity.Mode == entity.DbTransferTaskModeFile {
+			// 结构体更新会跳过零值；文件模式必须显式清空旧数据库目标，且与任务更新同事务提交。
+			err = app.Tx(ctx, func(ctx context.Context) error {
+				if err := app.UpdateById(ctx, taskEntity); err != nil {
+					return err
+				}
+				return app.UpdateColsByCond(ctx, base.NewPatch().
+					Set("target_db_id", 0).
+					Set("target_db_code", "").
+					Set("target_db_name", "").
+					Set("target_db_type", ""), model.NewCond().Eq(model.IdColumn, taskEntity.Id))
+			})
+		} else {
+			err = app.UpdateById(ctx, taskEntity)
+		}
 	}
 	if err != nil {
 		return err
@@ -157,13 +235,26 @@ func (app *DbTransferAppImpl) Save(ctx context.Context, taskEntity *entity.DbTra
 	return nil
 }
 
+func (app *DbTransferAppImpl) ChangeStatus(ctx context.Context, taskEntity *entity.DbTransferTask) error {
+	if err := app.UpdateById(ctx, taskEntity); err != nil {
+		return err
+	}
+	app.addCronJob(ctx, taskEntity)
+	return nil
+}
+
 func (app *DbTransferAppImpl) Delete(ctx context.Context, id uint64) error {
 	task, err := app.GetById(id)
 	if err != nil {
 		return errorx.NewBiz("db transfer task not found")
 	}
+	// 删除运行中的任务必须先让执行体退出：
+	// 直接释放互斥锁只是「允许别人进来」，旧执行仍会继续写目标库
+	// （与新执行同时改同一批表），任务却已经查不到了。
+	if err := app.requestStopAndWait(ctx, id); err != nil {
+		return err
+	}
 	scheduler.RemoveByKey(task.TaskKey)
-	app.runGuard.Release(id)
 
 	// 清理关联的断点检查点，防止任务重建后加载旧检查点
 	if cp, err := app.checkpointRepo.GetByTaskId(id); err == nil && cp != nil {
@@ -172,18 +263,50 @@ func (app *DbTransferAppImpl) Delete(ctx context.Context, id uint64) error {
 		}
 	}
 
-	return app.DeleteById(ctx, id)
+	if err := app.DeleteById(ctx, id); err != nil {
+		app.addCronJob(ctx, task)
+		return err
+	}
+	return nil
+}
+
+// requestStopAndWait 请求停止并等待执行体退出。
+//
+// 停止信号与互斥锁是两个通道：RequestStop 只表达「请停下」，
+// 真正停下的是执行体在批次边界读到停止标记后自行退出并释放锁。
+// 这里等待锁被释放，避免旧执行还在写库时任务已被删除。
+func (app *DbTransferAppImpl) requestStopAndWait(ctx context.Context, taskId uint64) error {
+	if err := app.runGuard.RequestStop(taskId); err != nil {
+		return fmt.Errorf("request stop for db transfer task [%d] failed: %w", taskId, err)
+	}
+	deadline := time.NewTimer(10 * time.Second)
+	defer deadline.Stop()
+	ticker := time.NewTicker(50 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		running, err := app.runGuard.IsRunning(taskId)
+		if err != nil {
+			return fmt.Errorf("cannot confirm db transfer task [%d] stopped: %w", taskId, err)
+		}
+		if !running {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-deadline.C:
+			return errorx.NewBizf("db transfer task [%d] did not stop in time", taskId)
+		case <-ticker.C:
+		}
+	}
 }
 
 func (app *DbTransferAppImpl) InitCronJob() {
 	ctx := contextx.WithTraceId(context.Background())
-	// 重启后，把正在运行的状态设置为停止
-	// （运行守卫为进程内状态，重启后自然清空，无需遍历任务逐个释放）
-	if err := app.UpdateByCond(ctx, &entity.DbTransferTask{RunningState: entity.DbTransferTaskRunStateStop}, &entity.DbTransferTask{RunningState: entity.DbTransferTaskRunStateRunning}); err != nil {
+	if err := app.resetStaleRunningTasks(ctx); err != nil {
 		logx.ErrorfContext(ctx, "failed to reset running transfer tasks on startup: %s", err.Error())
 	}
-	// 把所有运行中的文件状态设置为失败
-	if err := app.transferFileApp.UpdateByCond(ctx, &entity.DbTransferFile{Status: entity.DbTransferFileStatusFail}, &entity.DbTransferFile{Status: entity.DbTransferFileStatusRunning}); err != nil {
+	if err := app.resetStaleRunningFiles(ctx); err != nil {
 		logx.ErrorfContext(ctx, "failed to reset running transfer files on startup: %s", err.Error())
 	}
 	// 把所有执行中的执行日志置为失败：进程重启/异常退出会带走执行协程，无人收尾的日志会永远停留在「执行中」
@@ -199,21 +322,57 @@ func (app *DbTransferAppImpl) InitCronJob() {
 	}
 }
 
+func (app *DbTransferAppImpl) resetStaleRunningTasks(ctx context.Context) error {
+	return app.CursorByCond(&entity.DbTransferTask{RunningState: entity.DbTransferTaskRunStateRunning}, func(task *entity.DbTransferTask) error {
+		running, err := app.runGuard.IsRunning(task.Id)
+		if err != nil {
+			logx.ErrorfContext(ctx, "cannot confirm transfer task [%d] ownership on startup, keep state: %s", task.Id, err.Error())
+			return nil
+		}
+		if running {
+			return nil
+		}
+		upd := &entity.DbTransferTask{Id: task.Id, RunningState: entity.DbTransferTaskRunStateStop}
+		return app.UpdateById(ctx, upd)
+	})
+}
+
+func (app *DbTransferAppImpl) resetStaleRunningFiles(ctx context.Context) error {
+	return app.transferFileApp.CursorByCond(&entity.DbTransferFile{Status: entity.DbTransferFileStatusRunning}, func(file *entity.DbTransferFile) error {
+		running, err := app.runGuard.IsRunning(file.TaskId)
+		if err != nil {
+			logx.ErrorfContext(ctx, "cannot confirm transfer file [%d] task ownership on startup, keep state: %s", file.Id, err.Error())
+			return nil
+		}
+		if running {
+			return nil
+		}
+		upd := &entity.DbTransferFile{Status: entity.DbTransferFileStatusFail}
+		upd.Id = file.Id
+		return app.transferFileApp.UpdateById(ctx, upd)
+	})
+}
+
 func (app *DbTransferAppImpl) Run(ctx context.Context, taskId uint64) (uint64, error) {
 	// 先原子占位再创建运行日志：顺序颠倒时，并发触发的失败方会留下一条永不结束（永不Flush）的Running日志
-	if !app.runGuard.Acquire(taskId) {
+	// AcquireWithRunId 额外返回本次执行的 runId：锁 TTL 到期被其他实例接管时，
+	// 旧执行的收尾不得覆盖新一轮的任务状态与日志。
+	runId, ok := app.runGuard.AcquireWithRunId(taskId)
+	if !ok {
 		return 0, errorx.NewBizf("the db transfer task [%d] is running, please do not repeat the operation", taskId)
 	}
+	// runId 随 ctx 传递：收尾、批次边界与停止检查都据此判定「是否仍是同一次执行」
+	ctx = withTransferRun(ctx, taskId, runId)
 
 	task, err := app.GetById(taskId)
 	if err != nil {
-		app.runGuard.Release(taskId)
+		app.runGuard.ReleaseWithRunId(taskId, runId)
 		return 0, errorx.NewBizf("db transfer task [%d] not found", taskId)
 	}
 
 	logId, err := app.CreateLog(ctx, taskId, transferPurposeOfMode(task.Mode))
 	if err != nil {
-		app.runGuard.Release(taskId)
+		app.runGuard.ReleaseWithRunId(taskId, runId)
 		return 0, fmt.Errorf("create execution log for db transfer task [%d] failed: %w", taskId, err)
 	}
 	// 修改状态与关联日志id
@@ -235,6 +394,11 @@ func (app *DbTransferAppImpl) Run(ctx context.Context, taskId uint64) (uint64, e
 		// 任务在后台异步执行，需脱离请求ctx取消信号并保留链路信息，
 		// 否则请求响应后ctx取消导致迁移失败
 		ctx = context.WithoutCancel(ctx)
+		// 停止/被接管时取消执行体：dump 与批量导入都是长耗时 IO，
+		// 只靠批次边界检查无法及时中断
+		stopCtx, stopCancel := app.withTransferStopCancel(ctx)
+		defer stopCancel()
+		ctx = stopCtx
 		// 获取源库连接、目标库连接，判断连接可用性，否则记录日志：xx连接不可用
 		// 获取源库表信息
 		app.Log(ctx, logId, "[0/4] 连接源数据库...")
@@ -296,6 +460,30 @@ func (app *DbTransferAppImpl) Run(ctx context.Context, taskId uint64) (uint64, e
 	return logId, nil
 }
 
+// transferConfigFingerprint 计算影响迁移结果的任务配置指纹。
+//
+// 断点续传的前提是「本次要迁的表与上次完全一致」，但表清单一致并不代表配置一致：
+// 改了名称大小写规则、目标库、删除重建策略或表选择后沿用旧检查点，
+// 会把「按旧规则已迁完」的表当成完成而跳过，新规则下这些表从未真正写入目标库。
+// 故把关键配置一并指纹化，配置变了就作废旧检查点重新开始。
+//
+// 参与指纹的字段：源库、目标库、目标类型、名称大小写规则、删除重建策略、表选择。
+// 并发度不参与：它只影响速度，不影响迁移结果。
+func transferConfigFingerprint(task *entity.DbTransferTask) string {
+	if task == nil {
+		return ""
+	}
+	parts := []string{
+		fmt.Sprintf("src=%d:%s", task.SrcDbId, task.SrcDbName),
+		fmt.Sprintf("tgt=%d:%s:%s", task.TargetDbId, task.TargetDbName, task.TargetDbType),
+		fmt.Sprintf("nameCase=%d", task.NameCase),
+		fmt.Sprintf("deleteTable=%d", task.DeleteTable),
+		fmt.Sprintf("checked=%s", task.CheckedKeys),
+	}
+	return cryptox.Md5(strings.Join(parts, "|"))
+}
+
+// transfer2Db 迁移库到库
 func (app *DbTransferAppImpl) transfer2Db(ctx context.Context, logId uint64, task *entity.DbTransferTask, srcConn *dbi.DbConn, tables []dbi.Table) {
 	startTime := time.Now()
 	taskId := task.Id
@@ -325,6 +513,13 @@ func (app *DbTransferAppImpl) transfer2Db(ctx context.Context, logId uint64, tas
 	tableNames := collx.ArrayMap(tables, func(t dbi.Table) string { return t.TableName })
 	sort.Strings(tableNames)
 
+	// 目标库同样受表/列 ACL 约束：迁移会在目标库建表并写入数据，
+	// 只校验源库等于给「往受保护表里灌数据」留了旁路。
+	if err := sqlexec.AssertDumpTablesAllowed(ctx, app.tableAcl, uint64(task.TargetDbId), tableNames); err != nil {
+		app.EndTransfer(ctx, logId, taskId, "target db table access denied", err, nil)
+		return
+	}
+
 	// 在任何目标 DDL 前检查所有表，避免迁移到一半才发现名称碰撞或表达式不兼容。
 	columns, err := srcConn.Metadata().GetColumns(tableNames...)
 	if err == nil {
@@ -338,7 +533,7 @@ func (app *DbTransferAppImpl) transfer2Db(ctx context.Context, logId uint64, tas
 	// 初始化/加载断点检查点（上次失败重跑时跳过已完成表，实现断点续传）
 	app.Log(ctx, logId, "[2/4] 初始化断点检查点...")
 	cpStore := app.getCheckpointStore()
-	cp, resume, err := initCheckpoint(cpStore, taskId, tableNames)
+	cp, resume, err := initCheckpoint(cpStore, taskId, tableNames, transferConfigFingerprint(task))
 	if err != nil {
 		app.EndTransfer(ctx, logId, taskId, "failed to init transfer checkpoint", err, nil)
 		return
@@ -408,6 +603,10 @@ func (app *DbTransferAppImpl) transfer2Db(ctx context.Context, logId uint64, tas
 // executeDDLPhase 阶段1：串行迁移所有待迁表的结构（DDL含DROP重建）。
 func (app *DbTransferAppImpl) executeDDLPhase(ctx context.Context, logId uint64, task *entity.DbTransferTask, targetConn *dbi.DbConn, pending []string) error {
 	for i, tableName := range pending {
+		// 每张表前检查存活性：DDL 阶段是串行的，被停止时不应再往下建表
+		if !app.transferAlive(ctx) {
+			return transferStopError()
+		}
 		app.Log(ctx, logId, fmt.Sprintf("  [%d/%d] 迁移表结构: %s", i+1, len(pending), tableName))
 		if err := app.transferTableDDL2Db(ctx, logId, task, targetConn, tableName); err != nil {
 			return fmt.Errorf("table [%s]: %s", tableName, err.Error())
@@ -467,9 +666,9 @@ func (app *DbTransferAppImpl) executeDataPhase(
 					taskErr = fmt.Errorf("transfer table [%s] data panicked: %w", dt.table, e)
 				}
 			})
-			// 停止/接管判定：本地/Redis 归属 + 跨实例停止标记，与 sync 侧对齐
-			if !app.runGuard.IsRunning(taskId) || app.runGuard.IsStopRequested(taskId) {
-				return errorx.NewBiz("transfer stopped")
+			// 停止/接管判定：本次执行是否仍归属本实例（未被抢占）+ 是否收到停止标记，与 sync 侧对齐
+			if !app.transferAlive(gctx) {
+				return transferStopError()
 			}
 			lastStmtCount := 0
 			if err := app.transferTableData2Db(gctx, logId, task, targetConn, dt.table, dt.where, func(stmtCount int) {
@@ -496,8 +695,11 @@ func (app *DbTransferAppImpl) executeDataPhase(
 			if last {
 				updateProgress()
 				app.Log(gctx, logId, fmt.Sprintf("  ✓ 表数据迁移完成: %s (%d/%d)", dt.table, completed, len(pending)))
+				// 断点续传状态持久化失败必须让本次执行失败：
+				// 只记日志继续跑完的话，检查点与实际进度不一致，
+				// 下次重跑会把「实际未完成」的表当成已完成而跳过，数据静默缺失。
 				if err := cpStore.AppendDone(taskId, dt.table); err != nil {
-					app.Log(gctx, logId, fmt.Sprintf("保存断点检查点失败: %s", err.Error()))
+					return fmt.Errorf("save transfer checkpoint of table [%s] failed: %w", dt.table, err)
 				}
 			}
 			return nil
@@ -636,125 +838,140 @@ func (app *DbTransferAppImpl) transfer2File(ctx context.Context, logId uint64, t
 	app.Log(ctx, logId, fmt.Sprintf("start transfer table data to files: %s", filename))
 	app.Log(ctx, logId, fmt.Sprintf("dialect type of target db file: %s", task.TargetFileDbType))
 
-	gox.Go(func() {
-		var err error
-		// transfer2File的行数统计：DumpDbScript每表dataCount从0重新计数，
-		// 用lastStmtCount差值法跨表累加（与transfer2Db同理）
-		var fileTotalRows int64
-		// 按表记录最新累计行数（并发安全、幂等），替代共享 lastStmtCount 差值法
-		rowCounter := newTableRowCounter()
+	// Run 本身已在后台协程执行，这里不能再起第二层异步协程：
+	// NewWriter/closeFunc 捕获的是外层 stopCtx，内层 dump 尚未结束时 Run 返回会触发
+	// defer stopCancel，文件收尾便拿到 context canceled（真实 UI 迁移稳定失败）。
+	// 文件创建、dump、加密/压缩收尾与状态落库必须在同一个调用作用域内完成。
+	// transfer2File的行数统计：DumpDbScript每表dataCount从0重新计数，
+	// 用lastStmtCount差值法跨表累加（与transfer2Db同理）
+	var fileTotalRows int64
+	// 按表记录最新累计行数（并发安全、幂等），替代共享 lastStmtCount 差值法
+	rowCounter := newTableRowCounter()
 
-		// defer LIFO下注册越靠后执行越早，以下注册顺序确保实际执行顺序为：
-		// panic捕获 → 关闭/保存文件 → 任务与文件状态收尾
-		// runGuard 由 EndTransfer 统一释放，此处不重复释放
+	// defer LIFO下注册越靠后执行越早，以下注册顺序确保实际执行顺序为：
+	// panic捕获 → 关闭/保存文件 → 任务与文件状态收尾
+	// runGuard 由 EndTransfer 统一释放，此处不重复释放
 
-		// 任务状态与文件记录统一收尾：必须在closeFunc之后执行，
-		// closeFunc才会真正关闭写入流并完成文件落盘/上传与记录保存，
-		// 否则会出现“记录已标成功但物理文件不存在/关闭失败未反映到状态”的不一致
-		defer func() {
-			// 更新迁移指标
-			log := app.getTransferLog(logId)
-			if log != nil {
-				log.TableCount = len(tableNames)
-				log.TotalRows = atomic.LoadInt64(&fileTotalRows)
-				app.setTransferLog(logId, log)
-			}
-			if err != nil {
-				app.EndTransfer(ctx, logId, taskId, "db transfer to file failed", err, nil)
-				tFile.Status = entity.DbTransferFileStatusFail
-			} else {
-				app.EndTransfer(ctx, logId, taskId, "database transfer complete", nil, nil)
-				tFile.Status = entity.DbTransferFileStatusSuccess
-				tFile.FileKey = fileKey
-			}
-			if updErr := app.transferFileApp.UpdateById(ctx, tFile); updErr != nil {
-				logx.ErrorfContext(ctx, "failed to update transfer file [%d] status: %s", tFile.Id, updErr.Error())
-			}
-		}()
-
-		// 关闭并保存物理文件的 defer 必须最先注册（LIFO 下最后执行）：
-		// 它同时负责失败路径上删除孤儿文件。若放在加密器创建之后，NewWriter 失败（如未配置 aes.key）
-		// 会直接 return，已打开的文件句柄与空文件就无人回收。
-		// closeFunc自身失败（关闭/上传/保存新文件失败并已删除物理文件）也必须并入err
-		defer func() {
-			if closeErr := closeFunc(&err); closeErr != nil && err == nil {
-				err = fmt.Errorf("failed to close and save the transfer file: %w", closeErr)
-			}
-		}()
-
-		// 落盘加密必须在本协程内创建并收尾。
-		//
-		// 加密器包在压缩器外层：磁盘上是「密文（含压缩后的数据）」，下载与恢复侧透明解密；
-		// 未配置 aes.key 时直接失败——宁可不产出备份，也不落一份「看起来加密了」的明文。
-		//
-		// 作用域是关键：此前在外层函数创建并 defer Close，而写数据在 gox.Go 协程里。
-		// 外层函数返回时先执行 Close（写出 0 长度终止块），协程随后写入的数据排在终止块之后，
-		// 恢复端读到 size==0 即 EOF —— 备份文件恢复出来是空库，状态却标成功。
-		// 现在按 LIFO 注册顺序保证执行顺序为：zip 收尾 → 加密终止块 → 关闭保存文件 → 落状态。
-		encWriter, encErr := backupenc.NewWriter(writer)
-		if encErr != nil {
-			err = fmt.Errorf("initialize backup encryption: %w", encErr)
-			return
+	// 任务状态与文件记录统一收尾：必须在closeFunc之后执行，
+	// closeFunc才会真正关闭写入流并完成文件落盘/上传与记录保存，
+	// 否则会出现“记录已标成功但物理文件不存在/关闭失败未反映到状态”的不一致
+	defer func() {
+		// 更新迁移指标
+		log := app.getTransferLog(logId)
+		if log != nil {
+			log.TableCount = len(tableNames)
+			log.TotalRows = atomic.LoadInt64(&fileTotalRows)
+			// 文件迁移的日志列表需要明确指向本次产物；仅写运行日志不够，
+			// 历史记录无法在文件被清理后仍说明它对应哪个备份。
+			log.TargetFile = filename
+			app.setTransferLog(logId, log)
 		}
-		writer = encWriter
-
-		// 加密器收尾必须在此注册（晚于 closeFunc → LIFO 下先执行）：
-		// 顺序是 zip 收尾 → 写加密终止块 → 关闭保存物理文件。若反过来，文件先被关闭保存，
-		// 终止块写不进去，恢复端读不到结束标记（表现为备份不可恢复）。
-		defer func() {
-			if closeErr := encWriter.Close(); closeErr != nil && err == nil {
-				err = fmt.Errorf("failed to finalize backup encryption: %w", closeErr)
-			}
-		}()
-		defer gox.Recover(func(e error) {
-			if err == nil {
-				err = e
-			}
-		})
-
-		ctx = contextx.WithTraceId(context.Background())
-
-		if fileType == "zip" {
-			zipWriter := zip.NewWriter(writer)
-			// zip收尾失败（磁盘满/IO错误）必须并入err，否则文件损坏但状态标成功
-			defer func() {
-				if closeErr := zipWriter.Close(); closeErr != nil && err == nil {
-					err = fmt.Errorf("failed to finalize zip archive: %w", closeErr)
-				}
-			}()
-			// 创建SQL文件在ZIP内的条目
-			writer, err = zipWriter.Create(strings.TrimSuffix(filename, ".zip") + ".sql")
-			if err != nil {
-				return
-			}
-		}
-
-		err = app.dbApp.DumpDb(ctx, &dto.DumpDb{
-			LogId:         logId,
-			DbId:          uint64(task.SrcDbId),
-			DbName:        task.SrcDbName,
-			TargetDbType:  dbi.DbType(task.TargetFileDbType),
-			Tables:        tableNames,
-			DumpDDL:       true,
-			DumpData:      true,
-			SkipDropTable: task.DeleteTable == entity.DbTransferTaskDeleteTableNo,
-			NameCase:      int(task.NameCase),
-			Writer:        writer,
-			Log: func(msg string) { // 记录日志
-				app.Log(ctx, logId, msg)
-			},
-			Progress: func(currentTable string, stmtType dbi.DumpKind, stmtCount int, _ bool) {
-				if stmtType != dbi.DumpKindInsert {
-					return
-				}
-				atomic.StoreInt64(&fileTotalRows, rowCounter.observe(currentTable, stmtCount))
-			},
-		})
 		if err != nil {
-			// 任务/文件状态由上方收尾defer统一按err落定（含closeFunc失败），此处不重复结束
-			return
+			app.EndTransfer(ctx, logId, taskId, "db transfer to file failed", err, nil)
+			tFile.Status = entity.DbTransferFileStatusFail
+		} else {
+			app.EndTransfer(ctx, logId, taskId, "database transfer complete", nil, nil)
+			tFile.Status = entity.DbTransferFileStatusSuccess
+			tFile.FileKey = fileKey
+		}
+		// EndTransfer 释放守卫后，停止监视协程可能取消执行 ctx；文件终态仍必须落库，
+		// 否则任务显示成功而文件记录永远停在“运行中”。只剥取消信号，保留 trace/登录态。
+		if updErr := app.transferFileApp.UpdateById(context.WithoutCancel(ctx), tFile); updErr != nil {
+			logx.ErrorfContext(ctx, "failed to update transfer file [%d] status: %s", tFile.Id, updErr.Error())
+		}
+	}()
+
+	// 关闭并保存物理文件的 defer 必须最先注册（LIFO 下最后执行）：
+	// 它同时负责失败路径上删除孤儿文件。若放在加密器创建之后，NewWriter 失败（如未配置 aes.key）
+	// 会直接 return，已打开的文件句柄与空文件就无人回收。
+	// closeFunc自身失败（关闭/上传/保存新文件失败并已删除物理文件）也必须并入err
+	defer func() {
+		if closeErr := closeFunc(&err); closeErr != nil && err == nil {
+			err = fmt.Errorf("failed to close and save the transfer file: %w", closeErr)
+		}
+	}()
+
+	// 落盘加密必须在本协程内创建并收尾。
+	//
+	// 加密器包在压缩器外层：磁盘上是「密文（含压缩后的数据）」，下载与恢复侧透明解密；
+	// 未配置 aes.key 时直接失败——宁可不产出备份，也不落一份「看起来加密了」的明文。
+	//
+	// 作用域是关键：此前在外层函数创建并 defer Close，而写数据在 gox.Go 协程里。
+	// 外层函数返回时先执行 Close（写出 0 长度终止块），协程随后写入的数据排在终止块之后，
+	// 恢复端读到 size==0 即 EOF —— 备份文件恢复出来是空库，状态却标成功。
+	// 现在按 LIFO 注册顺序保证执行顺序为：zip 收尾 → 加密终止块 → 关闭保存文件 → 落状态。
+	encWriter, encErr := backupenc.NewWriter(writer)
+	if encErr != nil {
+		err = fmt.Errorf("initialize backup encryption: %w", encErr)
+		return
+	}
+	writer = encWriter
+
+	// 加密器收尾必须在此注册（晚于 closeFunc → LIFO 下先执行）：
+	// 顺序是 zip 收尾 → 写加密终止块 → 关闭保存物理文件。若反过来，文件先被关闭保存，
+	// 终止块写不进去，恢复端读不到结束标记（表现为备份不可恢复）。
+	defer func() {
+		if closeErr := encWriter.Close(); closeErr != nil && err == nil {
+			err = fmt.Errorf("failed to finalize backup encryption: %w", closeErr)
+		}
+	}()
+	defer gox.Recover(func(e error) {
+		if err == nil {
+			err = e
 		}
 	})
+
+	// 保留 ctx 的值（traceId、登录账号、执行标识）但脱离请求取消信号：
+	// 用 context.Background() 会丢掉登录账号，dump 的表/列 ACL 判定将退化为
+	// 「按未解析角色处理」，定时任务（以创建者身份运行）反而会被自己的保护规则挡住。
+	ctx = context.WithoutCancel(ctx)
+	// 停止/被接管时取消 dump：导出大库时 IO 阻塞在读库上，没有取消信号就只能等它读完
+	stopCtx, stopCancel := app.withTransferStopCancel(ctx)
+	defer stopCancel()
+	ctx = stopCtx
+
+	if fileType == "zip" {
+		zipWriter := zip.NewWriter(writer)
+		// zip收尾失败（磁盘满/IO错误）必须并入err，否则文件损坏但状态标成功
+		defer func() {
+			if closeErr := zipWriter.Close(); closeErr != nil && err == nil {
+				err = fmt.Errorf("failed to finalize zip archive: %w", closeErr)
+			}
+		}()
+		// 创建SQL文件在ZIP内的条目
+		writer, err = zipWriter.Create(strings.TrimSuffix(filename, ".zip") + ".sql")
+		if err != nil {
+			return
+		}
+	}
+
+	err = app.dbApp.DumpDb(ctx, &dto.DumpDb{
+		LogId:        logId,
+		DbId:         uint64(task.SrcDbId),
+		DbName:       task.SrcDbName,
+		TargetDbType: dbi.DbType(task.TargetFileDbType),
+		Tables:       tableNames,
+		DumpDDL:      true,
+		DumpData:     true,
+		// 备份文件是可直接恢复的明文产物，必须与即席导出同档脱敏。
+		Mask:          true,
+		SkipDropTable: task.DeleteTable == entity.DbTransferTaskDeleteTableNo,
+		NameCase:      int(task.NameCase),
+		Writer:        writer,
+		Log: func(msg string) { // 记录日志
+			app.Log(ctx, logId, msg)
+		},
+		Progress: func(currentTable string, stmtType dbi.DumpKind, stmtCount int, _ bool) {
+			if stmtType != dbi.DumpKindInsert {
+				return
+			}
+			atomic.StoreInt64(&fileTotalRows, rowCounter.observe(currentTable, stmtCount))
+		},
+	})
+	if err != nil {
+		// 任务/文件状态由上方收尾defer统一按err落定（含closeFunc失败），此处不重复结束
+		return
+	}
 }
 
 // GetDbTransferTaskApp 获取迁移任务应用门面

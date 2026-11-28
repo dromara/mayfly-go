@@ -147,13 +147,35 @@ export const createWebSocket = (url: string): Promise<WebSocket> => {
     return new Promise<WebSocket>((resolve, reject) => {
         const clientParam = (url.includes('?') ? '&' : '?') + joinClientParams();
         const socket = new WebSocket(`${config.baseWsUrl}${url}${clientParam}`);
+        let settled = false;
+
+        // 握手失败时 onerror/onclose 不一定都触发；没有超时会让 init 的 connectPromise 永久悬挂。
+        const timeout = window.setTimeout(() => {
+            if (settled) return;
+            settled = true;
+            socket.close();
+            reject(new Error('WebSocket handshake timeout'));
+        }, 10_000);
 
         socket.onopen = () => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timeout);
             resolve(socket);
         };
 
         socket.onerror = (e) => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timeout);
             reject(e);
+        };
+
+        socket.onclose = () => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timeout);
+            reject(new Error('WebSocket closed before handshake completed'));
         };
     });
 };

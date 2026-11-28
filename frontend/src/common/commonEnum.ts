@@ -79,6 +79,12 @@ export const MsgSubtypeEnum = {
     SqlScriptRunFail: EnumValue.of('db.sqlscript.run.fail', 'db.sqlScriptRunFail').setExtra({
         notifyType: 'danger',
     }),
+    DbTaskRunFail: EnumValue.of('db.task.run.fail', 'db.dbTaskRunFail').setExtra({
+        notifyType: 'danger',
+    }),
+    DbSchemaDrift: EnumValue.of('db.schema.drift', 'db.schemaDrift').setExtra({
+        notifyType: 'warning',
+    }),
 
     FlowUserTaskTodo: EnumValue.of('flow.usertask.todo', 'flow.todoTask').setExtra({
         notifyType: 'primary',

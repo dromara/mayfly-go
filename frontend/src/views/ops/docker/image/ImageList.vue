@@ -13,7 +13,7 @@
                 <el-col :span="4">
                     <div class="flex items-center gap-2">
                         <el-button @click="getImages" type="primary" icon="refresh" circle plain></el-button>
-                        <el-upload :on-success="uploadSuccess" action="" :http-request="uploadImage" :headers="{ token }" :show-file-list="false" name="file">
+                        <el-upload action="" :http-request="uploadImage" :headers="{ token }" :show-file-list="false" name="file">
                             <el-button type="primary" icon="upload" circle plain></el-button>
                         </el-upload>
                     </div>
@@ -186,12 +186,6 @@ const uploadImage = (content: { file: File }) => {
     );
 
     Msg.info('docker.imageUploading');
-};
-
-const uploadSuccess = (res: Record<string, unknown>) => {
-    if ((res as Record<string, unknown>).code !== 200) {
-        Msg.error((res as Record<string, unknown>).msg as string);
-    }
 };
 
 const imageRemove = async (row: DockerImageItem) => {

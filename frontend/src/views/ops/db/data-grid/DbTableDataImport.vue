@@ -242,8 +242,8 @@ function onClosed() {
 }
 </script>
 
-<style lang="scss" scoped>
+<style scoped>
 .text-g-6 {
-    color: var(--el-text-color-secondary);
+  color: var(--el-text-color-secondary);
 }
 </style>

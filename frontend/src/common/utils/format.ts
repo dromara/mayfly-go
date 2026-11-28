@@ -19,13 +19,19 @@ export function formatDate(date?: string | number | Date, format: string = 'YYYY
  * @returns
  */
 export function formatByteSize(size: number, fixed = 2) {
+    // 上传进度等链路在首条事件到达前可能没有有效读数；负数（如 HTTP 未知长度 -1）
+    // 也不能参与对数运算，否则界面会渲染成 NaNundefined。
+    if (!Number.isFinite(size) || size < 0) {
+        return '-';
+    }
     if (size === 0) {
         return '0B';
     }
 
     const units = ['B', 'KB', 'MB', 'GB', 'TB', 'PB', 'EB', 'ZB', 'YB'];
     const base = 1024;
-    const exponent = Math.floor(Math.log(size) / Math.log(base));
+    // 不足 1 字节的瞬时速度仍然按 B 展示，不能落到 units[-1]。
+    const exponent = Math.min(units.length - 1, Math.max(0, Math.floor(Math.log(size) / Math.log(base))));
 
     return parseFloat((size / Math.pow(base, exponent)).toFixed(fixed)) + units[exponent];
 }

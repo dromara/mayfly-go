@@ -7,6 +7,8 @@
  * 用假 ResizeObserver 手动触发收敛，验证真实收敛算法而不是像素。
  */
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
 import ElementPlus from 'element-plus';
 import { defineComponent, h } from 'vue';
@@ -104,9 +106,18 @@ describe('深路径折叠（autoFold 宽度自适应）', () => {
         await flushPromises();
 
         expect(wrapper.find('.tag-path-fold-marker').exists()).toBe(false);
+        expect(wrapper.find('.tag-path-line').exists()).toBe(true);
+        expect(wrapper.emitted('loaded')?.at(-1)?.[0]).toBeGreaterThan(50);
         for (const name of ['段名一', '段名二', '段名三', '段名四']) {
             expect(wrapper.text()).toContain(name);
         }
+    });
+
+    it('长路径被容器截断时仍提供完整原生标题', async () => {
+        const wrapper = mountPath('a/b/c/d/');
+        await flushPromises();
+
+        expect(rowOf(wrapper).getAttribute('title')).toBe('段名一 > 段名二 > 段名三 > 段名四');
     });
 
     it('autoFold 开启但宽度足够：全段展示，不出现「…」', async () => {
@@ -220,5 +231,15 @@ describe('深路径折叠（autoFold 宽度自适应）', () => {
         for (const name of ['段名一', '段名二', '段名三', '段名四']) {
             expect(wrapper.text()).toContain(name);
         }
+    });
+});
+
+describe('autoFold 单行面包屑的垂直对齐', () => {
+    it('行必须垂直居中：折叠分隔箭头是裸固定高 SvgIcon，默认 stretch 会按顶对齐而上偏', () => {
+        const src = readFileSync(resolve(__dirname, '../TagCodePath.vue'), 'utf8');
+        const block = src.match(/\.el-row\.tag-path-line\s*\{[\s\S]*?\}/);
+        expect(block, '未找到 .el-row.tag-path-line 规则块').not.toBeNull();
+        expect(block![0]).toMatch(/align-items:\s*center/);
+        expect(block![0]).toMatch(/flex-wrap:\s*nowrap/);
     });
 });

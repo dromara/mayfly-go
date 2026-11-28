@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // fakeMetaProvider 实现 MetadataProvider 全部必填方法，代表「未声明任何新对象能力」的方言
@@ -44,12 +45,25 @@ func (fakeNavProvider) GetForeignKeys(_ context.Context, _, table string) ([]For
 	return []ForeignKey{{Table: table, Column: "uid", RefTable: "users", RefColumn: "id"}}, nil
 }
 
+type unknownOrderKeyProvider struct{ fakeMetaProvider }
+
+func (unknownOrderKeyProvider) GetKeys(context.Context, string, string) ([]KeyConstraint, error) {
+	return []KeyConstraint{{Name: "t_pkey", Type: KeyTypePrimary, Columns: []KeyColumn{{Name: "a"}, {Name: "b"}}}}, nil
+}
+
 var (
 	_ MetadataProvider   = fakeMetaProvider{}
 	_ MetadataProvider   = fakeNavProvider{}
 	_ MetadataNavigator  = fakeNavProvider{}
 	_ ForeignKeyProvider = fakeNavProvider{}
 )
+
+func TestMetadataPrimaryKeysRejectUnknownOrder(t *testing.T) {
+	m := NewMetadataReader(nil, unknownOrderKeyProvider{}, nil, nil)
+	_, err := m.GetPrimaryKeys("t")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "order is unavailable")
+}
 
 // 未实现 MetadataNavigator 的方言：代理方法必须返回 ErrUnsupportedKind，而非静默返回空切片
 func TestMetadata_CapabilityProbe_Unsupported(t *testing.T) {

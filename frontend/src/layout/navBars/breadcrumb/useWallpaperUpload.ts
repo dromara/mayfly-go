@@ -10,7 +10,7 @@ import { useThemeConfig } from '@/store/themeConfig';
  */
 export const WALLPAPER_BUDGET = 1_400_000;
 
-/** 内置玻璃壁纸预设（渐变定义见 theme/glass/wallpaper.scss，缩略图直接复用同名 CSS 变量） */
+/** 内置玻璃壁纸预设（渐变定义见 theme/index.css 的 wallpaper 段，缩略图直接复用同名 CSS 变量） */
 export const WALLPAPERS = [
     { id: 'none', nameKey: 'layout.config.wallpaperSpots', cssVar: '--wallpaper-spots' },
     { id: 'aurora', nameKey: 'layout.config.wallpaperAurora', cssVar: '--wallpaper-aurora' },

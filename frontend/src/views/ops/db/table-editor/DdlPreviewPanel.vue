@@ -80,63 +80,54 @@ function handleFormat() {
 }
 </script>
 
-<style scoped lang="scss">
+<style scoped>
 .ddl-preview {
-    display: flex;
-    flex-direction: column;
-    height: 100%;
-    border: 1px solid var(--el-border-color-light);
-    border-radius: 4px;
-
-    &__header {
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        padding: 8px 12px;
-        background: var(--el-fill-color-light);
-        border-bottom: 1px solid var(--el-border-color-light);
-    }
-
-    &__title {
-        font-weight: 600;
-        font-size: 14px;
-    }
-
-    &__actions {
-        display: flex;
-        gap: 8px;
-    }
-
-    &__content {
-        flex: 1;
-        overflow: auto;
-        padding: 12px;
-    }
-
-    &__empty {
-        display: flex;
-        justify-content: center;
-        align-items: center;
-        height: 200px;
-    }
-
-    &__code {
-        pre {
-            margin: 0;
-            padding: 12px;
-            background: var(--el-fill-color-darker);
-            border-radius: 4px;
-            overflow: auto;
-            font-family: 'Monaco', 'Menlo', 'Courier New', monospace;
-            font-size: 13px;
-            line-height: 1.6;
-
-            code {
-                color: var(--el-text-color-primary);
-                white-space: pre-wrap;
-                word-break: break-all;
-            }
-        }
-    }
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  border: 1px solid var(--el-border-color-light);
+  border-radius: 4px;
+}
+.ddl-preview__header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 8px 12px;
+  background: var(--el-fill-color-light);
+  border-bottom: 1px solid var(--el-border-color-light);
+}
+.ddl-preview__title {
+  font-weight: 600;
+  font-size: 14px;
+}
+.ddl-preview__actions {
+  display: flex;
+  gap: 8px;
+}
+.ddl-preview__content {
+  flex: 1;
+  overflow: auto;
+  padding: 12px;
+}
+.ddl-preview__empty {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  height: 200px;
+}
+.ddl-preview__code pre {
+  margin: 0;
+  padding: 12px;
+  background: var(--el-fill-color-darker);
+  border-radius: 4px;
+  overflow: auto;
+  font-family: "Monaco", "Menlo", "Courier New", monospace;
+  font-size: 13px;
+  line-height: 1.6;
+}
+.ddl-preview__code pre code {
+  color: var(--el-text-color-primary);
+  white-space: pre-wrap;
+  word-break: break-all;
 }
 </style>

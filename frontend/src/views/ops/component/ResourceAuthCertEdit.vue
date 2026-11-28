@@ -252,4 +252,6 @@ const btnOk = async () => {
     emit('confirm', { ...state.form });
 };
 </script>
-<style lang="scss"></style>
+<style>
+
+</style>

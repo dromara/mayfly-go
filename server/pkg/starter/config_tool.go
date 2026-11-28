@@ -38,7 +38,15 @@ func LogDefaultValue(field, defaultValue any) {
 	logx.Warnf("配置项 [%s] 未设置，使用默认值: %v", field, defaultValue)
 }
 
-// ApplyConfigDefaults 应用所有配置项的默认值，支持递归处理嵌套结构体和ConfigItem接口
+// ApplyConfigDefaults 应用所有配置项的默认值，支持递归处理嵌套结构体和ConfigItem接口。
+//
+// 语义约定（修改前务必理解，均有回归锁）：
+//   - 零值即未设置：显式配置的 0/false/"" 与未配置不可区分，会被 default tag 覆盖
+//     （如 max-open-conns: 0 是有意被收成 50——0 在 database/sql 语义里是不限连接）。
+//     确需表达零值的字段应改用指针类型，而不是改本机制。
+//   - options 校验只在字段非零时进行；零值走 default 分支（default 值视为合法）。
+//   - slice/map 字段不递归处理元素，元素内的 default/options tag 不生效。
+//   - 指针字段为 nil 时自动 New 零值实例再递归（「未配置」变「零值结构+默认值」）。
 func ApplyConfigDefaults(obj any, parentConfigPath ...string) error {
 	parentPath := strings.Join(parentConfigPath, ".")
 

@@ -127,6 +127,9 @@ func TestCapabilityDeclarationMatchesImplementation(t *testing.T) {
 				if caps.Has(f) && !slices.Contains(supported, kind) {
 					t.Errorf("dialect %q declares %q but MetadataNavigator.SupportedKinds() lacks kind %q", dt, f, kind)
 				}
+				if slices.Contains(supported, kind) && !caps.Has(f) {
+					t.Errorf("dialect %q implements kind %q but does not declare capability %q", dt, kind, f)
+				}
 			}
 		}
 	}
@@ -161,6 +164,14 @@ var nonObjectFeatureProbes = []struct {
 		dbi.FeatAccounts,
 		func(p dbi.MetadataProvider) bool { _, ok := p.(dbi.AccountInspector); return ok },
 	},
+	{
+		dbi.FeatSlowQuery,
+		func(p dbi.MetadataProvider) bool { _, ok := p.(dbi.SlowQueryInspector); return ok },
+	},
+	{
+		dbi.FeatLockWait,
+		func(p dbi.MetadataProvider) bool { _, ok := p.(dbi.LockWaitInspector); return ok },
+	},
 }
 
 // TestNonObjectCapabilityDeclarationMatchesImplementation 非对象类能力的声明与实际实现一致性护栏。
@@ -172,16 +183,19 @@ func TestNonObjectCapabilityDeclarationMatchesImplementation(t *testing.T) {
 		}
 		caps := backend.GetCapabilities()
 		for _, probe := range nonObjectFeatureProbes {
-			if !caps.Has(probe.feat) {
-				continue
-			}
 			provider := safeProvider(backend, dt)
 			if provider == nil {
-				t.Errorf("dialect %q declares capability %q but its MetadataProvider cannot be constructed", dt, dbi.FeatureName(probe.feat))
+				if caps.Has(probe.feat) {
+					t.Errorf("dialect %q declares capability %q but its MetadataProvider cannot be constructed", dt, dbi.FeatureName(probe.feat))
+				}
 				continue
 			}
-			if !probe.implemented(provider) {
+			implemented := probe.implemented(provider)
+			if caps.Has(probe.feat) && !implemented {
 				t.Errorf("dialect %q declares %q but its provider does not implement the matching capability interface", dt, dbi.FeatureName(probe.feat))
+			}
+			if implemented && !caps.Has(probe.feat) {
+				t.Errorf("dialect %q implements %q but does not declare the capability", dt, dbi.FeatureName(probe.feat))
 			}
 		}
 	}

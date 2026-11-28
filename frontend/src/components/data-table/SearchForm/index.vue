@@ -94,44 +94,33 @@ const handleItemKeyupEnter = (item: SearchItem) => {
     }
 };
 </script>
-<style lang="scss">
+<style>
 .search-form {
-    padding: 18px 18px 0;
-    margin-bottom: 10px;
-
-    box-sizing: border-box;
-    background-color: var(--el-bg-color);
-    border: 1px solid var(--el-border-color-light);
-    border-radius: 6px;
-    box-shadow: 0 0 12px rgb(0 0 0 / 5%);
-
-    .el-form {
-        .el-form-item__content > * {
-            width: 100%;
-        }
-
-        // 去除时间选择器上下 padding
-        .el-range-editor.el-input__wrapper {
-            padding: 0 10px;
-        }
-
-        .el-form-item {
-            margin-bottom: 18px !important;
-        }
-    }
-
-    // label 冒号由样式统一追加并弱化为辅助色：模板不再硬编码冒号元素，中英文语言下一致。
-    // 不额外加左边距：之前 2px 会把冒号推离文字、读成「名称 :」，跟字段名之间出现无意义的空隙
-    .el-form-item__label::after {
-        content: ':';
-        color: var(--el-text-color-secondary);
-    }
-
-    .operation {
-        display: flex;
-        align-items: center;
-        justify-content: flex-end;
-        margin-bottom: 18px;
-    }
+  padding: 18px 18px 0;
+  margin-bottom: 10px;
+  box-sizing: border-box;
+  background-color: var(--el-bg-color);
+  border: 1px solid var(--el-border-color-light);
+  border-radius: 6px;
+  box-shadow: 0 0 12px rgba(0, 0, 0, 0.05);
+}
+.search-form .el-form .el-form-item__content > * {
+  width: 100%;
+}
+.search-form .el-form .el-range-editor.el-input__wrapper {
+  padding: 0 10px;
+}
+.search-form .el-form .el-form-item {
+  margin-bottom: 18px !important;
+}
+.search-form .el-form-item__label::after {
+  content: ":";
+  color: var(--el-text-color-secondary);
+}
+.search-form .operation {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  margin-bottom: 18px;
 }
 </style>

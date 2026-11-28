@@ -97,8 +97,9 @@ var Zh_CN = map[i18n.MsgId]string{
 	LogDtsDownloadFile: "dts-下载迁移导出文件",
 
 	// 原子批次执行
-	ErrAtomicUnsupportedStmt: "原子执行只支持 INSERT/UPDATE/DELETE，语句【{{.sql}}】不属于这三类：DDL 在部分数据库会隐式提交、无法回滚，查询结果也不参与回滚",
-	ErrAtomicBatchRolledBack: "第 {{.index}}/{{.total}} 条语句执行失败，整批已回滚（前面执行成功的语句同样未生效）：{{.error}}",
+	ErrAtomicUnsupportedStmt:   "原子执行只支持 INSERT/UPDATE/DELETE，语句【{{.sql}}】不属于这三类：DDL 在部分数据库会隐式提交、无法回滚，查询结果也不参与回滚",
+	ErrAtomicBatchRolledBack:   "第 {{.index}}/{{.total}} 条语句执行失败，整批已回滚（前面执行成功的语句同样未生效）：{{.error}}",
+	ErrSqlExecAuditAfterCommit: "SQL 已在目标库执行并提交，但审计记录写入失败；请勿直接重试，请先核对目标库状态并联系管理员补录审计：{{.error}}",
 
 	ErrSqlExecNotFoundToCancel: "未找到进行中的该执行，无法取消（可能早已结束、落在其他服务实例，或服务进程已重启）",
 	ErrSqlExecJustFinished:     "该执行刚刚结束，无需取消",

@@ -1,0 +1,93 @@
+/*
+ * 运维类页面工具条语汇（全站共享）：图标工具组 / 底部固定动作条 / 列表尾部 / 读数文案。
+ *
+ * 为什么是全局类而不是各组件 @use：这套语汇是跨页面的约定（redis、机器文件、DB 同类页面），
+ * 让每个组件各自拷贝一份规则，改了 A 页 B 页不动，最终必然分叉。收敛成单一真源后，
+ * 消费方只需在模板挂 ops-* 类，组件自己的 scoped 样式仍可覆盖任意一条（scoped 带属性选择器，
+ * 特异性天然更高），所以不会失去按页微调的能力。
+ *
+ * 类名统一加 ops- 前缀：load-more / list-bar 这类通用词在 LabelSelect 等组件里已有同名局部类，
+ * 全局化后不加前缀会串色。
+ *
+ * 尺寸与缓动走自定义属性，消费方在 scoped 样式里按 var(--ops-*) 取用，避免再次出现字面量分叉。
+ * 颜色一律走 Element Plus 主题变量，保证浅色 / 深色 / 玻璃态三套主题同源自适应。
+ */
+
+:root {
+    /* 容器级圆角（面板、编辑器、表格保持一致） */
+    --ops-radius: 8px;
+    /* 统一缓动：指数 ease-out，时长落在 150~250ms */
+    --ops-ease: cubic-bezier(0.25, 0.8, 0.25, 1);
+    --ops-duration: 0.2s;
+}
+
+/* 图标工具组：浅底容器把零散动作包成一组，静止态保持中性色，hover 才提亮 */
+.ops-tool-group {
+    padding: 2px;
+    border-radius: var(--ops-radius);
+    background-color: var(--el-fill-color-light);
+}
+
+.ops-tool-group .ops-tool-btn {
+    height: 24px;
+    margin: 0 !important;
+    padding: 0 6px;
+    border-radius: 6px;
+    color: var(--el-text-color-regular);
+    transition:
+        background-color var(--ops-duration) var(--ops-ease),
+        color var(--ops-duration) var(--ops-ease);
+}
+
+.ops-tool-group .ops-tool-btn:hover {
+    /*
+     * 必须 !important：EP 的 `.el-button.is-text:not(.is-disabled):hover` 是 4 个类/伪类的复合选择器，
+     * 单类语汇规则（哪怕带 .ops-tool-group 前缀也只有 3 档）必然输给它，hover 只会剩文字变色、
+     * 底色留在容器的浅灰上，看不出“按下去”的反馈
+     */
+    background-color: var(--el-bg-color) !important;
+    color: var(--el-color-primary);
+}
+
+.ops-tool-group .ops-tool-btn--danger:hover {
+    color: var(--el-color-danger);
+}
+
+/* 面板底部动作条：常态放读数，选择态/剪贴板态原位换成动作；
+   高度固定，切换模式时上方工具条与列表都不会抖动 */
+.ops-list-bar {
+    display: flex;
+    min-height: 30px;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+}
+
+/* 列表尾部「加载更多」：虚线块表示「下面还有内容」
+   边框/圆角/字色需 !important：EP 的 `.el-button.is-text`（透明描边）与 `.is-round`（20px 圆角）
+   都是 2 档复合选择器，压过单类 .ops-load-more，不加就会被组件库默认样式吃掉 */
+.ops-load-more {
+    width: 100%;
+    height: 30px;
+    border: 1px dashed var(--el-border-color) !important;
+    border-radius: var(--ops-radius) !important;
+    color: var(--el-text-color-secondary) !important;
+    font-size: 12px;
+    transition:
+        border-color var(--ops-duration) var(--ops-ease),
+        color var(--ops-duration) var(--ops-ease);
+}
+
+.ops-load-more:hover {
+    border-color: var(--el-color-primary) !important;
+    color: var(--el-color-primary) !important;
+}
+
+/* 读数文案：由底部动作条承载，自身不管布局。
+   用 regular 而非 secondary/placeholder：读数是用户判断「筛对了吗、选了几项」的依据，
+   secondary 在浅色主题上约 3:1，12px 正文不够 AA */
+.ops-list-status {
+    color: var(--el-text-color-regular);
+    font-size: 12px;
+    white-space: nowrap;
+}

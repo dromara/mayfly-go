@@ -64,20 +64,50 @@ func (pm *PgsqlMetadata) SlowQueries(ctx context.Context, limit int) ([]*dbi.Slo
 	return queries, nil
 }
 
-// LockWaits 返回当前所有「等待方 → 阻塞方」的锁关系
+const pgLockWaitsModernSQL = "SELECT a.pid::text wait_id, COALESCE(a.usename, '') wait_user, COALESCE(a.datname, '') wait_db," +
+	" COALESCE(a.query, '') wait_query," +
+	" GREATEST(COALESCE(FLOOR(EXTRACT(EPOCH FROM (now() - a.query_start)) * 1000)::bigint, 0), 0) wait_ms," +
+	" COALESCE(a.backend_xid::text, a.backend_xmin::text, '') wait_trx," +
+	" COALESCE(a.wait_event_type || '/' || a.wait_event, '') lock_type," +
+	" b.pid::text block_id, COALESCE(b.usename, '') block_user, COALESCE(b.datname, '') block_db," +
+	" COALESCE(b.query, '') block_query" +
+	" FROM pg_stat_activity a" +
+	" JOIN LATERAL unnest(pg_blocking_pids(a.pid)) AS blocker(pid) ON true" +
+	" JOIN pg_stat_activity b ON b.pid = blocker.pid" +
+	" WHERE a.pid <> pg_backend_pid() ORDER BY wait_ms DESC"
+
+// PG9.2 兼容回退：用 pg_locks 自连接匹配等待锁与已授予锁，不依赖 pg_blocking_pids/wait_event_*。
+const pgLockWaitsLegacySQL = `SELECT DISTINCT a.pid::text wait_id, COALESCE(a.usename, '') wait_user, COALESCE(a.datname, '') wait_db,
+       COALESCE(a.query, '') wait_query,
+       GREATEST(COALESCE(FLOOR(EXTRACT(EPOCH FROM (now() - a.query_start)) * 1000)::bigint, 0), 0) wait_ms,
+       COALESCE(a.xact_start::text, '') wait_trx,
+       COALESCE(wait.locktype || '/' || wait.mode, '') lock_type,
+       b.pid::text block_id, COALESCE(b.usename, '') block_user, COALESCE(b.datname, '') block_db,
+       COALESCE(b.query, '') block_query
+FROM pg_locks wait
+JOIN pg_stat_activity a ON a.pid = wait.pid
+JOIN pg_locks block ON block.granted
+ AND block.locktype = wait.locktype
+ AND block.database IS NOT DISTINCT FROM wait.database
+ AND block.relation IS NOT DISTINCT FROM wait.relation
+ AND block.page IS NOT DISTINCT FROM wait.page
+ AND block.tuple IS NOT DISTINCT FROM wait.tuple
+ AND block.virtualxid IS NOT DISTINCT FROM wait.virtualxid
+ AND block.transactionid IS NOT DISTINCT FROM wait.transactionid
+ AND block.classid IS NOT DISTINCT FROM wait.classid
+ AND block.objid IS NOT DISTINCT FROM wait.objid
+ AND block.objsubid IS NOT DISTINCT FROM wait.objsubid
+ AND block.pid <> wait.pid
+JOIN pg_stat_activity b ON b.pid = block.pid
+WHERE NOT wait.granted AND a.pid <> pg_backend_pid()
+ORDER BY wait_ms DESC`
+
+// LockWaits 返回当前所有「等待方 → 阻塞方」的锁关系；高版本目录不可用时回退 PG9.2 锁视图。
 func (pm *PgsqlMetadata) LockWaits(ctx context.Context) ([]*dbi.LockWait, error) {
-	_, res, err := pm.di.QueryContext(ctx,
-		"SELECT a.pid::text wait_id, COALESCE(a.usename, '') wait_user, COALESCE(a.datname, '') wait_db,"+
-			" COALESCE(a.query, '') wait_query,"+
-			" GREATEST(COALESCE(FLOOR(EXTRACT(EPOCH FROM (now() - a.query_start)) * 1000)::bigint, 0), 0) wait_ms,"+
-			" COALESCE(a.backend_xid::text, a.backend_xmin::text, '') wait_trx,"+
-			" COALESCE(a.wait_event_type || '/' || a.wait_event, '') lock_type,"+
-			" b.pid::text block_id, COALESCE(b.usename, '') block_user, COALESCE(b.datname, '') block_db,"+
-			" COALESCE(b.query, '') block_query"+
-			" FROM pg_stat_activity a"+
-			" JOIN LATERAL unnest(pg_blocking_pids(a.pid)) AS blocker(pid) ON true"+
-			" JOIN pg_stat_activity b ON b.pid = blocker.pid"+
-			" WHERE a.pid <> pg_backend_pid() ORDER BY wait_ms DESC")
+	_, res, err := pm.di.QueryContext(ctx, pgLockWaitsModernSQL)
+	if err != nil && isPgCapabilityError(err) {
+		_, res, err = pm.di.QueryContext(ctx, pgLockWaitsLegacySQL)
+	}
 	if err != nil {
 		return nil, dbi.NewPerfUnavailable("lock_wait", strings.TrimSpace(err.Error()))
 	}

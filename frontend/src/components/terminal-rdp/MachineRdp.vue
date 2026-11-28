@@ -57,6 +57,7 @@ import { getMachineRdpSocketUrl } from '@/views/ops/machine/api';
 import clipboard from './guac/clipboard';
 import { onUnmounted, reactive, ref } from 'vue';
 import { TerminalStatus } from '@/components/terminal/common';
+import '@/components/terminal/glass.css';
 import ClipboardDialog from '@/components/terminal-rdp/guac/ClipboardDialog.vue';
 import { TerminalExpose } from '@/components/terminal-rdp/index';
 import SvgIcon from '@/components/svg-icon/index.vue';
@@ -557,25 +558,27 @@ onUnmounted(() => {
 defineExpose(exposes);
 </script>
 
-<style lang="scss" scoped>
+<style scoped>
 .viewport {
-    position: relative;
-    width: 1024px;
-    min-height: 710px;
-    z-index: 1;
+  position: relative;
+  width: 1024px;
+  min-height: 710px;
+  z-index: 1;
 }
+
 .display {
-    overflow: hidden;
-    width: 100%;
-    height: 100%;
+  overflow: hidden;
+  width: 100%;
+  height: 100%;
 }
+
 .btn-box {
-    position: absolute;
-    top: 20px;
-    right: 30px;
-    padding: 5px 0 5px 10px;
-    background: #dddddd4a;
-    color: #fff;
-    border-radius: 3px;
+  position: absolute;
+  top: 20px;
+  right: 30px;
+  padding: 5px 0 5px 10px;
+  background: rgba(221, 221, 221, 0.2901960784);
+  color: #fff;
+  border-radius: 3px;
 }
 </style>

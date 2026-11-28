@@ -1,5 +1,5 @@
 import Api from '@/common/Api';
-import type { PageResult } from '@/types/common';
+import type { ConnTestResult, PageResult } from '@/types/common';
 import type {
     AggParam,
     BatchDeleteParam,
@@ -31,7 +31,7 @@ import type {
 export const mongoApi = {
     // ---- 实例元数据 ----
     mongoList: Api.newGet<PageResult<Mongo>, MongoListParam>('/mongos'),
-    testConn: Api.newPost<void>('/mongos/test-conn'),
+    testConn: Api.newPost<ConnTestResult>('/mongos/test-conn'),
     saveMongo: Api.newPost<number>('/mongos'),
     deleteMongo: Api.newDelete<void>('/mongos/{id}'),
 

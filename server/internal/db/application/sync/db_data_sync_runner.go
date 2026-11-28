@@ -4,6 +4,8 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"mayfly-go/internal/db/application/sqlexec"
+	"mayfly-go/internal/db/application/sqlutil"
 	"mayfly-go/internal/db/dbm/dbi"
 	"mayfly-go/internal/db/domain/entity"
 	"mayfly-go/internal/db/imsg"
@@ -89,10 +91,56 @@ func (app *DataSyncAppImpl) Run(ctx context.Context, id uint64) error {
 			logx.ErrorContext(ctx, syncLog.ErrText)
 			return
 		}
+		// 源查询的闸门与 ACL 预检收在 runSync：异步 Run 与 SyncTask 共用同一入口，
+		// 避免导出/预览 seam 绕过触发策略或源侧列权限。
 		_ = app.runSync(ctx, task, srcConn, targetConn, syncLog, metrics)
 	})
 
 	return nil
+}
+
+// assertSyncSourceAcl 在源查询实际读取前完成产物级 ACL 判定。
+//
+// SELECT * 会让 WalkQueryRows 拿到全部列，FieldMap 再把其中任意列搬到目标库；
+// 运行期还会追加 UpdField/SoftDeleteField 等条件列。这里统一按「导出」语义拒绝，
+// 不采用交互查询的结果裁剪（裁剪会改变同步列集合，属于静默数据缺失）。
+func (app *DataSyncAppImpl) assertSyncSourceAcl(ctx context.Context, task *entity.DataSyncTask, srcConn *dbi.DbConn) error {
+	if app.tableAcl == nil {
+		return nil
+	}
+	stmt, err := srcConn.GetDialect().GetSQLParser().Parse(task.DataSQL)
+	if err != nil || stmt == nil {
+		return errorx.NewBiz("data sql parse failed for source acl check")
+	}
+	tables := sqlutil.StatementTables(stmt)
+	dbId := uint64(task.SrcDbId)
+	hasRules, err := app.tableAcl.HasRules(ctx, dbId)
+	if err != nil {
+		return err
+	}
+	if hasRules && len(tables) == 0 {
+		return errorx.NewBiz("source table scope is not resolvable for synchronization")
+	}
+	if err := app.tableAcl.AssertExportAllowed(ctx, dbId, tables, stmt); err != nil {
+		return err
+	}
+
+	fieldMap, err := decodeSyncFieldMap(task)
+	if err != nil {
+		return err
+	}
+	refs := make([]sqlexec.ColumnRef, 0, len(fieldMap)+5)
+	for _, item := range fieldMap {
+		if column := strings.TrimSpace(item["src"]); column != "" {
+			refs = append(refs, sqlexec.ColumnRef{Column: column})
+		}
+	}
+	for _, column := range []string{task.UpdField, task.UpdFieldSecondary, task.UpdFieldSrc, task.SoftDeleteField, task.BiDirTimestampField} {
+		if strings.TrimSpace(column) != "" {
+			refs = append(refs, sqlexec.ColumnRef{Column: column})
+		}
+	}
+	return app.tableAcl.AssertColumnsAllowed(ctx, dbId, tables, refs)
 }
 
 // runSync 在已给定源/目标连接下执行一轮同步：运行时校验 → 构建同步查询 → 写入/删除对账 或 数据校验。
@@ -103,6 +151,22 @@ func (app *DataSyncAppImpl) runSync(ctx context.Context, task *entity.DataSyncTa
 		syncLog.ErrText = i18n.T(imsg.DataSyncFailMsg, "msg", verr.Error())
 		logx.ErrorContext(ctx, syncLog.ErrText)
 		return verr
+	}
+
+	// 所有同步入口（含 SyncTask）都必须过同一套触发策略；拿不到工单通道时需审批即拒绝。
+	if app.sqlExecGate != nil {
+		if _, err := app.sqlExecGate.CheckSqlsWithoutTicket(ctx, srcConn, []string{task.DataSQL}); err != nil {
+			syncLog.ErrText = i18n.T(imsg.DataSyncFailMsg, "msg", err.Error())
+			logx.ErrorContext(ctx, syncLog.ErrText)
+			return err
+		}
+	}
+	// 同步是产物级数据搬运，不能像交互查询那样静默裁列：源侧星号、映射列与运行期追加的
+	// 增量/软删除/冲突字段都必须先过列 ACL，否则受保护值会被原样写进目标库。
+	if err := app.assertSyncSourceAcl(ctx, task, srcConn); err != nil {
+		syncLog.ErrText = i18n.T(imsg.DataSyncFailMsg, "msg", err.Error())
+		logx.ErrorContext(ctx, syncLog.ErrText)
+		return err
 	}
 
 	// 数据校验模式：doDataValidation 自行落定状态与结果文本
@@ -293,12 +357,11 @@ func (app *DataSyncAppImpl) planSyncQuery(ctx context.Context, task *entity.Data
 }
 
 func (app *DataSyncAppImpl) StopTask(ctx context.Context, taskId uint64) error {
+	if err := app.runGuard.RequestStop(taskId); err != nil {
+		return fmt.Errorf("request stop for data sync task [%d] failed: %w", taskId, err)
+	}
 	task := new(entity.DataSyncTask)
 	task.Id = taskId
 	task.RunningState = entity.DataSyncTaskRunStateStop
-	if err := app.UpdateById(ctx, task); err != nil {
-		return err
-	}
-	app.runGuard.RequestStop(taskId)
-	return nil
+	return app.UpdateById(ctx, task)
 }

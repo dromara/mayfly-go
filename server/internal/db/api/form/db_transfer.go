@@ -24,17 +24,11 @@ type DbTransferTaskForm struct {
 	Strategy    int    `binding:"required" json:"strategy"`    // 迁移策略  1全量  2增量
 	Concurrency int    `json:"concurrency"`                    // 迁移并行度，0=默认4，范围1~16
 
-	SrcDbId     int    `binding:"required" json:"srcDbId"`     // 源库id
-	SrcDbName   string `binding:"required" json:"srcDbName"`   // 源库名
-	SrcDbType   string `binding:"required" json:"srcDbType"`   // 源库类型
-	SrcInstName string `binding:"required" json:"srcInstName"` // 源库实例名
-	SrcTagPath  string `binding:"required" json:"srcTagPath"`  // 源库tagPath
+	SrcDbId   int    `binding:"required" json:"srcDbId"`   // 源库id
+	SrcDbName string `binding:"required" json:"srcDbName"` // 源库名
 
-	TargetDbId     int    `json:"targetDbId"`     // 目标库id
-	TargetDbName   string `json:"targetDbName"`   // 目标库名
-	TargetDbType   string `json:"targetDbType"`   // 目标库类型
-	TargetInstName string `json:"targetInstName"` // 目标库实例名
-	TargetTagPath  string `json:"targetTagPath"`  // 目标库tagPath
+	TargetDbId   int    `json:"targetDbId"`   // 目标库id
+	TargetDbName string `json:"targetDbName"` // 目标库名
 }
 
 type DbTransferTaskStatusForm struct {

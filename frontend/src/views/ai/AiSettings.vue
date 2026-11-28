@@ -366,21 +366,21 @@ const buildAgentValue = (): Record<string, unknown> => {
 
 onMounted(load);
 </script>
-<style lang="scss" scoped>
+<style scoped>
 /* 表单项内的说明文字：独占一行，颜色走 Element token 保证深浅主题一致 */
 :deep(.el-form-item__content) .form-tip {
-    width: 100%;
-    margin-top: 2px;
-    font-size: 12px;
-    line-height: 1.6;
-    color: var(--el-text-color-secondary);
+  width: 100%;
+  margin-top: 2px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--el-text-color-secondary);
 }
 
 /* 分组级说明（如热生效口径）：贴在分组标题下方，不占用表单项宽度 */
 .section-tip {
-    margin: -4px 0 12px;
-    font-size: 12px;
-    line-height: 1.6;
-    color: var(--el-text-color-secondary);
+  margin: -4px 0 12px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--el-text-color-secondary);
 }
 </style>

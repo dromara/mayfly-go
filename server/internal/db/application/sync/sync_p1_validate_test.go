@@ -68,6 +68,23 @@ func TestSetSkipIndexValidation(t *testing.T) {
 	assert.False(t, existed, "false 时必须清除 key，避免脏数据留在 Extra")
 }
 
+func TestValidateRejectsFullRefreshWithBidirectional(t *testing.T) {
+	dialect := dbi.GetDialect("mysql")
+	require.NotNil(t, dialect)
+	task := &entity.DataSyncTask{
+		DataSQL:             "select * from t",
+		SyncMode:            entity.DataSyncModeFullRefresh,
+		BiDirEnabled:        true,
+		BiDirTimestampField: "updated_at",
+	}
+	err := validateDataSyncSQL(dialect, task)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "全量刷新")
+
+	task.BiDirEnabled = false
+	require.NoError(t, validateDataSyncSQL(dialect, task))
+}
+
 // TestValidateRejectsFilterWithDeleteReconcile 过滤条件 × 删除对账不可共存。
 //
 // 删除对账发的是 `DELETE ... WHERE 唯一键 NOT IN (本次同步到的键)`；被过滤掉的源行不进这个集合，

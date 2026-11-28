@@ -13,7 +13,7 @@ import (
 type MetadataFeature uint8
 
 const (
-	// —— 核心静态能力：DefaultBackend 默认全支持，能力不足方言经 Without 删减 ——
+	// —— 核心静态能力：由方言显式声明，DefaultBackend 默认零能力 ——
 	FeatSchemas MetadataFeature = iota
 	FeatIndexes
 	FeatForeignKeys
@@ -72,7 +72,7 @@ const (
 	FeatTLSStatus
 )
 
-// allStaticFeatures 核心静态能力集合。DefaultBackend 默认视为「全支持」，能力不足的方言经 Without 删减。
+// allStaticFeatures 核心静态能力集合。NewAllCapabilities 显式构造全功能方言能力，DefaultBackend 不再隐式注入。
 // 注意：扩展对象能力（FeatViews 等）刻意不在此列——它们默认不支持，由实现了相应内省接口的方言显式 With。
 var allStaticFeatures = []MetadataFeature{
 	FeatSchemas, FeatIndexes, FeatForeignKeys, FeatComments,
@@ -166,7 +166,7 @@ func NewCapabilities(fs ...MetadataFeature) MetadataCapabilities {
 	return MetadataCapabilities{features: m}
 }
 
-// NewAllCapabilities 构造「全部静态能力均支持」的声明，供全功能方言基类，再按需 Without 删减。
+// NewAllCapabilities 构造「全部静态能力均支持」的声明，仅由确实全功能的方言显式调用。
 func NewAllCapabilities() MetadataCapabilities {
 	return NewCapabilities(allStaticFeatures...)
 }

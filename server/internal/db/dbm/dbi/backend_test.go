@@ -28,6 +28,12 @@ func TestRegisterBackend_NilBackendPanic(t *testing.T) {
 	})
 }
 
+func TestRegisterBackend_DuplicatePanics(t *testing.T) {
+	dbType := DbType("test-duplicate-backend")
+	RegisterBackend(dbType, &stubBackend{})
+	assert.Panics(t, func() { RegisterBackend(dbType, &stubBackend{}) })
+}
+
 func TestGetBackend_Unregistered(t *testing.T) {
 	assert.Nil(t, GetBackend(DbType("test-never-registered")))
 	assert.Nil(t, GetDialect(DbType("test-never-registered")))

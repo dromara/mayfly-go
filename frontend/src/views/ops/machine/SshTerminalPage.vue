@@ -1,5 +1,5 @@
 <template>
-    <div class="terminal-wrapper">
+    <div class="terminal-wrapper h-full min-h-0">
         <TerminalPanes :socket-url="getMachineTerminalSocketUrl((route.query.ac ?? '') as string)" />
     </div>
 </template>
@@ -11,8 +11,3 @@ import { getMachineTerminalSocketUrl } from './api';
 
 const route = useRoute();
 </script>
-<style lang="scss">
-.terminal-wrapper {
-    height: calc(100vh);
-}
-</style>

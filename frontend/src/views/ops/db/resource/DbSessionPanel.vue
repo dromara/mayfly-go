@@ -590,21 +590,18 @@ function truncate(text?: string): string {
 onBeforeUnmount(pause);
 </script>
 
-<style lang="scss" scoped>
+<style scoped>
 .db-session-panel {
-    padding: 4px;
+  padding: 4px;
 }
 
 /* 表格要撑满剩余高度：页签内容区本身是 flex 容器，不显式传高度会塌成内容高 */
-.session-tabs {
-    :deep(.el-tabs__content) {
-        flex: 1;
-        min-height: 0;
-    }
-
-    :deep(.el-tab-pane) {
-        height: 100%;
-    }
+.session-tabs :deep(.el-tabs__content) {
+  flex: 1;
+  min-height: 0;
+}
+.session-tabs :deep(.el-tab-pane) {
+  height: 100%;
 }
 </style>
 

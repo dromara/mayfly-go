@@ -197,4 +197,6 @@ const onConfirm = async () => {
     emit('val-change', submitForm.value);
 };
 </script>
-<style lang="scss"></style>
+<style>
+
+</style>

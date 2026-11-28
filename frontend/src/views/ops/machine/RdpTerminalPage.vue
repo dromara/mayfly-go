@@ -1,5 +1,5 @@
 <template>
-    <div class="terminal-wrapper" ref="terminalWrapperRef">
+    <div class="terminal-wrapper h-full min-h-0" ref="terminalWrapperRef">
         <machine-rdp ref="rdpRef" :auth-cert="state.authCert" :machine-id="state.machineId" />
     </div>
 </template>
@@ -27,8 +27,3 @@ onMounted(() => {
     rdpRef.value?.init(width, height, false);
 });
 </script>
-<style lang="scss">
-.terminal-wrapper {
-    height: calc(100vh);
-}
-</style>

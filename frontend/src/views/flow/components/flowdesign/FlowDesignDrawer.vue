@@ -24,6 +24,7 @@ import FlowDesign from './FlowDesign.vue';
 import { computed, type PropType } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { FLOW_DRAWER } from '@/views/flow/drawerSize';
+import type { FlowDef } from '@/views/flow/types';
 
 const props = defineProps({
     disabled: {
@@ -31,7 +32,7 @@ const props = defineProps({
         default: false,
     },
     data: {
-        type: [Object] as PropType<Record<string, unknown> | null>,
+        type: [Object] as PropType<FlowDef | null>,
     },
     title: {
         type: String,
@@ -57,4 +58,6 @@ const cancel = () => {
     emit('cancel');
 };
 </script>
-<style lang="scss"></style>
+<style>
+
+</style>

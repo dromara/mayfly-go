@@ -688,6 +688,42 @@ describe('AutoFormDialog 回填与确认流程', () => {
 });
 
 describe('AutoFormDrawer', () => {
+    it('fillBody 显式建立 body→form→row→col→item 的原子类高度链', async () => {
+        const wrapper = mount(AutoFormDrawer, {
+            props: { visible: true, fillBody: true, items: [{ prop: 'panel', type: 'custom', fill: true }] as AutoFormItem[] },
+            slots: { panel: '<div class="fill-panel" />' },
+            attachTo: document.body,
+            global: { plugins: [ElementPlus, i18n] },
+        });
+        await flushPromises();
+
+        expect(document.querySelector('.auto-form-drawer')?.classList.contains('auto-form-drawer--fill-body')).toBe(true);
+        expect(Array.from(document.querySelector('.el-drawer__body')?.classList ?? [])).toEqual(expect.arrayContaining(['flex', 'min-h-0', 'flex-1', 'flex-col', 'overflow-hidden!']));
+        expect(Array.from(document.querySelector('.auto-form-drawer__form')?.classList ?? [])).toEqual(expect.arrayContaining(['w-full', 'flex', 'flex-1', 'min-h-0', 'flex-col']));
+        expect(document.querySelector('.el-row.is-fill-row')).not.toBeNull();
+        expect(document.querySelector('.el-col.is-fill')).not.toBeNull();
+        expect(document.querySelector('.el-form-item.is-fill')).not.toBeNull();
+        expect(document.querySelector('.fill-panel')).not.toBeNull();
+        wrapper.unmount();
+    });
+
+    it('未开启 fillBody 时不建立填充高度链，普通表单保持默认布局', async () => {
+        const wrapper = mount(AutoFormDrawer, {
+            props: { visible: true, items: [{ prop: 'panel', type: 'custom' }] as AutoFormItem[] },
+            slots: { panel: '<div class="plain-panel" />' },
+            attachTo: document.body,
+            global: { plugins: [ElementPlus, i18n] },
+        });
+        await flushPromises();
+
+        expect(document.querySelector('.auto-form-drawer')?.classList.contains('auto-form-drawer--fill-body')).toBe(false);
+        expect(document.querySelector('.el-drawer__body')?.classList.contains('overflow-hidden!')).toBe(false);
+        expect(document.querySelector('.auto-form-drawer__form')?.classList.contains('flex-1')).toBe(false);
+        expect(document.querySelector('.is-fill-row')).toBeNull();
+        expect(document.querySelector('.plain-panel')).not.toBeNull();
+        wrapper.unmount();
+    });
+
     it('打开回填与 expose 与 Dialog 行为一致', async () => {
         const wrapper = mount(AutoFormDrawer, {
             props: { visible: false, data: { name: 'v1' }, items: [{ prop: 'name', type: 'input' }] as AutoFormItem[] },

@@ -1,5 +1,5 @@
 <template>
-    <div v-if="globalNotificationState.activeCount > 0" class="fixed z-[2000]" :style="{ bottom: position.bottom + 'px', right: position.right + 'px' }">
+    <div v-if="globalNotificationState.activeCount > 0" class="fixed z-[var(--z-fullscreen)]" :style="{ bottom: position.bottom + 'px', right: position.right + 'px' }">
         <el-badge :value="globalNotificationState.activeCount" :max="99" class="cursor-move" @mousedown="startDrag">
             <el-button
                 circle
@@ -16,7 +16,7 @@
         <Transition name="slide-fade">
             <div
                 v-if="isPanelVisible"
-                class="absolute bottom-[60px] right-0 w-[420px] max-h-[500px] bg-white dark:bg-gray-800 rounded-lg shadow-2xl overflow-hidden z-[2001]"
+                class="absolute bottom-[60px] right-0 w-[420px] max-h-[500px] bg-white dark:bg-gray-800 rounded-lg shadow-2xl overflow-hidden z-[var(--z-floating-panel)]"
             >
                 <div class="flex justify-between items-center p-3 bg-gray-50 dark:bg-gray-900 border-b border-gray-200 dark:border-gray-700">
                     <h3 class="m-0 text-base font-semibold text-gray-800 dark:text-gray-200">{{ $t('components.sysmsg.notifications.title') }}</h3>

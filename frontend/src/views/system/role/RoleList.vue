@@ -236,4 +236,6 @@ const cancelEditResources = () => {
     }, 10);
 };
 </script>
-<style lang="scss"></style>
+<style>
+
+</style>

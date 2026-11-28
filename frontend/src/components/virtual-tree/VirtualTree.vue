@@ -236,11 +236,11 @@ defineExpose<VirtualTreeHandle>({
 });
 </script>
 
-<style lang="scss">
+<style>
 .virtual-tree {
-    position: relative;
-    overflow: hidden;
-    height: 100%;
-    width: 100%;
+  position: relative;
+  overflow: hidden;
+  height: 100%;
+  width: 100%;
 }
 </style>

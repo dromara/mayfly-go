@@ -1,16 +1,35 @@
 import syssocket from '@/common/syssocket';
-import { nextTick, reactive } from 'vue';
+import { reactive } from 'vue';
 import { i18n } from '@/i18n';
-import { activeNotifications, completeNotification, createOrUpdateNotification } from '../global-notification-manager';
+import { completeNotification, createOrUpdateNotification } from '../global-notification-manager';
 import MachineFolderUploadProgress from './MachineFolderUploadProgress.vue';
 import { formatByteSize } from '@/common/utils/format';
+import { shouldApplyLocalProgress } from './upload-progress-source';
 
-// 存储上传任务的取消方法
-const folderUploadAborters = new Map<string, { abort: () => void; progress?: FolderUploadProgress }>();
+/** 单个文件的上传状态 */
+export interface FolderFileProgress {
+    path: string;
+    status: 'waiting' | 'uploading' | 'complete' | 'error';
+    progress: number;
+    currentSize: number; // 当前已上传大小
+    totalSize: number; // 文件总大小
+    timestamp: number; // 最近一次进度时间戳（用于前端计算速度）
+    speed?: string;
+    /** 最近一次收到服务端进度的时间戳（毫秒）；未收到过则为空 */
+    serverProgressAt?: number;
+}
 
-// 存储待注册的 abort 方法（等待 WebSocket 消息到达）
-const pendingFolderAborters = new Map<string, () => void>();
+/** 单文件进度/终态事件（用对象传参，避免位置参数错配） */
+interface FileOutcome {
+    status: 'uploading' | 'complete' | 'error';
+    uploadedSize?: number;
+    totalSize?: number;
+    timestamp?: number;
+    /** 进度来源：ws 为服务端已落盘字节数，local 为浏览器已发出字节数 */
+    source?: 'ws' | 'local';
+}
 
+/** 文件夹上传整体状态 */
 export interface FolderUploadProgress {
     authCertName: string;
     path: string;
@@ -21,22 +40,184 @@ export interface FolderUploadProgress {
     totalSize: number; // 文件夹总大小
     uploadedSize: number; // 已上传大小
     status: 'uploading' | 'complete' | 'error';
-
-    files: Map<
-        string, // 文件路径
-        {
-            path: string;
-            status: 'waiting' | 'uploading' | 'complete' | 'error'; // 文件状态
-            progress: number;
-            currentSize: number; // 当前已上传大小
-            totalSize: number; // 文件总大小
-            timestamp: number; // 后端推送的时间戳（用于前端计算速度）
-            speed?: string;
-        }
-    >;
+    files: Map<string, FolderFileProgress>;
 }
 
+/** 通知关闭延迟（毫秒） */
+const CLOSE_DELAY = 1000;
+
+/** 存储上传任务的取消方法 */
+const folderUploadAborters = new Map<string, () => void>();
+
+/** 文件夹上传状态表 */
 const folderStates = reactive<Map<string, FolderUploadProgress>>(new Map());
+
+/**
+ * 把数值字段收敛成「有限且非负」的字节数。
+ * 非法值（undefined / NaN / 负数）一律视为无值，避免界面渲染出 NaN。
+ */
+function toByteSize(value: unknown): number | undefined {
+    const num = typeof value === 'number' ? value : Number(value);
+    if (!Number.isFinite(num) || num < 0) {
+        return undefined;
+    }
+    return num;
+}
+
+/**
+ * 结束文件夹上传任务：写入终态 → 延迟关闭通知 → 清理状态（幂等）
+ */
+export function finishUploadFolderNotification(uploadId: string, status: 'complete' | 'error'): void {
+    const state = folderStates.get(uploadId);
+    if (!state) {
+        return;
+    }
+    if (state.status !== 'uploading') {
+        return;
+    }
+    state.status = status;
+    folderUploadAborters.delete(uploadId);
+
+    setTimeout(() => {
+        folderStates.delete(uploadId);
+    }, CLOSE_DELAY);
+    completeNotification(uploadId, CLOSE_DELAY);
+}
+
+/**
+ * 标记文件夹中单个文件的终态（http 收尾兜底用）
+ *
+ * 与 ws 消息走同一个应用函数，保证「同一个文件只被计一次」：
+ * ws 的 complete 与 http 的成功回调可能先后到达，重复计数会让完成数超过总文件数。
+ */
+export function markFolderFileFinished(
+    uploadId: string,
+    filePath: string,
+    status: 'complete' | 'error',
+    uploadedSize?: number
+): void {
+    const state = folderStates.get(uploadId);
+    if (!state || state.status !== 'uploading') {
+        return;
+    }
+    applyFileOutcome(state, filePath, { status, uploadedSize });
+    maybeFinishFolder(uploadId);
+}
+
+/**
+ * 应用浏览器本地的单文件上传进度
+ *
+ * ws 通道断开时服务端进度收不到，本地进度是通知里进度条的唯一来源；
+ * 服务端进度正常上报时本地让位（浏览器发出的字节远早于服务端落盘），
+ * 但服务端静默超过阈值（ws 中途断链）后由本地接管，否则进度条会卡死。
+ */
+export function markFolderFileProgress(uploadId: string, filePath: string, uploadedSize: number, totalSize: number): void {
+    const state = folderStates.get(uploadId);
+    if (!state || state.status !== 'uploading') {
+        return;
+    }
+    applyFileOutcome(state, filePath, { status: 'uploading', uploadedSize, totalSize, timestamp: Date.now(), source: 'local' });
+}
+
+/**
+ * 所有文件都已结束时关闭文件夹通知
+ *
+ * ws 消息与 http 回执两条路径都要走这里，否则只有一条路径到达时通知会永久悬挂。
+ */
+function maybeFinishFolder(uploadId: string) {
+    const state = folderStates.get(uploadId);
+    if (!state || state.status !== 'uploading') {
+        return;
+    }
+    if (state.finishedFiles < state.totalFiles) {
+        return;
+    }
+    const hasError = Array.from(state.files.values()).some((f) => f.status === 'error');
+    finishUploadFolderNotification(uploadId, hasError ? 'error' : 'complete');
+}
+
+/**
+ * 把单文件的进度/终态应用到文件夹状态上（幂等：终态文件不再被改写）
+ *
+ * 进度必须单调递增（本地进度可能领先服务端落盘量，ws 事件不能把进度拉回去）；
+ * 但两者不能简单叠加：服务端进度正常上报时，本地进度让位并封顶 99%，
+ * 否则秒级完成的本地进度会让进度条虚高到 100% 后长时间停留；
+ * 服务端静默超过阈值（ws 中途断链）则允许本地接管。
+ */
+function applyFileOutcome(state: FolderUploadProgress, filePath: string, outcome: FileOutcome): void {
+    const matchedFile = state.files.get(filePath);
+    if (!matchedFile) {
+        return;
+    }
+    // 已完成的文件不再被后续消息改写（避免完成数重复累加）
+    if (matchedFile.status === 'complete' || matchedFile.status === 'error') {
+        return;
+    }
+
+    const isLocal = outcome.source === 'local';
+
+    if (outcome.status === 'uploading') {
+        const { uploadedSize, totalSize, timestamp } = outcome;
+        if (uploadedSize === undefined || totalSize === undefined || totalSize <= 0) {
+            return;
+        }
+        if (isLocal && !shouldApplyLocalProgress(matchedFile.serverProgressAt)) {
+            return;
+        }
+        if (!isLocal) {
+            matchedFile.serverProgressAt = Date.now();
+        }
+
+        let currentSize = Math.max(matchedFile.currentSize, uploadedSize);
+        if (isLocal) {
+            // 本地进度封顶 99%：完成与否只由终态（ws / http 回执）决定
+            currentSize = Math.min(currentSize, Math.floor(totalSize * 0.99));
+        }
+        const sizeDiff = currentSize - matchedFile.currentSize;
+        matchedFile.status = 'uploading';
+        matchedFile.totalSize = totalSize;
+        // 速度用「更新前」的 currentSize 计算，否则差值恒为 0
+        if (timestamp !== undefined) {
+            if (!matchedFile.timestamp) {
+                matchedFile.timestamp = timestamp;
+            } else {
+                const timeDiff = (timestamp - matchedFile.timestamp) / 1000;
+                matchedFile.timestamp = timestamp;
+                if (timeDiff > 0 && sizeDiff > 0) {
+                    matchedFile.speed = `${formatByteSize(sizeDiff / timeDiff)}/s`;
+                }
+            }
+        }
+        matchedFile.currentSize = currentSize;
+        matchedFile.progress = Math.min(100, Math.floor((currentSize / totalSize) * 100));
+        return;
+    }
+
+    const { uploadedSize, totalSize } = outcome;
+
+    if (outcome.status === 'complete') {
+        matchedFile.status = 'complete';
+        matchedFile.progress = 100;
+        if (totalSize !== undefined && totalSize > 0) {
+            matchedFile.totalSize = totalSize;
+        }
+        // 已上传字节数：ws 终态带后端统计值，http 回执带浏览器已知的 file.size
+        if (uploadedSize !== undefined && uploadedSize > 0) {
+            matchedFile.currentSize = uploadedSize;
+        }
+        if (matchedFile.currentSize === 0) {
+            matchedFile.currentSize = matchedFile.totalSize;
+        }
+        state.uploadedFiles = (state.uploadedFiles || 0) + 1;
+        state.finishedFiles = (state.finishedFiles || 0) + 1;
+        state.uploadedSize += matchedFile.currentSize;
+        return;
+    }
+
+    matchedFile.status = 'error';
+    matchedFile.progress = 0;
+    state.finishedFiles = (state.finishedFiles || 0) + 1;
+}
 
 /**
  * 更新文件夹上传进度（处理后端推送的单文件进度消息）
@@ -45,10 +226,6 @@ export function handleUploadFolderProgress(content: Record<string, unknown>) {
     const uploadId = content.uploadId as string;
     const filename = content.filename as string;
     const path = content.path as string;
-    const uploadedSize = content.uploadedSize as number;
-    const totalSize = content.totalSize as number;
-    const status = content.status as string;
-    const timestamp = content.timestamp as number;
 
     if (!uploadId || !filename) {
         return;
@@ -58,63 +235,26 @@ export function handleUploadFolderProgress(content: Record<string, unknown>) {
     if (!folderState) {
         return;
     }
-
-    // 构建文件完整路径（后端推送的 path + filename）
-    const backendFilePath = path ? `${path}/${filename}` : filename;
-
-    // 查找匹配的文件
-    let matchedFile = folderState.files.get(backendFilePath);
-
-    if (!matchedFile) {
+    // 整体已终态，迟到的单文件消息直接丢弃
+    if (folderState.status !== 'uploading') {
         return;
     }
 
-    // 更新 Map 中的状态
-    if (status === 'uploading' && totalSize > 0) {
-        // 如果已经是 complete 或 error，不要覆盖
-        if (matchedFile.status === 'complete' || matchedFile.status === 'error') {
-            return;
-        }
+    // 构建文件完整路径（后端推送的 path + filename）
+    const backendFilePath = path ? `${path}/${filename}` : filename;
+    const status = content.status as string;
+    const uploadedSize = toByteSize(content.uploadedSize);
+    const totalSize = toByteSize(content.totalSize);
+    const timestamp = toByteSize(content.timestamp);
 
-        matchedFile.status = 'uploading';
-        matchedFile.progress = Math.round((uploadedSize / totalSize) * 100);
-        matchedFile.currentSize = uploadedSize;
-        matchedFile.totalSize = totalSize;
-
-        // 计算传输速度（使用后端推送的 timestamp）
-        if (timestamp) {
-            // 第一次推送时初始化
-            if (!matchedFile.timestamp) {
-                matchedFile.timestamp = timestamp;
-            } else {
-                const timeDiff = (timestamp - matchedFile.timestamp) / 1000; // 转换为秒
-                if (timeDiff > 0) {
-                    const sizeDiff = uploadedSize - matchedFile.currentSize;
-                    if (sizeDiff > 0) {
-                        const speed = sizeDiff / timeDiff;
-                        matchedFile.speed = formatByteSize(speed);
-                    }
-                }
-                matchedFile.timestamp = timestamp;
-            }
-        }
-    } else if (status === 'complete') {
-        matchedFile.status = 'complete';
-        matchedFile.progress = 100;
-        matchedFile.currentSize = matchedFile.totalSize;
-        folderState.uploadedFiles = (folderState.uploadedFiles || 0) + 1;
-        folderState.finishedFiles = (folderState.finishedFiles || 0) + 1;
-        folderState.uploadedSize += uploadedSize;
-    } else if (status === 'error') {
-        matchedFile.status = 'error';
-        matchedFile.progress = 0;
-        folderState.finishedFiles = (folderState.finishedFiles || 0) + 1;
+    if (status === 'uploading') {
+        applyFileOutcome(folderState, backendFilePath, { status: 'uploading', uploadedSize, totalSize, timestamp });
+    } else if (status === 'complete' || status === 'error') {
+        applyFileOutcome(folderState, backendFilePath, { status, uploadedSize, totalSize, timestamp });
     }
 
-    // 文件夹上传完成条件：所有文件都已完成（成功或失败）
-    if (folderState.finishedFiles === folderState.totalFiles) {
-        completeNotification(uploadId, 1000);
-    }
+    // 全部文件都已结束 → 关闭文件夹通知
+    maybeFinishFolder(uploadId);
 }
 
 /**
@@ -125,26 +265,15 @@ export function createUploadFolderNotification(uploadId: string, data: FolderUpl
         progress: data,
         onCancel: () => {
             const aborter = folderUploadAborters.get(uploadId);
-            if (aborter) {
-                aborter.abort();
-
-                if (aborter.progress) {
-                    const progress = aborter.progress;
-                    nextTick(() => {
-                        progress.status = 'error';
-                        progress.folderName = i18n.global.t('machine.uploadCancelled') + ': ' + (progress.folderName || '');
-                    });
-
-                    setTimeout(() => {
-                        completeNotification(uploadId, 1000);
-                        folderUploadAborters.delete(uploadId);
-                        folderStates.delete(uploadId);
-                    }, 1500);
-                } else {
-                    folderUploadAborters.delete(uploadId);
-                    folderStates.delete(uploadId);
-                }
+            if (!aborter) {
+                return;
             }
+            // 取消是一次性动作：先注销再断链
+            folderUploadAborters.delete(uploadId);
+            aborter();
+
+            data.folderName = `${i18n.global.t('machine.uploadCancelled')}: ${data.folderName || ''}`;
+            finishUploadFolderNotification(uploadId, 'error');
         },
     };
 
@@ -153,13 +282,6 @@ export function createUploadFolderNotification(uploadId: string, data: FolderUpl
     });
 
     folderStates.set(uploadId, data);
-
-    // 注册 aborter
-    const pendingAbort = pendingFolderAborters.get(uploadId);
-    if (pendingAbort) {
-        folderUploadAborters.set(uploadId, { abort: pendingAbort, progress: props.progress });
-        pendingFolderAborters.delete(uploadId);
-    }
 }
 
 /**
@@ -181,20 +303,8 @@ export async function registerFolderUploadProgressHandler() {
 }
 
 /**
- * 注册文件夹上传任务的取消方法
- * @param uploadId 上传ID
- * @param abort 取消方法
+ * 注册文件夹上传任务的取消方法（通知创建后同步调用；取消动作在用户点击时才按 id 取用）
  */
 export function registerUploadFolderAborter(uploadId: string, abort: () => void) {
-    // 先检查通知是否已经存在
-    const task = activeNotifications.get(uploadId);
-    const progress = (task?.componentProps?.progress || null) as FolderUploadProgress | null;
-
-    if (progress) {
-        // 通知已存在，直接注册
-        folderUploadAborters.set(uploadId, { abort, progress });
-    } else {
-        // 通知还未创建，保存为 pending
-        pendingFolderAborters.set(uploadId, abort);
-    }
+    folderUploadAborters.set(uploadId, abort);
 }

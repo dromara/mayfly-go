@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func newTestSQLGenerator() *SQLGenerator {
@@ -106,9 +107,10 @@ func TestMssqlGenIndexDDL(t *testing.T) {
 	gen := newTestSQLGenerator()
 	table := dbi.Table{TableName: "t1"}
 
-	sqls := gen.GenIndexDDL(table, []dbi.Index{
+	sqls, err := gen.GenIndexDDL(table, []dbi.Index{
 		{IndexName: "idx_name", ColumnName: "name", IsUnique: true},
 	})
+	require.NoError(t, err)
 	assert.Len(t, sqls, 1)
 	assert.Equal(t, "create unique NONCLUSTERED index [idx_name] on [t1]([name])", sqls[0])
 }
@@ -229,7 +231,8 @@ func TestMssqlGenInsert_BatchSizeLimit(t *testing.T) {
 
 func TestMssqlGenTruncate(t *testing.T) {
 	gen := newTestSQLGenerator()
-	sqls := gen.GenTruncate("t_user")
+	sqls, err := gen.GenTruncate("t_user")
+	require.NoError(t, err)
 	assert.Len(t, sqls, 1)
 	assert.Contains(t, sqls[0], "TRUNCATE TABLE")
 	assert.Contains(t, sqls[0], "t_user")
@@ -237,7 +240,8 @@ func TestMssqlGenTruncate(t *testing.T) {
 
 func TestMssqlGenBatchDelete_SinglePK(t *testing.T) {
 	gen := newTestSQLGenerator()
-	sqls := gen.GenBatchDelete("t_user", []string{"id"}, [][]any{{1}, {2}, {3}}, nil)
+	sqls, err := gen.GenBatchDelete("t_user", []string{"id"}, [][]any{{1}, {2}, {3}}, nil)
+	require.NoError(t, err)
 	assert.Len(t, sqls, 1)
 	assert.Contains(t, sqls[0], "DELETE FROM")
 	assert.Contains(t, sqls[0], "[id] NOT IN ('1', '2', '3')")
@@ -254,7 +258,8 @@ func TestMssqlGenBatchDelete_NoSplit(t *testing.T) {
 	for i := range values {
 		values[i] = []any{i + 1}
 	}
-	sqls := gen.GenBatchDelete("t_user", []string{"id"}, values, nil)
+	sqls, err := gen.GenBatchDelete("t_user", []string{"id"}, values, nil)
+	require.NoError(t, err)
 	assert.Len(t, sqls, 1, "删除对账语义要求单条 NOT IN，绝不可按批次拆分")
 	assert.Contains(t, sqls[0], "'1'")
 	assert.Contains(t, sqls[0], "'3000'")
@@ -264,7 +269,8 @@ func TestMssqlGenBatchDelete_NoSplit(t *testing.T) {
 // TestMssqlGenBatchDelete_CompositePK 复合主键通过 VALUES 派生表反连接，不使用行值 NOT IN。
 func TestMssqlGenBatchDelete_CompositePK(t *testing.T) {
 	gen := newTestSQLGenerator()
-	sqls := gen.GenBatchDelete("t_user", []string{"k1", "k2"}, [][]any{{1, "a"}, {2, "b"}}, nil)
+	sqls, err := gen.GenBatchDelete("t_user", []string{"k1", "k2"}, [][]any{{1, "a"}, {2, "b"}}, nil)
+	require.NoError(t, err)
 	assert.Len(t, sqls, 1)
 	assert.Contains(t, sqls[0], "NOT EXISTS")
 	assert.Contains(t, sqls[0], "VALUES ('1', N'a'), ('2', N'b')")
@@ -274,6 +280,10 @@ func TestMssqlGenBatchDelete_CompositePK(t *testing.T) {
 
 func TestMssqlGenBatchDelete_EmptyInput(t *testing.T) {
 	gen := newTestSQLGenerator()
-	assert.Nil(t, gen.GenBatchDelete("t", nil, nil, nil))
-	assert.Nil(t, gen.GenBatchDelete("t", []string{"id"}, [][]any{}, nil))
+	sqls, err := gen.GenBatchDelete("t", nil, nil, nil)
+	require.NoError(t, err)
+	assert.Nil(t, sqls)
+	sqls, err = gen.GenBatchDelete("t", []string{"id"}, [][]any{}, nil)
+	require.NoError(t, err)
+	assert.Nil(t, sqls)
 }

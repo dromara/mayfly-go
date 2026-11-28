@@ -210,13 +210,11 @@ async function onDropIndex(row: MongoIndexInfo) {
 }
 </script>
 
-<style lang="scss" scoped>
-.coll-meta {
-    .section-title {
-        margin-bottom: 8px;
-        font-size: 13px;
-        font-weight: 600;
-        color: var(--el-text-color-primary);
-    }
+<style scoped>
+.coll-meta .section-title {
+  margin-bottom: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--el-text-color-primary);
 }
 </style>

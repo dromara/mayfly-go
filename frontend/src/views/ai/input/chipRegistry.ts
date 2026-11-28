@@ -21,7 +21,7 @@ export interface ChipIconContext {
 }
 
 /**
- * 芯片图标可用的 mask 名集合（与 chipStyles.scss 里的 `.chat-chip__icon[data-icon=…]` 一一对应）。
+ * 芯片图标可用的 mask 名集合（与 chipStyles.css 里的 `.chat-chip__icon[data-icon=…]` 一一对应）。
  *
  * CSS 无法由注册表生成，所以这里显式登记并靠单测卡住漏写：新增图标名而忘了补 mask，
  * 表现只是「芯片里少个图标」，没有任何报错

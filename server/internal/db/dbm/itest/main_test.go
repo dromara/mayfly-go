@@ -174,13 +174,14 @@ func setupMysqlSourceTable(t *testing.T, conn *dbi.DbConn, table string) ([]dbi.
 	require.Len(t, columns, 10)
 
 	// 期望数据（key为列名）。注意：含反斜杠/单引号/双引号/换行/中文/emoji/NULL/空串。
-	// v_blob按迁移链路真实形态传入：ValuerBytes回读二进制为hex编码字符串，
-	// 写入侧经SQLValueBytes输出X'...'保真还原为原始字节
+	// v_blob按迁移链路真实形态传入：二进制列扫描回读为 dbi.BinaryHex（携带二进制语义的 hex 文本），
+	// 写入侧经 SQLValueBytes 输出 X'...' 保真还原为原始字节。
+	// 普通字符串即使外形是 hex 也不按 hex 还原（那是文本内容），故此处必须显式声明 BinaryHex。
 	rows := []map[string]any{
 		{
 			"id": 1, "v_varchar": "it's", "v_nullable": nil, "v_text": "line1\nline2\tend",
 			"v_dec": "123.45", "v_uint": 4294967295, "v_ubig": 1844674407370955161,
-			"v_utiny": 255, "v_dt": "2026-01-02 03:04:05", "v_blob": hex.EncodeToString([]byte("bin data")),
+			"v_utiny": 255, "v_dt": "2026-01-02 03:04:05", "v_blob": dbi.BinaryHex(hex.EncodeToString([]byte("bin data"))),
 		},
 		{
 			"id": 2, "v_varchar": `a\b`, "v_nullable": `say "hi"`, "v_text": "中文'单引'与emoji🙂",
@@ -190,7 +191,7 @@ func setupMysqlSourceTable(t *testing.T, conn *dbi.DbConn, table string) ([]dbi.
 		{
 			"id": 3, "v_varchar": "normal", "v_nullable": "", "v_text": "",
 			"v_dec": "0.01", "v_uint": 1, "v_ubig": 1,
-			"v_utiny": 1, "v_dt": "2026-12-31 23:59:59", "v_blob": hex.EncodeToString([]byte("blob'quote\\slash")),
+			"v_utiny": 1, "v_dt": "2026-12-31 23:59:59", "v_blob": dbi.BinaryHex(hex.EncodeToString([]byte("blob'quote\\slash"))),
 		},
 	}
 

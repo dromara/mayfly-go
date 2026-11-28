@@ -63,7 +63,7 @@ func (sg *SQLGenerator) GenTableDDL(table dbi.Table, columns []dbi.Column, dropB
 	return sqlArr
 }
 
-func (sg *SQLGenerator) GenIndexDDL(table dbi.Table, indexes []dbi.Index) []string {
+func (sg *SQLGenerator) GenIndexDDL(table dbi.Table, indexes []dbi.Index) ([]string, error) {
 	quote := sg.Dialect.Quoter().QuoteIdent
 	sqls := make([]string, 0)
 	for _, index := range indexes {
@@ -72,16 +72,26 @@ func (sg *SQLGenerator) GenIndexDDL(table dbi.Table, indexes []dbi.Index) []stri
 			unique = "unique"
 		}
 
-		// 取出列名，添加引号
-		cols := strings.Split(index.ColumnName, ",")
-		colNames := make([]string, len(cols))
-		for i, name := range cols {
+		names, err := dbi.PortableIndexColumnNames(index)
+		if err != nil {
+			return nil, err
+		}
+		colNames := make([]string, len(names))
+		for i, name := range names {
 			colNames[i] = quote(name)
 		}
 
 		sqls = append(sqls, fmt.Sprintf("create %s index %s on %s(%s)", unique, quote(index.IndexName), quote(table.TableName), strings.Join(colNames, ",")))
 	}
-	return sqls
+	return sqls, nil
+}
+
+func (sg *SQLGenerator) GenTruncate(tableName string) ([]string, error) {
+	return []string{fmt.Sprintf("TRUNCATE TABLE %s", sg.Dialect.Quoter().QuoteIdent(tableName))}, nil
+}
+
+func (sg *SQLGenerator) GenDeleteAll(tableName string) ([]string, error) {
+	return []string{fmt.Sprintf("DELETE FROM %s", sg.Dialect.Quoter().QuoteIdent(tableName))}, nil
 }
 
 func (sg *SQLGenerator) GenInsert(tableName string, columns []dbi.Column, values [][]any, duplicateStrategy int, targetTableMeta *dbi.TargetTableMeta) []string {
@@ -145,9 +155,9 @@ func (sg *SQLGenerator) GenInsert(tableName string, columns []dbi.Column, values
 }
 
 // GenBatchDelete 达梦与 Oracle 同构：DELETE FROM t WHERE pk NOT IN (SELECT v FROM dual UNION ALL ...)
-func (sg *SQLGenerator) GenBatchDelete(tableName string, keyColumns []string, keyValues [][]any, targetTableMeta *dbi.TargetTableMeta) []string {
+func (sg *SQLGenerator) GenBatchDelete(tableName string, keyColumns []string, keyValues [][]any, targetTableMeta *dbi.TargetTableMeta) ([]string, error) {
 	if len(keyColumns) == 0 || len(keyValues) == 0 {
-		return nil
+		return nil, nil
 	}
 	quote := sg.Dialect.Quoter().QuoteIdent
 	subQuery := dbi.BuildBatchDeleteSubQuery(keyColumns, keyValues, quote)
@@ -162,7 +172,7 @@ func (sg *SQLGenerator) GenBatchDelete(tableName string, keyColumns []string, ke
 		}
 		where = fmt.Sprintf("(%s) NOT IN (%s)", strings.Join(quotedCols, ", "), subQuery)
 	}
-	return []string{fmt.Sprintf("DELETE FROM %s WHERE %s", quote(tableName), where)}
+	return []string{fmt.Sprintf("DELETE FROM %s WHERE %s", quote(tableName), where)}, nil
 }
 
 // genSimpleInserts 生成直接插入语句，达梦只能一条条执行insert，所以将values拆分为多条insert语句

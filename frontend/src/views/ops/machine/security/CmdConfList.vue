@@ -21,6 +21,7 @@
             :items="items"
             :data="editForm"
             size="40%"
+            fill-body
             :confirm-api="onSubmitForm"
             @opened="onOpened"
             @submitted="getCmdConfs"
@@ -56,8 +57,7 @@
             <!-- 关联机器 -->
             <template #codePaths="{ form }">
                 <tag-tree-check
-                    height-mode="fixed"
-                    height="calc(100vh - 430px)"
+                    fill
                     :tag-type="`${TagResourceTypeEnum.Machine.value}/${TagResourceTypeEnum.AuthCert.value}`"
                     v-model="form.codePaths"
                 />
@@ -95,7 +95,7 @@ const items: AutoFormItem[] = [
     { prop: 'name', label: 'common.name', required: true },
     { prop: 'cmds', label: 'machine.filterCmds', type: 'custom', rules: [Rules.requiredInput('machine.cmd')] },
     { prop: 'remark', label: 'common.remark', type: 'textarea', rows: 2 },
-    { prop: 'codePaths', label: 'machine.relateMachine', type: 'custom' },
+    { prop: 'codePaths', label: 'machine.relateMachine', type: 'custom', fill: true },
 ];
 
 const drawerRef = useTemplateRef<{ validate: (...args: unknown[]) => unknown; submitting: boolean; submit: () => Promise<void> }>('drawerRef');

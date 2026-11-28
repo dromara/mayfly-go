@@ -3,9 +3,7 @@ package dbi
 import (
 	"encoding/hex"
 	"fmt"
-	"mayfly-go/pkg/logx"
 	"strings"
-	"sync"
 
 	"github.com/spf13/cast"
 )
@@ -172,7 +170,12 @@ func SQLValueBool(val any) string {
 	if val == nil {
 		return NULL
 	}
-	return fmt.Sprintf("%v", cast.ToBool(val))
+	parsed, err := cast.ToBoolE(val)
+	if err != nil {
+		// 不把非法值静默变成 false；交给目标库显式拒绝，避免数据被静默改写。
+		return SQLValueString(val)
+	}
+	return fmt.Sprintf("%v", parsed)
 }
 
 // SQLValueString 转换为SQL字符串值（标准SQL转义规则）
@@ -217,6 +220,38 @@ func IsHexString(s string) bool {
 	return true
 }
 
+// BinaryHex 明确标记“来自二进制列扫描的 hex 文本”，与普通 VARCHAR 的 hex 外形字符串区分。
+// 只用 string 无法同时表达两种语义，必须由类型携带来源信息。
+type BinaryHex string
+
+// HexText 返回二进制中间值的 hex 文本。
+//
+// 该方法同时是「本值携带二进制语义」的标记：跨包（值层、比对层）无需依赖具体类型
+// 即可识别二进制中间值，也避免把普通 string 误当作二进制。
+func (b BinaryHex) HexText() string {
+	return string(b)
+}
+
+// BinaryHexText 提取二进制中间值中的 hex 文本。
+//
+// 只认两种形态：
+//   - BinaryHex：明确来自二进制列扫描的 hex 文本；
+//   - []byte：原始字节，取其 hex 编码。
+//
+// 普通 string 不在其中：它的外形可能恰好是 hex（如"deadbeef"），
+// 按 hex 解码会把内容静默折半——这正是“二进制列扫描值”与“普通文本”必须区分的原因。
+// 返回 false 表示该值不是二进制中间值，调用方应按普通文本处理。
+func BinaryHexText(val any) (string, bool) {
+	switch v := val.(type) {
+	case BinaryHex:
+		return string(v), true
+	case []byte:
+		return hex.EncodeToString(v), true
+	default:
+		return "", false
+	}
+}
+
 // SQLValueBytes 二进制值转SQL字面量。
 // 迁移链路中二进制数据经ValuerBytes回读为hex编码字符串，输出标准十六进制字面量X'...'
 // 以保真还原二进制（MySQL/SQLite/Oracle/达梦均支持），
@@ -229,21 +264,19 @@ func SQLValueBytes(val any) string {
 	switch v := val.(type) {
 	case []byte:
 		return fmt.Sprintf("X'%s'", hex.EncodeToString(v))
-	case string:
+	case BinaryHex:
 		if v == "" {
-			// 空 hex 与空串在文本上不可区分，保持历史形态
+			return SQLValueString("")
+		}
+		if !IsHexString(string(v)) {
+			return SQLValueString(string(v))
+		}
+		return fmt.Sprintf("X'%s'", v)
+	case string:
+		// 普通字符串即使外形全 hex 也按原文字节写入，不能把 deadbeef 这类文本静默折半。
+		if v == "" {
 			return SQLValueString(v)
 		}
-		if IsHexString(v) {
-			return fmt.Sprintf("X'%s'", v)
-		}
-		// 非 hex 字符串：按字面字节写入，而不是退回普通字符串字面量。
-		//
-		// 二进制列的中间值只有两种合法形态（hex 字符串 / []byte）。非 hex 只会来自
-		// 「跨方言 VARCHAR→BLOB 原样搬迁」这类场景：此时把文本字节写进 blob 才是保真语义。
-		// 旧实现退回 `'...'` 会让 MySQL 隐式转换（等于按字节写）而 PG 报错，
-		// 同一任务换个冲突策略就在"脏写"和"失败"之间漂移。此处与 BindValueBytes 统一。
-		warnBinaryTextOnce()
 		return fmt.Sprintf("X'%s'", hex.EncodeToString([]byte(v)))
 	default:
 		return SQLValueString(val)
@@ -290,13 +323,17 @@ func BindValueBytes(val any) (any, error) {
 	switch v := val.(type) {
 	case []byte:
 		return v, nil
-	case string:
-		if decoded, err := hex.DecodeString(v); err == nil {
-			return decoded, nil
+	case BinaryHex:
+		if v == "" {
+			return []byte{}, nil
 		}
-		// 非 hex：与文本路径 SQLValueBytes 一致，按字面字节写入（不报错）。
-		// 两条路径对同一中间值必须落同一结果，否则任务会随冲突策略时好时坏。
-		warnBinaryTextOnce()
+		decoded, err := hex.DecodeString(string(v))
+		if err != nil {
+			return nil, fmt.Errorf("invalid binary hex value: %w", err)
+		}
+		return decoded, nil
+	case string:
+		// 普通文本按字面字节绑定；只有 BinaryHex 才表示已经编码的二进制中间值。
 		return []byte(v), nil
 	default:
 		return nil, fmt.Errorf("unsupported binary value type %T", val)
@@ -408,16 +445,3 @@ var (
 		BindValue: BindValueBytes,
 	}
 )
-
-// binaryTextWarnOnce 非 hex 文本写入二进制列时只告警一次（每个进程一次）。
-//
-// 这类输入无法从值本身判断是"用户本意的字节"还是"编码错误"，因此按字面字节写入
-// （不丢数据、两条路径一致），但必须留一条可检索的告警，避免完全静默。
-var binaryTextWarnOnce sync.Once
-
-func warnBinaryTextOnce() {
-	binaryTextWarnOnce.Do(func() {
-		logx.Warn("binary column received non-hex text; writing its literal bytes. " +
-			"configure a transform rule if hex decoding was intended")
-	})
-}

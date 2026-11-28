@@ -32,31 +32,31 @@
                 <b>{{ chip.value }}</b>
             </span>
 
-            <div class="tool-group ml-auto flex shrink-0 items-center">
+            <div class="ops-tool-group ml-auto flex shrink-0 items-center">
                 <el-tooltip :content="$t('common.refresh')" placement="top">
-                    <el-button class="tool-btn" text :aria-label="$t('common.refresh')" @click="emit('refresh')">
+                    <el-button class="ops-tool-btn" text :aria-label="$t('common.refresh')" @click="emit('refresh')">
                         <SvgIcon name="refresh" :size="15" />
                     </el-button>
                 </el-tooltip>
                 <el-tooltip :content="$t('redis.renameKey')" placement="top">
-                    <el-button v-auth="PERM_DATA_SAVE" class="tool-btn" text :disabled="missing" :aria-label="$t('redis.renameKey')" @click="emit('rename')">
+                    <el-button v-auth="PERM_DATA_SAVE" class="ops-tool-btn" text :disabled="missing" :aria-label="$t('redis.renameKey')" @click="emit('rename')">
                         <SvgIcon name="EditPen" :size="15" />
                     </el-button>
                 </el-tooltip>
                 <el-tooltip :content="$t('redis.ttlKey')" placement="top">
-                    <el-button v-auth="PERM_DATA_SAVE" class="tool-btn" text :disabled="missing" :aria-label="$t('redis.ttlKey')" @click="emit('ttl')">
+                    <el-button v-auth="PERM_DATA_SAVE" class="ops-tool-btn" text :disabled="missing" :aria-label="$t('redis.ttlKey')" @click="emit('ttl')">
                         <SvgIcon name="Timer" :size="15" />
                     </el-button>
                 </el-tooltip>
                 <el-tooltip :content="$t('redis.copyKey')" placement="top">
-                    <el-button v-auth="PERM_DATA_SAVE" class="tool-btn" text :disabled="missing" :aria-label="$t('redis.copyKey')" @click="emit('copy')">
+                    <el-button v-auth="PERM_DATA_SAVE" class="ops-tool-btn" text :disabled="missing" :aria-label="$t('redis.copyKey')" @click="emit('copy')">
                         <SvgIcon name="DocumentAdd" :size="15" />
                     </el-button>
                 </el-tooltip>
                 <el-tooltip :content="$t('common.delete')" placement="top">
                     <el-button
                         v-auth="PERM_DATA_DEL"
-                        class="tool-btn tool-btn--danger"
+                        class="ops-tool-btn ops-tool-btn--danger"
                         text
                         :disabled="missing"
                         :aria-label="$t('common.delete')"
@@ -191,9 +191,7 @@ const onCopyKey = async () => {
 };
 </script>
 
-<style lang="scss" scoped>
-@use './toolbar.scss' as *;
-
+<style scoped>
 .type-badge {
     padding: 2px 9px;
     border-radius: 7px;
@@ -219,24 +217,24 @@ const onCopyKey = async () => {
     color: var(--el-text-color-secondary);
     font-size: 12px;
     line-height: 16px;
+}
 
-    b {
-        color: var(--el-text-color-primary);
-        font-weight: 600;
-    }
+.meta-chip b {
+    color: var(--el-text-color-primary);
+    font-weight: 600;
 }
 
 .meta-chip--warn {
     background-color: var(--el-color-warning-light-9);
+}
 
-    b,
-    svg {
-        color: var(--el-color-warning-dark-2);
-    }
+.meta-chip--warn b,
+.meta-chip--warn svg {
+    color: var(--el-color-warning-dark-2);
 }
 
 .key-meta {
     border: 1px solid var(--el-border-color-lighter);
-    border-radius: $redis-radius;
+    border-radius: var(--ops-radius);
 }
 </style>

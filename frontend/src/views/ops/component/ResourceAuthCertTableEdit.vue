@@ -133,4 +133,6 @@ const btnOk = async (authCert: ResourceAuthCert) => {
     cancelEdit();
 };
 </script>
-<style lang="scss"></style>
+<style>
+
+</style>

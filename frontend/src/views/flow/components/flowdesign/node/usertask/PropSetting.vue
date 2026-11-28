@@ -201,20 +201,18 @@ defineExpose({
     confirm,
 });
 </script>
-<style lang="scss" scoped>
+<style scoped>
 .approval-mode {
-    margin-bottom: 12px;
-
-    .mode-label {
-        margin-bottom: 6px;
-        font-size: 13px;
-        color: var(--el-text-color-regular);
-    }
-
-    .mode-issues {
-        margin-top: 6px;
-        font-size: 12px;
-        color: var(--el-color-danger);
-    }
+  margin-bottom: 12px;
+}
+.approval-mode .mode-label {
+  margin-bottom: 6px;
+  font-size: 13px;
+  color: var(--el-text-color-regular);
+}
+.approval-mode .mode-issues {
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--el-color-danger);
 }
 </style>

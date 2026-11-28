@@ -109,19 +109,16 @@ const onSearchBlur = () => {
 defineExpose({ openSearch });
 </script>
 
-<style scoped lang="scss">
-.layout-search-dialog {
-    ::v-deep(.el-dialog) {
-        box-shadow: unset !important;
-        border-radius: 0 !important;
-        background: rgba(0, 0, 0, 0.5);
-        display: flex;
-        justify-content: center;
-        padding-top: 100px;
-    }
-
-    ::v-deep(.el-autocomplete) {
-        width: 560px;
-    }
+<style scoped>
+.layout-search-dialog ::v-deep(.el-dialog) {
+  box-shadow: unset !important;
+  border-radius: 0 !important;
+  background: rgba(0, 0, 0, 0.5);
+  display: flex;
+  justify-content: center;
+  padding-top: 100px;
+}
+.layout-search-dialog ::v-deep(.el-autocomplete) {
+  width: 560px;
 }
 </style>

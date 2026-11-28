@@ -36,8 +36,11 @@ func bindSyncValues(dbType dbi.DbType, columns []dbi.Column, rows [][]any) ([][]
 		}
 		bound[i] = make([]any, len(columns))
 		for j, column := range columns {
-			codec := dbi.GetDbDataType(dbType, column.DataType).Codec
-			v, err := codec.Bind(row[j])
+			dataType, err := dbi.GetDbDataTypeStrict(dbType, column.DataType)
+			if err != nil {
+				return nil, fmt.Errorf("column %q: %w", column.ColumnName, err)
+			}
+			v, err := dataType.Codec.Bind(row[j])
 			if err != nil {
 				return nil, fmt.Errorf("column %q: %w", column.ColumnName, err)
 			}

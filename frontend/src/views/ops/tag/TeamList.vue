@@ -31,6 +31,7 @@
             :items="items"
             :data="addTeamDialog.form"
             size="40%"
+            fill-body
             :confirm-api="onSaveTeam"
             @opened="onTeamFormOpened"
             @submitted="onTeamSaved"
@@ -38,7 +39,7 @@
         >
             <!-- 分配标签（TagTreeCheck 自定义控件走插槽） -->
             <template #codePaths="{ form }">
-                <TagTreeCheck height-mode="fixed" height="calc(100vh - 390px)" v-model="form.codePaths" :tag-type="0" />
+                <TagTreeCheck fill v-model="form.codePaths" :tag-type="0" />
             </template>
         </auto-form-drawer>
 
@@ -126,7 +127,7 @@ const items = defineFormItems<TeamForm>([
         },
     },
     { prop: 'remark', label: 'common.remark' },
-    { prop: 'codePaths', label: 'common.tag', type: 'custom' },
+    { prop: 'codePaths', label: 'common.tag', type: 'custom', fill: true },
 ]);
 
 const searchItems = [SearchItem.input('name', 'common.name')];
@@ -318,4 +319,6 @@ const onCancelAddMember = () => {
     state.showMemDialog.addVisible = false;
 };
 </script>
-<style lang="scss" scoped></style>
+<style scoped>
+
+</style>

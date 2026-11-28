@@ -14,7 +14,6 @@ type DataSyncTaskForm struct {
 	// 源数据库信息
 	SrcDbId     int64  `binding:"required" json:"srcDbId"`
 	SrcDbName   string `binding:"required" json:"srcDbName"`
-	SrcTagPath  string `binding:"required" json:"srcTagPath"`
 	DataSQL     string `binding:"required" json:"dataSql"`
 	PageSize    int    `binding:"required" json:"pageSize"`
 	UpdField    string `binding:"required" json:"updField"`
@@ -43,7 +42,6 @@ type DataSyncTaskForm struct {
 	// 目标数据库信息
 	TargetDbId        int64  `binding:"required" json:"targetDbId"`
 	TargetDbName      string `binding:"required" json:"targetDbName"`
-	TargetTagPath     string `binding:"required" json:"targetTagPath"`
 	TargetTableName   string `binding:"required" json:"targetTableName"`
 	FieldMap          string `binding:"required" json:"fieldMap"`
 	DuplicateStrategy int    `json:"duplicateStrategy"`

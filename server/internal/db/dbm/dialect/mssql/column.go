@@ -13,10 +13,14 @@ func mssqlSQLValueBytes(val any) string {
 	if val == nil {
 		return dbi.NULL
 	}
-	if strVal, ok := val.(string); ok && dbi.IsHexString(strVal) {
-		return fmt.Sprintf("0x%s", strVal)
+	// BinaryHex/[]byte：确知的二进制中间值，按 hex 还原为二进制字面量
+	if hexText, ok := dbi.BinaryHexText(val); ok {
+		if hexText == "" {
+			return "0x"
+		}
+		return fmt.Sprintf("0x%s", hexText)
 	}
-	// 非 hex 文本：按字面字节写入（与基础实现/参数路径统一）
+	// 普通文本：按字面字节写入（与基础实现/参数路径统一）
 	if strVal, ok := val.(string); ok && strVal != "" {
 		return fmt.Sprintf("0x%x", strVal)
 	}

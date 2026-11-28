@@ -14,6 +14,10 @@ import (
 	"regexp"
 	"strings"
 
+	"mayfly-go/internal/db/application/sqlexec"
+	"mayfly-go/internal/db/dbm/dbi"
+	"mayfly-go/internal/db/dbm/sqlparser"
+	"mayfly-go/internal/db/dbm/sqlparser/sqlstmt"
 	"mayfly-go/internal/db/imsg"
 	"mayfly-go/pkg/biz"
 	"mayfly-go/pkg/errorx"
@@ -76,7 +80,8 @@ func GetDdlPrecheckApp() DdlPrecheckApp {
 }
 
 type ddlPrecheckAppImpl struct {
-	dbApp Db `inject:"T"`
+	dbApp    Db               `inject:"T"`
+	tableAcl sqlexec.TableAcl `inject:"T"`
 }
 
 var _ DdlPrecheckApp = (*ddlPrecheckAppImpl)(nil)
@@ -106,26 +111,69 @@ func normalizeTableName(raw string) string {
 	return strings.Trim(name, "`\"[]")
 }
 
-// ddlKindOf 粗判语句类别；返回空串表示不是 DDL（预检只关心 DDL）
-func ddlKindOf(sql string) (kind string, tables []string) {
-	text := strings.TrimSpace(sql)
+// ddlKindOf 使用方言解析器分类，再从 AST/归一化文本提取预检子类型与目标表。
+// 未传方言时仅用于纯函数测试，默认 MySQL 词法。
+func ddlKindOf(sql string, dialects ...dbi.Dialect) (kind string, tables []string) {
+	dialect := dbi.Dialect(dbi.GetDialect("mysql"))
+	if len(dialects) > 0 && dialects[0] != nil {
+		dialect = dialects[0]
+	}
+	if dialect == nil {
+		return "", nil
+	}
+	parser, splitter := dialect.GetSQLParser(), dialect.GetSQLSplitter()
+	stmt, parseErr := parser.Parse(sql)
+	if sqlparser.Classify(parser, splitter, sql, stmt, parseErr) != sqlstmt.StmtTypeDDL {
+		return "", nil
+	}
+	if ddl, ok := stmt.(*sqlstmt.DdlStmt); ok {
+		if ddl.Target != "" {
+			tables = append(tables, normalizeTableName(ddl.Target))
+		}
+		for _, rename := range ddl.Renames {
+			if rename.From != "" {
+				tables = append(tables, normalizeTableName(rename.From))
+			}
+			if rename.To != "" {
+				tables = append(tables, normalizeTableName(rename.To))
+			}
+		}
+	}
+	text := sqlparser.NormalizeStmtText(splitter, sql)
+	// 子类型与目标表：优先用 AST（权威解析结果），AST 给不出目标表时回退到归一化文本的正则。
+	// 回退是必要的：mysql 允许省略 TABLE 关键字（`truncate t_e`），标准 SQL 解析器不认这种写法，
+	// 目标表只能从文本取——否则预检会报「truncate 了未知表」，大表风险提示直接失效。
+	var targetRe *regexp.Regexp
 	switch {
 	case reDropTable.MatchString(text):
-		return "drop_table", []string{normalizeTableName(reDropTable.FindStringSubmatch(text)[1])}
+		kind = "drop_table"
+		targetRe = reDropTable
 	case reTruncate.MatchString(text):
-		return "truncate_table", []string{normalizeTableName(reTruncate.FindStringSubmatch(text)[1])}
+		kind = "truncate_table"
+		targetRe = reTruncate
 	case reRenameTable.MatchString(text):
-		return "rename_table", []string{normalizeTableName(reRenameTable.FindStringSubmatch(text)[1])}
+		kind = "rename_table"
+		targetRe = reRenameTable
 	case reAlterTable.MatchString(text):
-		return "alter_table", []string{normalizeTableName(reAlterTable.FindStringSubmatch(text)[1])}
+		kind = "alter_table"
+		targetRe = reAlterTable
 	case reCreateIndex.MatchString(text):
-		return "create_index", []string{normalizeTableName(reCreateIndex.FindStringSubmatch(text)[1])}
+		kind = "create_index"
+		targetRe = reCreateIndex
 	case reCreateTable.MatchString(text):
-		return "create_table", []string{normalizeTableName(reCreateTable.FindStringSubmatch(text)[1])}
-	case reDropIndexKind.MatchString(text):
-		return "other_ddl", nil
+		kind = "create_table"
+		targetRe = reCreateTable
+	default:
+		kind = "other_ddl"
 	}
-	return "", nil
+	if len(tables) == 0 && targetRe != nil {
+		// 表名必须从保留大小写的原文里取：归一化文本会把标识符一并大写，
+		// 统计与展示用的表名变成大写形态后与元数据里的真名对不上。
+		if m := targetRe.FindStringSubmatch(splitter.MaskComments(sql)); len(m) > 1 {
+			tables = append(tables, normalizeTableName(m[1]))
+		}
+	}
+	return kind, tables
 }
 
 // ddlPrecheck 纯函数：语句 + 表规模事实 → 发现清单（不连库，便于用例覆盖每条规则）
@@ -188,14 +236,22 @@ func firstTable(tables []string) string {
 // Precheck 读表规模后给出预检结论
 func (a *ddlPrecheckAppImpl) Precheck(ctx context.Context, dbId uint64, dbName string, script string) (*DdlPrecheckResult, error) {
 	biz.IsTrue(strings.TrimSpace(script) != "", "no sql to precheck")
-	sqls := splitTopLevelSql(script)
+	conn, err := a.dbApp.GetDbConn(ctx, dbId, dbName)
+	if err != nil {
+		return nil, err
+	}
+	dialect := conn.GetDialect()
+	sqls, err := splitSQLStatements(dialect, script)
+	if err != nil {
+		return nil, err
+	}
 	biz.IsTrue(len(sqls) > 0, "no sql to precheck")
 
 	statements := make([]DdlStatement, 0, len(sqls))
 	tableNames := make([]string, 0, len(sqls))
 	seen := make(map[string]bool, len(sqls))
 	for _, sql := range sqls {
-		kind, tables := ddlKindOf(sql)
+		kind, tables := ddlKindOf(sql, dialect)
 		statements = append(statements, DdlStatement{SQL: sql, Kind: kind, Tables: tables})
 		for _, table := range tables {
 			if table != "" && !seen[table] {
@@ -205,13 +261,12 @@ func (a *ddlPrecheckAppImpl) Precheck(ctx context.Context, dbId uint64, dbName s
 		}
 	}
 
+	if err := a.tableAcl.AssertTablesAllowed(ctx, dbId, tableNames); err != nil {
+		return nil, err
+	}
 	stats := make(map[string]*DdlTableStat, len(tableNames))
 	tableStats := make([]DdlTableStat, 0, len(tableNames))
 	if len(tableNames) > 0 {
-		conn, err := a.dbApp.GetDbConn(ctx, dbId, dbName)
-		if err != nil {
-			return nil, err
-		}
 		tables, err := conn.Metadata().GetTables(tableNames...)
 		if err != nil {
 			// 读不到规模不等于没有风险：明确告诉调用方预检不完整，而不是给出「一切正常」
@@ -240,91 +295,13 @@ func (a *ddlPrecheckAppImpl) Precheck(ctx context.Context, dbId uint64, dbName s
 	}, nil
 }
 
-// splitTopLevelSql 按顶层分号切分脚本：引号与注释内的分号不切。
-//
-// 为什么不用治理链路里的 sqlparser：那条链路带着方言配置与大量边界处理，
-// 而预检只需要「大致切成几条」；但切歪会导致目标表提取错乱，所以这里对
-// 未闭合引号采取保守策略——整段当作一条，宁可少报也不误报。
-func splitTopLevelSql(script string) []string {
-	var (
-		statements  []string
-		current     strings.Builder
-		quote       rune
-		lineComment bool
-		blockDepth  int
-	)
-	runes := []rune(script)
-	for i := 0; i < len(runes); i++ {
-		ch := runes[i]
-		if lineComment {
-			current.WriteRune(ch)
-			if ch == '\n' {
-				lineComment = false
-			}
-			continue
-		}
-		if blockDepth > 0 {
-			if ch == '*' && i+1 < len(runes) && runes[i+1] == '/' {
-				current.WriteRune(ch)
-				current.WriteRune('/')
-				i++
-				blockDepth--
-				continue
-			}
-			current.WriteRune(ch)
-			continue
-		}
-		if quote != 0 {
-			current.WriteRune(ch)
-			// 识别 doubled quote（'' / "" / ``）作为转义
-			if ch == quote {
-				if i+1 < len(runes) && runes[i+1] == quote {
-					current.WriteRune(runes[i+1])
-					i++
-					continue
-				}
-				quote = 0
-			}
-			continue
-		}
-		switch ch {
-		case '\'', '"', '`':
-			quote = ch
-			current.WriteRune(ch)
-		case '-':
-			if i+1 < len(runes) && runes[i+1] == '-' {
-				lineComment = true
-				current.WriteRune(ch)
-			} else {
-				current.WriteRune(ch)
-			}
-		case '/':
-			if i+1 < len(runes) && runes[i+1] == '*' {
-				blockDepth = 1
-				current.WriteRune(ch)
-				current.WriteRune('*')
-				i++
-			} else {
-				current.WriteRune(ch)
-			}
-		case ';':
-			if statement := strings.TrimSpace(current.String()); statement != "" {
-				statements = append(statements, statement)
-			}
-			current.Reset()
-		default:
-			current.WriteRune(ch)
-		}
-	}
-	if quote != 0 || blockDepth > 0 {
-		// 未闭合：整段当作一条，交回原文，避免切出半截语句
-		if trimmed := strings.TrimSpace(script); trimmed != "" {
-			return []string{trimmed}
-		}
+// splitSQLStatements 与执行链共用方言切割器，注释、引号、dollar quote、过程块和未闭合输入
+// 都由同一套词法规则处理，避免预检与真实执行看到不同语句边界。
+func splitSQLStatements(dialect dbi.Dialect, script string) ([]string, error) {
+	var statements []string
+	err := dialect.GetSQLSplitter().SplitSQL(strings.NewReader(script), func(sql string) error {
+		statements = append(statements, sql)
 		return nil
-	}
-	if statement := strings.TrimSpace(current.String()); statement != "" {
-		statements = append(statements, statement)
-	}
-	return statements
+	})
+	return statements, err
 }

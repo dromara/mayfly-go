@@ -5,19 +5,6 @@
 
 // ==================== Entity ====================
 
-/** 消息实体 (对应 entity.Msg) */
-export interface Msg {
-    id: number;
-    type: number;
-    subtype: string;
-    status: number;
-    msg: string;
-    recipientId: number;
-    extra?: Record<string, unknown>;
-    createTime: string;
-    creator: string;
-}
-
 /** 消息渠道实体 (对应 entity.MsgChannel) */
 export interface MsgChannel {
     id: number;
@@ -29,7 +16,11 @@ export interface MsgChannel {
     remark?: string;
     extra?: Record<string, unknown>;
     createTime: string;
+    creatorId?: number;
     creator: string;
+    updateTime?: string;
+    modifierId?: number;
+    modifier?: string;
 }
 
 /** 消息模板实体 (对应 entity.MsgTmpl) */

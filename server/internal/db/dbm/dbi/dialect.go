@@ -2,7 +2,6 @@ package dbi
 
 import (
 	"mayfly-go/internal/db/dbm/sqlparser"
-	"mayfly-go/internal/db/dbm/sqlparser/tokenizer"
 )
 
 const (
@@ -76,6 +75,5 @@ func (pd *DefaultDialect) GetSQLParser() sqlparser.SQLParser {
 }
 
 func (pd *DefaultDialect) GetSQLSplitter() sqlparser.SQLSplitter {
-	// 未注册方言的回落语义：标准SQL（反斜杠为普通字符，双引号为标识符引用符）
-	return sqlparser.NewSplitter(tokenizer.StdConfig)
+	return nil
 }

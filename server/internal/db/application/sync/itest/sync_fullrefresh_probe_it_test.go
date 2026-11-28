@@ -2,16 +2,13 @@
 
 package itest
 
-// 全量刷新的「先探源、再清空」不变量（真库：mysql 源 → pg 目标）。
+// 全量刷新的目标保护不变量（真库：mysql 源 → pg 目标）。
 //
-// TRUNCATE 是 DDL（MySQL/PG 下不可回滚）。若先清空目标、再读源，源侧故障会留下
-// 「目标表全空 + 任务失败」的不可逆状态。
+// 源查询不可读时目标旧数据必须保留；更关键的是“首行可读、后续行失败”时，
+// 目标事务内已经 DELETE/INSERT 的中间状态也必须整体回滚。
 //
-// 触发方式说明（诚实标注）：本用例用「源查询指向不存在的表」制造失败。实测该场景会在
-// 更早的列解析阶段就报错，因此它断言的是**端到端不可逆损失不发生**（目标表仍在），
-// 而不是"探针这一行代码单独生效"。探针真正覆盖的是「前置校验都通过、但源读取本身失败」
-// 的场景（如 TRUNCATE 后权限被回收），单进程 IT 难以稳定模拟，该行由源码顺序守卫
-// （TestFullRefreshProbesSourceBeforeTruncate）锁定。
+// 第一条用例用“源表不存在”覆盖早失败；第二条用 MySQL JSON_EXTRACT 在第二行报错，
+// 稳定覆盖“探针已通过、目标事务已清表并写入首批、源读取中途失败”的真实窗口。
 
 import (
 	"context"
@@ -23,7 +20,7 @@ import (
 	"mayfly-go/internal/db/domain/entity"
 )
 
-func TestITFullRefreshAbortsBeforeTruncateWhenSourceUnreadable(t *testing.T) {
+func TestITFullRefreshAbortsBeforeClearWhenSourceUnreadable(t *testing.T) {
 	app, src, dst := setupMode(t)
 
 	// 目标表预置数据：它是否被清空是本次断言的核心
@@ -37,5 +34,25 @@ func TestITFullRefreshAbortsBeforeTruncateWhenSourceUnreadable(t *testing.T) {
 	err := app.SyncTask(context.Background(), task, src, dst, &entity.DataSyncLog{}, nil)
 	require.Error(t, err, "源查询不可执行时必须失败")
 	require.Equal(t, 1, countRows(t, dst, modeItTgtTable),
-		"目标表必须未被清空：TRUNCATE 不得先于源可读性探针")
+		"目标表必须未被清空：源不可读时不得开启破坏性清表")
+}
+
+// TestITFullRefreshSourceFailureRollsBackTarget 首行探针通过后，源查询在第二行失败。
+// 此时目标事务已经执行 DELETE 并可能写入首批，但源失败必须让旧目标数据整体恢复。
+func TestITFullRefreshSourceFailureRollsBackTarget(t *testing.T) {
+	app, src, dst := setupMode(t)
+	mustExec(t, src, fmt.Sprintf("INSERT INTO %s VALUES (1,'one',1),(2,'two',1),(3,'three',1)", modeItSrcTable))
+	mustExec(t, dst, fmt.Sprintf("INSERT INTO %s VALUES (100,'old_data',999)", modeItTgtTable))
+
+	task := modeTask(entity.DataSyncModeFullRefresh)
+	task.PageSize = 1
+	// MySQL JSON_EXTRACT 对非法 JSON 返回运行期错误；LIMIT 1 探针只读首行，
+	// 真正查询读到第二行时才失败，稳定覆盖“清表后源中途失败”的窗口。
+	task.DataSQL = fmt.Sprintf("SELECT id, name, status, JSON_EXTRACT(CASE WHEN id = 2 THEN '{bad' ELSE '{}' END, '$') AS probe FROM %s WHERE id > 0 ORDER BY id", modeItSrcTable)
+	syncLog := &entity.DataSyncLog{}
+
+	err := app.SyncTask(context.Background(), task, src, dst, syncLog, nil)
+	require.Error(t, err)
+	require.Contains(t, syncLog.RunLog, "已在事务内清空目标表", "用例必须确实进入过目标清表事务")
+	require.Equal(t, []int64{100}, queryIds(t, dst, modeItTgtTable), "源中途失败时目标旧行必须整体恢复")
 }

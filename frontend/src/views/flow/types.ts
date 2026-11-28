@@ -74,7 +74,10 @@ export interface Procinst {
     /** 计划执行时间（审批通过后到点才执行；为空=立即） */
     plannedExecTime?: string;
     createTime: string;
+    creatorId?: number;
     creator: string;
+    updateTime?: string;
+    procdef?: Procdef;
     procinstTasks?: ProcinstTask[];
 }
 

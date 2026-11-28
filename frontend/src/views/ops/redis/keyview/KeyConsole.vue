@@ -232,15 +232,13 @@ const onCopy = async (item: ConsoleEntry) => {
 };
 </script>
 
-<style lang="scss" scoped>
-@use './toolbar.scss' as *;
-
+<style scoped>
 .hint-label {
     color: var(--el-text-color-secondary);
     font-size: 11px;
 }
 
-// 快捷命令用胶囊：内容是命令文本，等宽字体比按钮底色更能读清参数
+/* 快捷命令用胶囊：内容是命令文本，等宽字体比按钮底色更能读清参数 */
 .hint-chip {
     padding: 1px 7px;
     border: 1px solid var(--el-border-color-lighter);
@@ -251,8 +249,8 @@ const onCopy = async (item: ConsoleEntry) => {
     font-size: 11.5px;
     cursor: pointer;
     transition:
-        border-color $redis-duration $redis-ease,
-        color $redis-duration $redis-ease;
+        border-color var(--ops-duration) var(--ops-ease),
+        color var(--ops-duration) var(--ops-ease);
 }
 
 .hint-chip:hover {
@@ -260,7 +258,7 @@ const onCopy = async (item: ConsoleEntry) => {
     color: var(--el-color-primary);
 }
 
-// 建议项：命令名靠左，写/高危标记靠右，一眼能分辨这条命令会不会改数据
+/* 建议项：命令名靠左，写/高危标记靠右，一眼能分辨这条命令会不会改数据 */
 .suggestion {
     display: flex;
     align-items: center;
@@ -297,17 +295,17 @@ const onCopy = async (item: ConsoleEntry) => {
     padding: 4px;
     background-color: var(--el-fill-color-lighter);
     border: 1px solid var(--el-border-color-lighter);
-    border-radius: $redis-radius;
+    border-radius: var(--ops-radius);
 }
 
-// 每次执行一张卡片：失败用整圈描边 + 同色浅底强调，不用侧边色条
+/* 每次执行一张卡片：失败用整圈描边 + 同色浅底强调，不用侧边色条 */
 .console-item {
     padding: 6px 10px;
     border: 1px solid transparent;
     border-radius: 6px;
     transition:
-        background-color $redis-duration $redis-ease,
-        border-color $redis-duration $redis-ease;
+        background-color var(--ops-duration) var(--ops-ease),
+        border-color var(--ops-duration) var(--ops-ease);
 }
 
 .console-item:hover {
@@ -330,7 +328,7 @@ const onCopy = async (item: ConsoleEntry) => {
 .console-copy {
     flex-shrink: 0;
     opacity: 0;
-    transition: opacity $redis-duration $redis-ease;
+    transition: opacity var(--ops-duration) var(--ops-ease);
 }
 
 .console-cmd {

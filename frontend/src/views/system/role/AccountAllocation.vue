@@ -141,4 +141,6 @@ const onCancelAddAccount = () => {
     state.addAccountDialog.visible = false;
 };
 </script>
-<style lang="scss"></style>
+<style>
+
+</style>

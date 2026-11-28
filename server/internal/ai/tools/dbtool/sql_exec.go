@@ -12,6 +12,7 @@ import (
 	"mayfly-go/internal/db/application"
 	"mayfly-go/internal/db/application/dto"
 	"mayfly-go/internal/db/application/sqlexec"
+	"mayfly-go/internal/db/dbm/dbi"
 	"mayfly-go/internal/db/dbm/sqlparser"
 	"mayfly-go/pkg/contextx"
 	"mayfly-go/pkg/i18n"
@@ -110,7 +111,7 @@ func GetSQLExec() (tool.InvokableTool, error) {
 			// 以及整批原子事务（全数据写时 Atomic=true：全成功才提交、任一条失败整批回滚）
 			execResults, execErr := application.GetDbSQLExecApp().Exec(ctx, &dto.DbSQLExecReq{
 				DbId:   uint64(param.DbId),
-				Db:     conn.Info.Name,
+				Db:     dbi.FormatLocator(conn.Info.Database, conn.Info.Schema),
 				SQL:    param.SQL,
 				Remark: param.Remark,
 				DbConn: conn,

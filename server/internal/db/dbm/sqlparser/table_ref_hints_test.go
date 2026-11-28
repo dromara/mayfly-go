@@ -7,6 +7,7 @@ import (
 	"mayfly-go/internal/db/dbm/sqlparser/clickhouse"
 	"mayfly-go/internal/db/dbm/sqlparser/mssql"
 	"mayfly-go/internal/db/dbm/sqlparser/mysql"
+	"mayfly-go/internal/db/dbm/sqlparser/pgsql"
 	"mayfly-go/internal/db/dbm/sqlparser/sqlstmt"
 )
 
@@ -41,6 +42,17 @@ func TestTableHintsAndApply(t *testing.T) {
 	sel = stmt.(*sqlstmt.SelectStmt)
 	if len(sel.Joins) != 1 {
 		t.Fatalf("CROSS APPLY 未建模为 join: joins=%d", len(sel.Joins))
+	}
+
+	// PG LATERAL：修饰词不能成为表名，括号派生表与别名必须保留。
+	pg := new(pgsql.PgsqlParser)
+	stmt, err = pg.Parse("SELECT * FROM t1 JOIN LATERAL (SELECT * FROM t2 WHERE t2.id = t1.id) s ON true")
+	if err != nil {
+		t.Fatalf("LATERAL parse err: %v", err)
+	}
+	sel = stmt.(*sqlstmt.SelectStmt)
+	if len(sel.Joins) != 1 || !strings.Contains(sel.Joins[0].Table.Name, "SELECT") || sel.Joins[0].Table.Alias != "s" {
+		t.Fatalf("LATERAL derived table parsed incorrectly: %+v", sel.Joins)
 	}
 
 	// ClickHouse：FINAL/PREWHERE/ARRAY JOIN 都不得进入表清单

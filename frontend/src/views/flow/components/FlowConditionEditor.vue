@@ -97,41 +97,36 @@ function startEditing() {
 }
 </script>
 
-<style lang="scss" scoped>
+<style scoped>
 .flow-condition-editor {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    width: 100%;
-
-    .preset-row {
-        display: flex;
-        align-items: center;
-        flex-wrap: wrap;
-        gap: 4px 10px;
-    }
-
-    .preset-row .active {
-        font-weight: 600;
-    }
-
-    .editor-pending {
-        font-size: 12px;
-        color: var(--el-text-color-secondary);
-    }
-
-    .editor-preview {
-        font-size: 12px;
-        line-height: 18px;
-        color: var(--el-text-color-secondary);
-        word-break: break-word;
-    }
-
-    .preview-label {
-        margin-right: 6px;
-        padding: 1px 6px;
-        border-radius: 4px;
-        background: var(--el-fill-color-light);
-    }
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+}
+.flow-condition-editor .preset-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+.flow-condition-editor .preset-row .active {
+  font-weight: 600;
+}
+.flow-condition-editor .editor-pending {
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+}
+.flow-condition-editor .editor-preview {
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--el-text-color-secondary);
+  word-break: break-word;
+}
+.flow-condition-editor .preview-label {
+  margin-right: 6px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--el-fill-color-light);
 }
 </style>

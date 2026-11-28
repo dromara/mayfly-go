@@ -415,10 +415,8 @@ const cancel = () => {
     emit('cancel');
 };
 </script>
-<style lang="scss">
-.db-list {
-    .el-transfer-panel {
-        width: 250px;
-    }
+<style>
+.db-list .el-transfer-panel {
+  width: 250px;
 }
 </style>

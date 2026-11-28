@@ -105,6 +105,7 @@ export interface DbInstanceListParam extends PageParam {
 /** 数据库列表查询参数 */
 export interface DbListParam extends PageParam {
     id?: number;
+    code?: string;
     tagPath?: string;
     instanceId?: number;
 }
@@ -120,8 +121,8 @@ export interface DataSyncTask extends BaseModel {
     runningState: number;
     syncMode: number;
     srcDbId: number;
+    srcDbCode: string;
     srcDbName: string;
-    srcTagPath: string;
     dataSql: string;
     pageSize: number;
     updField: string;
@@ -135,8 +136,8 @@ export interface DataSyncTask extends BaseModel {
     nullStrategy: number;
     nullDefault: string;
     targetDbId: number;
+    targetDbCode: string;
     targetDbName: string;
-    targetTagPath: string;
     targetTableName: string;
     fieldMap: string;
     duplicateStrategy: number;
@@ -145,6 +146,7 @@ export interface DataSyncTask extends BaseModel {
     reverseTaskId: number;
     conflictStrategy: number;
     biDirTimestampField: string;
+    extra?: Record<string, unknown>;
 }
 
 /**
@@ -163,13 +165,13 @@ export interface DataSyncTaskListVO {
     recentState: number;
     runningState: number;
     srcDbId: number;
+    srcDbCode: string;
     srcDbName: string;
-    srcTagPath: string;
     /** 库类型由后端列表按库id回查实例带出（同步任务表未冗余存该字段），库被删除时为空 */
     srcDbType: string;
     targetDbId: number;
+    targetDbCode: string;
     targetDbName: string;
-    targetTagPath: string;
     targetTableName: string;
     targetDbType: string;
     /** 增量字段与其当前水位（仅增量追加/合并模式参与拼增量条件） */
@@ -251,23 +253,47 @@ export interface DbTransferTask extends BaseModel {
     /** 并发度（迁移到数据库时的分片并行度，0表示用后端默认值4） */
     concurrency: number;
     srcDbId: number;
+    srcDbCode: string;
     srcDbName: string;
-    srcTagPath: string;
-    srcDbType: string;
-    srcInstName: string;
     targetDbId: number;
+    targetDbCode: string;
     targetDbName: string;
     targetDbType: string;
-    targetInstName: string;
-    targetTagPath: string;
     extra?: Record<string, unknown>;
 }
 
-/**
- * 迁移任务列表行 (对应 vo.DbTransferTaskListVO)：详情实体去掉后端列表不返回的字段。
- * taskKey 为后端定时任务的内部标识，不对外展示。
- */
-export type DbTransferTaskListVO = Omit<DbTransferTask, 'taskKey'>;
+/** 迁移任务列表行 (对应 vo.DbTransferTaskListVO)；taskKey 为内部调度标识，不对外返回。 */
+export interface DbTransferTaskListVO {
+    id: number;
+    createTime: string;
+    creator: string;
+    updateTime: string;
+    modifier: string;
+    taskName: string;
+    cronEnabled: number;
+    cron: string;
+    mode: number;
+    targetFileDbType: string;
+    fileSaveDays: number;
+    status: number;
+    runningState: number;
+    logId: number;
+    checkedKeys: string;
+    deleteTable: number;
+    nameCase: number;
+    strategy: number;
+    concurrency: number;
+    srcDbId: number;
+    srcDbCode: string;
+    srcDbName: string;
+    /** 源库类型由列表按 dbId 回查，不在任务表冗余存储 */
+    srcDbType: string;
+    targetDbId: number;
+    targetDbCode: string;
+    targetDbName: string;
+    targetDbType: string;
+    extra?: Record<string, unknown>;
+}
 
 /** 迁移导出文件 (对应 entity.DbTransferFile)；文件名与大小由统一文件信息组件按 fileKey 查询回显 */
 export interface DbTransferFile {
@@ -288,6 +314,7 @@ export interface DbTransferLog {
     id: number;
     createTime: string;
     taskId: number;
+    runId?: string;
     mode: number;
     purpose: number;
     targetFile: string;
@@ -351,6 +378,8 @@ export interface DbMaskRule extends BaseModel {
 export interface DbMaskColumn extends BaseModel {
     id: number;
     instanceId: number;
+    /** 数据库稳定 code，直接用于资源路径展示 */
+    dbCode?: string;
     dbName?: string;
     tableName?: string;
     columnName?: string;
@@ -423,25 +452,6 @@ export interface DbNamespace {
     HasDatabase: boolean;
     HasSchema: boolean;
     HasCatalog: boolean;
-}
-
-/**
- * 连接加密状态（POST /instances/test-conn 的返回）。
- *
- * available=false 表示该方言读不到协商结果，**不等于未加密**；
- * encrypted 只有在 available=true 时才有意义。
- */
-export interface ConnTLSStatus {
-    available: boolean;
-    encrypted: boolean;
-    version?: string;
-    cipher?: string;
-}
-
-export interface ConnTestResult {
-    tls?: ConnTLSStatus;
-    // 读不到加密状态时的原因（后端已按当前语言渲染）
-    tlsNote?: string;
 }
 
 export interface DbCapabilities {

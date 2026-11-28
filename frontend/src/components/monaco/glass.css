@@ -1,0 +1,58 @@
+/* Monaco feature 的玻璃态适配。theme 层只提供材质 token，编辑器内部的透明化与 shadow DOM 变量由本 feature 维护。 */
+body.glass-mode .monaco-editor,
+body.glass-mode .monaco-editor .monaco-editor-background,
+body.glass-mode .monaco-editor .margin {
+    background-color: transparent !important;
+}
+
+body.glass-mode .monaco-editor .line-numbers,
+body.glass-mode .monaco-editor .margin-view-overlays {
+    color: var(--glass-editor-gutter-fg) !important;
+}
+
+/* EditContext 隐藏输入层含真实文本与原生光标；视觉隐身，不影响输入 / IME / 无障碍。 */
+body.glass-mode .monaco-editor .native-edit-context {
+    outline: none !important;
+    color: transparent !important;
+    caret-color: transparent !important;
+}
+
+body.glass-mode .monaco-editor .native-edit-context::selection {
+    background-color: transparent;
+    color: transparent;
+}
+
+/* 当前行高亮 / 选区保留半透明主色，保证可读与交互反馈。 */
+body.glass-mode .monaco-editor,
+body.glass-mode .monaco-diff-editor,
+body.glass-mode .monaco-component {
+    --vscode-editor-background: transparent !important;
+    --vscode-editorGutter-background: transparent !important;
+    --vscode-editor-lineHighlightBorder: transparent !important;
+    --vscode-editor-lineHighlightBackground: rgba(var(--glass-tint-rgb, 255, 255, 255), 0.14) !important;
+    --vscode-editor-selectionBackground: rgba(var(--el-color-primary-rgb, 64, 158, 255), 0.28) !important;
+    --vscode-editor-inactiveSelectionBackground: rgba(var(--el-color-primary-rgb, 64, 158, 255), 0.16) !important;
+}
+
+/* Monaco 0.57 的 ContextView 位于 .shadow-root-host 的 ShadowRoot 内，文档选择器穿不进去。
+   自定义属性可跨 shadow 边界继承，因此菜单底色只能写在宿主 .monaco-editor-content 上。 */
+body.glass-mode .monaco-editor-content {
+    --vscode-menu-background: var(--el-bg-color-overlay);
+}
+
+/* 编辑器容器只挂半透明实色，不挂 backdrop-filter / isolation：
+   fixed 右键菜单与子菜单不能被劫持包含块或困在局部层叠上下文里。 */
+body.glass-mode .monaco-editor-custom {
+    position: relative;
+    background: rgba(var(--glass-tint-rgb, 255, 255, 255), 0.32) !important;
+    border: 1px solid var(--glass-hairline-strong) !important;
+    border-radius: 8px;
+    box-shadow:
+        inset 0 1.5px 0 rgba(255, 255, 255, 0.85),
+        inset 0 0 0 1px rgba(255, 255, 255, 0.3),
+        0 2px 10px rgba(0, 0, 0, 0.1) !important;
+}
+
+body.glass-mode .monaco-editor-drawer.el-drawer::before {
+    background: rgba(var(--glass-tint-rgb, 255, 255, 255), 0.5);
+}

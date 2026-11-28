@@ -228,8 +228,8 @@ type DataSyncTask struct {
 
 	// 源数据库信息
 	SrcDbId     int64  `json:"srcDbId" gorm:"not null;comment:源数据库ID"`                                                           // 源数据库ID
+	SrcDbCode   string `json:"srcDbCode" gorm:"size:32;not null;default:'';comment:源数据库稳定code"`                                  // 源数据库稳定 code
 	SrcDbName   string `json:"srcDbName" gorm:"size:100;comment:源数据库名"`                                                          // 源数据库名
-	SrcTagPath  string `json:"srcTagPath" gorm:"size:200;comment:源数据库tag路径"`                                                     // 源数据库tag路径
 	DataSQL     string `json:"dataSql" gorm:"not null;type:text;comment:数据查询sql"`                                                // 数据源查询sql
 	PageSize    int    `json:"pageSize" gorm:"not null;comment:数据同步分页大小"`                                                        // 配置分页sql查询的条数
 	UpdField    string `json:"updField" gorm:"not null;size:100;default:'id';comment:更新字段，默认'id'"`                               // 更新字段， 选择由哪个字段为更新字段，查询数据源的时候会带上这个字段，如：where update_time > {最近更新的最大值}
@@ -251,8 +251,8 @@ type DataSyncTask struct {
 
 	// 目标数据库信息
 	TargetDbId        int64  `json:"targetDbId" gorm:"not null;comment:目标数据库ID"`                                  // 目标数据库ID
+	TargetDbCode      string `json:"targetDbCode" gorm:"size:32;not null;default:'';comment:目标数据库稳定code"`         // 目标数据库稳定 code
 	TargetDbName      string `json:"targetDbName" gorm:"size:150;comment:目标数据库名"`                                 // 目标数据库名
-	TargetTagPath     string `json:"targetTagPath" gorm:"size:255;comment:目标数据库tag路径"`                            // 目标数据库tag路径
 	TargetTableName   string `json:"targetTableName" gorm:"size:150;comment:目标数据库表名"`                             // 目标数据库表名
 	FieldMap          string `json:"fieldMap" gorm:"type:text;comment:字段映射json"`                                  // 字段映射json
 	DuplicateStrategy int    `json:"duplicateStrategy" gorm:"not null;default:-1;comment:唯一键冲突策略 -1：无，1：忽略，2：覆盖"` // 冲突策略 -1：无，1：忽略，2：覆盖
@@ -314,6 +314,7 @@ const (
 	DataSyncTaskStateSuccess int8 = 1  // 执行成功状态
 	DataSyncTaskStateRunning int8 = 2  // 执行中状态
 	DataSyncTaskStateFail    int8 = -1 // 执行失败状态
+	DataSyncTaskStateStop    int8 = 3  // 手动停止状态
 
 	DataSyncTaskRunStateRunning int8 = 1 // 运行中状态
 	DataSyncTaskRunStateReady   int8 = 2 // 待运行状态

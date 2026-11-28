@@ -26,4 +26,6 @@ const props = defineProps({
 const selectAuthCert = defineModel('selectAuthCert');
 </script>
 
-<style lang="scss"></style>
+<style>
+
+</style>

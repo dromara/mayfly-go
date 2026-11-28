@@ -653,164 +653,143 @@ onBeforeUnmount(() => {
 });
 </script>
 
-<style scoped lang="scss">
+<style scoped>
 .er-diagram {
-    display: flex;
-    flex-direction: column;
-    height: 100%;
-    border: 1px solid var(--el-border-color-light);
-    border-radius: 4px;
-    overflow: hidden;
-
-    &__toolbar {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        padding: 8px 12px;
-        background: var(--el-fill-color-light);
-        border-bottom: 1px solid var(--el-border-color-light);
-    }
-
-    &__search {
-        width: 230px;
-    }
-
-    &__count {
-        font-size: 12px;
-        color: #d97706;
-        white-space: nowrap;
-    }
-
-    &__hint {
-        margin-left: auto;
-        font-size: 12px;
-        color: var(--el-text-color-secondary);
-    }
-
-    &__canvas {
-        position: relative;
-        flex: 1;
-        overflow: hidden;
-        background: #f5f7fa;
-        cursor: grab;
-        user-select: none;
-        touch-action: none;
-
-        &:active {
-            cursor: grabbing;
-        }
-    }
-
-    &__popover {
-        position: absolute;
-        z-index: 10;
-        max-height: 360px;
-        overflow: auto;
-        background: white;
-        border: 1px solid var(--el-border-color-light);
-        border-radius: 4px;
-        box-shadow: 0 6px 18px rgb(0 0 0 / 12%);
-        // 必须可交互：否则鼠标从卡片移到浮层上时浮层跟着消失，根本没法滚动或复制
-        pointer-events: auto;
-        // 滚到边界后不要把滚动继续传给画布（画布会把滚轮当成平移）
-        overscroll-behavior: contain;
-    }
-
-    &__popover-title {
-        display: flex;
-        align-items: baseline;
-        justify-content: space-between;
-        gap: 8px;
-        padding: 7px 10px;
-        font-size: 12px;
-        font-weight: 600;
-        color: #303133;
-        background: #f5f7fa;
-        border-bottom: 1px solid var(--el-border-color-light);
-    }
-
-    &__popover-more {
-        flex: none;
-        font-size: 11px;
-        font-weight: 400;
-        color: #d97706;
-    }
-
-    &__popover-tablecomment {
-        overflow: hidden;
-        padding: 5px 10px;
-        font-size: 11px;
-        color: #909399;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-        border-bottom: 1px dashed var(--el-border-color-lighter);
-    }
-
-    &__popover-body {
-        padding: 3px 0;
-    }
-
-    &__popover-row {
-        display: grid;
-        grid-template-columns: 128px 78px 1fr;
-        gap: 8px;
-        padding: 3px 10px;
-        font-size: 11px;
-        line-height: 16px;
-    }
-
-    &__popover-name {
-        overflow: hidden;
-        color: #303133;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-    }
-
-    &__popover-type {
-        overflow: hidden;
-        color: #c0c4cc;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-    }
-
-    &__popover-desc {
-        overflow: hidden;
-        color: #909399;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-    }
-
-    &__empty {
-        position: absolute;
-        top: 16px;
-        left: 50%;
-        transform: translateX(-50%);
-        padding: 6px 12px;
-        font-size: 12px;
-        color: var(--el-text-color-secondary);
-        background: white;
-        border: 1px solid var(--el-border-color-light);
-        border-radius: 4px;
-    }
-
-    &__table {
-        cursor: pointer;
-
-        &:hover {
-            filter: brightness(0.97);
-        }
-        &.is-selected rect:first-of-type {
-            stroke: #409eff;
-            stroke-width: 2;
-        }
-        // 命中的表描橙色边框；未命中的淡出但不隐藏（避免卡片凭空消失让人失去空间感）
-        &.is-matched rect:first-of-type {
-            stroke: #f59e0b;
-            stroke-width: 2;
-        }
-        &.is-dimmed {
-            opacity: 0.2;
-        }
-    }
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  border: 1px solid var(--el-border-color-light);
+  border-radius: 4px;
+  overflow: hidden;
+}
+.er-diagram__toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  background: var(--el-fill-color-light);
+  border-bottom: 1px solid var(--el-border-color-light);
+}
+.er-diagram__search {
+  width: 230px;
+}
+.er-diagram__count {
+  font-size: 12px;
+  color: #d97706;
+  white-space: nowrap;
+}
+.er-diagram__hint {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+}
+.er-diagram__canvas {
+  position: relative;
+  flex: 1;
+  overflow: hidden;
+  background: #f5f7fa;
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+}
+.er-diagram__canvas:active {
+  cursor: grabbing;
+}
+.er-diagram__popover {
+  position: absolute;
+  z-index: 10;
+  max-height: 360px;
+  overflow: auto;
+  background: white;
+  border: 1px solid var(--el-border-color-light);
+  border-radius: 4px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.12);
+  pointer-events: auto;
+  overscroll-behavior: contain;
+}
+.er-diagram__popover-title {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #303133;
+  background: #f5f7fa;
+  border-bottom: 1px solid var(--el-border-color-light);
+}
+.er-diagram__popover-more {
+  flex: none;
+  font-size: 11px;
+  font-weight: 400;
+  color: #d97706;
+}
+.er-diagram__popover-tablecomment {
+  overflow: hidden;
+  padding: 5px 10px;
+  font-size: 11px;
+  color: #909399;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  border-bottom: 1px dashed var(--el-border-color-lighter);
+}
+.er-diagram__popover-body {
+  padding: 3px 0;
+}
+.er-diagram__popover-row {
+  display: grid;
+  grid-template-columns: 128px 78px 1fr;
+  gap: 8px;
+  padding: 3px 10px;
+  font-size: 11px;
+  line-height: 16px;
+}
+.er-diagram__popover-name {
+  overflow: hidden;
+  color: #303133;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.er-diagram__popover-type {
+  overflow: hidden;
+  color: #c0c4cc;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.er-diagram__popover-desc {
+  overflow: hidden;
+  color: #909399;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.er-diagram__empty {
+  position: absolute;
+  top: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 6px 12px;
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+  background: white;
+  border: 1px solid var(--el-border-color-light);
+  border-radius: 4px;
+}
+.er-diagram__table {
+  cursor: pointer;
+}
+.er-diagram__table:hover {
+  filter: brightness(0.97);
+}
+.er-diagram__table.is-selected rect:first-of-type {
+  stroke: #409eff;
+  stroke-width: 2;
+}
+.er-diagram__table.is-matched rect:first-of-type {
+  stroke: #f59e0b;
+  stroke-width: 2;
+}
+.er-diagram__table.is-dimmed {
+  opacity: 0.2;
 }
 </style>

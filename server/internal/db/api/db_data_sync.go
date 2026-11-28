@@ -8,6 +8,7 @@ import (
 	"mayfly-go/internal/db/domain/entity"
 	"mayfly-go/internal/db/imsg"
 	"mayfly-go/internal/pkg/utils"
+	tagapp "mayfly-go/internal/tag/application"
 	"mayfly-go/pkg/biz"
 	"mayfly-go/pkg/model"
 	"mayfly-go/pkg/req"
@@ -22,13 +23,14 @@ type DataSyncTask struct {
 	dataSyncTaskApp sync.DataSyncTask `inject:"T"`
 
 	// 列表需要按库id回查数据库类型（同步任务表不像迁移任务表那样冗余存类型），故依赖库应用
-	dbApp application.Db `inject:"T"`
+	dbApp  application.Db        `inject:"T"`
+	tagApp tagapp.TagTreeService `inject:"T"`
 }
 
 func (d *DataSyncTask) ReqConfs() *req.Confs {
 	reqs := [...]*req.Conf{
 		// 获取任务列表 /datasync
-		req.NewGet("", d.Tasks),
+		req.NewGet("", d.Tasks).RequiredPermissionCode("db:sync:log"),
 
 		req.NewGet(":taskId/logs", d.Logs).RequiredPermissionCode("db:sync:log"),
 
@@ -39,7 +41,7 @@ func (d *DataSyncTask) ReqConfs() *req.Confs {
 		req.NewPost("save", d.SaveTask).Log(req.NewLogSaveI(imsg.LogDataSyncSave)).RequiredPermissionCode("db:sync:save"),
 
 		// 获取单个详情 /datasync/:taskId
-		req.NewGet(":taskId", d.GetTask),
+		req.NewGet(":taskId", d.GetTask).RequiredPermissionCode("db:sync:log"),
 
 		// 删除任务 /datasync/:taskId/del
 		req.NewDelete(":taskId/del", d.DeleteTask).Log(req.NewLogSaveI(imsg.LogDataSyncDelete)).RequiredPermissionCode("db:sync:del"),
@@ -59,6 +61,11 @@ func (d *DataSyncTask) ReqConfs() *req.Confs {
 
 func (d *DataSyncTask) Tasks(rc *req.Ctx) {
 	queryCond := rc.BindQuery[entity.DataSyncTaskQuery]()
+	queryCond.AccessibleDbIds = accessibleDbIds(rc, d.dbApp, d.tagApp)
+	if len(queryCond.AccessibleDbIds) == 0 {
+		rc.ResData = model.NewEmptyPageResult[any]()
+		return
+	}
 	res, err := d.dataSyncTaskApp.GetPageList(queryCond)
 	biz.ErrIsNil(err)
 	resVo := model.PageResultConv[*entity.DataSyncTask, *vo.DataSyncTaskListVO](res)
@@ -80,6 +87,10 @@ func (d *DataSyncTask) Tasks(rc *req.Ctx) {
 
 // Logs 同步任务执行日志列表：不返回运行日志内容，避免日志较多时单次响应体过大，运行日志由 LogRun 按日志 id 单条获取
 func (d *DataSyncTask) Logs(rc *req.Ctx) {
+	taskId := cast.ToUint64(rc.PathParam("taskId"))
+	task, err := d.dataSyncTaskApp.GetById(taskId)
+	biz.ErrIsNil(err)
+	d.assertTaskAccess(rc, task)
 	// 任务 id 以路径参数为准，覆盖 query 中可能传入的同名参数
 	queryCond := rc.BindQuery[entity.DataSyncLogQuery]()
 	queryCond.TaskId = cast.ToUint64(rc.PathParam("taskId"))
@@ -93,6 +104,9 @@ func (d *DataSyncTask) Logs(rc *req.Ctx) {
 func (d *DataSyncTask) LogRun(rc *req.Ctx) {
 	log, err := d.dataSyncTaskApp.GetLogWithRunLog(cast.ToUint64(rc.PathParam("logId")))
 	biz.ErrIsNil(err)
+	task, err := d.dataSyncTaskApp.GetById(log.TaskId)
+	biz.ErrIsNil(err)
+	d.assertTaskAccess(rc, task)
 	rc.ResData = &vo.DataSyncLogRunVO{Id: log.Id, Status: log.Status, RunLog: log.RunLog}
 }
 
@@ -117,6 +131,12 @@ func (d *DataSyncTask) SaveTask(rc *req.Ctx) {
 	// 写入前冲突键探测：nil = 未传（保持默认开启），显式 false 才落 Extra
 	task.SetCountWriteSplit(form.CountWriteSplit == nil || *form.CountWriteSplit)
 
+	if task.Id > 0 {
+		existing, err := d.dataSyncTaskApp.GetById(task.Id)
+		biz.ErrIsNil(err)
+		d.assertTaskAccess(rc, existing)
+	}
+	d.assertTaskAccess(rc, task)
 	rc.ReqParam = form
 	biz.ErrIsNil(d.dataSyncTaskApp.Save(rc.MetaCtx, task))
 }
@@ -126,7 +146,11 @@ func (d *DataSyncTask) DeleteTask(rc *req.Ctx) {
 	rc.ReqParam = taskId
 
 	for _, v := range strings.Split(taskId, ",") {
-		biz.ErrIsNil(d.dataSyncTaskApp.Delete(rc.MetaCtx, cast.ToUint64(v)))
+		id := cast.ToUint64(v)
+		task, err := d.dataSyncTaskApp.GetById(id)
+		biz.ErrIsNil(err)
+		d.assertTaskAccess(rc, task)
+		biz.ErrIsNil(d.dataSyncTaskApp.Delete(rc.MetaCtx, id))
 	}
 }
 
@@ -136,27 +160,41 @@ func (d *DataSyncTask) ChangeStatus(rc *req.Ctx) {
 
 	task, err := d.dataSyncTaskApp.GetById(form.Id)
 	biz.ErrIsNil(err)
+	d.assertTaskAccess(rc, task)
 	task.Status = entity.DataSyncTaskStatus(form.Status)
 	biz.ErrIsNil(d.dataSyncTaskApp.Save(rc.MetaCtx, task))
 }
 
 func (d *DataSyncTask) Run(rc *req.Ctx) {
 	taskId := d.getTaskId(rc)
+	task, err := d.dataSyncTaskApp.GetById(taskId)
+	biz.ErrIsNil(err)
+	d.assertTaskAccess(rc, task)
 	rc.ReqParam = taskId
 	biz.ErrIsNil(d.dataSyncTaskApp.Run(rc.MetaCtx, taskId))
 }
 
 func (d *DataSyncTask) Stop(rc *req.Ctx) {
 	taskId := d.getTaskId(rc)
+	task, err := d.dataSyncTaskApp.GetById(taskId)
+	biz.ErrIsNil(err)
+	d.assertTaskAccess(rc, task)
 	rc.ReqParam = taskId
 	biz.ErrIsNil(d.dataSyncTaskApp.StopTask(rc.MetaCtx, taskId))
 }
 
 func (d *DataSyncTask) GetTask(rc *req.Ctx) {
 	taskId := d.getTaskId(rc)
-	dbEntity, err := d.dataSyncTaskApp.GetById(taskId)
+	task, err := d.dataSyncTaskApp.GetById(taskId)
 	biz.ErrIsNil(err)
-	rc.ResData = dbEntity
+	d.assertTaskAccess(rc, task)
+	rc.ResData = task
+}
+
+func (d *DataSyncTask) assertTaskAccess(rc *req.Ctx, task *entity.DataSyncTask) {
+	biz.IsTrue(task != nil && task.SrcDbId > 0 && task.TargetDbId > 0, "sync task source/target db is required")
+	assertDbResourceAccess(rc, d.dbApp, d.tagApp, uint64(task.SrcDbId))
+	assertDbResourceAccess(rc, d.dbApp, d.tagApp, uint64(task.TargetDbId))
 }
 
 func (d *DataSyncTask) getTaskId(rc *req.Ctx) uint64 {

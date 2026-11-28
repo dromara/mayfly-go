@@ -203,95 +203,78 @@ const removeItem = (index: number) => {
 };
 </script>
 
-<style lang="scss" scoped>
-.policy-condition-tree {
-    &.depth-0 > .group-body {
-        padding-left: 0;
-        border-left: none;
-    }
-
-    .group-head {
-        display: flex;
-        align-items: center;
-        gap: 6px;
-        margin-bottom: 6px;
-        min-width: 0;
-    }
-
-    .group-remove {
-        margin-left: auto;
-    }
-
-    .group-label {
-        font-size: 12px;
-        color: var(--el-text-color-secondary);
-    }
-
-    .logic-select {
-        width: 130px;
-    }
-
-    .group-body {
-        display: flex;
-        flex-direction: column;
-        gap: 6px;
-        padding-left: 14px;
-        margin-left: 4px;
-        border-left: 2px solid var(--el-color-primary-light-7);
-    }
-
-    .group-empty {
-        font-size: 12px;
-        color: var(--el-text-color-placeholder);
-    }
-
-    .group-actions {
-        display: flex;
-        gap: 10px;
-        margin-top: 6px;
-    }
-
-    .segment-cell {
-        width: 220px;
-        flex-shrink: 0;
-    }
-
-    .segment-remark {
-        float: right;
-        margin-left: 12px;
-        font-size: 12px;
-        color: var(--el-text-color-secondary);
-    }
-
-    .condition-row {
-        display: flex;
-        align-items: center;
-        gap: 6px;
-        flex-wrap: wrap;
-    }
-
-    .cell {
-        min-width: 0;
-
-        :deep(.el-select),
-        :deep(.el-input) {
-            width: 100%;
-        }
-    }
-
-    .field-cell {
-        width: 158px;
-        flex-shrink: 0;
-    }
-
-    .op-cell {
-        width: 108px;
-        flex-shrink: 0;
-    }
-
-    .value-cell {
-        flex: 1 1 150px;
-        min-width: 150px;
-    }
+<style scoped>
+.policy-condition-tree.depth-0 > .group-body {
+  padding-left: 0;
+  border-left: none;
+}
+.policy-condition-tree .group-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+  min-width: 0;
+}
+.policy-condition-tree .group-remove {
+  margin-left: auto;
+}
+.policy-condition-tree .group-label {
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+}
+.policy-condition-tree .logic-select {
+  width: 130px;
+}
+.policy-condition-tree .group-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-left: 14px;
+  margin-left: 4px;
+  border-left: 2px solid var(--el-color-primary-light-7);
+}
+.policy-condition-tree .group-empty {
+  font-size: 12px;
+  color: var(--el-text-color-placeholder);
+}
+.policy-condition-tree .group-actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 6px;
+}
+.policy-condition-tree .segment-cell {
+  width: 220px;
+  flex-shrink: 0;
+}
+.policy-condition-tree .segment-remark {
+  float: right;
+  margin-left: 12px;
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+}
+.policy-condition-tree .condition-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.policy-condition-tree .cell {
+  min-width: 0;
+}
+.policy-condition-tree .cell :deep(.el-select),
+.policy-condition-tree .cell :deep(.el-input) {
+  width: 100%;
+}
+.policy-condition-tree .field-cell {
+  width: 158px;
+  flex-shrink: 0;
+}
+.policy-condition-tree .op-cell {
+  width: 108px;
+  flex-shrink: 0;
+}
+.policy-condition-tree .value-cell {
+  flex: 1 1 150px;
+  min-width: 150px;
 }
 </style>

@@ -252,6 +252,8 @@ export default {
         },
         oauth: {
             authSuccess: '授权认证成功',
+            authFailed: '授权未完成，请重试',
+            popupBlocked: '浏览器阻止了授权弹窗，请允许本站弹出窗口后重试',
         },
     },
 };

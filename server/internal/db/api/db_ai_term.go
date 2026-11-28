@@ -67,6 +67,11 @@ func (d *DbAiTerm) Save(rc *req.Ctx) {
 	rc.ReqParam = f
 
 	d.assertDbAccess(rc, f.DbId)
+	if f.Id > 0 {
+		existing, err := d.termsApp.GetTerm(rc.MetaCtx, f.Id)
+		biz.ErrIsNil(err)
+		biz.IsTrue(existing != nil && existing.DbId == f.DbId, "ai term does not belong to this db")
+	}
 	term := &entity.DbAiTerm{
 		DbId:    f.DbId,
 		Schema:  f.Schema,

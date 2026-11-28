@@ -78,7 +78,7 @@ func (sd *SQLiteMetadata) GetKeys(_ context.Context, _, table string) ([]dbi.Key
 	if err != nil {
 		return nil, err
 	}
-	pk := dbi.KeyConstraint{Name: "PRIMARY", Type: dbi.KeyTypePrimary}
+	pk := dbi.KeyConstraint{Name: "PRIMARY", Type: dbi.KeyTypePrimary, OrderKnown: true}
 	for _, re := range pkRes {
 		if seq := cast.ToInt(re["pk"]); seq > 0 {
 			pk.Columns = append(pk.Columns, dbi.KeyColumn{Name: cast.ToString(re["name"]), Ordinal: seq})
@@ -104,7 +104,7 @@ func (sd *SQLiteMetadata) GetKeys(_ context.Context, _, table string) ([]dbi.Key
 		if err != nil {
 			return nil, err
 		}
-		uk := dbi.KeyConstraint{Name: name, Type: dbi.KeyTypeUnique}
+		uk := dbi.KeyConstraint{Name: name, Type: dbi.KeyTypeUnique, OrderKnown: true}
 		for _, c := range infoRes {
 			uk.Columns = append(uk.Columns, dbi.KeyColumn{Name: cast.ToString(c["name"]), Ordinal: cast.ToInt(c["seqno"]) + 1})
 		}

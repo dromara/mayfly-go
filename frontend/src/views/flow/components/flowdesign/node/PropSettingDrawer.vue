@@ -132,4 +132,6 @@ const onCancel = () => {
     visible.value = false;
 };
 </script>
-<style lang="scss"></style>
+<style>
+
+</style>

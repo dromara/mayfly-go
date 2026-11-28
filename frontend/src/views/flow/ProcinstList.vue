@@ -228,4 +228,6 @@ const valChange = () => {
     search();
 };
 </script>
-<style lang="scss"></style>
+<style>
+
+</style>

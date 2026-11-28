@@ -132,25 +132,25 @@ function onClosed() {
 }
 </script>
 
-<style lang="scss" scoped>
+<style scoped>
 .field-label {
-    margin-bottom: 4px;
-    font-size: 13px;
-    color: var(--el-text-color-secondary);
+  margin-bottom: 4px;
+  font-size: 13px;
+  color: var(--el-text-color-secondary);
 }
 
 .filter-preview {
-    max-height: 96px;
-    margin: 0 0 4px;
-    padding: 8px 10px;
-    overflow: auto;
-    border: 1px solid var(--el-border-color-lighter);
-    border-radius: 4px;
-    background: var(--el-fill-color-light);
-    font-family: var(--el-font-family-mono, monospace);
-    font-size: 12px;
-    line-height: 1.6;
-    word-break: break-all;
-    white-space: pre-wrap;
+  max-height: 96px;
+  margin: 0 0 4px;
+  padding: 8px 10px;
+  overflow: auto;
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 4px;
+  background: var(--el-fill-color-light);
+  font-family: var(--el-font-family-mono, monospace);
+  font-size: 12px;
+  line-height: 1.6;
+  word-break: break-all;
+  white-space: pre-wrap;
 }
 </style>

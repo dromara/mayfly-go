@@ -9,7 +9,7 @@
 /**
  * InlineChip - 消息气泡内的芯片回显标签
  * InlineChip：图标 + 名称，图标与配色均与编辑器 chipNode 同源（都走 chipRegistry/chipIcon），
- * 图标 mask 样式在 input/chipStyles.scss 的全局 .chat-chip__icon
+ * 图标 mask 样式在 input/chipStyles.css 的全局 .chat-chip__icon
  */
 import { computed } from 'vue';
 import type { ContentSegment } from '../protocol/types';
@@ -17,7 +17,7 @@ import { chipIcon, getChipType } from '../input/chipRegistry';
 import '../input/chipTypes';
 // 图标 mask 样式必须在此显式导入：本组件也产出 .chat-chip__icon DOM。
 // 只靠 chipNode 的副作用导入，在纯只读轨迹路径（无编辑器）下图标是 0 尺寸空白块
-import '../input/chipStyles.scss';
+import '../input/chipStyles.css';
 
 const props = defineProps<{ segment: ContentSegment }>();
 

@@ -82,9 +82,10 @@ func TestSQLiteGenIndexDDL(t *testing.T) {
 	gen := newTestSQLGenerator()
 	table := dbi.Table{TableName: "t1"}
 
-	sqls := gen.GenIndexDDL(table, []dbi.Index{
+	sqls, err := gen.GenIndexDDL(table, []dbi.Index{
 		{IndexName: "idx_name", ColumnName: "name", IsUnique: true},
 	})
+	require.NoError(t, err)
 	assert.Len(t, sqls, 2)
 	assert.Equal(t, "DROP INDEX IF EXISTS \"idx_name\"", sqls[0])
 	assert.Equal(t, "CREATE unique INDEX \"idx_name\" ON \"t1\" (\"name\") ", sqls[1])
@@ -95,10 +96,11 @@ func TestSQLiteGenIndexDDL(t *testing.T) {
 func TestSQLiteGenIndexDDLImplicitAutoindex(t *testing.T) {
 	gen := newTestSQLGenerator()
 
-	sqls := gen.GenIndexDDL(dbi.Table{TableName: "t1"}, []dbi.Index{
+	sqls, err := gen.GenIndexDDL(dbi.Table{TableName: "t1"}, []dbi.Index{
 		{IndexName: "sqlite_autoindex_t1_2", ColumnName: "code", IsUnique: true},
 		{IndexName: "sqlite_autoindex_t1_3", ColumnName: "a,b"},
 	})
+	require.NoError(t, err)
 	require.Len(t, sqls, 4)
 	assert.Equal(t, "DROP INDEX IF EXISTS \"idx_t1_2\"", sqls[0])
 	assert.Equal(t, "CREATE unique INDEX \"idx_t1_2\" ON \"t1\" (\"code\") ", sqls[1])
@@ -154,7 +156,8 @@ func TestSQLiteGenIndexDDL_SpecialNames(t *testing.T) {
 	gen := newTestSQLGenerator()
 	indexes := []dbi.Index{{IndexName: `idx"1`, ColumnName: "c_中文 列"}}
 
-	sqls := gen.GenIndexDDL(dbi.Table{TableName: `t"1`}, indexes)
+	sqls, err := gen.GenIndexDDL(dbi.Table{TableName: `t"1`}, indexes)
+	require.NoError(t, err)
 	require.Len(t, sqls, 2)
 	assert.Equal(t, `DROP INDEX IF EXISTS "idx""1"`, sqls[0])
 	assert.Contains(t, sqls[1], `"idx""1"`)
@@ -203,14 +206,16 @@ func TestSQLiteAffinityTypeRegistered(t *testing.T) {
 
 func TestSQLiteGenTruncate(t *testing.T) {
 	gen := newTestSQLGenerator()
-	sqls := gen.GenTruncate("t_user")
+	sqls, err := gen.GenTruncate("t_user")
+	require.NoError(t, err)
 	assert.Len(t, sqls, 1)
 	assert.Equal(t, "DELETE FROM \"t_user\"", sqls[0], "SQLite uses DELETE FROM instead of TRUNCATE TABLE")
 }
 
 func TestSQLiteGenBatchDelete_SinglePK(t *testing.T) {
 	gen := newTestSQLGenerator()
-	sqls := gen.GenBatchDelete("t_user", []string{"id"}, [][]any{{1}, {2}, {3}}, nil)
+	sqls, err := gen.GenBatchDelete("t_user", []string{"id"}, [][]any{{1}, {2}, {3}}, nil)
+	require.NoError(t, err)
 	assert.Len(t, sqls, 1)
 	assert.Contains(t, sqls[0], "DELETE FROM \"t_user\" WHERE")
 	assert.Contains(t, sqls[0], "\"id\" NOT IN ('1', '2', '3')")
@@ -218,13 +223,18 @@ func TestSQLiteGenBatchDelete_SinglePK(t *testing.T) {
 
 func TestSQLiteGenBatchDelete_CompositePK(t *testing.T) {
 	gen := newTestSQLGenerator()
-	sqls := gen.GenBatchDelete("t_user", []string{"k1", "k2"}, [][]any{{1, "a"}, {2, "b"}}, nil)
+	sqls, err := gen.GenBatchDelete("t_user", []string{"k1", "k2"}, [][]any{{1, "a"}, {2, "b"}}, nil)
+	require.NoError(t, err)
 	assert.Len(t, sqls, 1)
 	assert.Contains(t, sqls[0], "(\"k1\", \"k2\") NOT IN (('1', 'a'), ('2', 'b'))")
 }
 
 func TestSQLiteGenBatchDelete_EmptyInput(t *testing.T) {
 	gen := newTestSQLGenerator()
-	assert.Nil(t, gen.GenBatchDelete("t", nil, nil, nil))
-	assert.Nil(t, gen.GenBatchDelete("t", []string{"id"}, [][]any{}, nil))
+	sqls, err := gen.GenBatchDelete("t", nil, nil, nil)
+	require.NoError(t, err)
+	assert.Nil(t, sqls)
+	sqls, err = gen.GenBatchDelete("t", []string{"id"}, [][]any{}, nil)
+	require.NoError(t, err)
+	assert.Nil(t, sqls)
 }

@@ -69,6 +69,26 @@ func TestITDataSyncMode3FullRefresh(t *testing.T) {
 	assert.Contains(t, syncLog.RunLog, "全量刷新模式")
 }
 
+func TestITFullRefreshRejectsBidirectionalBeforeClear(t *testing.T) {
+	app, src, dst := setupMode(t)
+	mustExec(t, src, fmt.Sprintf("ALTER TABLE %s ADD COLUMN updated_at timestamp", quote(src, modeItSrcTable)))
+	mustExec(t, dst, fmt.Sprintf("ALTER TABLE %s ADD COLUMN updated_at timestamp", quote(dst, modeItTgtTable)))
+	mustExec(t, src, fmt.Sprintf("INSERT INTO %s VALUES (1,'source',1,'2026-01-01 00:00:00')", quote(src, modeItSrcTable)))
+	mustExec(t, dst, fmt.Sprintf("INSERT INTO %s VALUES (1,'target-newer',9,'2026-02-01 00:00:00')", quote(dst, modeItTgtTable)))
+
+	task := modeTask(entity.DataSyncModeFullRefresh)
+	task.BiDirEnabled = true
+	task.ConflictStrategy = entity.ConflictStrategyTargetWins
+	task.BiDirTimestampField = "updated_at"
+	task.FieldMap = `[{"src":"id","target":"id"},{"src":"name","target":"name"},{"src":"status","target":"status"},{"src":"updated_at","target":"updated_at"}]`
+	task.DataSQL = fmt.Sprintf("SELECT id, name, status, updated_at FROM %s", modeItSrcTable)
+
+	err := app.SyncTask(context.Background(), task, src, dst, &entity.DataSyncLog{}, nil)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "全量刷新")
+	assert.Equal(t, []int64{1}, queryIds(t, dst, modeItTgtTable), "拒绝双向全量刷新时不得清空目标旧数据")
+}
+
 func TestITDataSyncMode5HardDelete(t *testing.T) {
 	app, src, dst := setupMode(t)
 	mustExec(t, src, fmt.Sprintf("INSERT INTO %s VALUES (1,'alice',1),(2,'bob',1),(3,'charlie',1),(4,'dave',1),(5,'eve',1)", modeItSrcTable))

@@ -41,11 +41,11 @@ func newStubEngine() *stubMaskEngine {
 
 var _ MaskEngine = (*stubMaskEngine)(nil)
 
-func (s *stubMaskEngine) MaskValue(_ context.Context, _ uint64, _, _, _ string, value any) (any, error) {
+func (s *stubMaskEngine) MaskValue(_ context.Context, _ uint64, _, _, _, _ string, value any) (any, error) {
 	return value, nil
 }
 
-func (s *stubMaskEngine) MaskRowMap(context.Context, uint64, string, string, map[string]any) error {
+func (s *stubMaskEngine) MaskRowMap(context.Context, uint64, string, string, string, map[string]any) error {
 	return nil
 }
 
@@ -77,7 +77,7 @@ func phoneMasker(t *testing.T) *masksvc.RowMasker {
 		Algorithm: alg,
 	}}, nil)
 	require.NoError(t, err)
-	return masksvc.NewRowMasker(plan, "testdb", []string{"t_user"}, nil, []string{"phone", "name"}, nil, nil)
+	return masksvc.NewRowMasker(plan, "", "testdb", []string{"t_user"}, nil, []string{"phone", "name"}, nil, nil)
 }
 
 func TestDumpRowMaskerCachesPerTable(t *testing.T) {

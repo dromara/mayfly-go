@@ -77,58 +77,55 @@ const onCommand = (kind: string) => {
 };
 </script>
 
-<style lang="scss" scoped>
+<style scoped>
 /* 与查找入口同一套视觉：小尺寸、贴右上角、半透明避免与节点内容争视觉权重 */
 .tree-type-trigger {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: 20px;
-    height: 20px;
-    color: var(--el-text-color-secondary);
-    background: var(--el-bg-color);
-    border: 1px solid var(--el-border-color-lighter);
-    border-radius: 6px;
-    opacity: 0.7;
-    transition:
-        opacity 0.15s ease,
-        color 0.15s ease,
-        border-color 0.15s ease;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  color: var(--el-text-color-secondary);
+  background: var(--el-bg-color);
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 6px;
+  opacity: 0.7;
+  transition: opacity 0.15s ease, color 0.15s ease, border-color 0.15s ease;
 }
 
 .tree-type-trigger:hover {
-    color: var(--el-color-primary);
-    border-color: var(--el-color-primary-light-5);
-    opacity: 1;
+  color: var(--el-color-primary);
+  border-color: var(--el-color-primary-light-5);
+  opacity: 1;
 }
 
 /* 生效态胶囊：主色描边 + 主色文字，一眼看出「现在只看某一类」 */
 .tree-type-chip {
-    display: flex;
-    align-items: center;
-    height: 20px;
-    padding: 0 6px;
-    font-size: 12px;
-    color: var(--el-color-primary);
-    background: var(--el-color-primary-light-9);
-    border: 1px solid var(--el-color-primary-light-5);
-    border-radius: 10px;
+  display: flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 6px;
+  font-size: 12px;
+  color: var(--el-color-primary);
+  background: var(--el-color-primary-light-9);
+  border: 1px solid var(--el-color-primary-light-5);
+  border-radius: 10px;
 }
 
 .tree-type-item {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
 }
 
 /* 当前生效项打勾并着主色：重开菜单时必须能一眼看出「现在筛的是哪个」 */
 .tree-type-check {
-    margin-left: auto;
-    color: var(--el-color-primary);
+  margin-left: auto;
+  color: var(--el-color-primary);
 }
 
 :deep(.el-dropdown-menu__item.is-current) {
-    color: var(--el-color-primary);
-    font-weight: 600;
+  color: var(--el-color-primary);
+  font-weight: 600;
 }
 </style>

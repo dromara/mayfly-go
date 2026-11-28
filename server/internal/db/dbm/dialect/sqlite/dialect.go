@@ -6,8 +6,6 @@ import (
 	"mayfly-go/internal/db/dbm/sqlparser"
 	"mayfly-go/internal/db/dbm/sqlparser/sqlite"
 	"mayfly-go/internal/db/dbm/sqlparser/tokenizer"
-	"mayfly-go/pkg/gox"
-	"mayfly-go/pkg/logx"
 	"strings"
 	"time"
 )
@@ -48,14 +46,10 @@ func (sd *SQLiteDialect) CopyTable(copy *dbi.DbCopyTable) error {
 		return err
 	}
 
-	// 使用异步线程插入数据（执行失败仅记录日志）
 	if copy.CopyData {
-		gox.Go(func() {
-			// 执行插入语句
-			if _, err := sd.di.Exec(fmt.Sprintf("INSERT INTO \"%s\" SELECT * FROM \"%s\"", newTableName, tableName)); err != nil {
-				logx.Errorf("sqlite copy table [%s] data failed: %s", tableName, err.Error())
-			}
-		})
+		if _, err := sd.di.Exec(fmt.Sprintf("INSERT INTO \"%s\" SELECT * FROM \"%s\"", newTableName, tableName)); err != nil {
+			return err
+		}
 	}
 
 	return err

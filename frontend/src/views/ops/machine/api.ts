@@ -3,8 +3,14 @@ import config from '@/common/config';
 import { joinClientParams } from '@/common/request';
 import { templateResolve } from '@/common/utils/string';
 import type { PageParam, PageResult } from '@/types/common';
-import { createUploadFileNotification, registerUploadFileAborter } from '@/components/system-message/machine/machine-file-upload-progress';
-import { createUploadFolderNotification, registerUploadFolderAborter } from '@/components/system-message/machine/machine-folder-upload-progress';
+import { createUploadFileNotification, finishUploadFileNotification, registerUploadFileAborter, updateUploadFileProgress } from '@/components/system-message/machine/machine-file-upload-progress';
+import {
+    createUploadFolderNotification,
+    markFolderFileFinished,
+    markFolderFileProgress,
+    registerUploadFolderAborter,
+} from '@/components/system-message/machine/machine-folder-upload-progress';
+import syssocket from '@/common/syssocket';
 import type {
     BatchCmdResult,
     BatchFileResult,
@@ -145,9 +151,13 @@ export function getMachineTerminalSocketUrl(authCertName: string) {
 
 /**
  * 获取 RDP WebSocket URL
+ *
+ * 必须走 `baseWsUrl`：它带了 ws/wss 协议与 context-path。guacamole 的 WebSocketTunnel 拿的是原始
+ * 地址、不经 axios baseURL，这里若写成 `/api/machines/rdp/...`，配置了 context-path 的部署会直接丢掉
+ * 前缀（握手 404），而无 context-path 的部署看不出差别。
  */
 export function getMachineRdpSocketUrl(authCertName: string) {
-    return `/api/machines/rdp/${authCertName}`;
+    return `${config.baseWsUrl}/machines/rdp/${authCertName}`;
 }
 
 /** 文件下载端点路径模板，占位由 templateResolve 填充 */
@@ -222,18 +232,54 @@ export function uploadFile(file: File, params: UploadParams, options: UploadOpti
         queryParams['isFolderUpload'] = 'true';
     }
 
-    // 直接使用文件流作为 body，不包装为 FormData
-    const { abort } = machineApi.uploadFile.uploadRaw(file, queryParams, {
-        ...options,
-    });
+    const createNotify = params.createProgressNotify !== false;
 
-    if (params.createProgressNotify !== false) {
+    // 先建通知再发请求：请求可能瞬间完成，若先发请求再建通知，
+    // 快速返回的终态消息会先于通知注册到达而被丢弃。
+    if (createNotify) {
         createUploadFileNotification(uploadId, {
             authCertName: params.authCertName,
             path: params.path,
             filename: file.name,
+            uploadedSize: 0,
+            // 浏览器已知文件大小，首帧就能显示真实总量，不会渲染成 NaN
+            totalSize: file.size,
+            status: 'uploading',
+            timestamp: Date.now(),
         });
+    }
 
+    // 确保系统消息通道在线：进度经 ws 回传，通道断开时上传仍能完成，
+    // 但通知收不到终态消息（此时靠下面的 http 兜底收尾）
+    void syssocket.init();
+
+    // 直接使用文件流作为 body，不包装为 FormData
+    const { abort } = machineApi.uploadFile.uploadRaw(file, queryParams, {
+        ...options,
+        // 本地进度：ws 通道断开时通知里的进度条也能动；
+        // 服务端一旦发过进度就以服务端为准（method 内按 source 让位）
+        onProgress: (loaded: number, total: number) => {
+            if (createNotify) {
+                updateUploadFileProgress(uploadId, loaded, total, { source: 'local' });
+            }
+            options.onProgress?.(loaded, total);
+        },
+        onSuccess: () => {
+            // http 成功即上传完成：作为 ws 终态消息丢失时的兜底
+            if (createNotify) {
+                finishUploadFileNotification(uploadId, 'complete', file.size);
+            }
+            options.onSuccess?.();
+        },
+        onError: (error: Error) => {
+            if (createNotify) {
+                finishUploadFileNotification(uploadId, 'error');
+            }
+            options.onError?.(error);
+        },
+    });
+
+    if (createNotify) {
         // 注册取消方法
         registerUploadFileAborter(uploadId, abort);
     }
@@ -262,15 +308,25 @@ export interface FolderUploadParams {
 /**
  * 上传文件夹（逐个文件流式上传，保持目录结构）
  */
-export function uploadFolder(files: FileList | File[], params: FolderUploadParams, options: UploadOptions = {}): { uploadId: string; abort: () => void } {
+export function uploadFolder(
+    files: FileList | File[],
+    params: FolderUploadParams,
+    options: UploadOptions = {}
+): { uploadId: string; abort: () => void; done: Promise<void> } {
     const uploadId = params.uploadId || `folder_${params.fileId}_${Date.now()}`;
     const fileArray = Array.from(files);
     const totalFiles = fileArray.length;
     const totalSize = fileArray.reduce((sum, file) => sum + file.size, 0);
     let isAborted = false;
+    let hadError = false;
     const abortControllers: (() => void)[] = []; // 存储所有正在进行的上传的取消方法
+    // 取消时用于结算在途 Promise 的回调：
+    // fetch 被 abort 后不会触发 uploadRaw 的任何回调，不主动结算会让上传流程永久悬挂
+    const pendingSettlers: (() => void)[] = [];
 
     const filepaths: string[] = [];
+    // 每个文件的相对路径 → 字节数（浏览器已知，首帧就能显示真实总量）
+    const fileSizeMap = new Map<string, number>();
     // 创建上传任务
     const uploadTasks = fileArray.map((file, index) => {
         const relativePath = (file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name;
@@ -278,9 +334,30 @@ export function uploadFolder(files: FileList | File[], params: FolderUploadParam
         const dirPath = fullPath.substring(0, fullPath.lastIndexOf('/'));
 
         filepaths.push(fullPath);
+        fileSizeMap.set(fullPath, file.size);
 
         return () =>
             new Promise<void>((resolve, reject) => {
+                let settled = false;
+                // 结算时把自己从待取消列表里摘掉：否则大文件夹会把每个已结束任务的闭包一直留在内存里
+                function settleViaAbort() {
+                    settle(new DOMException('Upload aborted', 'AbortError'));
+                }
+                const settle = (err?: Error) => {
+                    if (settled) return;
+                    settled = true;
+                    const index = pendingSettlers.indexOf(settleViaAbort);
+                    if (index >= 0) {
+                        pendingSettlers.splice(index, 1);
+                    }
+                    if (err) {
+                        reject(err);
+                    } else {
+                        resolve();
+                    }
+                };
+                pendingSettlers.push(settleViaAbort);
+
                 const { abort } = uploadFile(
                     file,
                     {
@@ -295,15 +372,23 @@ export function uploadFolder(files: FileList | File[], params: FolderUploadParam
                         createProgressNotify: false,
                     },
                     {
+                        onProgress: (loaded: number, total: number) => {
+                            // 文件夹里每个文件的本地进度（ws 断开时的唯一进度来源）
+                            markFolderFileProgress(uploadId, fullPath, loaded, total);
+                        },
                         onSuccess: () => {
-                            resolve();
+                            // http 回执兜底：ws 通道不可用时，文件仍能标记为完成
+                            markFolderFileFinished(uploadId, fullPath, 'complete', file.size);
+                            settle();
                         },
                         onError: (error) => {
                             if (error.name === 'AbortError' || isAborted) {
-                                reject(error);
+                                settle(error);
                             } else {
+                                hadError = true;
+                                markFolderFileFinished(uploadId, fullPath, 'error');
                                 options.onError?.(error);
-                                resolve();
+                                settle();
                             }
                         },
                     }
@@ -326,7 +411,20 @@ export function uploadFolder(files: FileList | File[], params: FolderUploadParam
         uploadedFiles: 0,
         finishedFiles: 0,
         status: 'uploading',
-        files: new Map(filepaths.map((filepath) => [filepath, { path: filepath, status: 'waiting', progress: 0, currentSize: 0, totalSize: 0, timestamp: 0 }])),
+        files: new Map(
+            filepaths.map((filepath) => [
+                filepath,
+                {
+                    path: filepath,
+                    status: 'waiting' as const,
+                    progress: 0,
+                    currentSize: 0,
+                    // 浏览器已知每个文件的大小，首帧就能显示真实总量
+                    totalSize: fileSizeMap.get(filepath) ?? 0,
+                    timestamp: 0,
+                },
+            ])
+        ),
     });
 
     // 并发执行
@@ -341,10 +439,18 @@ export function uploadFolder(files: FileList | File[], params: FolderUploadParam
             const task = uploadTasks[index++]();
             running.add(task);
 
-            task.finally(() => {
-                running.delete(task);
-                if (!isAborted) launchNext();
-            });
+            // 用 then 而非 finally：任务被取消时 Promise 是 rejected 状态，
+            // finally 回调里再抛错会变成未处理的 rejection
+            task.then(
+                () => {
+                    running.delete(task);
+                    if (!isAborted) launchNext();
+                },
+                () => {
+                    running.delete(task);
+                    if (!isAborted) launchNext();
+                }
+            );
         };
 
         // 启动初始并发
@@ -354,15 +460,16 @@ export function uploadFolder(files: FileList | File[], params: FolderUploadParam
 
         // 等待所有完成
         while (running.size > 0) {
-            await Promise.race(running);
+            await Promise.race(running).catch(() => undefined);
         }
 
-        if (!isAborted) {
+        if (!isAborted && !hadError) {
             options.onSuccess?.();
         }
     };
 
-    executeUploads();
+    // done 在所有文件结束（成功/失败/取消）后 resolve：调用方与测试据此判定流程不会悬挂
+    const done = executeUploads();
 
     const res = {
         uploadId,
@@ -370,7 +477,13 @@ export function uploadFolder(files: FileList | File[], params: FolderUploadParam
             isAborted = true;
             // 取消所有正在进行的上传请求
             abortControllers.forEach((abort) => abort());
+            // 主动结算在途 Promise：fetch 被 abort 后不会回调，流程否则永久挂起
+            for (const settle of [...pendingSettlers]) {
+                settle();
+            }
+            pendingSettlers.length = 0;
         },
+        done,
     };
 
     registerUploadFolderAborter(uploadId, res.abort);

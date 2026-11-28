@@ -70,7 +70,7 @@ import ProcdefEdit from './ProcdefEdit.vue';
 import { procdefApi } from './api';
 import FlowDesignDrawer from './components/flowdesign/FlowDesignDrawer.vue';
 import { ProcdefStatus } from './enums';
-import type { Procdef } from './types';
+import type { FlowDef, Procdef } from './types';
 import type { Severity } from '@/components/policy-builder';
 
 const { t } = useI18n();
@@ -161,7 +161,7 @@ const state = reactive({
         disabled: false,
         visible: false,
         procdefId: 0,
-        data: null as Record<string, unknown> | null,
+        data: null as FlowDef | null,
     },
 });
 
@@ -219,10 +219,10 @@ const onSaveFlowDesign = async (data: unknown) => {
     state.flowDesignEditor.visible = false;
 };
 </script>
-<style lang="scss" scoped>
+<style scoped>
 .policy-summary {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
 }
 </style>

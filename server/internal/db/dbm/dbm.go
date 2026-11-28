@@ -15,9 +15,8 @@
 //     - sqlgen.go:      实现 dbi.SQLGenerator（DDL/Insert生成）
 //     - backend.go init: 调用 dbi.RegisterTypeEngine 注册类型引擎（源类型+转换规则+降级策略）
 //     - helper.go:      按需覆写 dbi.DumpTxnWrapper（如pg不输出BEGIN/COMMIT、mssql的identity_insert）
-//     - ⚠️ GetCapabilities 必须显式声明或确认：嵌入的 DefaultBackend 默认「全能力」，
-//     不支持 schemas/索引等能力的方言（如 mysql/sqlite/clickhouse 型）漏覆写 = 谎报能力，
-//     上层按能力声明决策会静默走错路径，参照最相近方言的声明拷贝修改
+//     - ⚠️ GetCapabilities 必须显式声明实际支持的能力：DefaultBackend 默认零能力，
+//     漏覆写会在能力校验中显式失败，不得依赖历史上的默认全能力；参照最相近方言声明后逐项确认
 //  2. 在本文件 import 追加一行： _ "mayfly-go/internal/db/dbm/dialect/newdb"
 //  3. 在 dbm/dialect_registry_test.go 的 expectedDbTypes 追加新键
 //  4. 运行 go test ./internal/db/dbm/ -run TestDialectRegistryCompleteness 校验注册完备性

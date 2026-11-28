@@ -22,17 +22,19 @@ func (app *DbTransferAppImpl) Stop(ctx context.Context, taskId uint64) error {
 		return errorx.NewBiz("task not found")
 	}
 
-	if task.RunningState != entity.DbTransferTaskRunStateRunning {
-		return errorx.NewBiz("the task is not being executed")
-	}
-	task.RunningState = entity.DbTransferTaskRunStateStop
-	if err = app.UpdateById(ctx, task); err != nil {
+	running, err := app.runGuard.IsRunning(taskId)
+	if err != nil {
 		return err
 	}
-
-	// 跨实例可见的停止信号：RequestStop = Release（本实例持有的 fast path）+ Redis 停止标记（他实例持有的批边界自查）。
-	app.runGuard.RequestStop(taskId)
-	return nil
+	if !running {
+		return errorx.NewBiz("the task is not being executed")
+	}
+	// 先发停止意图，再落任务状态：Redis 无法确认时不能把任务标成“已停止”。
+	if err := app.runGuard.RequestStop(taskId); err != nil {
+		return err
+	}
+	task.RunningState = entity.DbTransferTaskRunStateStop
+	return app.UpdateById(ctx, task)
 }
 
 func (d *DbTransferAppImpl) TimerDeleteTransferFile() {
@@ -76,8 +78,9 @@ func (app *DbTransferAppImpl) addCronJob(ctx context.Context, taskEntity *entity
 	taskId := taskEntity.Id
 	// 统一内核：移除旧绑定后按状态注册新任务
 	if err := taskx.BindCronTask(key, taskEntity.Cron, true, func() {
-		logx.InfofContext(ctx, "start the transfer task: %d", taskId)
-		if _, err := app.Run(ctx, taskId); err != nil {
+		runCtx := contextx.WithLoginAccount(context.WithoutCancel(ctx), &model.LoginAccount{Id: taskEntity.CreatorId, Username: taskEntity.Creator})
+		logx.InfofContext(runCtx, "start the transfer task: %d", taskId)
+		if _, err := app.Run(runCtx, taskId); err != nil {
 			logx.WarnContext(ctx, err.Error())
 		}
 	}); err != nil {
@@ -86,6 +89,6 @@ func (app *DbTransferAppImpl) addCronJob(ctx context.Context, taskEntity *entity
 }
 
 // IsRunning 判断任务是否执行中（供api层查询展示）
-func (app *DbTransferAppImpl) IsRunning(taskId uint64) bool {
+func (app *DbTransferAppImpl) IsRunning(taskId uint64) (bool, error) {
 	return app.runGuard.IsRunning(taskId)
 }

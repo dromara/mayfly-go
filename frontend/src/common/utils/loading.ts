@@ -1,5 +1,5 @@
 import { nextTick } from 'vue';
-import '@/theme/loading.scss';
+import '@/theme/loading.css';
 import { useThemeConfig } from '@/store/themeConfig';
 import { storeToRefs } from 'pinia';
 

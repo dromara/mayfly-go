@@ -748,13 +748,13 @@ const handleApplyTemplate = (table: TableDefinition) => {
 };
 </script>
 
-<style lang="scss" scoped>
+<style scoped>
 /*
  * 这里只有组件自己的内边距——el-drawer / el-tabs / el-table 一行样式都不碰。
  * 表格高度由 computeTableHeight() 实测后写给 :height（见脚本），
  * 这样既不改 EP 内部布局，也不会把抽屉 body 顶出第二条滚动条。
  */
 .table-editor {
-    padding: 0 4px;
+  padding: 0 4px;
 }
 </style>

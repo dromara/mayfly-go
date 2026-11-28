@@ -10,6 +10,8 @@ type Aes struct {
 	Key string `yaml:"key"`
 }
 
+var _ starter.ConfigItem = (*Aes)(nil)
+
 // 编码并base64
 func (a *Aes) EncryptBase64(data []byte) (string, error) {
 	return cryptox.AesEncryptBase64(data, []byte(a.Key))

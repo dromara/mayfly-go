@@ -72,8 +72,13 @@ func TestImportedSqlGoesThroughTriggerCheck(t *testing.T) {
 	body := source[start:]
 	// 匹配完整形态：只写 _ = d.checkImportedSQL(...) 把结论丢掉同样等于不过策略
 	check := strings.Index(body, "if err := d.checkImportedSQL(ctx, importProcdef, dbConn, sql); err != nil {")
-	exec := strings.Index(body, "dbConn.TxExec(tx, sql)")
+	// 执行调用形态：带 ctx 的 TxExecContext 与不带 ctx 的 TxExec 都算（前者能感知请求取消）
+	exec := strings.Index(body, "dbConn.TxExecContext(ctx, tx, sql)")
+	if exec < 0 {
+		exec = strings.Index(body, "dbConn.TxExec(tx, sql)")
+	}
 	require.Greater(t, check, -1, "导入循环里没有过策略判定")
+	require.Greater(t, exec, -1, "导入循环里没有执行语句")
 	require.Less(t, check, exec, "必须先判定再执行，否则拦下的语句已经落库")
 
 	// 导入过程里没有能逐条应答确认的人：判定入参不能带确认位，否则一个文件几百条语句会把导入变成人工批处理

@@ -87,155 +87,150 @@ const dateText = computed(() => {
 });
 </script>
 
-<style scoped lang="scss">
+<style scoped>
 .hero {
-    --el-card-border-radius: 18px;
-    position: relative;
-    overflow: hidden;
+  --el-card-border-radius: 18px;
+  position: relative;
+  overflow: hidden;
 }
 
 /* 装饰层独立成 div 而非 ::before：玻璃主题把 .el-card::before 用作了背板模糊层，占用同一伪元素会把它覆盖掉 */
 .hero__decor {
-    position: absolute;
-    inset: 0;
-    pointer-events: none;
-    background:
-        radial-gradient(60% 120% at 8% 0%, color-mix(in srgb, var(--el-color-primary) 22%, transparent), transparent 62%),
-        radial-gradient(50% 110% at 88% 0%, color-mix(in srgb, var(--el-color-success) 16%, transparent), transparent 66%),
-        linear-gradient(120deg, color-mix(in srgb, var(--el-color-primary) 6%, transparent), transparent 55%);
-    opacity: 0.9;
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(60% 120% at 8% 0%, color-mix(in srgb, var(--el-color-primary) 22%, transparent), transparent 62%), radial-gradient(50% 110% at 88% 0%, color-mix(in srgb, var(--el-color-success) 16%, transparent), transparent 66%), linear-gradient(120deg, color-mix(in srgb, var(--el-color-primary) 6%, transparent), transparent 55%);
+  opacity: 0.9;
 }
 
 .hero__content {
-    position: relative;
-    z-index: 1;
-    display: flex;
-    flex-direction: column;
-    gap: 20px;
-    justify-content: space-between;
-
-    @media (min-width: 900px) {
-        flex-direction: row;
-        align-items: center;
-        gap: 24px;
-    }
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  justify-content: space-between;
+}
+@container (min-width: 900px) {
+  .hero__content {
+    flex-direction: row;
+    align-items: center;
+    gap: 24px;
+  }
 }
 
 .hero__main {
-    display: flex;
-    align-items: center;
-    gap: 16px;
-    min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-width: 0;
 }
 
 .hero__intro {
-    min-width: 0;
+  min-width: 0;
 }
 
 .hero__title-row {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 10px;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
 }
 
 .hero__title {
-    margin: 0;
-    font-size: clamp(20px, 1.6vw, 24px);
-    font-weight: 700;
-    line-height: 1.3;
-    letter-spacing: -0.01em;
-    color: var(--el-text-color-primary);
+  margin: 0;
+  font-size: clamp(20px, 1.6vw, 24px);
+  font-weight: 700;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+  color: var(--el-text-color-primary);
 }
 
 .hero__role {
-    max-width: 240px;
-    padding: 2px 10px;
-    font-size: 11px;
-    font-weight: 600;
-    line-height: 18px;
-    color: var(--el-color-primary);
-    background: color-mix(in srgb, var(--el-color-primary) 14%, transparent);
-    border: 1px solid color-mix(in srgb, var(--el-color-primary) 24%, transparent);
-    border-radius: 999px;
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
+  max-width: 240px;
+  padding: 2px 10px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 18px;
+  color: var(--el-color-primary);
+  background: color-mix(in srgb, var(--el-color-primary) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--el-color-primary) 24%, transparent);
+  border-radius: 999px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .hero__subtitle {
-    margin: 6px 0 0;
-    font-size: 13px;
-    color: var(--el-text-color-secondary);
+  margin: 6px 0 0;
+  font-size: 13px;
+  color: var(--el-text-color-secondary);
 }
 
 .hero__meta {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 6px 14px;
-    margin-top: 10px;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  margin-top: 10px;
 }
 
 .hero__meta-item {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    font-size: 12px;
-    color: var(--el-text-color-placeholder);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--el-text-color-placeholder);
 }
 
 .hero__side {
-    display: flex;
-    align-items: center;
-    gap: 20px;
-    flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  flex-shrink: 0;
 }
 
 .hero__clock {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-end;
-    line-height: 1.1;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  line-height: 1.1;
 }
 
 .hero__clock-time {
-    font-size: 30px;
-    font-weight: 700;
-    letter-spacing: -0.02em;
-    font-variant-numeric: tabular-nums;
-    color: var(--el-text-color-primary);
+  font-size: 30px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  color: var(--el-text-color-primary);
 }
 
 .hero__clock-date {
-    margin-top: 4px;
-    font-size: 12px;
-    color: var(--el-text-color-secondary);
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
 }
 
 .hero__actions {
-    display: flex;
-    align-items: center;
-    gap: 8px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
-@media (max-width: 899px) {
-    .hero__side {
-        justify-content: space-between;
-    }
-
-    .hero__clock {
-        align-items: flex-start;
-    }
+@container (max-width: 899px) {
+  .hero__side {
+    justify-content: space-between;
+  }
+  .hero__clock {
+    align-items: flex-start;
+  }
 }
-
-@media (max-width: 560px) {
-    .hero__main {
-        align-items: flex-start;
-    }
-
-    .hero__clock-time {
-        font-size: 24px;
-    }
+@container (max-width: 560px) {
+  .hero__main {
+    align-items: flex-start;
+  }
+  .hero__clock-time {
+    font-size: 24px;
+  }
 }
 </style>

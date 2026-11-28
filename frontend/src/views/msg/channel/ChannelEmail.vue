@@ -13,4 +13,6 @@ import { Rules } from '@/common/rule';
 
 const extra = defineModel<any>('extra', { default: () => ({}) });
 </script>
-<style lang="scss"></style>
+<style>
+
+</style>

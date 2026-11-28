@@ -18,7 +18,8 @@ type DbMaskRuleForm struct {
 // DbMaskColumnForm 脱敏列标签表单
 type DbMaskColumnForm struct {
 	Id         uint64                  `json:"id"`
-	InstanceId uint64                  `binding:"required" json:"instanceId"`
+	InstanceId uint64                  `json:"instanceId"`
+	DbCode     string                  `json:"dbCode"`
 	DbName     string                  `json:"dbName"`
 	TableName  string                  `json:"tableName"`
 	ColumnName string                  `json:"columnName"`

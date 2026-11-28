@@ -15,8 +15,6 @@
 
 // 实体类型
 export type {
-    ConnTestResult,
-    ConnTLSStatus,
     DbInstInfo,
     Db,
     DbForm,

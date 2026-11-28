@@ -357,107 +357,102 @@ const navigateToResource = (codePath: string) => {
 };
 </script>
 
-<style scoped lang="scss">
+<style scoped>
 .home-page {
-    display: flex;
-    flex-direction: column;
-    gap: 16px;
-    padding-bottom: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding-bottom: 4px;
+  container-type: inline-size;
 }
 
 .home-stats {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 16px;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
 }
 
 /* 上两行统一 6/6：列分界线贯通，资源概览与快捷入口、待办与告警各自等高 */
 .home-grid,
 .home-split {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 16px;
-    align-items: stretch;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  align-items: stretch;
 }
 
 .resource-grid {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 10px;
-    padding: 16px 18px 18px;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  padding: 16px 18px 18px;
 }
 
 .home-panel-hint {
-    font-size: 11px;
-    color: var(--el-text-color-placeholder);
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
+  font-size: 11px;
+  color: var(--el-text-color-placeholder);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 /* 窄屏优先留给标题与操作按钮，副标题是纯辅助信息 */
-@media (max-width: 960px) {
-    .home-panel-hint {
-        display: none;
-    }
+@container (max-width: 960px) {
+  .home-panel-hint {
+    display: none;
+  }
 }
-
 /* 入场只做一次轻微上浮：避免首页每次切回来都大动效，也照顾 prefers-reduced-motion */
 .home-page > * {
-    animation: home-rise 0.4s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: home-rise 0.4s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .home-page > *:nth-child(2) {
-    animation-delay: 0.04s;
+  animation-delay: 0.04s;
 }
 
 .home-page > *:nth-child(3) {
-    animation-delay: 0.08s;
+  animation-delay: 0.08s;
 }
 
 .home-page > *:nth-child(4) {
-    animation-delay: 0.12s;
+  animation-delay: 0.12s;
 }
 
 .home-page > *:nth-child(5) {
-    animation-delay: 0.16s;
+  animation-delay: 0.16s;
 }
 
 @keyframes home-rise {
-    from {
-        opacity: 0;
-        transform: translateY(8px);
-    }
-    to {
-        opacity: 1;
-        transform: none;
-    }
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
 }
-
-@media (max-width: 1280px) {
-    .home-stats {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-
-    .home-grid,
-    .home-split {
-        grid-template-columns: minmax(0, 1fr);
-    }
+@container (max-width: 1280px) {
+  .home-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .home-grid,
+  .home-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
-
-@media (max-width: 640px) {
-    .home-stats {
-        grid-template-columns: minmax(0, 1fr);
-    }
-
-    .resource-grid {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
+@container (max-width: 640px) {
+  .home-stats {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .resource-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
-
 @media (prefers-reduced-motion: reduce) {
-    .home-page > * {
-        animation: none;
-    }
+  .home-page > * {
+    animation: none;
+  }
 }
 </style>

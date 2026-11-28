@@ -89,93 +89,82 @@ const emit = defineEmits<{
 }>();
 </script>
 
-<style lang="scss" scoped>
+<style scoped>
 .plugin-card {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    padding: 14px;
-    border: 1px solid var(--el-border-color-light);
-    border-radius: 8px;
-    cursor: pointer;
-    transition: all 0.2s;
-
-    &:hover {
-        border-color: var(--el-color-primary);
-        box-shadow: var(--el-box-shadow-light);
-    }
-
-    .card-head {
-        display: flex;
-        align-items: center;
-        gap: 10px;
-
-        .type-icon {
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            width: 32px;
-            height: 32px;
-            border-radius: 6px;
-            flex-shrink: 0;
-
-            &.is-skill {
-                color: var(--el-color-primary);
-                background: var(--el-color-primary-light-9);
-            }
-
-            &.is-mcp {
-                color: var(--el-color-success);
-                background: var(--el-color-success-light-9);
-            }
-        }
-
-        .name {
-            flex: 1;
-            min-width: 0;
-            font-size: 14px;
-            font-weight: 600;
-            overflow: hidden;
-            text-overflow: ellipsis;
-            white-space: nowrap;
-        }
-    }
-
-    .card-desc {
-        font-size: 12px;
-        color: var(--el-text-color-secondary);
-        display: -webkit-box;
-        -webkit-line-clamp: 2;
-        -webkit-box-orient: vertical;
-        overflow: hidden;
-        min-height: 18px;
-    }
-
-    .card-meta {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-
-        .code {
-            font-size: 12px;
-            color: var(--el-text-color-secondary);
-            font-family: monospace;
-            overflow: hidden;
-            text-overflow: ellipsis;
-            white-space: nowrap;
-        }
-
-        .version {
-            font-size: 12px;
-            color: var(--el-text-color-secondary);
-        }
-    }
-
-    .card-footer {
-        display: flex;
-        align-items: center;
-        gap: 0;
-        margin-top: 2px;
-    }
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 14px;
+  border: 1px solid var(--el-border-color-light);
+  border-radius: 8px;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+.plugin-card:hover {
+  border-color: var(--el-color-primary);
+  box-shadow: var(--el-box-shadow-light);
+}
+.plugin-card .card-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.plugin-card .card-head .type-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 6px;
+  flex-shrink: 0;
+}
+.plugin-card .card-head .type-icon.is-skill {
+  color: var(--el-color-primary);
+  background: var(--el-color-primary-light-9);
+}
+.plugin-card .card-head .type-icon.is-mcp {
+  color: var(--el-color-success);
+  background: var(--el-color-success-light-9);
+}
+.plugin-card .card-head .name {
+  flex: 1;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.plugin-card .card-desc {
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  min-height: 18px;
+}
+.plugin-card .card-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.plugin-card .card-meta .code {
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+  font-family: monospace;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.plugin-card .card-meta .version {
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+}
+.plugin-card .card-footer {
+  display: flex;
+  align-items: center;
+  gap: 0;
+  margin-top: 2px;
 }
 </style>

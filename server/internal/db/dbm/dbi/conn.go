@@ -31,7 +31,7 @@ func (d *DbConn) Close() error {
 	// 临时证书目录与连接池同生命周期：无论底层连接是否已建立（db==nil）都必须清理，
 	// 否则建连失败但已落盘的私钥会留在临时目录里
 	defer d.Info.CleanupTLSFiles()
-	if db := d.Info.GetDb(); db != nil {
+	if db := d.Info.takeDB(); db != nil {
 		// 释放随连接持有的中转通道（nil 接收者安全），与底层连接关闭解耦于任何业务模块
 		defer d.tunnel.Close()
 		if err := db.Close(); err != nil {
@@ -39,7 +39,6 @@ func (d *DbConn) Close() error {
 			return err
 		}
 		logx.Debugf("dbm - conn close success, connId: %s", d.Id)
-		d.Info.db = nil
 	}
 
 	return nil
@@ -120,7 +119,10 @@ func (d *DbConn) QueryContext(ctx context.Context, querySQL string, args ...any)
 
 // 将查询结果映射至 struct（按列名匹配字段，支持嵌套结构体字段）
 func (d *DbConn) Query2Struct(execSQL string, dest any) error {
-	db := d.Info.GetDb()
+	db, err := d.Info.dbOrErr()
+	if err != nil {
+		return err
+	}
 	rows, err := db.Query(execSQL)
 	if err != nil {
 		return err
@@ -145,7 +147,11 @@ type txQuery interface {
 
 // WalkQueryRows 游标方式遍历查询结果集, walkFn返回error不为nil, 则跳出遍历并取消查询
 func (d *DbConn) WalkQueryRows(ctx context.Context, querySQL string, walkFn WalkQueryRowsFunc, args ...any) ([]*QueryColumn, error) {
-	return d.walkQueryWithStop(ctx, d.Info.GetDb(), querySQL, walkFn, args...)
+	db, err := d.Info.dbOrErr()
+	if err != nil {
+		return nil, err
+	}
+	return d.walkQueryWithStop(ctx, db, querySQL, walkFn, args...)
 }
 
 // WalkQueryRowsInTx 与 WalkQueryRows 同语义，区别是读取在给定事务内进行（tx 为 nil 时等价于走连接池）。
@@ -204,10 +210,13 @@ func (d *DbConn) ExecContext(ctx context.Context, execSQL string, args ...any) (
 func (d *DbConn) TxExecContext(ctx context.Context, tx *sql.Tx, execSQL string, args ...any) (int64, error) {
 	var res sql.Result
 	var err error
-	db := d.Info.GetDb()
 	if tx != nil {
 		res, err = tx.ExecContext(ctx, execSQL, args...)
 	} else {
+		db, dbErr := d.Info.dbOrErr()
+		if dbErr != nil {
+			return 0, dbErr
+		}
 		res, err = db.ExecContext(ctx, execSQL, args...)
 	}
 
@@ -222,7 +231,10 @@ func (d *DbConn) TxExecContext(ctx context.Context, tx *sql.Tx, execSQL string, 
 
 // Begin 开启事务
 func (d *DbConn) Begin() (*sql.Tx, error) {
-	db := d.Info.GetDb()
+	db, err := d.Info.dbOrErr()
+	if err != nil {
+		return nil, err
+	}
 	return db.Begin()
 }
 

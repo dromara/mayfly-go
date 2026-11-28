@@ -17,15 +17,15 @@ import (
 )
 
 func init() {
-	backend := new(Backend)
-	dbi.RegisterBackend(DbTypePostgres, backend)
-	dbi.RegisterBackend(DbTypeKingbaseEs, backend)
-	dbi.RegisterBackend(DbTypeVastbase, backend)
+	RegisterPGVariant(PGVariant{DbType: DbTypePostgres, DefaultDB: "postgres", Upsert: PGUpsertOnConflict})
+	RegisterPGVariant(PGVariant{DbType: DbTypeGauss, DefaultDB: "postgres", CompatibleVersion: "gauss", DSNParam: "dbtype=gauss", Upsert: PGUpsertGauss})
+	RegisterPGVariant(PGVariant{DbType: DbTypeKingbaseEs, DefaultDB: "security", CompatibleVersion: "kingbaseEs", Upsert: PGUpsertOnConflict})
+	RegisterPGVariant(PGVariant{DbType: DbTypeVastbase, DefaultDB: "vastbase", CompatibleVersion: "vastbase", Upsert: PGUpsertOnConflict})
 
-	gauss := &Backend{
-		Param: "dbtype=gauss",
-	}
-	dbi.RegisterBackend(DbTypeGauss, gauss)
+	dbi.RegisterBackend(DbTypePostgres, NewBackend(DbTypePostgres))
+	dbi.RegisterBackend(DbTypeKingbaseEs, NewBackend(DbTypeKingbaseEs))
+	dbi.RegisterBackend(DbTypeVastbase, NewBackend(DbTypeVastbase))
+	dbi.RegisterBackend(DbTypeGauss, NewBackend(DbTypeGauss))
 
 	// 类型引擎注册（迁移/同步类型系统，与 Backend 解耦）
 	dbi.RegisterTypeEngine(DbTypePostgres, func(b *dbi.TypeEngineBuilder) {
@@ -104,11 +104,6 @@ func init() {
 		// 落回 uuid 而非 varchar，避免主键/索引列退化成宽字符串
 		b.RegisterRules(Uuid, dbi.TCUUID)
 	})
-
-	// 别名方言复用主方言的类型引擎
-	dbi.RegisterTypeEngineAlias(DbTypeGauss, DbTypePostgres)
-	dbi.RegisterTypeEngineAlias(DbTypeKingbaseEs, DbTypePostgres)
-	dbi.RegisterTypeEngineAlias(DbTypeVastbase, DbTypePostgres)
 }
 
 const (
@@ -122,7 +117,11 @@ var _ dbi.DbBackend = (*Backend)(nil)
 
 type Backend struct {
 	dbi.DefaultBackend
-	Param string
+	variant PGVariant
+}
+
+func NewBackend(dbType dbi.DbType) *Backend {
+	return &Backend{variant: pgVariantFor(dbType)}
 }
 
 func (pm *Backend) GetSQLDb(ctx context.Context, d *dbi.DbInfo) (*sql.DB, error) {
@@ -215,8 +214,8 @@ func (pm *Backend) GetSQLDb(ctx context.Context, d *dbi.DbInfo) (*sql.DB, error)
 		dsn = fmt.Sprintf("%s %s", dsn, strings.Join(strings.Split(params, "&"), " "))
 	}
 
-	if pm.Param != "" && !strings.Contains(dsn, "dbtype") {
-		dsn = fmt.Sprintf("%s %s", dsn, pm.Param)
+	if param := pm.variant.DSNParam; param != "" && !strings.Contains(dsn, "dbtype") {
+		dsn = fmt.Sprintf("%s %s", dsn, param)
 	}
 
 	if dialAddr == "" {
@@ -245,14 +244,18 @@ func (d fixedDialer) DialTimeout(network, _ string, timeout time.Duration) (net.
 }
 
 // GetCapabilities pg 系方言：核心能力全支持（含独立 schema 层），并声明已实现的视图、序列与会话内省。
-// 视图/序列/会话查询都基于 pg 9.x 通用系统表（pg_stat_activity 自 9.2 起即有 state/query 列），
-// 对 gauss/kingbase/vastbase 亦适用。
+// 会话查询基于 pg 9.x 通用系统表；序列由 sequence_metadata.go 的策略注册表按可执行契约选择数据源，
+// 不依赖特定厂商名或版本号。
 // TLS：libpq 原生支持 sslmode 四档，证书以文件路径下发（由 tlsx 落临时目录）
 func (pm *Backend) GetCapabilities() dbi.MetadataCapabilities {
-	return dbi.NewAllCapabilities().
+	caps := dbi.NewAllCapabilities().
 		With(dbi.FeatViews, dbi.FeatSequences, dbi.FeatSessions, dbi.FeatExplain, dbi.FeatTLSStatus, dbi.FeatSlowQuery, dbi.FeatLockWait, dbi.FeatRecovery, dbi.FeatAccounts).
 		WithTLSModes(tlsx.ModeRequire, tlsx.ModeVerifyCA, tlsx.ModeVerifyFull).
 		WithNamespace(dbi.NamespaceHierarchy{HasDatabase: true, HasSchema: true})
+	if pm.variant.ConfigureCaps != nil {
+		caps = pm.variant.ConfigureCaps(caps)
+	}
+	return caps
 }
 
 func (pm *Backend) GetDialect(di *dbi.DbInfo) dbi.Dialect {

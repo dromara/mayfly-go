@@ -34,17 +34,22 @@ export async function registerDbDataImportProgress() {
             return;
         }
 
+        // 终态先落地再关闭，否则通知消失时看到的还是最后一次中间态
+        if (content.terminated) {
+            progress.terminated = true;
+            if (content.status) {
+                progress.status = content.status as string;
+            }
+            finishDataImportNotification(uploadId);
+            return;
+        }
+
         progress.imported = (content.imported as number) || 0;
         if (content.total) {
             progress.total = content.total as number;
         }
         if (content.status) {
             progress.status = content.status as string;
-        }
-        if (content.terminated) {
-            progress.terminated = true;
-            completeNotification(uploadId, 1200);
-            importStates.delete(uploadId);
         }
     });
 }

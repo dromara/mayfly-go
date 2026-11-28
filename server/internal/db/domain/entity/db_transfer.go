@@ -26,17 +26,14 @@ type DbTransferTask struct {
 	Strategy    int8   `json:"strategy"`                      // 迁移策略  1全量  2增量
 	Concurrency int    `json:"concurrency" gorm:"default:4;"` // 迁移并行度（数据导入工作池大小），0=默认4，范围1~16
 
-	SrcDbId     int64  `json:"srcDbId" gorm:"not null;"`            // 源库id
-	SrcDbName   string `json:"srcDbName" gorm:"size:255;not null;"` // 源库名
-	SrcTagPath  string `json:"srcTagPath" gorm:"size:255;"`         // 源库tagPath
-	SrcDbType   string `json:"srcDbType" gorm:"size:32;not null;"`  // 源库类型
-	SrcInstName string `json:"srcInstName" gorm:"size:255;"`        // 源库实例名
+	SrcDbId   int64  `json:"srcDbId" gorm:"not null;"`                      // 源库id
+	SrcDbCode string `json:"srcDbCode" gorm:"size:32;not null;default:'';"` // 源库稳定 code
+	SrcDbName string `json:"srcDbName" gorm:"size:255;not null;"`           // 源库名
 
-	TargetDbId     int    `json:"targetDbId" gorm:"not null;"`            // 目标库id
-	TargetDbName   string `json:"targetDbName" gorm:"size:255;not null;"` // 目标库名
-	TargetDbType   string `json:"targetDbType" gorm:"size:32;not null;"`  // 目标库类型
-	TargetInstName string `json:"targetInstName" gorm:"size:255;"`        // 目标库实例名
-	TargetTagPath  string `json:"targetTagPath" gorm:"size:255;"`         // 目标库tagPath
+	TargetDbId   int    `json:"targetDbId" gorm:"not null;"`                      // 目标库id
+	TargetDbCode string `json:"targetDbCode" gorm:"size:32;not null;default:'';"` // 目标库稳定 code
+	TargetDbName string `json:"targetDbName" gorm:"size:255;not null;"`           // 目标库名
+	TargetDbType string `json:"targetDbType" gorm:"size:32;not null;"`            // 目标库类型
 }
 
 func (d *DbTransferTask) TableName() string {
@@ -48,11 +45,15 @@ func (d *DbTransferTask) TableName() string {
 type DbTransferCheckpoint struct {
 	model.IdModel
 
-	TaskId        uint64     `json:"taskId" gorm:"uniqueIndex;not null;comment:迁移任务id"`   // 迁移任务id
-	PlannedTables string     `json:"plannedTables" gorm:"type:text;comment:计划迁移表名JSON数组"` // 计划迁移表名JSON数组（启动时快照，保证续传确定性）
-	DoneTables    string     `json:"doneTables" gorm:"type:text;comment:已完成表名JSON数组"`     // 已完成表名JSON数组
-	CreateTime    *time.Time `json:"createTime" gorm:"comment:创建时间"`                      // 创建时间
-	UpdateTime    *time.Time `json:"updateTime" gorm:"comment:更新时间"`                      // 更新时间
+	TaskId        uint64 `json:"taskId" gorm:"uniqueIndex;not null;comment:迁移任务id"`   // 迁移任务id
+	PlannedTables string `json:"plannedTables" gorm:"type:text;comment:计划迁移表名JSON数组"` // 计划迁移表名JSON数组（启动时快照，保证续传确定性）
+	DoneTables    string `json:"doneTables" gorm:"type:text;comment:已完成表名JSON数组"`     // 已完成表名JSON数组
+	// ConfigFingerprint 任务配置指纹：影响迁移结果的关键配置（源/目标库、名称大小写规则、
+	// 删除重建策略、表选择等）的摘要。配置变了就不能沿用旧检查点，
+	// 否则「按旧规则已迁完」的表会被当成完成而跳过。
+	ConfigFingerprint string     `json:"configFingerprint" gorm:"size:64;comment:任务配置指纹"`
+	CreateTime        *time.Time `json:"createTime" gorm:"comment:创建时间"` // 创建时间
+	UpdateTime        *time.Time `json:"updateTime" gorm:"comment:更新时间"` // 更新时间
 }
 
 func (d *DbTransferCheckpoint) TableName() string {
@@ -102,8 +103,9 @@ type TransferRunState int8
 type DbTransferLog struct {
 	model.IdModel
 
-	CreateTime *time.Time           `json:"createTime" gorm:"not null;"`                                  // 创建时间
-	TaskId     uint64               `json:"taskId" gorm:"not null;index;comment:迁移任务id"`                  // 迁移任务id
+	CreateTime *time.Time           `json:"createTime" gorm:"not null;"`                 // 创建时间
+	TaskId     uint64               `json:"taskId" gorm:"not null;index;comment:迁移任务id"` // 迁移任务id
+	RunId      string               `json:"runId" gorm:"size:64;index;comment:本次执行唯一标识"`
 	Mode       TransferMode         `json:"mode" gorm:"not null;comment:迁移模式 1数据库 2文件"`                   // 迁移模式
 	Purpose    DbTransferLogPurpose `json:"purpose" gorm:"not null;default:1;comment:执行用途 1迁移 2导出文件 3校验"` // 执行用途：区分同一任务下不同性质的执行记录
 	TargetFile string               `json:"targetFile" gorm:"size:255;comment:目标文件名"`                     // 目标文件名（文件迁移模式）
@@ -130,6 +132,9 @@ const (
 	// DbTransferLogStatusFail 执行失败，取值必须为非零值：日志收尾以结构体更新落库，
 	// GORM 会跳过零值字段，失败态取 0 将永远写不进库，日志会一直停留在「执行中」
 	DbTransferLogStatusFail int8 = -1
+	// DbTransferLogStatusStop 手动终止：用户主动叫停的执行不算失败，
+	// 记为终止态以便与真实失败区分（同样取非零值，原因同上）
+	DbTransferLogStatusStop int8 = -2
 )
 
 // DbTransferLogPurpose 迁移执行日志的用途。

@@ -127,6 +127,7 @@ import { useI18n } from 'vue-i18n';
 import SvgIcon from '@/components/svg-icon/index.vue';
 import { ContextmenuItem } from '@/components/contextmenu';
 import TerminalBody from './TerminalBody.vue';
+import './glass.css';
 import { TerminalStatus } from './common';
 
 /** 分隔条拖拽时 first 节点占比上下限 */
@@ -483,213 +484,172 @@ const getStatus = (): TerminalStatus => {
 defineExpose({ init, close, focus, fitAll, fitTerminal: fitAll, getStatus, split, closePane, movePane });
 </script>
 
-<style lang="scss" scoped>
+<style scoped>
 .terminal-panes {
-    position: relative;
-    display: flex;
-    width: 100%;
-    height: 100%;
-    overflow: hidden;
-
-    // 窗格（绝对定位，尺寸由布局树计算）
-    .pane-leaf {
-        position: absolute;
-        display: flex;
-        flex-direction: column;
-        min-width: 0;
-        min-height: 0;
-        overflow: hidden;
-    }
-
-    // 窗格标题栏（拖拽把手），颜色全部走主题 token，明暗主题同源适配
-    .pane-header {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 8px;
-        height: 24px;
-        padding: 0 8px;
-        font-size: 12px;
-        color: var(--el-text-color-regular);
-        background: var(--el-fill-color-light);
-        border-bottom: 1px solid var(--el-border-color-lighter);
-        user-select: none;
-        cursor: move;
-        flex-shrink: 0;
-
-        .pane-header-status {
-            flex-shrink: 0;
-            width: 8px;
-            height: 8px;
-            border-radius: 50%;
-            background: var(--el-color-primary);
-            cursor: help;
-
-            &.is-connected {
-                background: var(--el-color-success);
-            }
-
-            &.is-disconnected,
-            &.is-error {
-                background: var(--el-color-danger);
-            }
-        }
-
-        .pane-header-title {
-            overflow: hidden;
-            white-space: nowrap;
-            text-overflow: ellipsis;
-        }
-
-        .pane-header-actions {
-            display: flex;
-            align-items: center;
-            gap: 6px;
-            flex-shrink: 0;
-        }
-
-        .pane-header-split,
-        .pane-header-reconn,
-        .pane-header-close {
-            padding: 2px;
-            border-radius: var(--el-border-radius-small);
-            color: var(--el-text-color-secondary);
-            transition:
-                color 150ms ease-out,
-                background-color 150ms ease-out;
-        }
-
-        .pane-header-split:hover,
-        .pane-header-reconn:hover {
-            color: var(--el-color-primary);
-            background: var(--el-fill-color);
-        }
-
-        .pane-header-close {
-            &:hover {
-                color: var(--el-color-danger);
-                background: var(--el-fill-color);
-            }
-        }
-    }
-
-    @media (prefers-reduced-motion: reduce) {
-        .pane-header .pane-header-close {
-            transition: none;
-        }
-    }
-
-    // 终端主体（撑满标题栏以下区域）
-    .pane-body {
-        display: flex;
-        flex: 1;
-        min-height: 0;
-    }
-
-    // 可拖拽分隔条：视觉 1px 细线（跟随主题 border token），元素本体仅作拖拽命中区
-    .pane-divider {
-        position: absolute;
-        z-index: 5;
-
-        // 视觉细线：居中 1px，hover/active 时高亮为主色
-        &::before {
-            content: '';
-            position: absolute;
-            background: var(--el-border-color);
-            transition: background-color 150ms ease-out;
-        }
-
-        // 命中区向外扩 3px，好拖不碍眼
-        &::after {
-            content: '';
-            position: absolute;
-        }
-
-        &.divider-row {
-            cursor: col-resize;
-
-            &::before {
-                top: 0;
-                bottom: 0;
-                left: 50%;
-                width: 1px;
-                transform: translateX(-50%);
-            }
-
-            &::after {
-                top: 0;
-                bottom: 0;
-                left: -3px;
-                right: -3px;
-            }
-        }
-
-        &.divider-col {
-            cursor: row-resize;
-
-            &::before {
-                left: 0;
-                right: 0;
-                top: 50%;
-                height: 1px;
-                transform: translateY(-50%);
-            }
-
-            &::after {
-                left: 0;
-                right: 0;
-                top: -3px;
-                bottom: -3px;
-            }
-        }
-
-        &:hover::before,
-        &:active::before {
-            background: var(--el-color-primary);
-        }
-    }
-
-    @media (prefers-reduced-motion: reduce) {
-        .pane-divider::before {
-            transition: none;
-        }
-    }
-
-    // 拖拽放置遮罩（四方向半区高亮，跟随主题主色）
-    .pane-drop-mask {
-        position: absolute;
-        z-index: 10;
-        pointer-events: none;
-        background: color-mix(in srgb, var(--el-color-primary) 18%, transparent);
-        border: 1px dashed var(--el-color-primary);
-
-        &.drop-left {
-            top: 0;
-            bottom: 0;
-            left: 0;
-            width: 50%;
-        }
-
-        &.drop-right {
-            top: 0;
-            bottom: 0;
-            right: 0;
-            width: 50%;
-        }
-
-        &.drop-up {
-            top: 0;
-            right: 0;
-            left: 0;
-            height: 50%;
-        }
-
-        &.drop-down {
-            right: 0;
-            bottom: 0;
-            left: 0;
-            height: 50%;
-        }
-    }
+  position: relative;
+  display: flex;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+.terminal-panes .pane-leaf {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+.terminal-panes .pane-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 24px;
+  padding: 0 8px;
+  font-size: 12px;
+  color: var(--el-text-color-regular);
+  background: var(--el-fill-color-light);
+  border-bottom: 1px solid var(--el-border-color-lighter);
+  user-select: none;
+  cursor: move;
+  flex-shrink: 0;
+}
+.terminal-panes .pane-header .pane-header-status {
+  flex-shrink: 0;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--el-color-primary);
+  cursor: help;
+}
+.terminal-panes .pane-header .pane-header-status.is-connected {
+  background: var(--el-color-success);
+}
+.terminal-panes .pane-header .pane-header-status.is-disconnected, .terminal-panes .pane-header .pane-header-status.is-error {
+  background: var(--el-color-danger);
+}
+.terminal-panes .pane-header .pane-header-title {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.terminal-panes .pane-header .pane-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.terminal-panes .pane-header .pane-header-split,
+.terminal-panes .pane-header .pane-header-reconn,
+.terminal-panes .pane-header .pane-header-close {
+  padding: 2px;
+  border-radius: var(--el-border-radius-small);
+  color: var(--el-text-color-secondary);
+  transition: color 150ms ease-out, background-color 150ms ease-out;
+}
+.terminal-panes .pane-header .pane-header-split:hover,
+.terminal-panes .pane-header .pane-header-reconn:hover {
+  color: var(--el-color-primary);
+  background: var(--el-fill-color);
+}
+.terminal-panes .pane-header .pane-header-close:hover {
+  color: var(--el-color-danger);
+  background: var(--el-fill-color);
+}
+@media (prefers-reduced-motion: reduce) {
+  .terminal-panes .pane-header .pane-header-close {
+    transition: none;
+  }
+}
+.terminal-panes .pane-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+.terminal-panes .pane-divider {
+  position: absolute;
+  z-index: 5;
+}
+.terminal-panes .pane-divider::before {
+  content: "";
+  position: absolute;
+  background: var(--el-border-color);
+  transition: background-color 150ms ease-out;
+}
+.terminal-panes .pane-divider::after {
+  content: "";
+  position: absolute;
+}
+.terminal-panes .pane-divider.divider-row {
+  cursor: col-resize;
+}
+.terminal-panes .pane-divider.divider-row::before {
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 1px;
+  transform: translateX(-50%);
+}
+.terminal-panes .pane-divider.divider-row::after {
+  top: 0;
+  bottom: 0;
+  left: -3px;
+  right: -3px;
+}
+.terminal-panes .pane-divider.divider-col {
+  cursor: row-resize;
+}
+.terminal-panes .pane-divider.divider-col::before {
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 1px;
+  transform: translateY(-50%);
+}
+.terminal-panes .pane-divider.divider-col::after {
+  left: 0;
+  right: 0;
+  top: -3px;
+  bottom: -3px;
+}
+.terminal-panes .pane-divider:hover::before, .terminal-panes .pane-divider:active::before {
+  background: var(--el-color-primary);
+}
+@media (prefers-reduced-motion: reduce) {
+  .terminal-panes .pane-divider::before {
+    transition: none;
+  }
+}
+.terminal-panes .pane-drop-mask {
+  position: absolute;
+  z-index: 10;
+  pointer-events: none;
+  background: color-mix(in srgb, var(--el-color-primary) 18%, transparent);
+  border: 1px dashed var(--el-color-primary);
+}
+.terminal-panes .pane-drop-mask.drop-left {
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 50%;
+}
+.terminal-panes .pane-drop-mask.drop-right {
+  top: 0;
+  bottom: 0;
+  right: 0;
+  width: 50%;
+}
+.terminal-panes .pane-drop-mask.drop-up {
+  top: 0;
+  right: 0;
+  left: 0;
+  height: 50%;
+}
+.terminal-panes .pane-drop-mask.drop-down {
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 50%;
 }
 </style>

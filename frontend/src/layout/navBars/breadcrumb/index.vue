@@ -88,14 +88,14 @@ onMounted(() => {
 });
 </script>
 
-<style scoped lang="scss">
+<style scoped>
 .layout-navbars-breadcrumb-index {
-    height: 50px;
-    display: flex;
-    align-items: center;
-    padding-right: 15px;
-    background: var(--bg-topBar);
-    overflow: hidden;
-    border-bottom: 1px solid var(--el-border-color-light, #ebeef5);
+  height: 50px;
+  display: flex;
+  align-items: center;
+  padding-right: 15px;
+  background: var(--bg-topBar);
+  overflow: hidden;
+  border-bottom: 1px solid var(--el-border-color-light, #ebeef5);
 }
 </style>

@@ -44,6 +44,7 @@ export const DbTransferLogStatusEnum = {
     Running: EnumValue.of(2, 'db.running').setTagType('primary'),
     Success: EnumValue.of(1, 'common.success').setTagType('success'),
     Fail: EnumValue.of(-1, 'common.fail').setTagType('danger'),
+    Stop: EnumValue.of(-2, 'db.stop').setTagType('warning'),
 };
 
 // 执行用途：区分同一任务下的迁移 / 导出文件 / 数据校验记录

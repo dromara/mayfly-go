@@ -3,6 +3,7 @@ package sqlexec
 import (
 	"context"
 	"mayfly-go/internal/db/application/dto"
+	"mayfly-go/internal/db/application/sqlutil"
 	"mayfly-go/internal/db/dbm/dbi"
 	"mayfly-go/internal/db/dbm/sqlparser"
 	"mayfly-go/internal/db/dbm/sqlparser/sqlstmt"
@@ -31,11 +32,12 @@ import (
 // 宁可对含字面量 "select" 的语句多拒一次（仅在配了 ACL 规则的库上），也不放过子查询绕过。
 var selectKeywordPattern = regexp.MustCompile(`(?i)\bselect\b`)
 
-// viewTableRefPattern 从视图定义里取 FROM/JOIN 后的表引用；括号开头（子查询）不匹配
-// viewCacheTtl 视图清单缓存有效期：够短，新建视图很快就会生效；够长，翻页不会反复查系统表
-const viewCacheTtl = 30 * time.Second
+// viewDefinitionAs 提取 CREATE VIEW 定义体中的 AS 后续查询；方言前缀（ALGORITHM/DEFINER/SQL SECURITY）
+// 由数据库各自返回，这里只定位顶层 AS，后续交给当前方言解析器，避免用正则猜表清单。
+var viewDefinitionAs = regexp.MustCompile(`(?is)\bas\s+`)
 
-var viewTableRefPattern = regexp.MustCompile("(?is)\\b(?:from|join)\\s+([\\w.$`\"\\[\\]]+)")
+// viewCacheTtl 视图清单缓存有效期：够短，新建视图很快就会生效；够长，翻页不会反复查系统表
+const viewCacheTtl = 5 * time.Second
 
 // 语句类型候选值，与执行器分派保持一致：
 // select 为查询语句，read 为解析失败或无法归类的只读语句，merge 为 upsert 写语句，other 为其余语句
@@ -513,9 +515,16 @@ func (d *DbSQLExecAppImpl) assertTableAcl(ctx context.Context, sqlExecParam *sql
 //   - 解析失败时 Stmt 为 nil，清单为空。
 //
 // 这些形态一律返回 resolvable=false，由 ACL 层决定「有规则就拒绝」。
-// OTHER 类（SHOW / EXPLAIN / CALL）保持可信但无表清单：否则 SHOW TABLES 都会被挡死，
-// 而存储过程内部的表引用本来就无法静态判定（记为已知边界，不靠猜）。
-func aclTableScope(sql string, stmt sqlstmt.Stmt) (tables []string, resolvable bool) {
+//
+// OTHER 类（SHOW / EXPLAIN / CALL）要再分一层：
+//   - EXPLAIN：内层语句才是真正的表引用来源，按内层语句的作用域判定；
+//     带 ANALYZE 时会**真正执行**内层语句，一律按不可判定拒绝。
+//   - DESC/DESCRIBE 与 SHOW CREATE TABLE：会读取指定表的元数据，
+//     提取表名交给表级 ACL 判定（受保护表被拒），不能按「无表清单」整体放行。
+//   - 其余只读形态（SHOW TABLES、SET 等）：不碰业务表，按无表清单放行。
+//   - CALL/EXECUTE 的过程体里访问哪些表在客户端无法判定——配了规则的库上按不可判定拒绝，
+//     否则存储过程就是一条稳定绕过保护名单的通道（此前正因如此被整体放行）。
+func aclTableScope(sql string, stmt sqlstmt.Stmt, parser sqlparser.SQLParser) (tables []string, resolvable bool) {
 	if stmt == nil {
 		return nil, false
 	}
@@ -534,32 +543,114 @@ func aclTableScope(sql string, stmt sqlstmt.Stmt) (tables []string, resolvable b
 			return tables, false
 		}
 		return tables, true
-	case sqlstmt.KindInsert, sqlstmt.KindUpdate, sqlstmt.KindDelete, sqlstmt.KindMerge:
-		// 写语句里出现 SELECT 就意味着存在来源/子查询表，而它们不在清单里
-		if selectKeywordPattern.MatchString(sql) {
+	case sqlstmt.KindInsert, sqlstmt.KindUpdate, sqlstmt.KindDelete:
+		// 写语句里出现 SELECT 就意味着存在来源/子查询表，而它们不在清单里。
+		// 空目标清单同样不能代表“没有表”：INSERT ALL 等形态解析器会主动跳过。
+		if len(tables) == 0 || selectKeywordPattern.MatchString(sql) {
 			return tables, false
 		}
 		return tables, true
+	case sqlstmt.KindMerge:
+		// MERGE 的 USING 源、ON 条件与 WHEN 子句未完整建模，只看到 INTO 目标不足以放行。
+		return tables, false
 	case sqlstmt.KindDdl:
-		return tables, true
+		// CTAS/CREATE VIEW/过程/触发器等 DDL 的定义体可能读写未列出的表；
+		// 配置了 ACL 的库必须按不可解析拒绝，不能用目标表清单冒充完整依赖。
+		return tables, false
 	case sqlstmt.KindWith:
 		// CTE：内层真实表不一定出现在清单里
 		return tables, false
 	}
-	// OTHER 类要再分一层：SHOW/EXPLAIN/SET 这类不读业务表，放行才能保住基本可用性；
-	// CALL/EXECUTE 的过程体里访问哪些表在客户端无法判定——配了规则的库上按不可判定拒绝，
-	// 否则存储过程就是一条稳定绕过保护名单的通道（此前正因如此被整体放行）。
-	// EXPLAIN 是特殊形态：纯 EXPLAIN 只出计划（只读），但 EXPLAIN ANALYZE 会**真正执行**
-	// 内层语句。其 StmtKind 也是 KindOther，若走下面的 EXPLAIN 白名单就会被当成只读放行，
-	// 使 `EXPLAIN ANALYZE DELETE FROM t` 绕过表级 ACL。这里先拦：只要带 ANALYZE
-	// （或已识别出内层写类型），清单不可信 → 有规则的库一律拒绝。
-	if explain, ok := stmt.(*sqlstmt.ExplainStmt); ok && (explain.Analyze || explain.Inner != "") {
-		return nil, false
+	// EXPLAIN：内层语句才是真正的表引用来源。
+	// 纯 EXPLAIN 只出计划（只读），但 EXPLAIN ANALYZE 会**真正执行**内层语句，
+	// 其 StmtKind 也是 KindOther，若按只读放行，`EXPLAIN ANALYZE DELETE FROM t` 就是一条绕过通道。
+	if explain, ok := stmt.(*sqlstmt.ExplainStmt); ok {
+		if explain.Analyze {
+			return nil, false
+		}
+		inner := explainInnerSQL(sql)
+		if inner == "" || parser == nil {
+			return nil, false
+		}
+		innerStmt, innerErr := parser.Parse(inner)
+		if innerErr != nil {
+			return nil, false
+		}
+		// 内层语句按同一套作用域规则判定：EXPLAIN SELECT * FROM t_secret 会被表级 ACL 挡住
+		return aclTableScope(inner, innerStmt, parser)
+	}
+	// 读取指定表元数据的语句：提取表名交给表级 ACL 判定
+	if table := aclMetadataTargetTable(sql); table != "" {
+		return []string{table}, true
 	}
 	if otherStmtReadsNoTable(sql) {
 		return nil, true
 	}
 	return nil, false
+}
+
+// explainInnerSQL 提取 EXPLAIN 的内层语句文本（去掉 EXPLAIN 关键字与 ANALYZE 修饰）。
+func explainInnerSQL(sql string) string {
+	text := stripLeadingComments(sql)
+	if text == "" {
+		return ""
+	}
+	if !strings.HasPrefix(strings.ToUpper(text), "EXPLAIN") {
+		return ""
+	}
+	rest := strings.TrimSpace(text[len("EXPLAIN"):])
+	for _, kw := range []string{"ANALYZE", "ANALYSE"} {
+		if strings.HasPrefix(strings.ToUpper(rest), kw) {
+			rest = strings.TrimSpace(rest[len(kw):])
+			break
+		}
+	}
+	return rest
+}
+
+var (
+	// reDescTable 提取 DESC/DESCRIBE 指定的表
+	reDescTable = regexp.MustCompile(`(?is)^\s*(?:desc|describe)\s+(?:table\s+)?([^\s,;]+)`)
+	// reShowCreateTable 提取 SHOW CREATE TABLE 指定的表
+	reShowCreateTable = regexp.MustCompile(`(?is)^\s*show\s+create\s+(?:table\s+)?([^\s,;]+)`)
+)
+
+// aclMetadataTargetTable 提取「读取指定表元数据」类语句的目标表；无则返回空串。
+//
+// 这类语句确实会读到表的结构信息，不能按「不读业务表」整体放行；
+// 但也不必整体封禁：表名提出来后由表级 ACL 判定即可。
+func aclMetadataTargetTable(sql string) string {
+	text := stripLeadingComments(sql)
+	for _, re := range []*regexp.Regexp{reDescTable, reShowCreateTable} {
+		if m := re.FindStringSubmatch(text); len(m) > 1 {
+			return aclTableKey(m[1])
+		}
+	}
+	return ""
+}
+
+// stripLeadingComments 去掉语句前导的行注释与块注释（供关键字/表名提取使用）。
+func stripLeadingComments(sql string) string {
+	text := sql
+	for {
+		text = strings.TrimLeft(text, " \t\r\n")
+		switch {
+		case strings.HasPrefix(text, "--"), strings.HasPrefix(text, "#"):
+			idx := strings.IndexAny(text, "\r\n")
+			if idx < 0 {
+				return ""
+			}
+			text = text[idx+1:]
+		case strings.HasPrefix(text, "/*"):
+			idx := strings.Index(text, "*/")
+			if idx < 0 {
+				return ""
+			}
+			text = text[idx+2:]
+		default:
+			return text
+		}
+	}
 }
 
 // otherStmtReadsNoTable 判断 OTHER 类语句是否确定不访问业务表（导航/事务/会话类）。
@@ -605,9 +696,9 @@ func leadingKeyword(sql string) string {
 // 缓存键是实例内的库 id：视图清单变化频率远低于查询频率，而 ACL 判定是逐语句的，
 // 不缓存等于给每次查询加两次系统表往返。
 func (d *DbSQLExecAppImpl) viewNames(ctx context.Context, conn *dbi.DbConn) (map[string]bool, error) {
-	dbId := conn.Info.Id
+	key := viewCacheKey(conn)
 	d.viewCacheMu.Lock()
-	entry, ok := d.viewCache[dbId]
+	entry, ok := d.viewCache[key]
 	d.viewCacheMu.Unlock()
 	if ok && time.Since(entry.at) < viewCacheTtl {
 		return entry.names, nil
@@ -622,9 +713,9 @@ func (d *DbSQLExecAppImpl) viewNames(ctx context.Context, conn *dbi.DbConn) (map
 	}
 	d.viewCacheMu.Lock()
 	if d.viewCache == nil {
-		d.viewCache = make(map[uint64]viewNamesEntry)
+		d.viewCache = make(map[string]viewNamesEntry)
 	}
-	d.viewCache[dbId] = viewNamesEntry{names: names, at: time.Now()}
+	d.viewCache[key] = viewNamesEntry{names: names, at: time.Now()}
 	d.viewCacheMu.Unlock()
 	return names, nil
 }
@@ -635,7 +726,7 @@ func (d *DbSQLExecAppImpl) viewNames(ctx context.Context, conn *dbi.DbConn) (map
 // 两处各自从 sqlTriggerFacts 取清单，会出现「判定时展开了视图、裁剪时没展开」的偏差，
 // 表现为视图里的被保护列被原样返回。
 func (d *DbSQLExecAppImpl) aclScopeFor(ctx context.Context, conn *dbi.DbConn, sql string, stmt sqlstmt.Stmt) ([]string, bool) {
-	tables, resolvable := aclTableScope(sql, stmt)
+	tables, resolvable := aclTableScope(sql, stmt, conn.GetDialect().GetSQLParser())
 	if d.tableAcl == nil || conn == nil || conn.Info == nil {
 		return tables, resolvable
 	}
@@ -663,47 +754,106 @@ func (d *DbSQLExecAppImpl) expandAclViews(ctx context.Context, conn *dbi.DbConn,
 	}
 	viewNames, err := d.viewNames(ctx, conn)
 	if err != nil {
-		// 列不出视图（方言不支持/权限不足）：保持原清单，不能因此把整库查询挡死
-		return tables, true
+		// ACL 已启用时无法枚举视图就是观测缺口，不能把原清单当完整依赖放行。
+		return tables, false
 	}
 	expanded := append([]string{}, tables...)
+	seen := make(map[string]bool, len(tables))
 	for _, table := range tables {
-		if !viewNames[aclTableKey(table)] {
-			continue
+		seen[aclTableKey(table)] = true
+	}
+	var expand func(string, map[string]bool) bool
+	expand = func(table string, stack map[string]bool) bool {
+		key := aclTableKey(table)
+		if !viewNames[key] {
+			return true
 		}
+		if stack[key] {
+			return false // 循环视图定义无法得到有限依赖清单
+		}
+		stack[key] = true
+		defer delete(stack, key)
 		ddl, ddlErr := conn.Metadata().ObjectDDL(ctx, "", dbi.KindView, table)
 		if ddlErr != nil {
+			return false
+		}
+		refs, resolvable := viewDefinitionTables(ddl, conn.GetDialect().GetSQLParser())
+		if !resolvable || len(refs) == 0 {
+			return false
+		}
+		for _, ref := range refs {
+			if !seen[aclTableKey(ref)] {
+				seen[aclTableKey(ref)] = true
+				expanded = append(expanded, ref)
+			}
+			if !expand(ref, stack) {
+				return false
+			}
+		}
+		return true
+	}
+	for _, table := range tables {
+		if !expand(table, map[string]bool{}) {
 			return tables, false
 		}
-		refs := viewDefinitionTables(ddl)
-		if len(refs) == 0 {
-			return tables, false
-		}
-		expanded = append(expanded, refs...)
 	}
 	return expanded, true
 }
 
-// viewDefinitionTables 从视图定义（CREATE VIEW ... AS SELECT ... FROM/JOIN ...）里取引用的表名。
+// viewDefinitionTables 从视图定义里解析真实表引用。
 //
-// 只做「一层、纯文本关键字」提取：视图定义是数据库自己存的规范文本，不是用户输入；
-// 提取不到就返回空，由上层判为不可解析（宁拒不放）。
-func viewDefinitionTables(ddl string) []string {
-	matches := viewTableRefPattern.FindAllStringSubmatch(ddl, -1)
-	names := make([]string, 0, len(matches))
-	seen := make(map[string]bool, len(matches))
-	for _, match := range matches {
-		if len(match) < 2 {
-			continue
+// 不再用 FROM/JOIN 正则：它会漏掉逗号连接（FROM a, secret）以及部分 UNION/子查询形态，
+// 而漏一张表就等于给 ACL 开旁路。这里取 AS 后的查询体，复用当前方言解析器收集
+// FROM/JOIN/逗号连接/UNION；出现额外 SELECT（子查询/CTE）或派生表时按不可解析拒绝。
+func viewDefinitionTables(ddl string, parser sqlparser.SQLParser) ([]string, bool) {
+	if parser == nil {
+		return nil, false
+	}
+	var body string
+	for _, loc := range viewDefinitionAs.FindAllStringIndex(ddl, -1) {
+		candidate := strings.TrimSpace(ddl[loc[1]:])
+		upper := strings.ToUpper(candidate)
+		if strings.HasPrefix(upper, "SELECT") || strings.HasPrefix(upper, "WITH") {
+			body = candidate
+			break
 		}
-		name := aclTableKey(match[1])
+	}
+	if body == "" {
+		return nil, false
+	}
+	stmt, err := parser.Parse(body)
+	if err != nil || stmt == nil {
+		return nil, false
+	}
+	sel, ok := stmt.(*sqlstmt.SelectStmt)
+	if !ok {
+		return nil, false
+	}
+	// parser 的 UNION 各分支都在 sel.Unions 里；额外 SELECT 只可能来自子查询/CTE，
+	// 这些来源表不在 StatementTables 的完整清单内，必须 fail-closed。
+	expectedSelects := 1 + len(sel.Unions)
+	if len(selectKeywordPattern.FindAllStringIndex(body, -1)) != expectedSelects {
+		return nil, false
+	}
+	tables := sqlutil.StatementTables(stmt)
+	for _, table := range tables {
+		if strings.HasPrefix(strings.TrimSpace(table), "(") {
+			return nil, false
+		}
+	}
+	// StatementTables 保留原始 schema/别名形态；视图依赖清单统一归一为物理表名并去重，
+	// 与 expandAclViews 的 seen 判定保持同一口径。
+	names := make([]string, 0, len(tables))
+	seen := make(map[string]bool, len(tables))
+	for _, table := range tables {
+		name := aclTableKey(table)
 		if name == "" || seen[name] {
 			continue
 		}
 		seen[name] = true
 		names = append(names, name)
 	}
-	return names
+	return names, true
 }
 
 // checkSQLTrigger 按已绑定流程定义的触发策略判定该语句能否直接执行。

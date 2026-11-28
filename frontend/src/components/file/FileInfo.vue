@@ -95,10 +95,10 @@ watch(
 );
 </script>
 
-<style lang="scss" scoped>
+<style scoped>
 .file-size {
-    margin-left: 1px;
-    color: #909399;
-    font-size: 8px;
+  margin-left: 1px;
+  color: #909399;
+  font-size: 8px;
 }
 </style>

@@ -143,99 +143,85 @@ useIntersectionObserver(
 );
 </script>
 
-<style lang="scss" scoped>
+<style scoped>
 .infinite-card-list {
-    display: flex;
-    flex-direction: column;
-    height: 100%;
-    min-height: 0;
-
-    .icl-toolbar {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        flex-wrap: wrap;
-        gap: 8px;
-        margin-bottom: 12px;
-
-        .icl-toolbar__fields {
-            display: flex;
-            align-items: center;
-            gap: 8px;
-
-            .icl-toolbar__input {
-                width: 220px;
-            }
-
-            .icl-toolbar__select {
-                width: 140px;
-            }
-        }
-
-        .icl-toolbar__actions {
-            display: flex;
-            align-items: center;
-            gap: 0;
-        }
-    }
-
-    .icl-body {
-        flex: 1;
-        min-height: 0;
-        overflow: auto;
-    }
-
-    .icl-grid {
-        display: grid;
-        grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
-        gap: 12px;
-        align-content: start;
-    }
-
-    .icl-skeleton {
-        padding: 14px;
-        border: 1px solid var(--el-border-color-light);
-        border-radius: 8px;
-    }
-
-    .icl-empty {
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        gap: 6px;
-        padding: 48px 0;
-
-        .icl-empty__title {
-            font-size: 14px;
-            color: var(--el-text-color-primary);
-            margin-top: 8px;
-        }
-
-        .icl-empty__desc {
-            font-size: 12px;
-            color: var(--el-text-color-secondary);
-        }
-    }
-
-    .icl-sentinel {
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        padding: 14px 0;
-        min-height: 24px;
-
-        .icl-sentinel__loading {
-            display: flex;
-            align-items: center;
-            gap: 6px;
-            font-size: 13px;
-            color: var(--el-text-color-secondary);
-        }
-
-        .icl-sentinel__nomore {
-            font-size: 12px;
-            color: var(--el-text-color-placeholder);
-        }
-    }
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+.infinite-card-list .icl-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.infinite-card-list .icl-toolbar .icl-toolbar__fields {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.infinite-card-list .icl-toolbar .icl-toolbar__fields .icl-toolbar__input {
+  width: 220px;
+}
+.infinite-card-list .icl-toolbar .icl-toolbar__fields .icl-toolbar__select {
+  width: 140px;
+}
+.infinite-card-list .icl-toolbar .icl-toolbar__actions {
+  display: flex;
+  align-items: center;
+  gap: 0;
+}
+.infinite-card-list .icl-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.infinite-card-list .icl-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 12px;
+  align-content: start;
+}
+.infinite-card-list .icl-skeleton {
+  padding: 14px;
+  border: 1px solid var(--el-border-color-light);
+  border-radius: 8px;
+}
+.infinite-card-list .icl-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 48px 0;
+}
+.infinite-card-list .icl-empty .icl-empty__title {
+  font-size: 14px;
+  color: var(--el-text-color-primary);
+  margin-top: 8px;
+}
+.infinite-card-list .icl-empty .icl-empty__desc {
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+}
+.infinite-card-list .icl-sentinel {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 14px 0;
+  min-height: 24px;
+}
+.infinite-card-list .icl-sentinel .icl-sentinel__loading {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--el-text-color-secondary);
+}
+.infinite-card-list .icl-sentinel .icl-sentinel__nomore {
+  font-size: 12px;
+  color: var(--el-text-color-placeholder);
 }
 </style>

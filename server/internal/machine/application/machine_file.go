@@ -306,6 +306,39 @@ func (m *machineFileAppImpl) WriteFileContent(ctx context.Context, opParam *dto.
 	return mi, err
 }
 
+// uploadLocalFile 把 reader 写入服务端本地目录（RDP 协议的文件上传落在本机磁盘）。
+//
+// 返回值必须是真实写入字节数：传输中途失败时，前端终态事件要展示已落盘的部分，
+// 而不是 0（旧实现丢弃 io.Copy 的返回值，会让失败通知显示「已上传 0 B」）。
+func uploadLocalFile(dir, filename string, reader io.Reader) (int64, error) {
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		return 0, fmt.Errorf("create dir error: %w", err)
+	}
+
+	// filename 来自请求参数，必须限制在目标目录内：否则 `../..` 可写到任意路径
+	target := filepath.Join(dir, filepath.Clean(filename))
+	base := filepath.Clean(dir)
+	baseWithSep := base
+	if !strings.HasSuffix(baseWithSep, string(os.PathSeparator)) {
+		baseWithSep += string(os.PathSeparator)
+	}
+	if !strings.HasPrefix(target, baseWithSep) {
+		return 0, fmt.Errorf("invalid filename: %s", filename)
+	}
+
+	file, err := os.Create(target)
+	if err != nil {
+		return 0, err
+	}
+	defer file.Close()
+
+	written, err := io.Copy(file, reader)
+	if err != nil {
+		return written, fmt.Errorf("copy file error: %w", err)
+	}
+	return written, nil
+}
+
 // 上传文件
 func (m *machineFileAppImpl) UploadFile(ctx context.Context, opParam *dto.MachineFileOp, filename string, reader io.Reader) (int64, *mcm.MachineInfo, error) {
 	path := opParam.Path
@@ -314,25 +347,11 @@ func (m *machineFileAppImpl) UploadFile(ctx context.Context, opParam *dto.Machin
 	}
 
 	if opParam.Protocol == entity.MachineProtocolRdp {
-		path = m.GetRdpFilePath(contextx.GetLoginAccount(ctx), path)
-
-		// 确保目录存在
-		dir := path
-		if err := os.MkdirAll(dir, 0755); err != nil {
-			return 0, nil, fmt.Errorf("create dir error: %w", err)
-		}
-
-		file, err := os.Create(path + filename)
+		written, err := uploadLocalFile(m.GetRdpFilePath(contextx.GetLoginAccount(ctx), path), filename, reader)
 		if err != nil {
-			return 0, nil, err
+			return written, nil, err
 		}
-		defer file.Close()
-
-		_, err = io.Copy(file, reader)
-		if err != nil {
-			return 0, nil, fmt.Errorf("copy file error: %w", err)
-		}
-		return 0, &mcm.MachineInfo{Name: opParam.AuthCertName, Ip: opParam.AuthCertName}, nil
+		return written, &mcm.MachineInfo{Name: opParam.AuthCertName, Ip: opParam.AuthCertName}, nil
 	}
 
 	mi, sftpCli, err := m.GetMachineSftpCli(ctx, opParam)

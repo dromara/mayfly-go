@@ -33,6 +33,10 @@ func StatementColumnRefs(stmt sqlstmt.Stmt) []ColumnRef {
 	switch typed := stmt.(type) {
 	case *sqlstmt.SelectStmt:
 		refs := selectColumnRefs(typed)
+		// JOIN ON 与 WHERE/HAVING 一样能用无权列做等值连接、范围判断和侧信道推断。
+		for _, join := range typed.Joins {
+			refs = append(refs, exprColumnRefs(join.On)...)
+		}
 		// 条件里引用无权列同样要拦：`WHERE phone LIKE '138%'` 能把值一点点试出来，
 		// 「不返回这一列」并不等于「不能用这一列做条件」
 		refs = append(refs, exprColumnRefs(typed.Where)...)
@@ -48,20 +52,25 @@ func StatementColumnRefs(stmt sqlstmt.Stmt) []ColumnRef {
 		return refs
 	case *sqlstmt.InsertStmt:
 		// VALUES 里出现的列引用（如 `INSERT INTO t (a) SELECT phone FROM u` 由 Select 分支覆盖）
-		refs := make([]ColumnRef, 0, len(typed.Columns))
+		refs := make([]ColumnRef, 0, len(typed.Columns)+8)
 		for _, column := range typed.Columns {
 			refs = append(refs, ColumnRef{Table: typed.Table.Name, Column: column})
 		}
-		return refs
+		// 冲突子句/RETURNING/来源表达式没有完整结构化时按原文保守扫描，宁可多拦不可漏列。
+		return append(refs, exprColumnRefs(&sqlstmt.Expr{Text: typed.GetText()})...)
 	case *sqlstmt.UpdateStmt:
 		refs := make([]ColumnRef, 0, len(typed.Set)+8)
 		for _, assignment := range typed.Set {
 			refs = append(refs, ColumnRef{Column: assignment.Column})
+			refs = append(refs, exprColumnRefs(assignment.Value)...)
 		}
-		return append(refs, exprColumnRefs(typed.Where)...)
+		refs = append(refs, exprColumnRefs(typed.Where)...)
+		// FROM/JOIN ON/RETURNING 等未完整建模位置按原文保守扫描。
+		return append(refs, exprColumnRefs(&sqlstmt.Expr{Text: typed.GetText()})...)
 	case *sqlstmt.DeleteStmt:
-		// 删除条件引用无权列：删除行为本身会暴露「该列等于某值时有多少行」
-		return exprColumnRefs(typed.Where)
+		// 删除条件、USING/JOIN ON、RETURNING 都可能引用无权列。
+		refs := exprColumnRefs(typed.Where)
+		return append(refs, exprColumnRefs(&sqlstmt.Expr{Text: typed.GetText()})...)
 	}
 	return nil
 }

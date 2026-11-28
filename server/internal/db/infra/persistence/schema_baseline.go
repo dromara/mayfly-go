@@ -23,10 +23,10 @@ func (s *schemaBaselineRepoImpl) ListByDb(dbId uint64, dbName string) ([]*entity
 	return s.SelectByCond(&entity.DbSchemaBaseline{DbId: dbId, Db: dbName})
 }
 
-// ListDbKeys 只取定位所需的三列（基线行可能上千条，把指纹与明细一起拉回内存没有意义）；
+// ListDbKeys 只取巡检定位与身份重建所需的列（基线行可能上千条，不拉指纹与明细）；
 // 去重由调用方做，不在 SQL 里拼 DISTINCT，避开把原始片段塞进 Select 子句
 func (s *schemaBaselineRepoImpl) ListDbKeys() ([]*entity.DbSchemaBaseline, error) {
-	return s.SelectByCond(model.NewCond().Columns("db_id", "db", "instance_id"))
+	return s.SelectByCond(model.NewCond().Columns("db_id", "db", "instance_id", "creator_id", "creator"))
 }
 
 func (s *schemaBaselineRepoImpl) DriftStat(instanceId uint64) (int64, int64, error) {

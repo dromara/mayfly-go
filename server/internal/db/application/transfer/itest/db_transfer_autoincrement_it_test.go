@@ -326,8 +326,12 @@ func itAiCorrectionStmt(t *testing.T, conn *dbi.DbConn) string {
 	t.Helper()
 	script := itDumpTable(t, conn, itAiTable, "postgres", false, true, "")
 	for _, line := range strings.Split(script, "\n") {
-		if strings.HasPrefix(strings.TrimSpace(line), "SELECT setval(") {
-			return strings.TrimSpace(line)
+		stmt := strings.TrimSpace(line)
+		if strings.HasPrefix(stmt, "SELECT setval(") {
+			if !strings.Contains(stmt, "pg_advisory_xact_lock") {
+				t.Fatalf("dump 产物中的 setval 缺少咨询锁依赖:\n%s", itTruncate(script, 2000))
+			}
+			return stmt
 		}
 	}
 	t.Fatalf("dump 产物未含序列校正语句:\n%s", itTruncate(script, 2000))

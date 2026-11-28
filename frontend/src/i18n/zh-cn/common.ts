@@ -78,6 +78,7 @@ export default {
         searchFields: '切换搜索项',
         empty: '暂无数据',
         loadingMore: '加载中...',
+        loadMore: '加载更多',
         noMore: '已加载全部',
         pleaseInput: '请输入{label}',
         pleaseSelect: '请选择{label}',

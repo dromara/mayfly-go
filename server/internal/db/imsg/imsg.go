@@ -107,6 +107,7 @@ const (
 
 	ErrAtomicUnsupportedStmt
 	ErrAtomicBatchRolledBack
+	ErrSqlExecAuditAfterCommit
 
 	ErrSqlExecNotFoundToCancel
 	ErrSqlExecNotOwned

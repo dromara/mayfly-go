@@ -383,217 +383,186 @@ defineExpose({
 });
 </script>
 
-<style lang="scss" scoped>
+<style scoped>
 .log-viewer {
-    display: flex;
-    flex-direction: column;
-    height: 100%;
-    border: 1px solid var(--el-border-color-lighter);
-    border-radius: 8px;
-    overflow: hidden;
-
-    &__toolbar {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        padding: 8px 12px;
-        background: var(--el-fill-color-lighter);
-        border-bottom: 1px solid var(--el-border-color-lighter);
-        gap: 12px;
-    }
-
-    &__filters {
-        display: flex;
-        align-items: center;
-        gap: 12px;
-        flex: 1;
-    }
-
-    &__search {
-        width: 200px;
-    }
-
-    &__actions {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-    }
-
-    &__match-count {
-        font-size: 12px;
-        color: var(--el-text-color-secondary);
-        padding: 0 8px;
-    }
-
-    &__metrics {
-        padding: 12px;
-        background: var(--el-fill-color-lighter);
-        border-bottom: 1px solid var(--el-border-color-lighter);
-    }
-
-    &__content {
-        flex: 1;
-        overflow-y: auto;
-        overflow-x: auto;
-        position: relative;
-    }
-
-    &__list {
-        position: relative;
-    }
-
-    &__line {
-        display: flex;
-        align-items: center;
-        // 行宽随最长内容增长，超出可视区由 __content 横向滚动；不足可视区时仍撑满整行，保证底色与分隔线完整
-        width: max-content;
-        min-width: 100%;
-        padding: 0 12px;
-        border-bottom: 1px solid var(--el-border-color-extra-light);
-        font-family: 'JetBrains Mono', 'Consolas', 'Monaco', monospace;
-        white-space: nowrap;
-
-        &:hover {
-            background: var(--el-fill-color-light);
-        }
-
-        &.level-debug {
-            color: var(--el-text-color-secondary);
-        }
-
-        &.level-info {
-            color: var(--el-text-color-primary);
-        }
-
-        &.level-warn {
-            color: var(--el-color-warning);
-            background: var(--el-color-warning-light-9);
-        }
-
-        &.level-error {
-            color: var(--el-color-danger);
-            background: var(--el-color-danger-light-9);
-        }
-
-        &.level-fatal {
-            color: var(--el-color-danger);
-            background: var(--el-color-danger-light-8);
-            font-weight: bold;
-        }
-    }
-
-    &__line-number {
-        min-width: 50px;
-        padding-right: 12px;
-        text-align: right;
-        color: var(--el-text-color-placeholder);
-        user-select: none;
-        font-size: 12px;
-    }
-
-    &__timestamp {
-        min-width: 120px;
-        padding-right: 12px;
-        color: var(--el-text-color-secondary);
-        font-size: 12px;
-    }
-
-    &__level-icon {
-        margin-right: 8px;
-        font-size: 14px;
-
-        &.level-debug {
-            color: var(--el-text-color-secondary);
-        }
-        &.level-info {
-            color: var(--el-color-success);
-        }
-        &.level-warn {
-            color: var(--el-color-warning);
-        }
-        &.level-error {
-            color: var(--el-color-danger);
-        }
-        &.level-fatal {
-            color: var(--el-color-danger);
-        }
-    }
-
-    &__message {
-        flex: 1;
-    }
-
-    &__loading {
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        height: 200px;
-        gap: 8px;
-        color: var(--el-text-color-secondary);
-    }
-
-    &__statusbar {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        padding: 6px 12px;
-        background: var(--el-fill-color-lighter);
-        border-top: 1px solid var(--el-border-color-lighter);
-        font-size: 12px;
-        color: var(--el-text-color-secondary);
-    }
-
-    &__status {
-        display: flex;
-        align-items: center;
-        gap: 4px;
-    }
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.log-viewer__toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px;
+  background: var(--el-fill-color-lighter);
+  border-bottom: 1px solid var(--el-border-color-lighter);
+  gap: 12px;
+}
+.log-viewer__filters {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: 1;
+}
+.log-viewer__search {
+  width: 200px;
+}
+.log-viewer__actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.log-viewer__match-count {
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+  padding: 0 8px;
+}
+.log-viewer__metrics {
+  padding: 12px;
+  background: var(--el-fill-color-lighter);
+  border-bottom: 1px solid var(--el-border-color-lighter);
+}
+.log-viewer__content {
+  flex: 1;
+  overflow-y: auto;
+  overflow-x: auto;
+  position: relative;
+}
+.log-viewer__list {
+  position: relative;
+}
+.log-viewer__line {
+  display: flex;
+  align-items: center;
+  width: max-content;
+  min-width: 100%;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--el-border-color-extra-light);
+  font-family: "JetBrains Mono", "Consolas", "Monaco", monospace;
+  white-space: nowrap;
+}
+.log-viewer__line:hover {
+  background: var(--el-fill-color-light);
+}
+.log-viewer__line.level-debug {
+  color: var(--el-text-color-secondary);
+}
+.log-viewer__line.level-info {
+  color: var(--el-text-color-primary);
+}
+.log-viewer__line.level-warn {
+  color: var(--el-color-warning);
+  background: var(--el-color-warning-light-9);
+}
+.log-viewer__line.level-error {
+  color: var(--el-color-danger);
+  background: var(--el-color-danger-light-9);
+}
+.log-viewer__line.level-fatal {
+  color: var(--el-color-danger);
+  background: var(--el-color-danger-light-8);
+  font-weight: bold;
+}
+.log-viewer__line-number {
+  min-width: 50px;
+  padding-right: 12px;
+  text-align: right;
+  color: var(--el-text-color-placeholder);
+  user-select: none;
+  font-size: 12px;
+}
+.log-viewer__timestamp {
+  min-width: 120px;
+  padding-right: 12px;
+  color: var(--el-text-color-secondary);
+  font-size: 12px;
+}
+.log-viewer__level-icon {
+  margin-right: 8px;
+  font-size: 14px;
+}
+.log-viewer__level-icon.level-debug {
+  color: var(--el-text-color-secondary);
+}
+.log-viewer__level-icon.level-info {
+  color: var(--el-color-success);
+}
+.log-viewer__level-icon.level-warn {
+  color: var(--el-color-warning);
+}
+.log-viewer__level-icon.level-error {
+  color: var(--el-color-danger);
+}
+.log-viewer__level-icon.level-fatal {
+  color: var(--el-color-danger);
+}
+.log-viewer__message {
+  flex: 1;
+}
+.log-viewer__loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 200px;
+  gap: 8px;
+  color: var(--el-text-color-secondary);
+}
+.log-viewer__statusbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 12px;
+  background: var(--el-fill-color-lighter);
+  border-top: 1px solid var(--el-border-color-lighter);
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+}
+.log-viewer__status {
+  display: flex;
+  align-items: center;
+  gap: 4px;
 }
 
-// 级别过滤按钮样式
 :deep(.level-debug) {
-    --el-button-bg-color: var(--el-fill-color);
-    --el-button-border-color: var(--el-border-color);
-    --el-button-text-color: var(--el-text-color-regular);
-    &.is-active {
-        --el-button-bg-color: var(--el-color-info-light-5);
-        --el-button-border-color: var(--el-color-info);
-        --el-button-text-color: var(--el-color-info);
-    }
+  --el-button-bg-color: var(--el-fill-color);
+  --el-button-border-color: var(--el-border-color);
+  --el-button-text-color: var(--el-text-color-regular);
+}
+:deep(.level-debug).is-active {
+  --el-button-bg-color: var(--el-color-info-light-5);
+  --el-button-border-color: var(--el-color-info);
+  --el-button-text-color: var(--el-color-info);
 }
 
-:deep(.level-info) {
-    &.is-active {
-        --el-button-bg-color: var(--el-color-success-light-5);
-        --el-button-border-color: var(--el-color-success);
-        --el-button-text-color: var(--el-color-success);
-    }
+:deep(.level-info).is-active {
+  --el-button-bg-color: var(--el-color-success-light-5);
+  --el-button-border-color: var(--el-color-success);
+  --el-button-text-color: var(--el-color-success);
 }
 
-:deep(.level-warn) {
-    &.is-active {
-        --el-button-bg-color: var(--el-color-warning-light-5);
-        --el-button-border-color: var(--el-color-warning);
-        --el-button-text-color: var(--el-color-warning);
-    }
+:deep(.level-warn).is-active {
+  --el-button-bg-color: var(--el-color-warning-light-5);
+  --el-button-border-color: var(--el-color-warning);
+  --el-button-text-color: var(--el-color-warning);
 }
 
-:deep(.level-error),
-:deep(.level-fatal) {
-    &.is-active {
-        --el-button-bg-color: var(--el-color-danger-light-5);
-        --el-button-border-color: var(--el-color-danger);
-        --el-button-text-color: var(--el-color-danger);
-    }
+:deep(.level-error).is-active,
+:deep(.level-fatal).is-active {
+  --el-button-bg-color: var(--el-color-danger-light-5);
+  --el-button-border-color: var(--el-color-danger);
+  --el-button-text-color: var(--el-color-danger);
 }
 </style>
 
 <!-- v-html 注入的 <mark> 标签不受 scoped CSS 控制，必须用非 scoped 块 -->
-<style lang="scss">
+<style>
 .log-viewer__highlight {
-    background: var(--el-color-warning-light-5);
-    padding: 0 2px;
-    border-radius: 2px;
-    color: inherit;
+  background: var(--el-color-warning-light-5);
+  padding: 0 2px;
+  border-radius: 2px;
+  color: inherit;
 }
 </style>

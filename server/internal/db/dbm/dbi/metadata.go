@@ -234,9 +234,33 @@ func (m *MetadataReader) GetPrimaryKeys(tableName string) ([]string, error) {
 	if v, ok := m.cache[key]; ok {
 		return v.([]string), nil
 	}
-	result, err := m.provider.GetPrimaryKeys(tableName)
-	if err != nil {
-		return nil, err
+	var result []string
+	if provider, ok := m.provider.(KeyProvider); ok {
+		keys, err := provider.GetKeys(context.Background(), "", tableName)
+		if err != nil {
+			return nil, err
+		}
+		for _, constraint := range keys {
+			if constraint.Type == KeyTypePrimary {
+				if !constraint.OrderKnown {
+					return nil, fmt.Errorf("primary key order is unavailable for table [%s]", tableName)
+				}
+				result = make([]string, 0, len(constraint.Columns))
+				for _, column := range constraint.Columns {
+					result = append(result, column.Name)
+				}
+				break
+			}
+		}
+	} else {
+		var err error
+		result, err = m.provider.GetPrimaryKeys(tableName)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if result == nil {
+		result = []string{}
 	}
 	m.cache[key] = result
 	return result, nil
@@ -395,6 +419,19 @@ type MetadataObject struct {
 	Attrs   map[string]any `json:"attrs,omitempty"`
 }
 
+// SequenceCapabilities 是实例级序列操作能力，区分列举、定义 DDL、cache 与运行时当前值。
+type SequenceCapabilities struct {
+	List          bool `json:"list"`
+	DefinitionDDL bool `json:"definitionDdl"`
+	Cache         bool `json:"cache"`
+	CurrentValue  bool `json:"currentValue"`
+}
+
+// SequenceCapabilityProvider 由能够探测实例级序列能力的方言实现。
+type SequenceCapabilityProvider interface {
+	SequenceCapabilities(context.Context) (SequenceCapabilities, error)
+}
+
 // MetadataNavigator 可选能力接口：对新对象类别做「列对象 + 取 DDL」的通用内省。
 //
 // 方言按需实现（编译期 `var _ MetadataNavigator = (*XxxMetadata)(nil)` 断言），
@@ -440,8 +477,8 @@ const (
 	KeyTypeUnique  KeyType = "unique"  // 唯一键
 )
 
-// KeyColumn 键约束中的一列。Ordinal 为键内序号（1 起），联合键顺序敏感（PK(a,b) ≠ PK(b,a)），
-// 与 information_schema.KEY_COLUMN_USAGE.ORDINAL_POSITION 对齐。
+// KeyColumn 键约束中的一列。Ordinal 为键内序号（1 起）；0 表示成员可得但顺序未知。
+// 联合键顺序敏感（PK(a,b) ≠ PK(b,a)），information_schema.ORDINAL_POSITION 在 PG 中只是表内列序，不能冒充键内序。
 type KeyColumn struct {
 	Name    string `json:"name"`
 	Ordinal int    `json:"ordinal"`
@@ -453,9 +490,10 @@ type KeyColumn struct {
 // 成员列带序，而非「每列一个 isPrimaryKey 布尔」——后者无法表达联合键的顺序，也逼出 GetPrimaryKey
 // 单列兜底之类的错误。行级更新/删除的 WHERE、迁移 upsert 冲突键都应以本结构为准。
 type KeyConstraint struct {
-	Name    string      `json:"name"`
-	Type    KeyType     `json:"type"`
-	Columns []KeyColumn `json:"columns"`
+	Name       string      `json:"name"`
+	Type       KeyType     `json:"type"`
+	Columns    []KeyColumn `json:"columns"`
+	OrderKnown bool        `json:"orderKnown"` // false 表示成员可得但约束内顺序未知，顺序敏感消费者必须拒绝或另取目录
 }
 
 // KeyProvider 可选能力接口：内省指定表的主键与唯一键约束（有序列）。
@@ -481,7 +519,7 @@ func ParseKeyRows(res []map[string]any) []KeyConstraint {
 			continue
 		}
 		idx[name] = len(keys)
-		keys = append(keys, KeyConstraint{Name: name, Type: kt, Columns: []KeyColumn{col}})
+		keys = append(keys, KeyConstraint{Name: name, Type: kt, Columns: []KeyColumn{col}, OrderKnown: true})
 	}
 	return keys
 }
@@ -495,6 +533,18 @@ func (m *MetadataReader) ListObjects(ctx context.Context, schema string, kind Ob
 		return nil, fmt.Errorf("%w: %s", ErrUnsupportedKind, kind)
 	}
 	return nav.ListObjects(ctx, schema, kind)
+}
+
+// SequenceCapabilities 返回实例实际可用的序列操作能力；未实现探测时只保留静态列举能力。
+func (m *MetadataReader) SequenceCapabilities(ctx context.Context) (SequenceCapabilities, error) {
+	if provider, ok := m.provider.(SequenceCapabilityProvider); ok {
+		return provider.SequenceCapabilities(ctx)
+	}
+	caps := SequenceCapabilities{}
+	if m.backend != nil {
+		caps.List = m.backend.GetCapabilities().Has(FeatSequences)
+	}
+	return caps, nil
 }
 
 // ObjectDDL 代理到 provider 的 MetadataNavigator 能力；方言未实现则返回 ErrUnsupportedKind。
@@ -555,16 +605,59 @@ type Table struct {
 	IndexLength  int64  `json:"indexLength"`
 }
 
+// IndexColumn 是索引的结构化键成员；Name 是裸列名，Expression/Definition 承载无法跨方言安全移植的 SQL 片段。
+type IndexColumn struct {
+	Name       string `json:"name"`
+	Expression string `json:"expression,omitempty"`
+	Include    bool   `json:"include,omitempty"`
+	Definition string `json:"-"` // 库侧原始键定义，可能包含 DESC/NULLS/opclass/表达式
+}
+
 // 表索引信息
 type Index struct {
-	IndexName    string  `json:"indexName"`    // 索引名
-	ColumnName   string  `json:"columnName"`   // 列名
-	IndexType    string  `json:"indexType"`    // 索引类型
-	IndexComment string  `json:"indexComment"` // 备注
-	SeqInIndex   int     `json:"seqInIndex"`
-	IsUnique     bool    `json:"isUnique"`
-	IsPrimaryKey bool    `json:"isPrimaryKey"` // 是否是主键索引，某些情况需要判断并过滤掉主键索引
-	Extra        collx.M `json:"extra"`        // 其他额外信息，如索引列的前缀长度等
+	IndexName    string `json:"indexName"`    // 索引名
+	ColumnName   string `json:"columnName"`   // 键列展示名；INCLUDE 列不混入键列集合
+	IndexType    string `json:"indexType"`    // 索引类型
+	IndexComment string `json:"indexComment"` // 备注
+	SeqInIndex   int    `json:"seqInIndex"`
+	IsUnique     bool   `json:"isUnique"`
+	IsPrimaryKey bool   `json:"isPrimaryKey"` // 是否是主键索引，某些情况需要判断并过滤掉主键索引
+	// Definition 是库侧完整索引定义；跨对象迁移必须重绑目标表/schema，不能原样回放。
+	Definition         string        `json:"definition,omitempty"`
+	DefinitionDbType   DbType        `json:"-"`
+	Extra              collx.M       `json:"extra"` // 其他额外信息，如索引列的前缀长度等
+	Columns            []IndexColumn `json:"-"`
+	Predicate          string        `json:"-"`
+	SourceSchema       string        `json:"-"`
+	SourceTable        string        `json:"-"`
+	RequiresDefinition bool          `json:"-"`
+}
+
+// PortableIndexColumnNames 返回可安全跨方言重建的普通索引列名。
+// 表达式、INCLUDE、排序、opclass、partial、非默认访问方法等高级语义必须由源方言显式处理，不得静默降级。
+func PortableIndexColumnNames(index Index) ([]string, error) {
+	if index.RequiresDefinition {
+		return nil, fmt.Errorf("%w: advanced index [%s] requires dialect-specific definition", ErrUnsupportedSQL, index.IndexName)
+	}
+	columns := index.Columns
+	if len(columns) == 0 {
+		parts := strings.Split(index.ColumnName, ",")
+		columns = make([]IndexColumn, 0, len(parts))
+		for _, part := range parts {
+			columns = append(columns, IndexColumn{Name: part})
+		}
+	}
+	names := make([]string, 0, len(columns))
+	for _, column := range columns {
+		if column.Include || column.Expression != "" || column.Definition != "" {
+			return nil, fmt.Errorf("%w: advanced index column [%s] cannot be rebuilt portably", ErrUnsupportedSQL, column.Name)
+		}
+		if column.Name == "" {
+			return nil, fmt.Errorf("%w: index [%s] has an empty column", ErrUnsupportedSQL, index.IndexName)
+		}
+		names = append(names, column.Name)
+	}
+	return names, nil
 }
 
 // ------------------------- 元数据查询辅助函数 -------------------------
@@ -579,9 +672,13 @@ func GroupIndexColumns(indexes []Index) []Index {
 	result := make([]Index, 0, len(indexes))
 	pos := make(map[string]int, len(indexes))
 	for _, idx := range indexes {
+		if len(idx.Columns) == 0 && idx.ColumnName != "" {
+			idx.Columns = []IndexColumn{{Name: idx.ColumnName}}
+		}
 		if at, ok := pos[idx.IndexName]; ok {
-			// 同索引字段以逗号连接
+			// 同索引字段以逗号连接；结构化成员同步追加，避免表达式/INCLUDE 被逗号协议吞掉。
 			result[at].ColumnName += "," + idx.ColumnName
+			result[at].Columns = append(result[at].Columns, idx.Columns...)
 			continue
 		}
 		pos[idx.IndexName] = len(result)

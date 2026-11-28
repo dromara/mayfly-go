@@ -10,7 +10,7 @@ export { defaultFieldNames } from './types';
 
 import { elTreeV2Adapter } from './elTreeV2Adapter';
 // 默认适配器引擎 DOM 的动效皮肤：皮肤归属引擎选择，而非容器
-import './elTreeV2Style.scss';
+import './elTreeV2Style.css';
 
 /**
  * 默认适配器：全局唯一，替换此值即可切换树引擎。

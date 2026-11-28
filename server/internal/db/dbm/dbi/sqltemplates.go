@@ -4,7 +4,6 @@ import (
 	"strings"
 	"sync"
 
-	"mayfly-go/pkg/logx"
 	"mayfly-go/pkg/utils/stringx"
 )
 
@@ -32,7 +31,7 @@ func NewSQLTemplates(content string) *SQLTemplates {
 	return &SQLTemplates{content: content, cache: make(map[string]string, 20)}
 }
 
-// Get 获取key对应的sql内容，首次访问时解析全量段落并缓存
+// Get 获取 key 对应的 SQL；模板缺失属于装配错误，直接 panic，禁止空串继续格式化或执行。
 func (t *SQLTemplates) Get(key string) string {
 	t.mu.RLock()
 	sql := t.cache[key]
@@ -71,7 +70,7 @@ func (t *SQLTemplates) Get(key string) string {
 		t.mu.Unlock()
 	}
 	if resSQL == "" {
-		logx.Errorf("sql metadata key not found: %s", key)
+		panic("sql metadata key not found: " + key)
 	}
 	return resSQL
 }

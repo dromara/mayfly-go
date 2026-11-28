@@ -112,6 +112,9 @@ type DbSQLExec interface {
 	// 分页获取
 	GetPageList(condition *entity.DbSQLExecQuery, orderBy ...string) (*model.PageResult[*entity.DbSQLExec], error)
 
+	// ListAuditTables 取审计记录涉及的表清单，供 API 在分页前计算表级 ACL。
+	ListAuditTables(ctx context.Context, dbIds []uint64) ([]*entity.DbSQLExec, error)
+
 	// TimerDeleteExpired 按保留期清理执行记录（未配置保留期则永久保留）
 	TimerDeleteExpired()
 }
@@ -130,13 +133,27 @@ type DbSQLExecAppImpl struct {
 	// 每次都查 information_schema 会给新查询（网格翻页）叠加额外的系统表开销。
 	// 只缓存「名字集合」，规则本身仍走 TableAcl 的快照缓存。
 	viewCacheMu sync.Mutex
-	viewCache   map[uint64]viewNamesEntry
+	viewCache   map[string]viewNamesEntry
 }
 
 // viewNamesEntry 某库的视图名集合与取数时间
 type viewNamesEntry struct {
 	names map[string]bool
 	at    time.Time
+}
+
+func viewCacheKey(conn *dbi.DbConn) string {
+	return fmt.Sprintf("%d|%s|%s|%s", conn.Info.Id, conn.Info.Type, conn.Info.Database, conn.Info.Schema)
+}
+
+func (d *DbSQLExecAppImpl) invalidateViewCache(dbId uint64) {
+	d.viewCacheMu.Lock()
+	for key := range d.viewCache {
+		if strings.HasPrefix(key, fmt.Sprintf("%d|", dbId)) {
+			delete(d.viewCache, key)
+		}
+	}
+	d.viewCacheMu.Unlock()
 }
 
 var _ DbSQLExec = (*DbSQLExecAppImpl)(nil)
@@ -302,11 +319,18 @@ func (d *DbSQLExecAppImpl) exec(ctx context.Context, execSQLReq *dto.DbSQLExecRe
 				// 其余失败（语法/权限/约束等）保持整批回滚错误上抛，界面按执行失败呈现
 				return nil, rolledBackErr
 			}
-		} else if execSQLReq.Atomic {
-			pendingExecLogs = append(pendingExecLogs, pendingExecLog{record: dbSQLExecRecord, res: execRes.Res})
 		} else {
-			// 保存执行结果集（dbSQLExecRecord.Res尚未赋值，需传入本次执行结果）
-			d.saveSQLExecLog(ctx, dbSQLExecRecord, execRes.Res)
+			if plan.class == sqlstmt.StmtTypeDDL {
+				d.invalidateViewCache(dbConn.Info.Id)
+			}
+			if execSQLReq.Atomic {
+				pendingExecLogs = append(pendingExecLogs, pendingExecLog{record: dbSQLExecRecord, res: execRes.Res})
+			} else {
+				// 保存执行结果集（dbSQLExecRecord.Res尚未赋值，需传入本次执行结果）
+				if err := d.saveSQLExecLog(ctx, dbSQLExecRecord, execRes.Res); err != nil {
+					return nil, err
+				}
+			}
 		}
 		// 策略提醒随该条语句的结果回传：不阻断执行，但必须让操作者看到
 		if execRes != nil && len(sqlExec.Notices) > 0 {
@@ -324,7 +348,9 @@ func (d *DbSQLExecAppImpl) exec(ctx context.Context, execSQLReq *dto.DbSQLExecRe
 
 	// 提交成功才补写执行记录：此后的数据与「库里已生效」一致
 	for _, pending := range pendingExecLogs {
-		d.saveSQLExecLog(ctx, pending.record, pending.res)
+		if err := d.saveSQLExecLog(ctx, pending.record, pending.res); err != nil {
+			return nil, err
+		}
 	}
 
 	return allExecRes, nil
@@ -385,7 +411,7 @@ func (d *DbSQLExecAppImpl) checkImportedSQL(ctx context.Context, procdef *flowen
 	return nil
 }
 
-func (d *DbSQLExecAppImpl) ExecReader(ctx context.Context, execReader *dto.SQLReaderExec) error {
+func (d *DbSQLExecAppImpl) ExecReader(ctx context.Context, execReader *dto.SQLReaderExec) (err error) {
 	dbConn := execReader.DbConn
 
 	clientId := execReader.ClientId
@@ -426,8 +452,9 @@ func (d *DbSQLExecAppImpl) ExecReader(ctx context.Context, execReader *dto.SQLRe
 			global.EventBus.Publish(ctx, event.EventTopicMsgTmplSend, progressMsgEvent)
 		}
 
-		if err := recover(); err != nil {
-			errInfo := anyx.ToString(err)
+		if recovered := recover(); recovered != nil {
+			err = fmt.Errorf("exec sql reader panic: %w", fmt.Errorf("%s", anyx.ToString(recovered)))
+			errInfo := err.Error()
 			logx.Errorf("exec sql reader error: %s", errInfo)
 			if needSendMsg {
 				errInfo = stringx.Truncate(errInfo, 300, 10, "...")
@@ -448,6 +475,7 @@ func (d *DbSQLExecAppImpl) ExecReader(ctx context.Context, execReader *dto.SQLRe
 	if err != nil {
 		return fmt.Errorf("begin transaction failed: %w", err)
 	}
+	defer dbi.RollbackTx(tx)
 	// 使用方言切割器进行 SQL 切割
 	splitter := dbConn.GetDialect().GetSQLSplitter()
 	// 文件内的 BEGIN/COMMIT/ROLLBACK 等事务控制语句按脚本原样执行（与 mysql CLI、psql 一致的脚本自治语义）。
@@ -492,7 +520,7 @@ func (d *DbSQLExecAppImpl) ExecReader(ctx context.Context, execReader *dto.SQLRe
 		if err := d.checkImportedSQL(ctx, importProcdef, dbConn, sql); err != nil {
 			return err
 		}
-		if _, err := dbConn.TxExec(tx, sql); err != nil {
+		if _, err := dbConn.TxExecContext(ctx, tx, sql); err != nil {
 			return err
 		}
 		return nil
@@ -527,6 +555,7 @@ type FlowDbExecSQLBizForm struct {
 	DbId   uint64 `json:"dbId"`   //  库id
 	DbName string `json:"dbName"` // 库名
 	SQL    string `json:"sql"`    // sql
+	Atomic bool   `json:"atomic"` // 审批时必须保留原子批次语义
 }
 
 func (d *DbSQLExecAppImpl) FlowBizHandle(ctx context.Context, bizHandleParam *flowapp.BizHandleParam) (any, error) {
@@ -558,6 +587,7 @@ func (d *DbSQLExecAppImpl) FlowBizHandle(ctx context.Context, bizHandleParam *fl
 		DbId:   execSQLBizForm.DbId,
 		Db:     execSQLBizForm.DbName,
 		SQL:    execSQLBizForm.SQL,
+		Atomic: execSQLBizForm.Atomic,
 		DbConn: dbConn,
 		Remark: procinst.Remark,
 	})
@@ -591,6 +621,10 @@ func (d *DbSQLExecAppImpl) GetPageList(condition *entity.DbSQLExecQuery, orderBy
 	return d.dbSQLExecRepo.GetPageList(condition, orderBy...)
 }
 
+func (d *DbSQLExecAppImpl) ListAuditTables(ctx context.Context, dbIds []uint64) ([]*entity.DbSQLExec, error) {
+	return d.dbSQLExecRepo.ListAuditTables(ctx, dbIds)
+}
+
 // TimerDeleteExpired 注册执行记录的保留期清理任务。
 //
 // 默认（sqlExecSaveDays<=0）不清理：到期自动删除审计记录在合规语境里是「销毁证据」，
@@ -614,14 +648,14 @@ func (d *DbSQLExecAppImpl) TimerDeleteExpired() {
 }
 
 // 保存sql执行记录，如果是查询类则根据系统配置判断是否保存
-func (d *DbSQLExecAppImpl) saveSQLExecLog(ctx context.Context, dbSQLExecRecord *entity.DbSQLExec, res any) {
+func (d *DbSQLExecAppImpl) saveSQLExecLog(ctx context.Context, dbSQLExecRecord *entity.DbSQLExec, res any) error {
 	if dbSQLExecRecord.Type != entity.DbSQLExecTypeQuery {
 		// 结果列是 varchar(1000)：不截断时一次 SHOW/SET 的大结果就能让整条审计记录写不进去
 		dbSQLExecRecord.Res = truncateForAudit(jsonx.ToStr(res), maxAuditResBytes)
 		if err := d.dbSQLExecRepo.Insert(ctx, dbSQLExecRecord); err != nil {
-			logx.Errorf("save sql exec record failed: %s", err.Error())
+			return errorx.NewBizI(ctx, imsg.ErrSqlExecAuditAfterCommit, "error", err.Error())
 		}
-		return
+		return nil
 	}
 
 	if config.GetDbms().QuerySQLSave {
@@ -629,9 +663,10 @@ func (d *DbSQLExecAppImpl) saveSQLExecLog(ctx context.Context, dbSQLExecRecord *
 		dbSQLExecRecord.OldValue = "-"
 		dbSQLExecRecord.Type = entity.DbSQLExecTypeQuery
 		if err := d.dbSQLExecRepo.Insert(ctx, dbSQLExecRecord); err != nil {
-			logx.Errorf("save sql exec query record failed: %s", err.Error())
+			return errorx.NewBizI(ctx, imsg.ErrSqlExecAuditAfterCommit, "error", err.Error())
 		}
 	}
+	return nil
 }
 
 func (d *DbSQLExecAppImpl) doSelect(ctx context.Context, sqlExecParam *sqlExecParam) (*dto.DbSQLExecRes, error) {

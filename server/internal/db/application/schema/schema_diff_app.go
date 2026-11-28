@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strings"
 
+	"mayfly-go/internal/db/application/sqlexec"
 	"mayfly-go/internal/db/dbm/dbi"
 	"mayfly-go/internal/db/imsg"
 	"mayfly-go/pkg/errorx"
@@ -63,7 +64,8 @@ const (
 
 // SchemaDiffAppImpl 结构对比用例的实现；dbApp 由 IOC 注入（主包 dbAppImpl 天然满足窄接口）
 type SchemaDiffAppImpl struct {
-	dbApp DbConnReader `inject:"T"`
+	dbApp    DbConnReader     `inject:"T"`
+	tableAcl sqlexec.TableAcl `inject:"T"`
 }
 
 var _ SchemaDiff = (*SchemaDiffAppImpl)(nil)
@@ -93,6 +95,12 @@ func (s *SchemaDiffAppImpl) Diff(ctx context.Context, req *DiffReq) (*Result, er
 	}
 	if len(scope) == 0 {
 		return nil, errorx.NewBizI(ctx, imsg.ErrSchemaDiffNoTables)
+	}
+	if err := s.tableAcl.AssertTablesAllowed(ctx, req.SrcDbId, scope); err != nil {
+		return nil, err
+	}
+	if err := s.tableAcl.AssertTablesAllowed(ctx, req.DstDbId, scope); err != nil {
+		return nil, err
 	}
 
 	srcSnapshots, err := loadSnapshots(ctx, srcConn, scope)
@@ -148,6 +156,9 @@ func (s *SchemaDiffAppImpl) Snapshot(ctx context.Context, dbId uint64, dbName st
 		return nil, "", errorx.NewBizI(ctx, imsg.ErrSchemaDiffTooManyTables, "max", maxBaselineTables)
 	}
 
+	if err := s.tableAcl.AssertTablesAllowed(ctx, dbId, scoped); err != nil {
+		return nil, "", err
+	}
 	snapshots, err := loadSnapshots(ctx, conn, scoped)
 	if err != nil {
 		return nil, "", err

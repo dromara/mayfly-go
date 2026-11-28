@@ -68,7 +68,7 @@ func ddlIndexName(indexName string) string {
 	return indexName
 }
 
-func (ssg *SQLGenerator) GenIndexDDL(table dbi.Table, indexes []dbi.Index) []string {
+func (ssg *SQLGenerator) GenIndexDDL(table dbi.Table, indexes []dbi.Index) ([]string, error) {
 	quoter := ssg.dialect.Quoter()
 	quote := quoter.QuoteIdent
 
@@ -79,10 +79,12 @@ func (ssg *SQLGenerator) GenIndexDDL(table dbi.Table, indexes []dbi.Index) []str
 			unique = "unique"
 		}
 		name := ddlIndexName(index.IndexName)
-		// 取出列名，添加引号
-		cols := strings.Split(index.ColumnName, ",")
-		colNames := make([]string, len(cols))
-		for i, col := range cols {
+		names, err := dbi.PortableIndexColumnNames(index)
+		if err != nil {
+			return nil, err
+		}
+		colNames := make([]string, len(names))
+		for i, col := range names {
 			colNames[i] = quote(col)
 		}
 		// 创建前尝试删除（索引名必须走quote，硬编码引号会让含双引号的名称提前闭合）
@@ -92,7 +94,7 @@ func (ssg *SQLGenerator) GenIndexDDL(table dbi.Table, indexes []dbi.Index) []str
 		sqls = append(sqls, fmt.Sprintf(sqlTmp, unique, quote(name), quote(table.TableName), strings.Join(colNames, ",")))
 	}
 
-	return sqls
+	return sqls, nil
 }
 
 func (ssg *SQLGenerator) GenInsert(tableName string, columns []dbi.Column, values [][]any, duplicateStrategy int, targetTableMeta *dbi.TargetTableMeta) []string {
@@ -167,9 +169,17 @@ func (ssg *SQLGenerator) genOnConflictDoUpdate(columns []dbi.Column, targetTable
 }
 
 // GenTruncate 生成清空表语句。SQLite 无 TRUNCATE，退化为 DELETE FROM
-func (ssg *SQLGenerator) GenTruncate(tableName string) []string {
+func (ssg *SQLGenerator) GenTruncate(tableName string) ([]string, error) {
 	quote := ssg.dialect.Quoter().QuoteIdent
-	return []string{fmt.Sprintf("DELETE FROM %s", quote(tableName))}
+	return []string{fmt.Sprintf("DELETE FROM %s", quote(tableName))}, nil
+}
+
+func (ssg *SQLGenerator) GenDeleteAll(tableName string) ([]string, error) {
+	return []string{fmt.Sprintf("DELETE FROM %s", ssg.dialect.Quoter().QuoteIdent(tableName))}, nil
+}
+
+func (ssg *SQLGenerator) GenBatchDelete(tableName string, keyColumns []string, keyValues [][]any, _ *dbi.TargetTableMeta) ([]string, error) {
+	return dbi.BuildBatchDelete("DELETE FROM", tableName, keyColumns, keyValues, ssg.dialect.Quoter().QuoteIdent), nil
 }
 
 func (ssg *SQLGenerator) genColumnBasicSQL(quoter dbi.Quoter, column dbi.Column, inlinePk bool) string {

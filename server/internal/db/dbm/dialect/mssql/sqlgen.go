@@ -82,7 +82,7 @@ func (sg *SQLGenerator) GenTableDDL(table dbi.Table, columns []dbi.Column, dropB
 	return sqlArr
 }
 
-func (sg *SQLGenerator) GenIndexDDL(table dbi.Table, indexes []dbi.Index) []string {
+func (sg *SQLGenerator) GenIndexDDL(table dbi.Table, indexes []dbi.Index) ([]string, error) {
 	quote := sg.di.GetDialect().Quoter().QuoteIdent
 	tbName := table.TableName
 	sqls := make([]string, 0)
@@ -92,10 +92,12 @@ func (sg *SQLGenerator) GenIndexDDL(table dbi.Table, indexes []dbi.Index) []stri
 		if index.IsUnique {
 			unique = "unique"
 		}
-		// 取出列名，添加引号
-		cols := strings.Split(index.ColumnName, ",")
-		colNames := make([]string, len(cols))
-		for i, name := range cols {
+		names, err := dbi.PortableIndexColumnNames(index)
+		if err != nil {
+			return nil, err
+		}
+		colNames := make([]string, len(names))
+		for i, name := range names {
 			colNames[i] = quote(name)
 		}
 
@@ -109,7 +111,7 @@ func (sg *SQLGenerator) GenIndexDDL(table dbi.Table, indexes []dbi.Index) []stri
 		sqls = append(sqls, comments...)
 	}
 
-	return sqls
+	return sqls, nil
 }
 
 func (sg *SQLGenerator) GenInsert(tableName string, columns []dbi.Column, values [][]any, duplicateStrategy int, targetTableMeta *dbi.TargetTableMeta) []string {
@@ -284,9 +286,14 @@ func (sg *SQLGenerator) batchInsertMerge(tableName string, columns []dbi.Column,
 }
 
 // GenTruncate 生成清空表语句
-func (sg *SQLGenerator) GenTruncate(tableName string) []string {
+func (sg *SQLGenerator) GenTruncate(tableName string) ([]string, error) {
 	quote := sg.di.GetDialect().Quoter().QuoteIdent
-	return []string{fmt.Sprintf("TRUNCATE TABLE %s", sg.quoteTableName(quote, tableName))}
+	return []string{fmt.Sprintf("TRUNCATE TABLE %s", sg.quoteTableName(quote, tableName))}, nil
+}
+
+func (sg *SQLGenerator) GenDeleteAll(tableName string) ([]string, error) {
+	quote := sg.di.GetDialect().Quoter().QuoteIdent
+	return []string{fmt.Sprintf("DELETE FROM %s", sg.quoteTableName(quote, tableName))}, nil
 }
 
 // GenBatchDelete 生成按主键/唯一键批量删除语句（删除 NOT IN 给定值的记录）。
@@ -297,9 +304,9 @@ func (sg *SQLGenerator) GenTruncate(tableName string) []string {
 // 保留——绝大多数真实存在于源库的行会被误删（静默数据丢失）。值为 SQLValueString 内联字面量而非
 // 绑定参数，MSSQL 2100 参数上限并不约束字面量 IN 列表，故无需（也不能）拆分，与其余方言保持一致。
 // 表名需带 schema 限定（[schema].[table]），故不复用 DefaultSQLGenerator 的 BuildBatchDelete。
-func (sg *SQLGenerator) GenBatchDelete(tableName string, keyColumns []string, keyValues [][]any, targetTableMeta *dbi.TargetTableMeta) []string {
+func (sg *SQLGenerator) GenBatchDelete(tableName string, keyColumns []string, keyValues [][]any, targetTableMeta *dbi.TargetTableMeta) ([]string, error) {
 	if len(keyColumns) == 0 || len(keyValues) == 0 {
-		return nil
+		return nil, nil
 	}
 	quote := sg.di.GetDialect().Quoter().QuoteIdent
 	baseTable := sg.quoteTableName(quote, tableName)
@@ -307,7 +314,7 @@ func (sg *SQLGenerator) GenBatchDelete(tableName string, keyColumns []string, ke
 	tuples := make([]string, 0, len(keyValues))
 	for _, row := range keyValues {
 		if len(row) != len(keyColumns) {
-			return nil
+			return nil, fmt.Errorf("key row has %d values for %d columns", len(row), len(keyColumns))
 		}
 		vals := make([]string, 0, len(keyColumns))
 		for _, v := range row {
@@ -325,7 +332,7 @@ func (sg *SQLGenerator) GenBatchDelete(tableName string, keyColumns []string, ke
 	}
 
 	if len(keyColumns) == 1 {
-		return []string{fmt.Sprintf("DELETE FROM %s WHERE %s", baseTable, dbi.BuildBatchDeleteWhere(keyColumns, tuples, quote))}
+		return []string{fmt.Sprintf("DELETE FROM %s WHERE %s", baseTable, dbi.BuildBatchDeleteWhere(keyColumns, tuples, quote))}, nil
 	}
 	// SQL Server 不支持行值 NOT IN；VALUES 派生表保留完整键集，以反连接执行差集删除。
 	aliases := make([]string, len(keyColumns))
@@ -335,7 +342,7 @@ func (sg *SQLGenerator) GenBatchDelete(tableName string, keyColumns []string, ke
 		predicates[i] = fmt.Sprintf("retained.%s = target.%s", aliases[i], quote(key))
 	}
 	return []string{fmt.Sprintf("DELETE target FROM %s AS target WHERE NOT EXISTS (SELECT 1 FROM (VALUES %s) AS retained (%s) WHERE %s)",
-		baseTable, strings.Join(tuples, ", "), strings.Join(aliases, ", "), strings.Join(predicates, " AND "))}
+		baseTable, strings.Join(tuples, ", "), strings.Join(aliases, ", "), strings.Join(predicates, " AND "))}, nil
 }
 
 func (sg *SQLGenerator) genColumnBasicSQL(quoter dbi.Quoter, column dbi.Column) string {

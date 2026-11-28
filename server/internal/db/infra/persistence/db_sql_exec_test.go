@@ -88,10 +88,47 @@ func TestDbSQLExecScopeIsFailClosed(t *testing.T) {
 	}
 }
 
+// TestDbSQLExecDeniedTablesFilteredBeforePagination 表级拒绝集合必须在分页前生效，
+// 否则 Total 与实际可见记录数不一致，后续页 offset 也会跳过有权记录。
+func TestDbSQLExecDeniedTablesFilteredBeforePagination(t *testing.T) {
+	setupExecRepo(t)
+	repo := newDbSQLExecRepo()
+	ctx := contextx.WithLoginAccount(context.Background(), &model.LoginAccount{Id: 7, Username: "tester"})
+	rows := []*entity.DbSQLExec{
+		{DbId: 1, Db: "shop", Table: "secret", SQL: "update secret set a=1", Type: entity.DbSQLExecTypeUpdate},
+		{DbId: 1, Db: "shop", Table: "visible_a", SQL: "update visible_a set a=1", Type: entity.DbSQLExecTypeUpdate},
+		{DbId: 1, Db: "shop", Table: "visible_b", SQL: "update visible_b set a=1", Type: entity.DbSQLExecTypeUpdate},
+	}
+	for _, row := range rows {
+		if err := repo.Insert(ctx, row); err != nil {
+			t.Fatalf("insert exec record: %v", err)
+		}
+	}
+
+	tables, err := repo.ListAuditTables(ctx, []uint64{1})
+	if err != nil {
+		t.Fatalf("list audit tables: %v", err)
+	}
+	if len(tables) != 3 {
+		t.Fatalf("audit tables = %d, want 3 distinct tables", len(tables))
+	}
+
+	for pageNum := 1; pageNum <= 2; pageNum++ {
+		page, err := repo.GetPageList(&entity.DbSQLExecQuery{
+			PageParam:    model.PageParam{PageNum: pageNum, PageSize: 1},
+			ScopeDbIds:   []uint64{1},
+			DeniedTables: map[uint64][]string{1: {"secret"}},
+		}, "id asc")
+		if err != nil {
+			t.Fatalf("page %d: %v", pageNum, err)
+		}
+		if page.Total != 2 || len(page.List) != 1 || page.List[0].Table == "secret" {
+			t.Fatalf("page %d total=%d list=%v, denied table must be excluded before pagination", pageNum, page.Total, page.List)
+		}
+	}
+}
+
 // TestDbSQLExecCreatorFilterBoundFromQuery 操作人筛选必须能从查询参数绑定。
-//
-// 之前 CreatorId 没有 form tag，仓储层虽然写了 Eq("creator_id", ...)，但值永远是 0 —— 界面上
-// 按人审计的能力等于不存在，而这恰恰是合规排查的第一个动作。
 func TestDbSQLExecCreatorFilterBoundFromQuery(t *testing.T) {
 	setupExecRepo(t)
 	repo := newDbSQLExecRepo()

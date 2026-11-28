@@ -6,7 +6,16 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
-// schemalessBackend 无独立 schema 层的方言（模拟 mysql/sqlite）：覆写 GetCapabilities 使 HasSchema=false。
+// schemaBackend 显式声明 database/schema 两层，避免依赖 DefaultBackend 的零能力默认值。
+type schemaBackend struct {
+	stubBackend
+}
+
+func (schemaBackend) GetCapabilities() MetadataCapabilities {
+	return NewAllCapabilities().WithNamespace(NamespaceHierarchy{HasDatabase: true, HasSchema: true})
+}
+
+// schemalessBackend 无独立 schema 层的方言（模拟 mysql/sqlite）。
 type schemalessBackend struct {
 	stubBackend
 }
@@ -16,13 +25,13 @@ func (schemalessBackend) GetCapabilities() MetadataCapabilities {
 }
 
 const (
-	testSchemaDt   = DbType("codec-test-with-schema")  // stubBackend：HasSchema=true（内嵌 DefaultBackend）
+	testSchemaDt   = DbType("codec-test-with-schema")  // schemaBackend：HasSchema=true
 	testNoSchemaDt = DbType("codec-test-no-schema")    // schemalessBackend：HasSchema=false
 	testUnknownDt  = DbType("codec-test-unregistered") // 未注册：GetBackend 返回 nil
 )
 
 func init() {
-	RegisterBackend(testSchemaDt, &stubBackend{})
+	RegisterBackend(testSchemaDt, &schemaBackend{})
 	RegisterBackend(testNoSchemaDt, &schemalessBackend{})
 }
 

@@ -32,7 +32,17 @@
             <SvgIcon name="setting" :title="$t('layout.user.layoutConf')" />
         </div>
 
-        <el-popover @show="onShowMsgs" @hide="userNewsRef?.clearMsg()" placement="bottom" trigger="click" :width="500">
+        <el-popover
+            @show="onShowMsgs"
+            @hide="userNewsRef?.clearMsg()"
+            placement="bottom-end"
+            trigger="click"
+            :width="420"
+            :offset="8"
+            :show-arrow="false"
+            :popper-options="newsPopperOptions"
+            popper-class="user-news-popover"
+        >
             <template #reference>
                 <div class="layout-navbars-breadcrumb-user-icon">
                     <el-badge :show-zero="false" :value="state.unreadMsgCount">
@@ -87,6 +97,11 @@ import { useRouter } from 'vue-router';
 const router = useRouter();
 const searchRef = ref();
 const userNewsRef = useTemplateRef('userNewsRef');
+
+// 弹层与视口至少留 12px：面板宽 420，铃铛靠右，不加边界内距会直接贴屏幕边缘
+const newsPopperOptions = {
+    modifiers: [{ name: 'preventOverflow', options: { padding: 12 } }],
+};
 
 const state = reactive({
     isScreenfull: false,
@@ -234,57 +249,49 @@ const onLanguageChange = (lang: string) => {
 };
 </script>
 
-<style scoped lang="scss">
+<style scoped>
 .layout-navbars-breadcrumb-user {
-    display: flex;
-    align-items: center;
-    justify-content: flex-end;
-
-    &-link {
-        height: 100%;
-        display: flex;
-        align-items: center;
-        white-space: nowrap;
-
-        &-photo {
-            width: 25px;
-            height: 25px;
-            border-radius: 100%;
-        }
-    }
-
-    &-icon {
-        padding: 0 10px;
-        cursor: pointer;
-        color: var(--bg-topBarColor);
-        height: 50px;
-        line-height: 50px;
-        display: flex;
-        align-items: center;
-
-        &:hover {
-            background: rgba(0, 0, 0, 0.04);
-
-            i {
-                display: inline-block;
-                animation: logoAnimation 0.3s ease-in-out;
-            }
-        }
-    }
-
-    ::v-deep(.el-dropdown) {
-        color: var(--bg-topBarColor);
-    }
-
-    ::v-deep(.el-badge) {
-        height: 40px;
-        line-height: 40px;
-        display: flex;
-        align-items: center;
-    }
-
-    ::v-deep(.el-badge__content.is-fixed) {
-        top: 12px;
-    }
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+}
+.layout-navbars-breadcrumb-user-link {
+  height: 100%;
+  display: flex;
+  align-items: center;
+  white-space: nowrap;
+}
+.layout-navbars-breadcrumb-user-link-photo {
+  width: 25px;
+  height: 25px;
+  border-radius: 100%;
+}
+.layout-navbars-breadcrumb-user-icon {
+  padding: 0 10px;
+  cursor: pointer;
+  color: var(--bg-topBarColor);
+  height: 50px;
+  line-height: 50px;
+  display: flex;
+  align-items: center;
+}
+.layout-navbars-breadcrumb-user-icon:hover {
+  background: rgba(0, 0, 0, 0.04);
+}
+.layout-navbars-breadcrumb-user-icon:hover i {
+  display: inline-block;
+  animation: logoAnimation 0.3s ease-in-out;
+}
+.layout-navbars-breadcrumb-user ::v-deep(.el-dropdown) {
+  color: var(--bg-topBarColor);
+}
+.layout-navbars-breadcrumb-user ::v-deep(.el-badge) {
+  height: 40px;
+  line-height: 40px;
+  display: flex;
+  align-items: center;
+}
+.layout-navbars-breadcrumb-user ::v-deep(.el-badge__content.is-fixed) {
+  top: 12px;
 }
 </style>

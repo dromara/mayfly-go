@@ -1,6 +1,15 @@
 <template>
     <div>
-        <el-drawer :append-to-body="false" title="logs" v-model="visible" @close="close" :destroy-on-close="true" :close-on-click-modal="true" size="60%">
+        <el-drawer
+            :append-to-body="false"
+            title="logs"
+            v-model="visible"
+            @close="close"
+            :destroy-on-close="true"
+            :close-on-click-modal="true"
+            size="60%"
+            body-class="flex min-h-0 flex-1 flex-col overflow-hidden!"
+        >
             <template #header>
                 <DrawerHeader :header="`${props.title}`" :back="() => (visible = false)">
                     <template #extra>
@@ -9,7 +18,7 @@
                 </DrawerHeader>
             </template>
 
-            <div class="flex flex-col flex-1">
+            <div class="flex min-h-0 flex-1 flex-col">
                 <el-row :gutter="10" class="mb-2">
                     <el-col :span="6">
                         <el-select @change="searchLog" v-model.number="state.tail">
@@ -28,7 +37,7 @@
                     </el-col>
                 </el-row>
 
-                <RealLogViewer ref="realLogViewerRef" :ws-url="wsUrl" height="calc(100vh - 200px)" />
+                <RealLogViewer ref="realLogViewerRef" :ws-url="wsUrl" height="100%" class="min-h-0 flex-1" />
             </div>
         </el-drawer>
     </div>
@@ -79,5 +88,3 @@ const close = () => {
     state.isWatch = true;
 };
 </script>
-
-<style scoped></style>

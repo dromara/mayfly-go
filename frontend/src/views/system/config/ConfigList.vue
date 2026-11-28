@@ -234,4 +234,6 @@ const onEditConfig = (data: SysConfig | false) => {
     state.configEdit.visible = true;
 };
 </script>
-<style lang="scss"></style>
+<style>
+
+</style>

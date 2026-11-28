@@ -55,4 +55,6 @@ const getAccountInfo = async (username: string) => {
 };
 </script>
 
-<style lang="scss"></style>
+<style>
+
+</style>

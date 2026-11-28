@@ -4,19 +4,26 @@ import "sync"
 
 // ---------------- 全局类型引擎注册表 ----------------
 
+type typeEngineOverlay struct {
+	primary DbType
+	build   func(*TypeEngineBuilder)
+}
+
 var (
 	typeEnginesMu      sync.RWMutex
 	typeEngines        = make(map[DbType]*TypeEngine)
 	typeEngineBuilders = make(map[DbType]func(*TypeEngineBuilder))
 
 	// 别名映射：别名 DbType → 主方言 DbType
-	// 别名方言（如 mariadb/gauss/kingbaseEs/vastbase）复用主方言的类型引擎，
-	// 避免重复注册相同构建器。GetTypeEngine 在找不到直接注册的 builder 时自动回退。
+	// 完全同构的别名（如 mariadb→mysql）复用主引擎；需要局部类型差异的派生方言
+	// （如 gauss/kingbaseEs/vastbase→postgres）必须使用 overlay，避免共享实例互相污染。
 	typeEngineAliases = make(map[DbType]DbType)
+
+	typeEngineOverlays = make(map[DbType]typeEngineOverlay)
 
 	// 全局降级类型：TypeCategory → *DbDataType
 	// 在 init() 中初始化，提供各类别的通用默认值（名称不必精确匹配方言注册表，
-	// ResolveTarget 会按 Category 在目标引擎中查找等价类型）
+	// ResolveTarget 优先经目标类别规则归一，再按名称/类别在目标引擎中查找等价类型）
 	globalFallbackTypes map[TypeCategory]*DbDataType
 )
 
@@ -95,6 +102,17 @@ func RegisterTypeEngineAlias(alias DbType, primary DbType) {
 	typeEngineAliases[alias] = primary
 }
 
+// RegisterTypeEngineOverlay 注册派生方言：复制 primary 的引擎快照，再应用局部新增/覆盖规则。
+// 与 RegisterTypeEngineAlias 的整实例共享不同，overlay 不会让别名之间的局部类型差异互相污染。
+func RegisterTypeEngineOverlay(alias, primary DbType, overlay func(*TypeEngineBuilder)) {
+	if alias == "" || primary == "" || alias == primary {
+		return
+	}
+	typeEnginesMu.Lock()
+	defer typeEnginesMu.Unlock()
+	typeEngineOverlays[alias] = typeEngineOverlay{primary: primary, build: overlay}
+}
+
 // GetTypeEngine 获取方言的类型引擎（首次调用时执行构建器，懒初始化）。
 // 若该方言未直接注册构建器，则按别名映射回退到主方言的类型引擎。
 func GetTypeEngine(dbType DbType) *TypeEngine {
@@ -136,6 +154,27 @@ func GetTypeEngine(dbType DbType) *TypeEngine {
 				typeEnginesMu.Unlock()
 			}
 			return e
+		}
+
+		// 无直接 builder，优先应用局部 overlay；主引擎未构建时先递归构建主方言。
+		if overlay, ok := typeEngineOverlays[resolved]; ok {
+			typeEnginesMu.Unlock()
+			primaryEngine := GetTypeEngine(overlay.primary)
+			if primaryEngine == nil {
+				return nil
+			}
+			derived := primaryEngine.clone(resolved)
+			if overlay.build != nil {
+				overlay.build(&TypeEngineBuilder{engine: derived})
+			}
+			typeEnginesMu.Lock()
+			if cached, exists := typeEngines[resolved]; exists {
+				typeEnginesMu.Unlock()
+				return cached
+			}
+			typeEngines[resolved] = derived
+			typeEnginesMu.Unlock()
+			return derived
 		}
 
 		// 无直接 builder，尝试别名回退

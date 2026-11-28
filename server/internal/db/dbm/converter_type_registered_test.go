@@ -15,6 +15,7 @@ package dbm
 // 本用例遍历 TypeEngine 的所有 TypeCategory 规则，新增方言、新增 TC 或新增目标类型时自动纳入校验。
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 
@@ -41,22 +42,17 @@ func TestConverterOutputTypesRegistered(t *testing.T) {
 	for _, dt := range expectedDbTypes {
 		dt := dt
 		engine := dbi.GetTypeEngine(dt)
-		if engine == nil {
-			// 别名方言（如mariadb/gauss）共享主方言的TypeEngine，不单独注册
-			continue
-		}
+		require.NotNil(t, engine, "[%s] TypeEngine 未注册或别名解析失败", dt)
 
 		for _, cat := range dbi.AllTypeCategories() {
 			cat := cat
-			t.Run(string(dt)+"/TC"+string(rune('0'+cat)), func(t *testing.T) {
+			t.Run(string(dt)+"/TC"+strconv.Itoa(int(cat)), func(t *testing.T) {
 				for _, shape := range converterColumnShapes {
 					shape := shape
 					col := shape
 					target, err := engine.ResolveTarget(cat, &col)
-					if err != nil {
-						// 该类别未注册规则且无降级，跳过
-						return
-					}
+					require.NoError(t, err, "[%s] TypeCategory %d 对列 %+v 应可解析；不支持必须显式暴露，不得跳过",
+						dt, cat, shape)
 					require.NotNil(t, target, "[%s] TypeCategory %d 对列 %+v 返回nil（异构迁移会静默丢列类型）",
 						dt, cat, shape)
 					require.NotEmpty(t, target.Name, "[%s] TypeCategory %d 返回无名类型", dt, cat)

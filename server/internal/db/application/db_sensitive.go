@@ -134,6 +134,25 @@ func (d *dbAppImpl) ScanSensitiveColumns(ctx context.Context, dbId uint64, dbNam
 	if err != nil {
 		return nil, err
 	}
+	names := make([]string, 0, len(tables))
+	for _, table := range tables {
+		names = append(names, table.TableName)
+	}
+	visible, err := sqlexec.GetTableAclApp().VisibleTables(ctx, dbId, names)
+	if err != nil {
+		return nil, err
+	}
+	visibleSet := make(map[string]struct{}, len(visible))
+	for _, name := range visible {
+		visibleSet[strings.ToLower(name)] = struct{}{}
+	}
+	filtered := tables[:0]
+	for _, table := range tables {
+		if _, ok := visibleSet[strings.ToLower(table.TableName)]; ok {
+			filtered = append(filtered, table)
+		}
+	}
+	tables = filtered
 	result := &SensitiveScanResult{Findings: make([]*SensitiveColumnFinding, 0, 32), TotalTables: len(tables)}
 	if len(tables) > sensitiveScanMaxTables {
 		tables = tables[:sensitiveScanMaxTables]
@@ -154,6 +173,10 @@ func (d *dbAppImpl) ScanSensitiveColumns(ctx context.Context, dbId uint64, dbNam
 	}
 
 	for _, table := range tables {
+		denied, denyErr := sqlexec.GetTableAclApp().DeniedColumns(ctx, dbId, []string{table.TableName})
+		if denyErr != nil {
+			return nil, denyErr
+		}
 		columns, colErr := conn.Metadata().GetColumns(table.TableName)
 		if colErr != nil {
 			// 单表取列失败不终止整次扫描：权限不足或视图定义无效的表会一直失败，
@@ -162,6 +185,9 @@ func (d *dbAppImpl) ScanSensitiveColumns(ctx context.Context, dbId uint64, dbNam
 			continue
 		}
 		for _, column := range columns {
+			if _, blocked := denied[strings.ToLower(column.ColumnName)]; blocked {
+				continue
+			}
 			category, level := classifySensitiveColumn(column.ColumnName, column.ColumnType)
 			if category == "" {
 				continue

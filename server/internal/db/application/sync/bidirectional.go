@@ -69,18 +69,16 @@ func (m *BidirectionalSyncManager) buildReverseTask(forward *entity.DataSyncTask
 		RunningState: entity.DataSyncTaskRunStateReady,
 
 		// 源/目标互换
-		SrcDbId:    forward.TargetDbId,
-		SrcDbName:  forward.TargetDbName,
-		SrcTagPath: forward.TargetTagPath,
+		SrcDbId:   forward.TargetDbId,
+		SrcDbName: forward.TargetDbName,
 		// 反向任务 DataSQL：从正向的目标表全量查询（用户可按需调整）。
 		// 已知边界：表名未做方言引用 —— 保存期拿不到目标库方言（sync 任务只存 TargetDbId/Name，
 		// 无方言类型），此时若表名是保留字（order/key）或大小写敏感（PG "Order"），
 		// 反向任务会在运行期报错，需用户手工调整本条 SQL。
 		DataSQL: fmt.Sprintf("SELECT * FROM %s", forward.TargetTableName),
 
-		TargetDbId:    forward.SrcDbId,
-		TargetDbName:  forward.SrcDbName,
-		TargetTagPath: forward.SrcTagPath,
+		TargetDbId:   forward.SrcDbId,
+		TargetDbName: forward.SrcDbName,
 		// 反向任务的目标表名无法从正向 DataSQL 自动推断，需用户手动配置
 		// EnsureReverseTask 返回后由调用方提示用户补充
 		TargetTableName: "",

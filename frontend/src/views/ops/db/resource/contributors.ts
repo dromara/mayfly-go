@@ -32,6 +32,8 @@ import {
     TableIcon,
     SqlIcon,
     dbNodeParams,
+    buildDbNodeKey,
+    buildDbResourceNodeKey,
     getDbOpTabCompInst,
 } from './helpers';
 import { getDbCapabilities } from './composables/useCapabilities';
@@ -71,7 +73,7 @@ registerContributor({
             tagPath: `${tagPath}${TagResourceTypeEnum.DbInstance.value}|${params.code}`,
         });
         return (dbInfoRes.list ?? []).map((x: Db) => ({
-            key: `${node.key}.${x.code}`,
+            key: buildDbResourceNodeKey(node.key, x.code),
             kind: DbDbsKind,
             label: x.name,
             icon: DbIcon,
@@ -101,13 +103,14 @@ registerContributor({
         }
         const version = await dbApi.getCompatibleDbVersion.request({ id: params.id, db: dbs[0] });
         return dbs.map((x: string) => ({
-            key: `${node.key}.${x}`,
+            key: buildDbNodeKey(params.instCode as string, params.dbCode as string, x),
             kind: DbKind,
             label: x,
             icon: DbIcon,
             params: {
                 tagPath: params.tagPath,
                 id: params.id,
+                instanceId: params.instanceId,
                 code: params.code,
                 instCode: params.instCode,
                 dbCode: params.dbCode,

@@ -96,8 +96,9 @@ var En = map[i18n.MsgId]string{
 	LogDtsDownloadFile: "dts - Download transfer export file",
 
 	// atomic batch execution
-	ErrAtomicUnsupportedStmt: "atomic execution supports only INSERT/UPDATE/DELETE, statement [{{.sql}}] is none of them: DDL is committed implicitly on some databases and cannot be rolled back, and query results take no part in rollback",
-	ErrAtomicBatchRolledBack: "statement {{.index}} of {{.total}} failed, the whole batch has been rolled back (previously succeeded statements took no effect either): {{.error}}",
+	ErrAtomicUnsupportedStmt:   "atomic execution supports only INSERT/UPDATE/DELETE, statement [{{.sql}}] is none of them: DDL is committed implicitly on some databases and cannot be rolled back, and query results take no part in rollback",
+	ErrAtomicBatchRolledBack:   "statement {{.index}} of {{.total}} failed, the whole batch has been rolled back (previously succeeded statements took no effect either): {{.error}}",
+	ErrSqlExecAuditAfterCommit: "SQL has executed and committed on the target database, but the audit record could not be saved; do NOT retry blindly, verify target state and ask an administrator to backfill the audit: {{.error}}",
 
 	ErrSqlExecNotFoundToCancel: "no such running execution to cancel (it finished a while ago, ran on another serving instance, or the serving process restarted)",
 	ErrSqlExecJustFinished:     "the execution just finished on its own; there is nothing to cancel",

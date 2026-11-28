@@ -3,11 +3,24 @@ import { getToken } from '@/common/utils/storage';
 import { createWebSocket } from './request';
 import { ElNotification } from 'element-plus';
 import { MsgSubtypeEnum } from './commonEnum';
-import EnumValue from './Enum';
+import EnumValue, { type EnumValueBase } from './Enum';
 import { h } from 'vue';
 import { MessageRenderer } from '@/components/message/message';
 import { initMachineSysMsgs } from '@/components/system-message/machine';
 import { initDbSysMsgs } from '@/components/system-message/db';
+
+/**
+ * 应用层心跳间隔（毫秒）：用于探测「readyState 仍为 OPEN、链路实际已失效」的假连接
+ */
+const HEARTBEAT_INTERVAL_MS = 20_000;
+
+/**
+ * 心跳超时（毫秒）：连续这么久没有任何 pong 才判定链路已死。
+ *
+ * 必须明显大于心跳间隔：浏览器会把后台标签页的定时器节流到约 1 分钟一次，
+ * 阈值贴着间隔会把健康链路误判成假连接，表现为后台反复断链重连。
+ */
+const HEARTBEAT_TIMEOUT_MS = 90_000;
 
 /**
  * 初始化全局系统消息
@@ -34,7 +47,7 @@ class SysSocket {
     reconnectTimer: number | null = null;
 
     /**
-     * 当前重连次数
+     * 当前重连次数（只用于指数退避，达到上限后仍继续低频重试）
      */
     reconnectCount: number = 0;
 
@@ -49,154 +62,282 @@ class SysSocket {
     maxReconnectDelay: number = 30000;
 
     /**
-     * 最大重连次数
-     */
-    maxReconnectAttempts: number = 10;
-
-    /**
-     * 是否正在重连
-     */
-    isReconnecting: boolean = false;
-
-    /**
      * 是否手动关闭
      */
     isManualClose: boolean = false;
+
+    private connectPromise: Promise<void> | null = null;
+    private connectionGeneration = 0;
+    private heartbeatTimer: number | null = null;
+    private lastPongAt = 0;
+    private recoveryListenersBound = false;
+
+    private readonly handleOnline = () => {
+        void this.init();
+    };
+
+    private readonly handleVisibilityChange = () => {
+        if (document.hidden) {
+            return;
+        }
+        // 后台期间跳过了假连接判定，回到前台先补判一次，再交由 init 决定是否重连
+        this.closeIfStale();
+        void this.init();
+    };
 
     /**
      * 初始化全局系统消息websocket
      */
     async init() {
-        // 存在则不需要重新建立连接
-        if (this.socket) {
-            return;
-        }
         const token = getToken();
         if (!token) {
             return null;
         }
+
+        this.isManualClose = false;
+        this.bindRecoveryListeners();
+
+        const socket = this.socket;
+        if (socket?.readyState === WebSocket.OPEN) {
+            return;
+        }
+        if (socket && socket.readyState !== WebSocket.CLOSED) {
+            socket.close();
+        }
+        this.socket = null;
+
+        // 上传、网络恢复、页面重新可见都会主动触发恢复，不等待下一次路由跳转。
+        this.clearReconnectTimer();
+        if (this.connectPromise) {
+            // 复用别处发起的握手时必须自己接住失败：调用点多为 void init()，
+            // 直接返回共享 promise 会变成未捕获的 rejection
+            return this.connectPromise.catch((e) => {
+                console.error('open system ws error', e);
+                this.scheduleReconnect();
+            });
+        }
+
         try {
-            this.isManualClose = false;
             await this.connect();
         } catch (e) {
             console.error('open system ws error', e);
+            this.scheduleReconnect();
         }
     }
 
     /**
-     * 建立 WebSocket 连接
+     * 建立 WebSocket 连接；握手与重连均单飞，避免并发 init 创建多条连接。
      */
     private async connect(): Promise<void> {
-        this.socket = await createWebSocket('/sysmsg');
+        if (this.connectPromise) {
+            return this.connectPromise;
+        }
 
-        this.socket.onopen = () => {
-            this.resetReconnect();
-        };
+        const promise = this.openConnection();
+        this.connectPromise = promise;
+        try {
+            await promise;
+        } finally {
+            if (this.connectPromise === promise) {
+                this.connectPromise = null;
+            }
+        }
+    }
 
-        this.socket.onmessage = async (event: { data: string }) => {
-            let message;
+    private async openConnection(): Promise<void> {
+        const generation = ++this.connectionGeneration;
+        const socket = await createWebSocket('/sysmsg');
+        if (generation !== this.connectionGeneration || this.isManualClose) {
+            socket.close();
+            return;
+        }
+
+        this.socket = socket;
+        this.handleOpen(socket);
+
+        socket.onmessage = async (event: { data: string }) => {
+            let message: Record<string, unknown>;
             try {
-                message = JSON.parse(event.data);
+                const parsed: unknown = JSON.parse(event.data);
+                if (!parsed || typeof parsed !== 'object') {
+                    return;
+                }
+                message = parsed as Record<string, unknown>;
             } catch (e) {
                 console.error('解析ws消息失败', e);
                 return;
             }
 
+            if (message.type === 'pong') {
+                this.lastPongAt = Date.now();
+                return;
+            }
+
             // 存在消息类别对应的处理器，则进行处理，否则进行默认通知处理
-            const handler = this.categoryHandlers.get(message.category);
+            const handler = this.categoryHandlers.get(message.category as string);
             if (handler) {
                 handler(message);
                 return;
             }
 
-            const msgSubtype = EnumValue.getEnumByValue(MsgSubtypeEnum, message.subtype);
+            const msgSubtype = EnumValue.getEnumByValue(MsgSubtypeEnum, message.subtype as EnumValueBase);
             if (!msgSubtype) {
                 return;
             }
 
-            // 动态导入 i18n 或延迟获取 i18n 实例
             let title = '';
             try {
-                // 方式1: 动态导入
                 const { i18n } = await import('@/i18n');
-                title = i18n.global.t(msgSubtype?.label);
+                title = i18n.global.t(msgSubtype.label);
             } catch (e) {
-                // i18n not ready, use empty title
+                // i18n 尚未就绪时保留空标题，业务消息仍正常展示。
             }
 
             ElNotification({
                 duration: 0,
                 title,
-                message: h(MessageRenderer, { content: message.msg }),
-                type: msgSubtype?.extra.notifyType || 'info',
+                message: h(MessageRenderer, { content: typeof message.msg === 'string' ? message.msg : '' }),
+                type: msgSubtype.extra.notifyType || 'info',
             });
         };
 
-        this.socket.onerror = () => {
-            // WebSocket error, will trigger onclose -> handleReconnect
+        socket.onerror = () => {
+            socket.close();
         };
 
-        this.socket.onclose = (event) => {
+        socket.onclose = () => {
+            if (this.socket !== socket) {
+                return;
+            }
             this.socket = null;
-
-            // 如果不是手动关闭，则尝试重连
+            this.stopHeartbeat();
             if (!this.isManualClose) {
-                this.handleReconnect();
+                this.scheduleReconnect();
             }
         };
     }
 
+    private handleOpen(socket: WebSocket) {
+        if (this.socket !== socket) {
+            return;
+        }
+        this.resetReconnect();
+        this.lastPongAt = Date.now();
+        this.startHeartbeat(socket);
+    }
+
     /**
-     * 处理重连逻辑（指数退避策略）
+     * 应用层心跳用于发现“readyState 仍是 OPEN、但链路已经失效”的假连接。
+     * 服务端 /sysmsg 收到 ping 后经单写队列回 pong，避免与业务消息并发写 WebSocket。
      */
-    private handleReconnect() {
-        if (this.isReconnecting) {
+    private startHeartbeat(socket: WebSocket) {
+        this.stopHeartbeat();
+        this.heartbeatTimer = window.setInterval(() => {
+            if (this.socket !== socket || socket.readyState !== WebSocket.OPEN) {
+                return;
+            }
+            // 后台标签页的定时器被节流，时间差不代表链路状态：只发 ping，不断链
+            if (!document.hidden && Date.now() - this.lastPongAt > HEARTBEAT_TIMEOUT_MS) {
+                socket.close();
+                return;
+            }
+            try {
+                socket.send(JSON.stringify({ type: 'ping' }));
+            } catch {
+                socket.close();
+            }
+        }, HEARTBEAT_INTERVAL_MS);
+    }
+
+    /**
+     * 超过超时阈值仍未收到 pong 时判定为假连接并断开（断开后由 onclose 安排重连）
+     */
+    private closeIfStale() {
+        const socket = this.socket;
+        if (!socket || socket.readyState !== WebSocket.OPEN) {
+            return;
+        }
+        if (Date.now() - this.lastPongAt > HEARTBEAT_TIMEOUT_MS) {
+            socket.close();
+        }
+    }
+
+    private stopHeartbeat() {
+        if (this.heartbeatTimer !== null) {
+            clearInterval(this.heartbeatTimer);
+            this.heartbeatTimer = null;
+        }
+    }
+
+    private bindRecoveryListeners() {
+        if (this.recoveryListenersBound) {
+            return;
+        }
+        window.addEventListener('online', this.handleOnline);
+        document.addEventListener('visibilitychange', this.handleVisibilityChange);
+        this.recoveryListenersBound = true;
+    }
+
+    private unbindRecoveryListeners() {
+        if (!this.recoveryListenersBound) {
+            return;
+        }
+        window.removeEventListener('online', this.handleOnline);
+        document.removeEventListener('visibilitychange', this.handleVisibilityChange);
+        this.recoveryListenersBound = false;
+    }
+
+    /**
+     * 指数退避重试。达到历史“最大次数”后不再永久放弃，而是继续按最大间隔恢复。
+     */
+    private scheduleReconnect() {
+        if (this.isManualClose || this.reconnectTimer !== null || !getToken()) {
             return;
         }
 
-        if (this.reconnectCount >= this.maxReconnectAttempts) {
-            console.warn(`WebSocket 已达最大重连次数(${this.maxReconnectAttempts})，停止重连`);
-            return;
-        }
-
-        this.isReconnecting = true;
         this.reconnectCount++;
-
-        // 指数退避：3s -> 6s -> 12s -> 24s -> 30s(max)
         const delay = Math.min(this.baseReconnectDelay * Math.pow(2, this.reconnectCount - 1), this.maxReconnectDelay);
 
-        this.reconnectTimer = window.setTimeout(async () => {
-            this.isReconnecting = false;
-            try {
-                const token = getToken();
-                if (!token) {
-                    return;
-                }
-                await this.connect();
-            } catch (e) {
-                this.handleReconnect();
+        this.reconnectTimer = window.setTimeout(() => {
+            this.reconnectTimer = null;
+            if (this.isManualClose || !getToken()) {
+                return;
             }
+            this.connect().catch((e) => {
+                console.error('reconnect system ws error', e);
+                this.scheduleReconnect();
+            });
         }, delay);
     }
 
-    /**
-     * 重置重连状态
-     */
-    private resetReconnect() {
-        this.isReconnecting = false;
-        this.reconnectCount = 0;
-        if (this.reconnectTimer) {
+    private clearReconnectTimer() {
+        if (this.reconnectTimer !== null) {
             clearTimeout(this.reconnectTimer);
             this.reconnectTimer = null;
         }
     }
 
+    private resetReconnect() {
+        this.clearReconnectTimer();
+        this.reconnectCount = 0;
+    }
+
     destroy() {
         this.isManualClose = true;
+        this.connectionGeneration++;
+        // 握手 Promise 属于旧代际；保留它会让重新登录复用已失效的握手且不再发起新连接。
+        this.connectPromise = null;
         this.resetReconnect();
-        this.socket?.close();
+        this.stopHeartbeat();
+        this.unbindRecoveryListeners();
+
+        const socket = this.socket;
         this.socket = null;
-        this.categoryHandlers?.clear();
+        if (socket) {
+            socket.onclose = null;
+            socket.close();
+        }
+        // 分类处理器属于应用级单例，不随退出登录清空；重新登录后无需重复注册。
     }
 
     /**

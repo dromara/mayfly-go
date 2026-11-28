@@ -83,71 +83,62 @@ async function load() {
 watch(() => [props.procdefId, props.schema], load, { immediate: true });
 </script>
 
-<style lang="scss" scoped>
+<style scoped>
 .policy-history {
-    margin-top: 10px;
-    padding-top: 8px;
-    border-top: 1px dashed var(--el-border-color-lighter);
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--el-border-color-lighter);
 }
 
 .history-head {
-    display: flex;
-    align-items: center;
-    gap: 8px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .history-title {
-    font-size: 12px;
-    color: var(--el-text-color-secondary);
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
 }
 
 .history-timeline {
-    margin-top: 10px;
-    padding-left: 4px;
+  margin-top: 10px;
+  padding-left: 4px;
 }
 
-.history-item {
-    .item-head {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        margin-bottom: 4px;
-    }
-
-    .item-who {
-        font-size: 12px;
-        color: var(--el-text-color-secondary);
-    }
-
-    .item-lines {
-        margin: 0;
-        padding-left: 0;
-        list-style: none;
-        font-size: 12px;
-        line-height: 20px;
-    }
-
-    .diff-text {
-        word-break: break-word;
-    }
-
-    .diff-added .diff-text {
-        color: var(--app-color-success-readable);
-    }
-
-    .diff-removed .diff-text {
-        color: var(--app-color-danger-readable);
-        text-decoration: line-through;
-    }
-
-    .diff-changed .diff-text {
-        color: var(--app-color-warning-readable);
-    }
-
-    .diff-mark {
-        display: inline-block;
-        width: 14px;
-        font-weight: 600;
-    }
+.history-item .item-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+.history-item .item-who {
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+}
+.history-item .item-lines {
+  margin: 0;
+  padding-left: 0;
+  list-style: none;
+  font-size: 12px;
+  line-height: 20px;
+}
+.history-item .diff-text {
+  word-break: break-word;
+}
+.history-item .diff-added .diff-text {
+  color: var(--app-color-success-readable);
+}
+.history-item .diff-removed .diff-text {
+  color: var(--app-color-danger-readable);
+  text-decoration: line-through;
+}
+.history-item .diff-changed .diff-text {
+  color: var(--app-color-warning-readable);
+}
+.history-item .diff-mark {
+  display: inline-block;
+  width: 14px;
+  font-weight: 600;
 }
 </style>

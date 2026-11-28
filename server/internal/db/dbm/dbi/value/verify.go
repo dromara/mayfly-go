@@ -13,6 +13,14 @@ import (
 // CanonicalNilValue nil值的规范化表示
 const CanonicalNilValue = "<nil>"
 
+// hexTextual 携带 hex 语义的二进制中间值标记（如 dbi.BinaryHex）。
+//
+// 单独定义接口而不是直接依赖 dbi 包：值层是叶子工具包，不应反向依赖具体实现包；
+// 同时它保证「二进制中间值」与「外形恰好是 hex 的普通文本」不会在比对时被混为一谈。
+type hexTextual interface {
+	HexText() string
+}
+
 // CanonicalValue 将任意后端返回值规范化为跨方言可比对的字符串。
 //
 // 数据校验需要对源库与目标库逐行逐列比对，但不同方言后端对同一逻辑值的返回形态
@@ -21,6 +29,7 @@ const CanonicalNilValue = "<nil>"
 //   - nil → "<nil>"
 //   - time.Time → RFC3339Nano（统一转UTC，消除时区差异）
 //   - []byte → "0x" + 小写hex（二进制值统一形态，且与前缀区分于普通字符串）
+//   - 携带 hex 语义的二进制中间值（如 dbi.BinaryHex）→ "0x" + 小写hex（与 []byte 同形态）
 //   - 各整型/浮点数值 → 统一十进制字符串（float用最短精确表示）
 //   - bool → "true"/"false"
 //   - string → 原样
@@ -33,6 +42,9 @@ func CanonicalValue(v any) string {
 		return x.UTC().Format(time.RFC3339Nano)
 	case []byte:
 		return "0x" + hex.EncodeToString(x)
+	case hexTextual:
+		// 与 []byte 归一到同一形态：二进制中间值与其原始字节必须判为相等
+		return "0x" + strings.ToLower(x.HexText())
 	case string:
 		return x
 	case bool:

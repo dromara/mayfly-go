@@ -17,8 +17,8 @@ import (
 
 // getSrcConn 获取同步任务源库连接（dbm.Conn 对相同连接信息复用连接池，成本可控），
 // 供 Save 双重拦截时的方言解析与元数据探测（如索引存在性）共用。
-func (app *DataSyncAppImpl) getSrcConn(task *entity.DataSyncTask) (*dbi.DbConn, error) {
-	srcConn, err := app.dbApp.GetDbConn(context.Background(), uint64(task.SrcDbId), task.SrcDbName)
+func (app *DataSyncAppImpl) getSrcConn(ctx context.Context, task *entity.DataSyncTask) (*dbi.DbConn, error) {
+	srcConn, err := app.dbApp.GetDbConn(ctx, uint64(task.SrcDbId), task.SrcDbName)
 	if err != nil {
 		return nil, errorx.NewBizf("failed to connect to the source database: %s", err.Error())
 	}
@@ -134,6 +134,12 @@ var identifierReg = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za
 //  4. SleepBetweenBatchesMs 不得超出上限
 //  5. ShardTargetRows 为负或越界直接拒（运行期会钳制，但静默钳掉用户显式写的值等于“配了但无效果”）
 func validateDataSyncSQL(dialect dbi.Dialect, task *entity.DataSyncTask) error {
+	// 全量刷新会在一个目标事务内 DELETE 全部旧行后重新写入；双向冲突检测仍通过事务外连接读取旧目标行，
+	// TargetWins/Skip 可能把源行全部跳过并提交空表。两种语义不可共存，保存与运行双重拒绝。
+	if task.SyncMode == entity.DataSyncModeFullRefresh && task.BiDirEnabled {
+		return errorx.NewBiz("全量刷新会替换目标表全部数据，不能同时启用双向同步冲突策略；请关闭双向同步或改用增量合并模式")
+	}
+
 	// 删除对账（软删/硬删同步）用 `DELETE ... WHERE 唯一键 NOT IN (本次同步到的键)` 清理目标侧多余行。
 	// 若同时配置了过滤条件，被过滤掉的源行不会进入"本次同步到的键"，于是它们在目标侧被判定为
 	// "源里已不存在"而删除 —— 过滤器的本意"只同步子集"会变成"删除子集之外的一切"，且任务报成功。

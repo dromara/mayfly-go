@@ -39,8 +39,8 @@
         <el-dialog v-model="infoDialog.visible" :title="$t('common.detail')">
             <el-descriptions v-if="infoDialog.data" :column="3" border label-width="110">
                 <el-descriptions-item :span="2" :label="$t('common.name')">{{ infoDialog.data.name }}</el-descriptions-item>
-                <el-descriptions-item :span="1" label="ID">{{ infoDialog.data.id }}</el-descriptions-item>
-                <el-descriptions-item :span="2" label="Host">{{ infoDialog.data.host }}</el-descriptions-item>
+                <el-descriptions-item :span="1" :label="$t('db.id')">{{ infoDialog.data.id }}</el-descriptions-item>
+                <el-descriptions-item :span="2" :label="$t('db.host')">{{ infoDialog.data.host }}</el-descriptions-item>
                 <el-descriptions-item :span="1" :label="$t('db.port')">{{ infoDialog.data.port }}</el-descriptions-item>
 
                 <el-descriptions-item :span="1" :label="$t('common.type')">{{ infoDialog.data.type }}</el-descriptions-item>
@@ -215,4 +215,6 @@ const search = (tagPath?: string) => {
 
 defineExpose({ search });
 </script>
-<style lang="scss"></style>
+<style>
+
+</style>

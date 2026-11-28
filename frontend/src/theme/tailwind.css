@@ -3,6 +3,11 @@
 @import 'tailwindcss';
 @import 'tw-animate-css';
 @import 'shadcn-vue/tailwind.css';
+
+/* 层叠契约：theme → base → components → utilities。
+   组件默认样式放 components，页面 utility 才能覆盖；未分层样式只保留给确实需要压过所有层的全局例外。 */
+@layer theme, base, components, utilities;
+
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme inline {

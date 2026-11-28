@@ -10,7 +10,7 @@
     >
         <!-- Tab 分组布局（非懒渲染：未激活 Tab 的字段同样挂载，validate 全量生效） -->
         <ATabs v-if="activeTabs.length" v-model="activeTab">
-            <ATabPane v-for="tab in activeTabs" :key="tab.name" :name="tab.name" :disabled="isTabDisabled(tab)">
+            <ATabPane v-for="tab in activeTabs" :key="tab.name" :name="tab.name" :disabled="isTabDisabled(tab)" :class="{ 'auto-form-tab--fill': tab.fill }">
                 <template #label>
                     <span class="flex items-center">
                         <SvgIcon v-if="tab.icon" :name="tab.icon" class="mr-1" />
@@ -176,4 +176,3 @@ const exposed: AutoFormInstance = {
 };
 defineExpose(exposed);
 </script>
-<style lang="scss" scoped></style>

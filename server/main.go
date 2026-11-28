@@ -1,6 +1,7 @@
 package main
 
 import (
+	"flag"
 	"fmt"
 	_ "mayfly-go/internal/agentops/init"
 	_ "mayfly-go/internal/ai/init"
@@ -38,18 +39,22 @@ import (
 )
 
 func main() {
+	// CLI 解析属 main 的职责，配置包只收路径（可单测、可重入）
+	configFilePath := flag.String("e", "./config.yml", "配置文件路径，默认为当前工作目录")
+	flag.Parse()
 	// 初始化config.yml配置文件映射信息或使用环境变量
-	config, err := config.Init()
+	config, err := config.Init(*configFilePath)
 	if err != nil {
 		logx.Panicf("config init failed: %v", err)
 	}
 	printBanner()
 
 	go func() {
-		if err := http.ListenAndServe(":6060", nil); err != nil {
-			logx.Error(err.Error())
+		// pprof 只是调试辅助：绑定失败（如端口被占）只记日志，绝不能 os.Exit 杀掉主服务；
+		// 收敛到回环地址，避免堆/命令行/goroutine 信息随 DefaultServeMux 暴露到全部网卡
+		if err := http.ListenAndServe("127.0.0.1:6060", nil); err != nil {
+			logx.Errorf("pprof server failed: %v", err)
 		}
-		os.Exit(0)
 	}()
 
 	if err = starter.Run(config.Conf,

@@ -62,9 +62,9 @@ defineExpose({
     reload,
 });
 </script>
-<style lang="scss" scoped>
+<style scoped>
 .editor {
-    font-size: 9pt;
-    font-weight: 600;
+  font-size: 9pt;
+  font-weight: 600;
 }
 </style>

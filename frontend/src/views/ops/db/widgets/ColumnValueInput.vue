@@ -238,98 +238,89 @@ const getEditorLangByValue = (value: string | number) => {
 };
 </script>
 
-<style lang="scss">
+<style>
 /*
  * 刻意不加 scoped：.edit-time-picker-popper 是 el-date-picker/el-time-picker 的 popper-class，
  * 弹层挂在 body 下（组件 DOM 树之外），加 scoped 后选择器带上 data-v 属性会整体失效。
  */
 .string-input-container {
-    position: relative;
+  position: relative;
+}
+.string-input-container .el-input__wrapper {
+  padding: 1px 3px;
+}
 
-    .el-input__wrapper {
-        padding: 1px 3px;
-    }
+.string-input-container-show-icon .el-input__inner {
+  padding-right: 10px;
 }
-.string-input-container-show-icon {
-    .el-input__inner {
-        padding-right: 10px;
-    }
-}
+
 /* 两个入口图标由 flex 排布：绝对定位各自算 right 会在「只有一个」时错位，
    两个都在时叠到同一个像素上 */
 .string-input-container-actions {
-    position: absolute;
-    top: 5px;
-    right: 3px;
-    display: flex;
-    align-items: center;
-    gap: 4px;
+  position: absolute;
+  top: 5px;
+  right: 3px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
 }
 
 .string-input-container-icon {
-    color: var(--el-color-primary);
+  color: var(--el-color-primary);
 }
+
 .string-input-container-icon:hover {
-    color: var(--el-color-success);
+  color: var(--el-color-success);
 }
 
 .edit-time-picker {
-    height: 26px;
-    width: 100% !important;
-    .el-input__prefix {
-        display: none;
-    }
-
-    .el-input__wrapper {
-        padding: 1px 3px;
-    }
+  height: 26px;
+  width: 100% !important;
+}
+.edit-time-picker .el-input__prefix {
+  display: none;
+}
+.edit-time-picker .el-input__wrapper {
+  padding: 1px 3px;
 }
 
-.edit-time-picker-popper {
-    .el-date-picker {
-        width: 250px !important;
-        .el-date-picker__header {
-            margin: 0 5px;
-        }
-        .el-picker-panel__content {
-            width: unset;
-            margin: 0 5px;
-        }
-        .el-date-picker__header-label {
-            font-size: 13px;
-        }
-        .el-picker-panel__footer {
-            padding: 0 5px;
-            button {
-                font-size: 11px;
-                padding: 5px 6px;
-                height: 20px;
-            }
-        }
-    }
-    .el-date-table {
-        th {
-            font-size: 10px;
-            font-weight: 600;
-            padding: 0;
-        }
-        td {
-            padding: 0;
-        }
-    }
-    .el-time-panel {
-        width: 100px;
-
-        .el-time-spinner__list {
-            &::after,
-            &::before {
-                height: 10px;
-            }
-            .el-time-spinner__item {
-                height: 20px;
-                line-height: 20px;
-            }
-        }
-    }
+.edit-time-picker-popper .el-date-picker {
+  width: 250px !important;
+}
+.edit-time-picker-popper .el-date-picker .el-date-picker__header {
+  margin: 0 5px;
+}
+.edit-time-picker-popper .el-date-picker .el-picker-panel__content {
+  width: unset;
+  margin: 0 5px;
+}
+.edit-time-picker-popper .el-date-picker .el-date-picker__header-label {
+  font-size: 13px;
+}
+.edit-time-picker-popper .el-date-picker .el-picker-panel__footer {
+  padding: 0 5px;
+}
+.edit-time-picker-popper .el-date-picker .el-picker-panel__footer button {
+  font-size: 11px;
+  padding: 5px 6px;
+  height: 20px;
+}
+.edit-time-picker-popper .el-date-table th {
+  font-size: 10px;
+  font-weight: 600;
+  padding: 0;
+}
+.edit-time-picker-popper .el-date-table td {
+  padding: 0;
+}
+.edit-time-picker-popper .el-time-panel {
+  width: 100px;
+}
+.edit-time-picker-popper .el-time-panel .el-time-spinner__list::after, .edit-time-picker-popper .el-time-panel .el-time-spinner__list::before {
+  height: 10px;
+}
+.edit-time-picker-popper .el-time-panel .el-time-spinner__list .el-time-spinner__item {
+  height: 20px;
+  line-height: 20px;
 }
 </style>

@@ -89,7 +89,11 @@ func GenTableDDL(dialect Dialect, md MetadataProvider, tableName string, dropBef
 	}
 
 	// 组装返回
-	tableDDLArr = append(tableDDLArr, sqlGenerator.GenIndexDDL(table, indexes)...)
+	indexDDL, err := sqlGenerator.GenIndexDDL(table, indexes)
+	if err != nil {
+		return "", fmt.Errorf("generate indexes for table [%s]: %w", tableName, err)
+	}
+	tableDDLArr = append(tableDDLArr, indexDDL...)
 	return strings.Join(tableDDLArr, ";\n"), nil
 }
 

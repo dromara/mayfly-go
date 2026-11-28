@@ -505,17 +505,14 @@ const handleRowContextmenu = (row: unknown, _column: unknown, event: MouseEvent)
 };
 </script>
 
-<style lang="scss" scoped>
-.kafka-topic-manage {
-    :deep(.el-table) {
-        flex: 1;
-        min-height: 0;
-    }
-
-    .toolbar {
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-    }
+<style scoped>
+.kafka-topic-manage :deep(.el-table) {
+  flex: 1;
+  min-height: 0;
+}
+.kafka-topic-manage .toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
 }
 </style>

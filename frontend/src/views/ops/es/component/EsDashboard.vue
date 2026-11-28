@@ -1,23 +1,23 @@
 <template>
-    <el-tabs v-model="state.tabName" type="card" class="es-dashboard-tabs">
+    <el-tabs v-model="state.tabName" type="card" class="es-dashboard-tabs h-full flex flex-col">
         <el-tab-pane name="idxManage" :label="t('es.opIndex')">
-            <div class="idx-manage-content">
+            <div class="idx-manage-content h-full">
                 <EsIndexManage :instId="props.instId" @viewData="onViewIndexData" />
             </div>
         </el-tab-pane>
 
         <el-tab-pane name="dataManage" :label="t('es.opDataManage')">
-            <div class="idx-manage-content">
+            <div class="idx-manage-content h-full">
                 <EsIndexData ref="esIndexDataRef" :instId="props.instId" />
             </div>
         </el-tab-pane>
 
-        <el-tab-pane name="nodesStats" v-loading="state.nodesStatsLoading" style="height: calc(100vh - 200px); overflow-y: auto">
+        <el-tab-pane name="nodesStats" v-loading="state.nodesStatsLoading" class="es-dashboard-pane h-full min-h-0 overflow-auto">
             <template #label>
                 {{ t('es.dashboard.nodes') }}
                 <el-button v-if="state.tabName === 'nodesStats'" icon="refresh" @click="fetchNodesStats" link type="primary" />
             </template>
-            <el-descriptions class="nodes-num" :column="3" border>
+            <el-descriptions class="nodes-num text-[20px]" :column="3" border>
                 <el-descriptions-item label="total">
                     {{ state.nodesStats._nodes?.total }}
                 </el-descriptions-item>
@@ -120,7 +120,7 @@
             name="instInfo"
             v-loading="state.instInfoLoading"
             :label="t('es.dashboard.instInfo')"
-            style="height: calc(100vh - 200px); overflow-y: auto"
+            class="es-dashboard-pane h-full min-h-0 overflow-auto"
         >
             <el-card shadow="hover">
                 <el-descriptions :column="1" border>
@@ -134,7 +134,7 @@
             name="clusterHealth"
             v-loading="state.clusterHealthLoading"
             :label="t('es.dashboard.clusterHealth')"
-            style="height: calc(100vh - 200px); overflow-y: auto"
+            class="es-dashboard-pane h-full min-h-0 overflow-auto"
         >
             <el-card shadow="always">
                 <el-descriptions :column="1" border>
@@ -149,10 +149,10 @@
             name="analyze"
             v-loading="state.clusterStateLoading"
             :label="t('es.dashboard.analyze')"
-            style="height: calc(100vh - 200px); overflow-y: auto"
+            class="es-dashboard-pane es-dashboard-pane--analyze flex flex-col overflow-hidden"
         >
-            <el-card class="h-full">
-                <el-form :model="state.analyze" ref="analyzeFormRef" label-position="right" label-width="100">
+            <el-card class="h-full" body-class="flex min-h-0 flex-1 flex-col">
+                <el-form :model="state.analyze" ref="analyzeFormRef" label-position="right" label-width="100" class="shrink-0">
                     <el-form-item :label="t('es.dashboard.idxName')" required prop="idxName">
                         <el-select v-model="state.analyze.idxName" filterable clearable :teleported="false" @change="onSelectIdxField">
                             <el-option v-for="idx in state.idxFields" :key="idx.name" :value="idx.name" :label="idx.name" />
@@ -167,14 +167,16 @@
                         <el-input type="textarea" :rows="5" v-model="state.analyze.text" />
                     </el-form-item>
                 </el-form>
-                <el-button @click="onAnalyze" :loading="state.analyze.loading">{{ t('es.dashboard.startAnalyze') }}</el-button>
-                <el-table :data="state.analyze.tokens" style="height: calc(100vh - 500px)" stripe size="small" :v-loading="true">
+                <el-button class="shrink-0 self-start" @click="onAnalyze" :loading="state.analyze.loading">{{ t('es.dashboard.startAnalyze') }}</el-button>
+                <div class="min-h-0 flex-1">
+                    <el-table :data="state.analyze.tokens" height="100%" stripe size="small" :v-loading="true">
                     <el-table-column label="token" prop="token" />
                     <el-table-column label="position" prop="position" />
                     <el-table-column label="start_offset" prop="start_offset" />
                     <el-table-column label="end_offset" prop="end_offset" />
                     <el-table-column label="type" prop="type" />
                 </el-table>
+                </div>
             </el-card>
         </el-tab-pane>
     </el-tabs>
@@ -371,11 +373,11 @@ const fetchClusterState = async () => {
 
 const getPercentColor = (percent: number) => {
     if (percent < 60) {
-        return '#67c23a';
+        return 'var(--el-color-success)';
     } else if (percent < 80) {
-        return '#e6a23c';
+        return 'var(--el-color-warning)';
     } else {
-        return '#f56c6c';
+        return 'var(--el-color-danger)';
     }
 };
 
@@ -401,31 +403,17 @@ const onAnalyze = async () => {
 };
 </script>
 
-<style scoped lang="scss">
-.es-dashboard-tabs {
-    height: 100%;
-    display: flex;
-    flex-direction: column;
-
-    :deep(.el-tabs__content) {
-        flex: 1;
-        min-height: 0;
-        overflow: hidden;
-        display: flex;
-        flex-direction: column;
-    }
-
-    :deep(.el-tab-pane) {
-        flex: 1;
-        min-height: 0;
-    }
+<style scoped>
+.es-dashboard-tabs :deep(.el-tabs__content) {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+.es-dashboard-tabs :deep(.el-tab-pane) {
+  flex: 1;
+  min-height: 0;
 }
 
-.idx-manage-content {
-    height: 100%;
-}
-
-.nodes-num {
-    font-size: 20px;
-}
 </style>

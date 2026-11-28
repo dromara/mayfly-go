@@ -99,4 +99,6 @@ const editData = computed<Partial<MachineCronJobForm>>(() => {
 
 // 统一提交：confirmApi 由 AutoFormDrawer 内置逻辑驱动（校验 → 保存 → 成功提示 → submitted → 关闭抽屉，全程 loading 防重复提交）
 </script>
-<style lang="scss"></style>
+<style>
+
+</style>

@@ -106,105 +106,100 @@ watch(
 defineExpose({ focusInput: () => inputRef.value?.focus() });
 </script>
 
-<style lang="scss" scoped>
+<style scoped>
 /*
   入口与查找条都 absolute 浮在树右上角，不给树留任何一行（面板高度寸土寸金）：
   代价是首行右角这 20px 会被入口压住——等价操作右键菜单也有，滚动一行即可让开。
 */
 .tree-find-trigger {
-    position: absolute;
-    top: 2px;
-    right: 8px;
-    z-index: 2;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: 20px;
-    height: 20px;
-    color: var(--el-text-color-secondary);
-    background: var(--el-bg-color);
-    border: 1px solid var(--el-border-color-lighter);
-    border-radius: 6px;
-    opacity: 0.7;
-    transition:
-        opacity 0.15s ease,
-        color 0.15s ease,
-        border-color 0.15s ease;
+  position: absolute;
+  top: 2px;
+  right: 8px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  color: var(--el-text-color-secondary);
+  background: var(--el-bg-color);
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 6px;
+  opacity: 0.7;
+  transition: opacity 0.15s ease, color 0.15s ease, border-color 0.15s ease;
 }
 
 .tree-find-trigger:hover {
-    color: var(--el-color-primary);
-    border-color: var(--el-color-primary-light-5);
-    opacity: 1;
+  color: var(--el-color-primary);
+  border-color: var(--el-color-primary-light-5);
+  opacity: 1;
 }
 
 .tree-find-bar {
-    position: absolute;
-    top: 1px;
-    right: 8px;
-    left: 8px;
-    z-index: 3;
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    height: 22px;
-    padding: 0 6px;
-    background: var(--el-bg-color);
-    border: 1px solid var(--el-color-primary-light-5);
-    border-radius: 12px;
-    box-shadow: var(--el-box-shadow-light);
+  position: absolute;
+  top: 1px;
+  right: 8px;
+  left: 8px;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 6px;
+  background: var(--el-bg-color);
+  border: 1px solid var(--el-color-primary-light-5);
+  border-radius: 12px;
+  box-shadow: var(--el-box-shadow-light);
 }
 
 /* 零命中：整条转 danger——「已加载的层级里没有这个词」，比在 placeholder 里教育用户更直接 */
 .tree-find-bar.is-no-match {
-    border-color: var(--el-color-danger-light-5);
+  border-color: var(--el-color-danger-light-5);
 }
 
 .tree-find-bar :deep(.el-input__wrapper) {
-    height: 100%;
-    padding: 0;
-    background: transparent;
-    box-shadow: none;
+  height: 100%;
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
 }
 
 .tree-find-scope {
-    max-width: 6em;
-    padding: 0 5px;
-    overflow: hidden;
-    font-size: 11px;
-    color: var(--el-color-primary);
-    background: var(--el-color-primary-light-9);
-    border-radius: 8px;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    flex-shrink: 0;
+  max-width: 6em;
+  padding: 0 5px;
+  overflow: hidden;
+  font-size: 11px;
+  color: var(--el-color-primary);
+  background: var(--el-color-primary-light-9);
+  border-radius: 8px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .tree-find-count {
-    font-size: 11px;
-    color: var(--el-text-color-secondary);
-    font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  color: var(--el-text-color-secondary);
+  font-variant-numeric: tabular-nums;
 }
 
 .is-no-match .tree-find-count {
-    color: var(--el-color-danger);
+  color: var(--el-color-danger);
 }
 
 .tree-find-close {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: 16px;
-    height: 16px;
-    color: var(--el-text-color-secondary);
-    border-radius: 4px;
-    transition:
-        color 0.15s ease,
-        background-color 0.15s ease;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  color: var(--el-text-color-secondary);
+  border-radius: 4px;
+  transition: color 0.15s ease, background-color 0.15s ease;
 }
 
 .tree-find-close:hover {
-    color: var(--el-text-color-primary);
-    background: var(--el-fill-color);
+  color: var(--el-text-color-primary);
+  background: var(--el-fill-color);
 }
 </style>

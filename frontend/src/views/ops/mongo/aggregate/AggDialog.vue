@@ -81,9 +81,9 @@ async function onRun() {
 }
 </script>
 
-<style lang="scss" scoped>
+<style scoped>
 .agg-result {
-    max-height: 320px;
-    overflow: auto;
+  max-height: 320px;
+  overflow: auto;
 }
 </style>

@@ -177,56 +177,55 @@ const handleClose = () => {
     emit('cancel');
 };
 </script>
-<style lang="scss">
+<style>
 #terminalRecDialog {
-    overflow: hidden;
+  overflow: hidden;
 }
 
 /* 全屏终端回放容器 */
 .rec-player-fullscreen {
-    position: fixed;
-    inset: 0;
-    z-index: 9999;
-    background: #1e1e1e;
-    display: flex;
-    flex-direction: column;
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-window);
+  background: #1e1e1e;
+  display: flex;
+  flex-direction: column;
 }
 
 .rec-player__header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 8px 16px;
-    background: #2d2d2d;
-    color: #e0e0e0;
-    flex-shrink: 0;
-    border-bottom: 1px solid #3d3d3d;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 16px;
+  background: #2d2d2d;
+  color: #e0e0e0;
+  flex-shrink: 0;
+  border-bottom: 1px solid #3d3d3d;
 }
 
 .rec-player__title {
-    font-size: 14px;
-    font-weight: 500;
+  font-size: 14px;
+  font-weight: 500;
 }
 
 .rec-player__body {
-    flex: 1;
-    overflow: hidden;
-    padding: 0;
-
-    /* asciinema-player 占满容器 */
-    > div {
-        height: 100%;
-    }
+  flex: 1;
+  overflow: hidden;
+  padding: 0;
+  /* asciinema-player 占满容器 */
+}
+.rec-player__body > div {
+  height: 100%;
 }
 
 /* 淡入淡出过渡 */
 .rec-fade-enter-active,
 .rec-fade-leave-active {
-    transition: opacity 0.2s ease;
+  transition: opacity 0.2s ease;
 }
 
 .rec-fade-enter-from,
 .rec-fade-leave-to {
-    opacity: 0;
+  opacity: 0;
 }
 </style>

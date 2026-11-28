@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func newTestSQLGenerator(dbType dbi.DbType) *SQLGenerator {
@@ -94,13 +95,53 @@ func TestPostgresGenTableDDL_DateDefault(t *testing.T) {
 	assert.Contains(t, sqls[0], " \"start_date\" date NOT NULL DEFAULT '2020-01-01'")
 }
 
+func TestPostgresGeneratedColumnAcrossCompatibleDialect(t *testing.T) {
+	generated := dbi.Column{ColumnName: "total", DataType: "int8", Nullable: true}
+	dbi.MarkGeneratedColumn(&generated, string(DbTypePostgres), "(price * qty)", dbi.GenerationStored)
+	columns := []dbi.Column{
+		{ColumnName: "price", DataType: "int8"},
+		{ColumnName: "qty", DataType: "int8"},
+		generated,
+	}
+
+	gen := newTestSQLGenerator(DbTypeVastbase)
+	gen.generatedColumnsKnown = true
+	gen.generatedColumnsSupported = false
+	ddls := gen.GenTableDDL(dbi.Table{TableName: "t_order"}, columns, false)
+	require.NotEmpty(t, ddls)
+	assert.NotContains(t, ddls[0], "GENERATED ALWAYS", "目标实例不支持生成列时必须退化为普通列")
+
+	inserts := gen.GenInsert("t_order", columns, [][]any{{10, 2, 20}}, dbi.DuplicateStrategyNone, nil)
+	require.Len(t, inserts, 1)
+	assert.Contains(t, inserts[0], `"total"`, "目标为普通列时必须插入源值，不能静默丢成 NULL")
+	assert.Contains(t, inserts[0], "(10, 2, 20)")
+}
+
+func TestPostgresGeneratedColumnWhenTargetSupports(t *testing.T) {
+	generated := dbi.Column{ColumnName: "total", DataType: "int8", Nullable: true}
+	dbi.MarkGeneratedColumn(&generated, string(DbTypePostgres), "(price * qty)", dbi.GenerationStored)
+	columns := []dbi.Column{{ColumnName: "price", DataType: "int8"}, {ColumnName: "qty", DataType: "int8"}, generated}
+	gen := newTestSQLGenerator(DbTypePostgres)
+	gen.generatedColumnsKnown = true
+	gen.generatedColumnsSupported = true
+
+	ddls := gen.GenTableDDL(dbi.Table{TableName: "t_order"}, columns, false)
+	require.NotEmpty(t, ddls)
+	assert.Contains(t, ddls[0], `"total" int8 GENERATED ALWAYS AS (price * qty) STORED`)
+	inserts := gen.GenInsert("t_order", columns, [][]any{{10, 2, 20}}, dbi.DuplicateStrategyNone, nil)
+	require.Len(t, inserts, 1)
+	assert.NotContains(t, inserts[0], `"total"`, "目标已重建生成列，INSERT 必须剔除该列")
+	assert.Contains(t, inserts[0], "(10, 2)")
+}
+
 func TestPostgresGenIndexDDL(t *testing.T) {
 	gen := newTestSQLGenerator(DbTypePostgres)
 	table := dbi.Table{TableName: "t1"}
 
-	sqls := gen.GenIndexDDL(table, []dbi.Index{
+	sqls, err := gen.GenIndexDDL(table, []dbi.Index{
 		{IndexName: "idx_name", ColumnName: "name", IsUnique: true, IndexComment: "姓名索引"},
 	})
+	require.NoError(t, err)
 	assert.Len(t, sqls, 3)
 	// 伪连接（无schema）时不带schema前缀
 	assert.Equal(t, "DROP INDEX IF EXISTS \"idx_name\"", sqls[0])
@@ -201,14 +242,16 @@ func TestPostgresGenInsert_Gauss(t *testing.T) {
 
 func TestPostgresGenTruncate(t *testing.T) {
 	gen := newTestSQLGenerator(DbTypePostgres)
-	sqls := gen.GenTruncate("t_user")
+	sqls, err := gen.GenTruncate("t_user")
+	require.NoError(t, err)
 	assert.Len(t, sqls, 1)
 	assert.Equal(t, "TRUNCATE TABLE \"t_user\"", sqls[0])
 }
 
 func TestPostgresGenBatchDelete_SinglePK(t *testing.T) {
 	gen := newTestSQLGenerator(DbTypePostgres)
-	sqls := gen.GenBatchDelete("t_user", []string{"id"}, [][]any{{1}, {2}, {3}}, nil)
+	sqls, err := gen.GenBatchDelete("t_user", []string{"id"}, [][]any{{1}, {2}, {3}}, nil)
+	require.NoError(t, err)
 	assert.Len(t, sqls, 1)
 	assert.Contains(t, sqls[0], "DELETE FROM \"t_user\" WHERE")
 	assert.Contains(t, sqls[0], "\"id\" NOT IN ('1', '2', '3')")
@@ -216,13 +259,18 @@ func TestPostgresGenBatchDelete_SinglePK(t *testing.T) {
 
 func TestPostgresGenBatchDelete_CompositePK(t *testing.T) {
 	gen := newTestSQLGenerator(DbTypePostgres)
-	sqls := gen.GenBatchDelete("t_user", []string{"k1", "k2"}, [][]any{{1, "a"}, {2, "b"}}, nil)
+	sqls, err := gen.GenBatchDelete("t_user", []string{"k1", "k2"}, [][]any{{1, "a"}, {2, "b"}}, nil)
+	require.NoError(t, err)
 	assert.Len(t, sqls, 1)
 	assert.Contains(t, sqls[0], "(\"k1\", \"k2\") NOT IN (('1', 'a'), ('2', 'b'))")
 }
 
 func TestPostgresGenBatchDelete_EmptyInput(t *testing.T) {
 	gen := newTestSQLGenerator(DbTypePostgres)
-	assert.Nil(t, gen.GenBatchDelete("t", nil, nil, nil))
-	assert.Nil(t, gen.GenBatchDelete("t", []string{"id"}, [][]any{}, nil))
+	sqls, err := gen.GenBatchDelete("t", nil, nil, nil)
+	require.NoError(t, err)
+	assert.Nil(t, sqls)
+	sqls, err = gen.GenBatchDelete("t", []string{"id"}, [][]any{}, nil)
+	require.NoError(t, err)
+	assert.Nil(t, sqls)
 }

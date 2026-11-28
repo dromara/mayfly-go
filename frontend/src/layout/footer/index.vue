@@ -29,16 +29,16 @@ export default {
 };
 </script>
 
-<style scoped lang="scss">
+<style scoped>
 .layout-footer {
-    height: 30px;
-    background-color: var(--el-bg-color);
-    border-top: 1px solid var(--el-border-color-light);
-    .layout-footer-warp {
-        font-size: 14px;
-        color: var(--el-text-color-secondary);
-        text-decoration: none;
-        letter-spacing: 0.5px;
-    }
+  height: 30px;
+  background-color: var(--el-bg-color);
+  border-top: 1px solid var(--el-border-color-light);
+}
+.layout-footer .layout-footer-warp {
+  font-size: 14px;
+  color: var(--el-text-color-secondary);
+  text-decoration: none;
+  letter-spacing: 0.5px;
 }
 </style>

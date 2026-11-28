@@ -171,6 +171,10 @@ func (r *stubRollbackRecordRepo) GetPageList(*entity.DbSQLExecQuery, ...string) 
 	return nil, nil
 }
 
+func (r *stubRollbackRecordRepo) ListAuditTables(context.Context, []uint64) ([]*entity.DbSQLExec, error) {
+	return nil, nil
+}
+
 // DeleteBefore 保留期清理不在本文件覆盖范围内，桩只需要满足仓储契约
 func (r *stubRollbackRecordRepo) DeleteBefore(context.Context, time.Time) (int64, error) {
 	return 0, nil

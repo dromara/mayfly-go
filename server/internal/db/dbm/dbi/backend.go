@@ -50,6 +50,9 @@ func RegisterBackend(dt DbType, backend DbBackend) {
 	}
 	backendsMu.Lock()
 	defer backendsMu.Unlock()
+	if _, exists := backends[dt]; exists {
+		panic("dbi: duplicate backend registration for " + string(dt))
+	}
 	backends[dt] = backend
 }
 
@@ -150,11 +153,9 @@ func GetConnIdsByInstance(instanceId uint64) []string {
 // 各方言 Backend 嵌入此结构体后，仅需覆写差异方法（如特殊能力声明或事务提交怪癖）。
 type DefaultBackend struct{}
 
-// GetCapabilities 默认能力：全部支持（适用于 mssql/oracle/dm 等全功能方言）。
-// 能力不足的方言（mysql/sqlite/clickhouse 等）必须覆写此方法。
+// GetCapabilities 默认不声明任何能力。方言必须显式覆写，避免嵌入默认基类后“自动获得全部能力”。
 func (b *DefaultBackend) GetCapabilities() MetadataCapabilities {
-	// 默认基类视为全能力方言（mssql/oracle/dm/pgsql 等）；能力不足的方言覆写删减
-	return NewAllCapabilities().WithNamespace(NamespaceHierarchy{HasDatabase: true, HasSchema: true})
+	return MetadataCapabilities{}
 }
 
 // CommitTargetTx 默认提交：直接 tx.Commit()。

@@ -9,15 +9,16 @@ import (
 
 // 表的列信息
 type Column struct {
-	TableName     string `json:"tableName"`     // 表名
-	ColumnName    string `json:"columnName"`    // 列名
-	ColumnType    string `json:"columnType"`    // 完整列类型，带有数据类型以及长度、精度等。如varchar(2000)，decimal(20,2)
-	DataType      string `json:"dataType"`      // 数据类型
-	ColumnComment string `json:"columnComment"` // 列备注
-	IsPrimaryKey  bool   `json:"isPrimaryKey"`  // 是否为主键
-	AutoIncrement bool   `json:"autoIncrement"` // 是否自增
-	ColumnDefault string `json:"columnDefault"` // 默认值
-	Nullable      bool   `json:"nullable"`      // 是否可为null
+	TableName         string `json:"tableName"`         // 表名
+	ColumnName        string `json:"columnName"`        // 列名
+	ColumnType        string `json:"columnType"`        // 完整列类型，带有数据类型以及长度、精度等。如varchar(2000)，decimal(20,2)
+	DataType          string `json:"dataType"`          // 数据类型
+	ColumnComment     string `json:"columnComment"`     // 列备注
+	IsPrimaryKey      bool   `json:"isPrimaryKey"`      // 是否为主键
+	PrimaryKeyOrdinal int    `json:"primaryKeyOrdinal"` // 联合主键中的约束内顺序；0 表示非主键或兼容内核未提供顺序
+	AutoIncrement     bool   `json:"autoIncrement"`     // 是否自增
+	ColumnDefault     string `json:"columnDefault"`     // 默认值
+	Nullable          bool   `json:"nullable"`          // 是否可为null
 	// IsExprDefault 源库元数据表明 ColumnDefault 是「表达式默认值」（函数调用/运算式）而非字面量内容。
 	// 各库表达式语法与函数名互不相通（pg的gen_random_uuid()、mysql的concat(_latin1\'x\')），跨库无法还原，
 	// 生成DDL时必须省略该默认值；若按字面量写出（DEFAULT 'gen_random_uuid()'），uuid/jsonb列建表即报错，
@@ -134,7 +135,7 @@ func PreservableGeneratedColumn(column Column, targetDbType DbType) bool {
 		return false
 	}
 	srcDbType, _ := column.Extra[ColumnExtraGenDbType].(string)
-	return srcDbType == string(targetDbType)
+	return SameSyntaxFamily(DbType(srcDbType), targetDbType)
 }
 
 // GeneratedColumnExpr 取生成列的派生表达式原文，无则返回空字符串

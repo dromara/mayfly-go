@@ -202,24 +202,18 @@ const changeNode = (val: string | number) => {
 };
 </script>
 
-<style lang="scss" scoped></style>
+<style scoped>
 
-<style lang="scss">
-// 下拉面板 teleport 到 body，scoped 样式不可达：经 popper-class 全局命中本组件的所有弹层
-.resource-select-tree-popper {
-    // el-tree-select 会在行外包一层 li.el-select-dropdown__item（默认 height:20px + display:list-item +
-    // overflow:hidden），行内容被顶对齐压低 → 展开箭头与文字错位 2px。改为 flex 居中、高度自适应，
-    // 对齐不再依赖任何像素常量（箭头与行内容各自在同一中心线上）
-    .el-select-dropdown__item {
-        height: auto;
-        display: flex;
-        align-items: center;
-        overflow: visible;
-    }
+</style>
 
-    // 节点行高对齐行组件（默认 26px 偏紧，与树行视觉高度不一致）
-    .el-tree-node__content {
-        height: 28px;
-    }
+<style>
+.resource-select-tree-popper .el-select-dropdown__item {
+  height: auto;
+  display: flex;
+  align-items: center;
+  overflow: visible;
+}
+.resource-select-tree-popper .el-tree-node__content {
+  height: 28px;
 }
 </style>

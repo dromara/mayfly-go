@@ -122,20 +122,20 @@ function onClosed() {
 }
 </script>
 
-<style lang="scss" scoped>
+<style scoped>
 .issue-box {
-    max-height: 160px;
-    padding: 8px 10px;
-    overflow: auto;
-    border: 1px solid var(--el-border-color-lighter);
-    border-radius: 4px;
-    background: var(--el-fill-color-light);
-    font-family: var(--el-font-family-mono, monospace);
-    font-size: 12px;
-    line-height: 1.8;
+  max-height: 160px;
+  padding: 8px 10px;
+  overflow: auto;
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 4px;
+  background: var(--el-fill-color-light);
+  font-family: var(--el-font-family-mono, monospace);
+  font-size: 12px;
+  line-height: 1.8;
 }
 
 .issue-line {
-    color: var(--el-text-color-regular);
+  color: var(--el-text-color-regular);
 }
 </style>

@@ -1,11 +1,18 @@
 <template>
     <div>
         <!-- Dialog 模式 -->
-        <el-dialog :title="props.title" v-model="dialogVisible" :width="props.width" @close="close" v-if="!props.useDrawer">
+        <el-dialog
+            :title="props.title"
+            v-model="dialogVisible"
+            :width="props.width"
+            @close="close"
+            v-if="!props.useDrawer"
+            body-class="flex min-h-0 flex-1 flex-col overflow-hidden!"
+        >
             <monaco-editor
                 ref="editorRef"
-                :height="props.height"
-                class="editor"
+                :height="props.height || '100%'"
+                class="editor min-h-0 flex-1 text-[9pt] font-semibold"
                 :language="props.language"
                 v-model="modelValue"
                 :options="props.options"
@@ -31,11 +38,12 @@
             :close-on-click-modal="true"
             class="monaco-editor-drawer"
             v-else
+            body-class="flex min-h-0 flex-1 flex-col overflow-hidden!"
         >
             <monaco-editor
                 ref="editorRef"
-                :height="props.height || 'calc(100vh  - 120px)'"
-                class="editor"
+                :height="props.height || '100%'"
+                class="editor min-h-0 flex-1 text-[9pt] font-semibold"
                 :language="props.language"
                 v-model="modelValue"
                 :options="props.options"
@@ -43,7 +51,7 @@
                 @ready="onEditorReady"
             />
             <template #footer>
-                <div class="drawer-footer">
+                <div class="flex justify-end gap-[10px] py-[10px]">
                     <el-button @click="dialogVisible = false">{{ i18n.global.t('common.cancel') }}</el-button>
                     <el-button v-if="props.showConfirmButton" @click="confirm" type="primary">{{ i18n.global.t('common.confirm') }}</el-button>
                 </div>
@@ -175,28 +183,14 @@ function compressHTML(html: string) {
         .replace(/>\s+</g, '><'); // 移除标签之间的空格
 }
 </script>
-<style lang="scss" scoped>
-.editor {
-    font-size: 9pt;
-    font-weight: 600;
+<style scoped>
+:deep(.monaco-editor-drawer) .el-drawer__header {
+  margin-bottom: 20px;
 }
-
-.drawer-footer {
-    display: flex;
-    justify-content: flex-end;
-    gap: 10px;
-    padding: 10px 0;
+:deep(.monaco-editor-drawer) .el-drawer__body {
+  padding: 0;
 }
-
-:deep(.monaco-editor-drawer) {
-    .el-drawer__header {
-        margin-bottom: 20px;
-    }
-    .el-drawer__body {
-        padding: 0;
-    }
-    .el-drawer__footer {
-        padding: 0 20px;
-    }
+:deep(.monaco-editor-drawer) .el-drawer__footer {
+  padding: 0 20px;
 }
 </style>

@@ -585,43 +585,40 @@ const parseParams = () => {
 };
 </script>
 
-<style lang="scss" scoped>
-.es-search-form-inline {
-    * {
-        border-radius: 3px;
-    }
-    .el-card {
-        margin-bottom: 10px;
-        .el-card__header {
-            padding: 10px;
-        }
-    }
-
-    .el-input {
-        --el-input-width: 150px;
-    }
-    .es-range-input {
-        --el-input-width: 240px;
-    }
-    .el-select {
-        --el-select-width: 100px;
-        font-size: var(--font-size);
-    }
-    .es-range-select {
-        --el-select-width: 70px;
-    }
-    .field-select {
-        --el-select-width: 150px;
-    }
-    .el-form {
-        margin-bottom: 10px;
-    }
-    .el-form-item {
-        margin-right: 5px;
-        margin-bottom: 5px;
-    }
-    .el-input-number {
-        width: 80px;
-    }
+<style scoped>
+.es-search-form-inline * {
+  border-radius: 3px;
+}
+.es-search-form-inline .el-card {
+  margin-bottom: 10px;
+}
+.es-search-form-inline .el-card .el-card__header {
+  padding: 10px;
+}
+.es-search-form-inline .el-input {
+  --el-input-width: 150px;
+}
+.es-search-form-inline .es-range-input {
+  --el-input-width: 240px;
+}
+.es-search-form-inline .el-select {
+  --el-select-width: 100px;
+  font-size: var(--font-size);
+}
+.es-search-form-inline .es-range-select {
+  --el-select-width: 70px;
+}
+.es-search-form-inline .field-select {
+  --el-select-width: 150px;
+}
+.es-search-form-inline .el-form {
+  margin-bottom: 10px;
+}
+.es-search-form-inline .el-form-item {
+  margin-right: 5px;
+  margin-bottom: 5px;
+}
+.es-search-form-inline .el-input-number {
+  width: 80px;
 }
 </style>

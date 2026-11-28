@@ -5,6 +5,7 @@
         :title="drawerTitle"
         size="900px"
         append-to-body
+        fill-body
         v-model:active-tab="activeTab"
         :tabs="drawerTabs"
         :data="defaultFormData"
@@ -12,7 +13,7 @@
     >
         <!-- 头部右侧：状态信息 + 编辑态操作（发布 / zip 导入导出） -->
         <template #header-extra>
-            <div class="top-bar">
+            <div class="flex items-center gap-2">
                 <el-tag size="small" type="info">{{ internalForm?.code || '-' }}</el-tag>
                 <el-tag v-if="skill" size="small">v{{ skill.version }}</el-tag>
                 <el-tag size="small" :type="formStatus === 'published' ? 'success' : 'warning'">
@@ -27,7 +28,7 @@
                     <el-button size="small" plain @click="handleExport">{{ $t('ai.integration.exportZip') }}</el-button>
                 </template>
             </div>
-            <input ref="zipInputRef" type="file" accept=".zip" class="zip-input" @change="handleImportFile" />
+            <input ref="zipInputRef" type="file" accept=".zip" class="hidden" @change="handleImportFile" />
         </template>
 
         <!-- 元数据 instructions 字段（编辑态元数据加载中上遮罩，防止加载完成前编辑被覆盖） -->
@@ -39,11 +40,11 @@
 
         <!-- 资源文件 Tab（左文件树 / 右编辑器） -->
         <template #resourcePanel>
-            <div class="resource-panel">
+            <div class="resource-panel flex h-full min-h-0 gap-[12px]">
                 <!-- 左侧文件树 -->
-                <div class="tree-side">
-                    <div class="tree-header">
-                        <span class="tree-title">
+                <div class="tree-side flex w-[260px] shrink-0 flex-col overflow-hidden rounded-[6px] border border-[var(--el-border-color-light)]">
+                    <div class="tree-header flex items-center justify-between border-b border-[var(--el-border-color-lighter)] bg-[var(--el-fill-color-light)] px-[10px] py-[6px]">
+                        <span class="tree-title flex items-center gap-[4px] text-[13px] font-semibold">
                             {{ $t('ai.integration.resources') }}
                             <el-badge v-if="resourceCount > 0" :value="resourceCount" type="info" class="count-badge" />
                         </span>
@@ -53,7 +54,7 @@
                         </el-button>
                     </div>
                     <!-- 内联新增路径输入（Enter 确认 / Esc 取消，无按钮） -->
-                    <div v-if="newFileOpen" class="new-file-row">
+                    <div v-if="newFileOpen" class="new-file-row flex items-center gap-[2px] border-b border-[var(--el-border-color-lighter)] px-[8px] py-[4px]">
                         <el-input
                             ref="newFileInputRef"
                             v-model="newFilePath"
@@ -73,29 +74,29 @@
                         :expand-on-click-node="false"
                         highlight-current
                         @node-click="handleNodeClick"
-                        class="resource-tree"
+                        class="resource-tree flex-1 overflow-auto"
                     >
                         <template #default="{ data }">
-                            <div class="tree-node">
+                            <div class="tree-node group flex min-w-0 flex-1 items-center gap-[4px] pr-[4px]">
                                 <el-icon :size="14" :color="data.isDir ? 'var(--el-color-primary)' : fileTypeColor(data.name)">
                                     <Folder v-if="data.isDir" />
                                     <Document v-else />
                                 </el-icon>
-                                <span class="node-name">{{ data.name }}</span>
-                                <el-icon v-if="!data.isDir" class="node-delete" :size="12" @click.stop="handleDeleteFile(data.path)">
+                                <span class="node-name flex-1 truncate text-[12px]">{{ data.name }}</span>
+                                <el-icon v-if="!data.isDir" class="node-delete hidden cursor-pointer text-[var(--el-color-danger)] group-hover:inline-flex" :size="12" @click.stop="handleDeleteFile(data.path)">
                                     <Delete />
                                 </el-icon>
                             </div>
                         </template>
                     </el-tree>
-                    <div v-else class="tree-empty">{{ $t('ai.integration.noResources') }}</div>
+                    <div v-else class="tree-empty flex flex-1 items-center justify-center text-[12px] text-[var(--el-text-color-placeholder)]">{{ $t('ai.integration.noResources') }}</div>
                 </div>
 
                 <!-- 右侧编辑区 -->
-                <div class="editor-side">
+                <div class="editor-side flex min-w-0 flex-1 flex-col overflow-hidden rounded-[6px] border border-[var(--el-border-color-light)]">
                     <template v-if="activeFilePath">
-                        <div class="editor-header">
-                            <span class="file-path">{{ activeFilePath }}</span>
+                        <div class="editor-header flex items-center gap-[8px] border-b border-[var(--el-border-color-lighter)] bg-[var(--el-fill-color-light)] px-[10px] py-[6px]">
+                            <span class="file-path flex-1 truncate text-[12px] font-semibold">{{ activeFilePath }}</span>
                             <el-tag v-if="isDirty && isEdit" size="small" type="warning">{{ $t('ai.integration.unsaved') }}</el-tag>
                             <el-button v-if="isDirty && isEdit" size="small" type="primary" @click="handleSaveFileContent">{{ $t('common.save') }}</el-button>
                         </div>
@@ -106,7 +107,7 @@
                             @update:model-value="handleContentChange"
                         />
                     </template>
-                    <div v-else class="editor-empty">{{ $t('ai.integration.noResources') }}</div>
+                    <div v-else class="editor-empty flex flex-1 items-center justify-center text-[12px] text-[var(--el-text-color-placeholder)]">{{ $t('ai.integration.noResources') }}</div>
                 </div>
             </div>
         </template>
@@ -201,7 +202,7 @@ const formItems = computed(() =>
 /** 页签布局：basic 元数据表单 / resources 资源文件管理（resourcePanel 为 custom 插槽） */
 const drawerTabs = computed<AutoFormTab[]>(() => [
     { name: 'basic', label: 'ai.integration.tabBasic', items: formItems.value },
-    { name: 'resources', label: 'ai.integration.tabResources', items: [{ prop: 'resourcePanel', type: 'custom' }] },
+    { name: 'resources', label: 'ai.integration.tabResources', fill: true, items: [{ prop: 'resourcePanel', type: 'custom', fill: true }] },
 ]);
 
 /** 回填数据恒为空默认值：编辑态元数据经 @opened 异步加载后填充 */
@@ -472,137 +473,8 @@ const handleSubmit = async () => {
 };
 </script>
 
-<style lang="scss" scoped>
-.top-bar {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-}
-
-.zip-input {
-    display: none;
-}
-
-.resource-panel {
-    display: flex;
-    gap: 12px;
-    height: calc(100vh - 250px);
-
-    .tree-side {
-        width: 260px;
-        flex-shrink: 0;
-        display: flex;
-        flex-direction: column;
-        border: 1px solid var(--el-border-color-light);
-        border-radius: 6px;
-        overflow: hidden;
-
-        .tree-header {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            padding: 6px 10px;
-            border-bottom: 1px solid var(--el-border-color-lighter);
-            background: var(--el-fill-color-light);
-
-            .tree-title {
-                display: flex;
-                align-items: center;
-                gap: 4px;
-                font-size: 13px;
-                font-weight: 600;
-            }
-        }
-
-        .new-file-row {
-            display: flex;
-            align-items: center;
-            gap: 2px;
-            padding: 4px 8px;
-            border-bottom: 1px solid var(--el-border-color-lighter);
-        }
-
-        .resource-tree {
-            flex: 1;
-            overflow: auto;
-
-            :deep(.el-tree-node__content) {
-                height: 26px;
-            }
-
-            .tree-node {
-                display: flex;
-                align-items: center;
-                gap: 4px;
-                flex: 1;
-                min-width: 0;
-                padding-right: 4px;
-
-                .node-name {
-                    flex: 1;
-                    overflow: hidden;
-                    text-overflow: ellipsis;
-                    white-space: nowrap;
-                    font-size: 12px;
-                }
-
-                .node-delete {
-                    display: none;
-                    color: var(--el-color-danger);
-                    cursor: pointer;
-                }
-
-                &:hover .node-delete {
-                    display: inline-flex;
-                }
-            }
-        }
-
-        .tree-empty {
-            flex: 1;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            font-size: 12px;
-            color: var(--el-text-color-placeholder);
-        }
-    }
-
-    .editor-side {
-        flex: 1;
-        min-width: 0;
-        display: flex;
-        flex-direction: column;
-        border: 1px solid var(--el-border-color-light);
-        border-radius: 6px;
-        overflow: hidden;
-
-        .editor-header {
-            display: flex;
-            align-items: center;
-            gap: 8px;
-            padding: 6px 10px;
-            border-bottom: 1px solid var(--el-border-color-lighter);
-            background: var(--el-fill-color-light);
-
-            .file-path {
-                flex: 1;
-                font-size: 12px;
-                font-weight: 600;
-                overflow: hidden;
-                text-overflow: ellipsis;
-                white-space: nowrap;
-            }
-        }
-
-        .editor-empty {
-            flex: 1;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            font-size: 12px;
-            color: var(--el-text-color-placeholder);
-        }
-    }
+<style scoped>
+.resource-panel :deep(.el-tree-node__content) {
+  height: 26px;
 }
 </style>

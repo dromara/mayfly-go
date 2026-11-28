@@ -301,4 +301,6 @@ const onDelTemplate = async (name: string) => {
 };
 </script>
 
-<style scoped lang="scss"></style>
+<style scoped>
+
+</style>

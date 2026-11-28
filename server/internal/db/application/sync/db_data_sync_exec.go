@@ -3,8 +3,10 @@ package sync
 import (
 	"cmp"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
+	"mayfly-go/internal/db/application/sqlexec"
 	"mayfly-go/internal/db/dbm/dbi"
 	"mayfly-go/internal/db/dbm/dbi/value"
 	"mayfly-go/internal/db/domain/entity"
@@ -36,6 +38,16 @@ var shardQueryBudget = 30 * time.Second
 // 最多超出「一个间隔的读取时长」。
 const budgetCheckRows = 512
 
+// decodeSyncFieldMap 是同步字段映射的唯一解析入口：运行执行与源侧 ACL 预检共用，
+// 避免 ACL 校验一份映射、真正写入又按另一份解析结果执行。
+func decodeSyncFieldMap(task *entity.DataSyncTask) ([]map[string]string, error) {
+	var fieldMap []map[string]string
+	if err := json.Unmarshal([]byte(task.FieldMap), &fieldMap); err != nil {
+		return nil, errorx.NewBizf("there was an error parsing the field map json: %s", err.Error())
+	}
+	return fieldMap, nil
+}
+
 func (app *DataSyncAppImpl) doDataSync(ctx context.Context, plan *syncQueryPlan, task *entity.DataSyncTask, srcConn, targetConn *dbi.DbConn, syncLog *entity.DataSyncLog, metrics *SyncMetrics) error {
 	app.appendRunLog(syncLog, "========================================")
 	app.appendRunLog(syncLog, "开始执行同步任务: %s", task.TaskName)
@@ -49,10 +61,9 @@ func (app *DataSyncAppImpl) doDataSync(ctx context.Context, plan *syncQueryPlan,
 	app.appendRunLog(syncLog, "源库: %s，目标库: %s", task.SrcDbName, task.TargetDbName)
 
 	// task.FieldMap为json数组字符串 [{"src":"id","target":"id"}]，转为map
-	var fieldMap []map[string]string
-	err := json.Unmarshal([]byte(task.FieldMap), &fieldMap)
+	fieldMap, err := decodeSyncFieldMap(task)
 	if err != nil {
-		return errorx.NewBizf("there was an error parsing the field map json: %s", err.Error())
+		return err
 	}
 	app.appendRunLog(syncLog, "字段映射: %d 个字段", len(fieldMap))
 
@@ -82,8 +93,11 @@ func (app *DataSyncAppImpl) doDataSync(ctx context.Context, plan *syncQueryPlan,
 		app.appendRunLog(syncLog, "✓ 双向同步冲突检测已启用 (字段: %s)", task.BiDirTimestampField)
 	}
 
-	// 获取目标表列信息
+	// 获取目标表列信息。同步是写入路径，必须按本轮真实结构生成 INSERT 列集；
+	// 目标表可能被其他会话直接 ALTER，跨请求元数据缓存不会收到失效信号，
+	// 因此每轮先失效缓存，避免 Schema 检测和 INSERT 都基于陈旧列结构。
 	app.appendRunLog(syncLog, "[4/6] 分析目标表结构...")
+	targetConn.Info.InvalidateSchemaCache()
 	targetTableColumns, err := targetConn.Metadata().GetColumns(task.TargetTableName)
 	if err != nil {
 		return errorx.NewBizf("failed to get target table columns: %s", err.Error())
@@ -131,6 +145,18 @@ func (app *DataSyncAppImpl) doDataSync(ctx context.Context, plan *syncQueryPlan,
 	if len(targetInsertColumns) == 0 {
 		return errorx.NewBizf("no insertable columns are configured for the target table [%s]", task.TargetTableName)
 	}
+	if app.tableAcl != nil {
+		if err := app.tableAcl.AssertTablesAllowed(ctx, uint64(task.TargetDbId), []string{task.TargetTableName}); err != nil {
+			return err
+		}
+		refs := make([]sqlexec.ColumnRef, 0, len(targetInsertColumns))
+		for _, column := range targetInsertColumns {
+			refs = append(refs, sqlexec.ColumnRef{Table: task.TargetTableName, Column: column.ColumnName})
+		}
+		if err := app.tableAcl.AssertColumnsAllowed(ctx, uint64(task.TargetDbId), []string{task.TargetTableName}, refs); err != nil {
+			return err
+		}
+	}
 
 	// 构建目标表元信息
 	targetTableMeta := BuildTargetTableMeta(targetConn, task.TargetTableName, targetTableColumns)
@@ -140,9 +166,8 @@ func (app *DataSyncAppImpl) doDataSync(ctx context.Context, plan *syncQueryPlan,
 		}
 	}
 
-	// 全量刷新会先清空目标表（TRUNCATE 是 DDL，MySQL/PG 下不可回滚），所以必须先确认源查询真的可执行。
-	// 否则源侧断连、权限被回收、SQL 运行期报错时，目标表已被清空且无法撤销 ——
-	// "目标全空 + 任务失败"是不可逆损失，而这次读取只是验证可读性（读首行即停）。
+	// 全量刷新先做源查询探针，避免明显不可读时开启目标长事务。
+	// 探针只提供早失败优化，真正的原子性由下方目标事务保证。
 	if task.SyncMode == entity.DataSyncModeFullRefresh {
 		probeSQL := plan.sqlFor("")
 		if rewritten, rwErr := srcConn.GetDialect().GetSQLParser().RewritePagination(probeSQL, 0, 1); rwErr == nil && strings.TrimSpace(rewritten) != "" {
@@ -156,21 +181,38 @@ func (app *DataSyncAppImpl) doDataSync(ctx context.Context, plan *syncQueryPlan,
 		}
 	}
 
-	// 全量刷新模式：先清空目标表
+	// 全量刷新在单个目标事务内 DELETE + 分批 INSERT + 最终 COMMIT。
+	// TRUNCATE 在 MySQL/PG 会隐式提交，源查询中途失败时无法恢复旧表，故这里刻意使用
+	// 事务内 DELETE（更大 undo/锁成本，换取“失败不破坏目标”的可靠性）。
+	var fullRefreshTx *sql.Tx
 	if task.SyncMode == entity.DataSyncModeFullRefresh {
-		sqlGen := targetConn.GetDialect().GetSQLGenerator()
-		truncateSQLs := sqlGen.GenTruncate(task.TargetTableName)
-		if len(truncateSQLs) > 0 {
-			for _, sql := range truncateSQLs {
-				if _, execErr := targetConn.ExecContext(ctx, sql); execErr != nil {
-					return errorx.NewBizf("failed to truncate target table [%s]: %s", task.TargetTableName, execErr.Error())
-				}
-			}
-			logx.InfofContext(ctx, "full refresh mode: truncated target table [%s]", task.TargetTableName)
-			app.appendRunLog(syncLog, "全量刷新模式: 已清空目标表 [%s]", task.TargetTableName)
-		} else {
-			return errorx.NewBizf("full refresh is not supported for target table [%s]: the dialect cannot clear the table", task.TargetTableName)
+		clearer := dbi.GetTransactionalClearer(targetConn.GetDialect().GetSQLGenerator())
+		if clearer == nil {
+			return errorx.NewBizf("full refresh is not supported for target table [%s]: transactional clear is unavailable", task.TargetTableName)
 		}
+		deleteSQLs, err := clearer.GenDeleteAll(task.TargetTableName)
+		if err != nil {
+			return fmt.Errorf("generate transactional clear for table [%s]: %w", task.TargetTableName, err)
+		}
+		if len(deleteSQLs) == 0 {
+			return errorx.NewBizf("full refresh is not supported for target table [%s]: the dialect cannot clear the table transactionally", task.TargetTableName)
+		}
+		fullRefreshTx, err = targetConn.Begin()
+		if err != nil {
+			return errorx.NewBizf("failed to start full refresh target transaction: %s", err.Error())
+		}
+		defer func() {
+			if fullRefreshTx != nil {
+				dbi.RollbackTx(fullRefreshTx)
+			}
+		}()
+		for _, sql := range deleteSQLs {
+			if _, execErr := targetConn.TxExecContext(ctx, fullRefreshTx, sql); execErr != nil {
+				return errorx.NewBizf("failed to clear target table [%s] transactionally: %s", task.TargetTableName, execErr.Error())
+			}
+		}
+		logx.InfofContext(ctx, "full refresh mode: cleared target table [%s] inside transaction", task.TargetTableName)
+		app.appendRunLog(syncLog, "全量刷新模式: 已在事务内清空目标表 [%s]", task.TargetTableName)
 	}
 
 	// 如果有数据库别名，则从UpdField中去掉数据库别名
@@ -184,6 +226,8 @@ func (app *DataSyncAppImpl) doDataSync(ctx context.Context, plan *syncQueryPlan,
 	// 构建同步执行期上下文（封装 12 个参数为结构体）
 	failedRowRecorder := NewFailedRowRecorder(defaultFailedRowCapacity)
 	sec := &syncExecContext{
+		app:               app,
+		runId:             syncLog.RunId,
 		fieldMap:          fieldMap,
 		updFieldName:      updFieldName,
 		task:              task,
@@ -196,6 +240,7 @@ func (app *DataSyncAppImpl) doDataSync(ctx context.Context, plan *syncQueryPlan,
 		conflictDetector:  conflictDetector,
 		metrics:           metrics,
 		failedRowRecorder: failedRowRecorder,
+		targetTx:          fullRefreshTx,
 	}
 
 	scanner := newSyncSourceScanner(app, ctx, task, srcConn, syncLog, sec)
@@ -208,13 +253,30 @@ func (app *DataSyncAppImpl) doDataSync(ctx context.Context, plan *syncQueryPlan,
 	if err := scanner.runShards(plan, scan); err != nil {
 		return err
 	}
+	if fullRefreshTx != nil {
+		if !app.syncRunAlive(ctx, task.Id, syncLog.RunId) {
+			return errorx.NewBiz("the task has been terminated or preempted before full refresh commit")
+		}
+		if commitErr := dbi.CommitTargetTx(targetConn, fullRefreshTx); commitErr != nil {
+			return errorx.NewBizf("full refresh target transaction failed to commit: %s", commitErr.Error())
+		}
+		fullRefreshTx = nil
+	}
 	total, batchNum := scanner.total, scanner.batchNum
 
 	// 整轮成功：无条件推进一次水位（含「数据正好整除、没有尾批」的情况）。
 	// 批间不再推进（见上方说明），若这里也只放在尾批分支，整除时会永远不推进 → 每轮重放。
-	if app.runGuard.IsCurrentRun(task.Id, syncLog.RunId) && !app.runGuard.IsStopRequested(task.Id) {
+	current, err := app.runGuard.IsCurrentRun(task.Id, syncLog.RunId)
+	if err != nil {
+		return fmt.Errorf("cannot confirm sync task [%d] ownership before watermark persist: %w", task.Id, err)
+	}
+	stopped, err := app.runGuard.IsStopRequested(task.Id, syncLog.RunId)
+	if err != nil {
+		return fmt.Errorf("cannot confirm sync task [%d] stop state before watermark persist: %w", task.Id, err)
+	}
+	if current && !stopped {
 		if pwErr := app.persistUpdFieldVal(ctx, task); pwErr != nil {
-			logx.WarnfContext(ctx, "watermark persist failed (final batch): %s", pwErr.Error())
+			return fmt.Errorf("watermark persist failed after data write: %w", pwErr)
 		}
 	} else {
 		logx.WarnfContext(ctx, "sync task [%d] was preempted or stop-requested, skipping watermark persist (final batch)", task.Id)
@@ -360,6 +422,9 @@ func (s *syncSourceScanner) runShard(plan *syncQueryPlan, scan sourceScanPlan, b
 		if err := s.walk(plan.sqlForOrder(cond, order)); err != nil {
 			return err
 		}
+		if !s.alive() {
+			return errorx.NewBiz("the task has been terminated or preempted before final batch flush")
+		}
 		if err := s.flushBatch(); err != nil {
 			return err
 		}
@@ -469,6 +534,9 @@ func (s *syncSourceScanner) handleRow(row map[string]any, columns []*dbi.QueryCo
 		s.nextBudgetCheck = s.readRows + s.budgetStep()
 		// 游标为空说明本查询还没读到可续扫的行（NULL 键片、取不到标签）——中断也无处续，只能读完
 		if s.lastKeyVal != nil && time.Since(s.queryStartedAt) > shardQueryBudget {
+			if !s.alive() {
+				return errorx.NewBiz("the task has been terminated or preempted before batch flush")
+			}
 			if err := s.flushBatch(); err != nil {
 				return err
 			}
@@ -495,6 +563,9 @@ func (s *syncSourceScanner) handleRow(row map[string]any, columns []*dbi.QueryCo
 
 	if len(s.result) < s.batchSize {
 		return nil
+	}
+	if !s.alive() {
+		return errorx.NewBiz("the task has been terminated or preempted before batch flush")
 	}
 	if err := s.flushBatch(); err != nil {
 		return err
@@ -523,7 +594,28 @@ func (s *syncSourceScanner) handleRow(row map[string]any, columns []*dbi.QueryCo
 
 // alive 本次执行是否仍归本实例持有（未被抢占、也未收到停止请求）
 func (s *syncSourceScanner) alive() bool {
-	return s.app.runGuard.IsCurrentRun(s.task.Id, s.syncLog.RunId) && !s.app.runGuard.IsStopRequested(s.task.Id)
+	return s.app.syncRunAlive(s.ctx, s.task.Id, s.syncLog.RunId)
+}
+
+// syncRunAlive 是同步链路唯一的运行态判定入口：批边界、sleep tick、提交前 fencing 共用。
+func (app *DataSyncAppImpl) syncRunAlive(ctx context.Context, taskId uint64, runId string) bool {
+	if ctx != nil && ctx.Err() != nil {
+		return false
+	}
+	if runId == "" {
+		return true
+	}
+	current, err := app.runGuard.IsCurrentRun(taskId, runId)
+	if err != nil {
+		logx.ErrorfContext(ctx, "sync task [%d] ownership check failed, stop writing: %s", taskId, err.Error())
+		return false
+	}
+	stopped, err := app.runGuard.IsStopRequested(taskId, runId)
+	if err != nil {
+		logx.ErrorfContext(ctx, "sync task [%d] stop-state check failed, stop writing: %s", taskId, err.Error())
+		return false
+	}
+	return current && !stopped
 }
 
 // flushBatch 将已攒下的行作为一个批次写入目标库，并更新轮级计数、指标与运行日志。
@@ -568,12 +660,15 @@ func (s *syncSourceScanner) flushBatch() error {
 // syncExecContext 同步执行期上下文：封装单批次写入所需的全部运行时依赖，
 // 避免 srcData2TargetDb 参数列表过长（原 12 个参数），同时便于后续扩展。
 type syncExecContext struct {
+	app               *DataSyncAppImpl
+	runId             string
 	fieldMap          []map[string]string
 	updFieldName      string
 	task              *entity.DataSyncTask
 	targetConn        *dbi.DbConn
 	targetColumns     []dbi.Column
 	targetTableMeta   *dbi.TargetTableMeta
+	targetTx          *sql.Tx
 	transformEngine   *TransformEngine
 	filterEngine      *FilterEngine
 	schemaDetector    *SchemaDetector
@@ -774,9 +869,14 @@ func (app *DataSyncAppImpl) executeTargetInsert(ctx context.Context, targetData 
 	if len(items) == 0 {
 		return fmt.Errorf("target dialect generated no insert statements for a non-empty batch")
 	}
-	targetDbTx, err := targetDbConn.Begin()
-	if err != nil {
-		return errorx.NewBizf("failed to start the target database transaction: %s", err.Error())
+	targetDbTx := sec.targetTx
+	ownsTx := targetDbTx == nil
+	if ownsTx {
+		var err error
+		targetDbTx, err = targetDbConn.Begin()
+		if err != nil {
+			return errorx.NewBizf("failed to start the target database transaction: %s", err.Error())
+		}
 	}
 	defer func() {
 		if r := recover(); r != nil {
@@ -797,13 +897,19 @@ func (app *DataSyncAppImpl) executeTargetInsert(ctx context.Context, targetData 
 		}
 	}
 
-	if commitErr := dbi.CommitTargetTx(targetDbConn, targetDbTx); commitErr != nil {
-		if sec.failedRowRecorder != nil {
-			for _, row := range srcRes {
-				sec.failedRowRecorder.Record(row, commitErr, 0)
+	if !app.syncRunAlive(ctx, task.Id, sec.runId) {
+		dbi.RollbackTx(targetDbTx)
+		return errorx.NewBiz("the task has been terminated or preempted before target transaction commit")
+	}
+	if ownsTx {
+		if commitErr := dbi.CommitTargetTx(targetDbConn, targetDbTx); commitErr != nil {
+			if sec.failedRowRecorder != nil {
+				for _, row := range srcRes {
+					sec.failedRowRecorder.Record(row, commitErr, 0)
+				}
 			}
+			return errorx.NewBizf("data synchronization - The target database transaction failed to commit: %s", commitErr.Error())
 		}
-		return errorx.NewBizf("data synchronization - The target database transaction failed to commit: %s", commitErr.Error())
 	}
 	return nil
 }
@@ -812,6 +918,7 @@ func (app *DataSyncAppImpl) executeTargetInsert(ctx context.Context, targetData 
 // 初始化完整的 syncExecContext，包含转换引擎、过滤引擎、失败行记录器等。
 func (app *DataSyncAppImpl) SyncBatch(ctx context.Context, srcRes []map[string]any, fieldMap []map[string]string, updFieldName string, task *entity.DataSyncTask, targetConn *dbi.DbConn, targetColumns []dbi.Column, targetTableMeta *dbi.TargetTableMeta) error {
 	sec := &syncExecContext{
+		app:               app,
 		fieldMap:          fieldMap,
 		updFieldName:      updFieldName,
 		task:              task,

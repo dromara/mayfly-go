@@ -35,10 +35,16 @@
                                 <el-dropdown
                                     v-if="props.searchItems?.length > 1"
                                     trigger="click"
+                                    placement="bottom-start"
                                     popper-class="data-table-field-menu"
                                     @visible-change="onFieldMenuVisible"
                                 >
-                                    <span class="simple-search-field" :title="$t('common.searchFields')" :aria-label="$t('common.searchFields')">
+                                    <span
+                                        class="simple-search-field"
+                                        :class="{ 'is-open': fieldMenuOpen }"
+                                        :title="$t('common.searchFields')"
+                                        :aria-label="$t('common.searchFields')"
+                                    >
                                         {{ $t(nowSearchItem?.label) }}
                                         <SvgIcon :size="12" name="ArrowDown" class="simple-search-field-arrow" :class="{ 'is-open': fieldMenuOpen }" />
                                     </span>
@@ -485,154 +491,147 @@ defineExpose({
     total,
 });
 </script>
-<style scoped lang="scss">
-// 展开收起：grid-template-rows 0fr↔1fr 是布局高度的平滑过渡（v-if 切换的瞬时塌陷是跳变的根源）。
-// visibility 收起态延迟到动画结束再隐藏，避免内容在收拢过程中提前消失；
-// collapsed 下表单常驻渲染（仅视觉隐藏），展开不再重建组件
+<style scoped>
 .search-form-collapse {
-    display: grid;
-    grid-template-rows: 0fr;
-    opacity: 0;
-    visibility: hidden;
-    transform: translateY(-6px);
-    pointer-events: none;
-    transition:
-        grid-template-rows 0.3s ease-out,
-        opacity 0.25s ease-out,
-        transform 0.3s ease-out,
-        visibility 0s linear 0.3s;
-
-    // 内层是 grid item：必须零 padding/margin，0fr 轨道才能真正归零（轨道最小尺寸含 item 自身的 padding/margin）
-    .search-form-collapse-inner {
-        min-height: 0;
-        overflow: hidden;
-    }
-
-    &.is-open {
-        grid-template-rows: 1fr;
-        opacity: 1;
-        visibility: visible;
-        transform: none;
-        pointer-events: auto;
-        transition:
-            grid-template-rows 0.3s ease-out,
-            opacity 0.25s ease-out,
-            transform 0.3s ease-out,
-            visibility 0s;
-    }
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(-6px);
+  pointer-events: none;
+  transition: grid-template-rows 0.3s ease-out, opacity 0.25s ease-out, transform 0.3s ease-out, visibility 0s linear 0.3s;
+}
+.search-form-collapse .search-form-collapse-inner {
+  min-height: 0;
+  overflow: hidden;
+}
+.search-form-collapse.is-open {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+  pointer-events: auto;
+  transition: grid-template-rows 0.3s ease-out, opacity 0.25s ease-out, transform 0.3s ease-out, visibility 0s;
 }
 
-// 工具条与表格之间留一条呼吸带：控件（32px）紧贴表头会让「搜索项」与「列名」糊成一片，
-// 下边距把操作区与数据区分开；窄面板下工具条可 flex-wrap 换行，换行行距由 gap-y 兜底（可读性优先于单行）。
 .data-table__toolbar {
-    margin-bottom: 12px;
+  margin-bottom: 12px;
 }
 
-// 表头给一档浅灰底，让列名读作数据区的「标题带」（经典后台表格观感），不再与上方白底工具条糊在一起。
-// --el-fill-color-light 三套主题各自自适应：浅为 #f5f5f5 轻灰、深为暗色填充、玻璃态为半透明白透出壁纸。
 :deep(th.el-table__cell) {
-    background-color: var(--el-fill-color-light);
+  background-color: var(--el-fill-color-light);
 }
 
-// 简易搜索条：字段名即下拉触发器（filter 惯例），ghost 形态与输入框同高对齐
 .simple-search-field {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    height: 32px;
-    padding: 0 8px;
-    border-radius: 6px;
-    font-weight: 500;
-    color: var(--el-text-color-regular);
-    cursor: pointer;
-    user-select: none;
-    transition: background-color 0.15s ease-out, color 0.15s ease-out;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 32px;
+  padding: 0 8px;
+  border-radius: 6px;
+  /* 字段选择器是按钮语义（dropdown）而非输入语义：不套输入框边框，
+     宽度贴合「字段名+小箭头」内容，避免固定宽在短字段名后拖出空白。 */
+  font-weight: 500;
+  color: var(--el-text-color-regular);
+  cursor: pointer;
+  user-select: none;
+  transition: background-color 0.15s ease-out;
+}
+/* hover/展开只叠一层浅底（背景三档语汇），文字保持常规色：
+   染成主色会让字段名读作链接、抢过表格里的操作链接。 */
+.simple-search-field:hover,
+.simple-search-field.is-open {
+  background-color: var(--el-fill-color-light);
+}
+.simple-search-field.is-static {
+  /* 单项时字段名不可切换，是纯标签：去掉内边距与 hover 底，贴合文字。 */
+  padding: 0;
+  cursor: default;
+}
+.simple-search-field.is-static:hover {
+  background: none;
+  color: var(--el-text-color-regular);
+}
 
-    &:hover {
-        background: var(--el-fill-color-light);
-        color: var(--el-color-primary);
-    }
-
-    // 单字段无下拉：纯文字占位，不可点
-    &.is-static {
-        padding: 0;
-        cursor: default;
-
-        &:hover {
-            background: none;
-            color: var(--el-text-color-regular);
-        }
-    }
+/* select 默认按基线对齐，行内布局会多出约 1.4px 的下伸间隙；顶对齐后与 input 保持同一 32px 高度。 */
+.simple-search-bar :deep(.el-select) {
+  vertical-align: top;
 }
 
 .simple-search-field-arrow {
-    color: var(--el-text-color-secondary);
-    transition: transform 0.2s ease-out;
-
-    &.is-open {
-        transform: rotate(180deg);
-    }
+  color: var(--el-text-color-secondary);
+  transition: transform 0.2s ease-out, color 0.15s ease-out;
+}
+.simple-search-field:hover .simple-search-field-arrow {
+  color: var(--el-text-color-regular);
+}
+.simple-search-field-arrow.is-open {
+  transform: rotate(180deg);
 }
 
-// 简易条复用 el-form-item 承载控件，须去掉表单的下边距，避免撑高工具行
 .simple-search-bar .el-form-item {
-    margin-bottom: 0;
+  margin-bottom: 0;
 }
 
-// 展开按钮箭头：旋转过渡替代图标硬切换
 .search-toggle-icon {
-    transition: transform 0.3s ease-out;
-
-    &.is-open {
-        transform: rotate(180deg);
-    }
+  transition: transform 0.3s ease-out;
+}
+.search-toggle-icon.is-open {
+  transform: rotate(180deg);
 }
 
-// 简易搜索条出现/隐藏的轻淡入
 .pt-fade-enter-active,
 .pt-fade-leave-active {
-    transition: opacity 0.2s ease-out;
+  transition: opacity 0.2s ease-out;
 }
+
 .pt-fade-enter-from,
 .pt-fade-leave-to {
-    opacity: 0;
+  opacity: 0;
 }
 
-// 字段切换下拉（teleport 到 body）：scoped 下 :global 需平铺整条选择器，嵌套子规则不会被导出。
-// 玻璃底/描边/阴影由全局 elevated 档提供，这里只收紧行距并标注当前字段
 :global(.data-table-field-menu) {
-    min-width: 150px;
-}
-:global(.data-table-field-menu .el-dropdown-menu) {
-    padding: 4px;
-}
-:global(.data-table-field-menu .el-dropdown-menu__item) {
-    padding: 6px 10px;
-    border-radius: 6px;
-}
-:global(.data-table-field-menu .el-dropdown-menu__item.is-current) {
-    color: var(--el-color-primary);
-    font-weight: 600;
-}
-.field-menu-check {
-    display: inline-flex;
-    width: 14px;
-    margin-right: 6px;
-    vertical-align: -2px;
+  /* 菜单左缘对齐触发器（placement=bottom-start）。固定 150px 比触发器宽时会向左溢，
+     像一块没对齐的浮层；宽度改由字段名内容决定，只保底 120px。 */
+  min-width: 120px;
+  border-radius: 8px;
 }
 
-// 列配置 popover（teleport 到 body）：scoped 下 :global 需平铺整条选择器，嵌套子规则不会被导出
+:global(.data-table-field-menu .el-dropdown-menu) {
+  padding: 4px;
+}
+
+:global(.data-table-field-menu .el-dropdown-menu__item) {
+  padding: 6px 10px;
+  /* 内外圆角协调：外层 8px 的内衬里用 4px，避免 item 圆角大于浮层圆角 */
+  border-radius: 4px;
+}
+
+:global(.data-table-field-menu .el-dropdown-menu__item.is-current) {
+  color: var(--el-color-primary);
+  font-weight: 600;
+}
+
+.field-menu-check {
+  display: inline-flex;
+  width: 14px;
+  margin-right: 6px;
+  vertical-align: -2px;
+}
+
 :global(.data-table-column-config) {
-    max-width: 450px;
-    max-height: 550px;
-    overflow: auto;
+  max-width: 450px;
+  max-height: 550px;
+  overflow: auto;
 }
+
 :global(.data-table-column-config .column-config-item) {
-    padding: 2px 0;
+  padding: 2px 0;
 }
+
 :global(.data-table-column-config .column-config-header) {
-    margin-bottom: 4px;
-    padding-bottom: 6px;
-    border-bottom: 1px solid var(--el-border-color-lighter);
+  margin-bottom: 4px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--el-border-color-lighter);
 }
 </style>

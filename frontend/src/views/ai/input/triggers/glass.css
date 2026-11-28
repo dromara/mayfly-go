@@ -1,0 +1,15 @@
+/* AI 输入触发菜单的玻璃态适配。规则归触发菜单 feature 所有，theme 层只提供 --glass-* token。 */
+body.glass-mode .trigger-menu {
+    background: var(--glass-bg-elevated) !important;
+    background-image: var(--glass-sheen) !important;
+    backdrop-filter: var(--glass-fx-elevated) !important;
+    -webkit-backdrop-filter: var(--glass-fx-elevated) !important;
+    border: 1px solid var(--glass-hairline) !important;
+    box-shadow: var(--glass-edge), var(--glass-ambient) !important;
+}
+
+body.glass-mode .trigger-menu__item:hover,
+body.glass-mode .trigger-menu__item.is-selected {
+    background: var(--glass-accent-bg) !important;
+    color: var(--el-color-primary) !important;
+}

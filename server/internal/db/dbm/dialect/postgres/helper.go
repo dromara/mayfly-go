@@ -88,12 +88,12 @@ func (dh *DumpTxnWrapper) AfterInsert(writer io.Writer, tableName string, column
 			// 因此用事务级咨询锁把「读当前值→写回」围成一个临界区：pg_advisory_xact_lock 持锁到本事务
 			// 结束，并发的另一句只能等它提交后再读，读到的必然不低于对方刚写入的值。各句写入值又不低于
 			// 自己的 max，故终值恒不低于全表最大 id。
-			// 锁必须走在读之前：这里靠 LATERAL 造出真实的数据依赖（侧向子查询要求左侧先产出行），
-			// 不用 CASE/WHERE 里的求值顺序——实测 pg_advisory_xact_lock 返回 void 且 `void IS NULL` 为 false，
-			// 拿它做 CASE 条件会走 ELSE 分支把 setval 写成 NULL（静默不校正）。
-			lockedNow := fmt.Sprintf("(SELECT _v FROM (SELECT pg_advisory_xact_lock(hashtext('%s'))) _lock, LATERAL (SELECT last_value AS _v FROM %s) _now)",
+			// 用单条 CASE 建立求值依赖：先执行咨询锁，再在结果表达式中读取 last_value。
+			// pg_advisory_xact_lock 返回 void，void IS NULL 为 false，因此走 ELSE 的 last_value；两分支同值是有意的，
+			// 但 WHEN 中的 volatile 锁不会被优化掉，且整句不会跨导入批次提交点，也不依赖 PG9.3+ 的 LATERAL。
+			lockedNow := fmt.Sprintf("(SELECT CASE WHEN pg_advisory_xact_lock(hashtext('%s')) IS NULL THEN last_value ELSE last_value END FROM %s)",
 				dbi.QuoteEscape(seqIdent), seqIdent)
-			// 空表时max为NULL，而GREATEST会忽略NULL取到序列当前值并把is_called置true（首条插入平白跳号），故用WHERE整体跳过
+			// 空表时max为NULL，且GREATEST会忽略NULL取到序列当前值并把is_called置true（首条插入平白跳号），故用WHERE整体跳过
 			seq := fmt.Sprintf("SELECT setval('%s', GREATEST(%s, %s), true) WHERE %s IS NOT NULL;\n",
 				dbi.QuoteEscape(seqIdent), maxExpr, lockedNow, maxExpr)
 			if _, err := writer.Write([]byte(seq)); err != nil {

@@ -45,7 +45,7 @@
 import { defineAsyncComponent, ref, reactive, onMounted, onUnmounted, nextTick, computed, watch } from 'vue';
 import type { TabsPaneContext } from 'element-plus';
 import initIconfont from '@/common/utils/svgIcons';
-import '@/theme/iconSelector.scss';
+import '@/theme/iconSelector.css';
 
 // 定义父组件传过来的值
 const props = withDefaults(

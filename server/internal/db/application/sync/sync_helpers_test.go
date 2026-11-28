@@ -60,11 +60,20 @@ func TestBindSyncValues_BoolTargetKeptAsBool(t *testing.T) {
 }
 
 func TestBindSyncValues_BinaryHexStillDecoded(t *testing.T) {
-	// 回归：既有 hex 文本 → []byte 归一不受本次新增分支影响
+	// 二进制列扫描值以 BinaryHex 承载（明确带二进制语义）→ 绑定时解码为原始字节
+	columns := []dbi.Column{colHelper("blob_col", "blob")}
+	bound, err := bindSyncValues("mysql", columns, [][]any{{dbi.BinaryHex("48656c6c6f")}})
+	require.NoError(t, err)
+	assert.Equal(t, []byte("Hello"), bound[0][0])
+}
+
+// 普通字符串即使外形恰好是 hex 也不得解码：那是文本内容，不是二进制中间值。
+// 解码会把内容静默折半（“deadbeef” → 4 字节），属于静默数据失真。
+func TestBindSyncValues_HexShapedPlainStringNotDecoded(t *testing.T) {
 	columns := []dbi.Column{colHelper("blob_col", "blob")}
 	bound, err := bindSyncValues("mysql", columns, [][]any{{"48656c6c6f"}})
 	require.NoError(t, err)
-	assert.Equal(t, []byte("Hello"), bound[0][0])
+	assert.Equal(t, []byte("48656c6c6f"), bound[0][0])
 }
 
 func TestBindSyncValues_EmptyHexBlob(t *testing.T) {
@@ -81,7 +90,7 @@ func TestBindSyncValues_NonHexBinaryWritesLiteralBytes(t *testing.T) {
 	//
 	// 契约是"同一中间值经文本路径与参数路径落同一结果"。旧实现参数路径报错、文本路径
 	// 退回字符串字面量（MySQL 隐式转换 / PG 报错），同一任务换个冲突策略就在
-	// "脏写"和"失败"之间漂移。现在两路径都按字面字节写入，靠 Warn 提示。
+	// "脏写"和"失败"之间漂移。现在两路径都按字面字节写入。
 	columns := []dbi.Column{colHelper("blob_col", "blob")}
 	vals, err := bindSyncValues("mysql", columns, [][]any{{"zz"}})
 	require.NoError(t, err)
@@ -89,8 +98,15 @@ func TestBindSyncValues_NonHexBinaryWritesLiteralBytes(t *testing.T) {
 	require.True(t, ok, "非 hex 文本应绑定为 []byte")
 	require.Equal(t, []byte("zz"), b)
 
-	// hex 仍然解码（不能因为宽松就丢掉 hex 语义）
+	// hex 外形的普通文本同样按字面字节绑定（不得因宽松就丢掉文本语义）
 	vals, err = bindSyncValues("mysql", columns, [][]any{{"4865"}})
+	require.NoError(t, err)
+	b, ok = vals[0][0].([]byte)
+	require.True(t, ok)
+	require.Equal(t, []byte("4865"), b)
+
+	// 只有确知的二进制中间值（BinaryHex）才解码
+	vals, err = bindSyncValues("mysql", columns, [][]any{{dbi.BinaryHex("4865")}})
 	require.NoError(t, err)
 	b, ok = vals[0][0].([]byte)
 	require.True(t, ok)

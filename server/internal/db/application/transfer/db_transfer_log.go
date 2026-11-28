@@ -22,7 +22,7 @@ import (
 // transferLogEndColumns 日志收尾必须写入的列。
 // 需显式指定：GORM以结构体更新时会跳过零值字段，而失败状态、0行、0耗时等收尾值恰为零值，
 // 不指定列会导致这些值丢失（如状态停留在「执行中」）。
-var transferLogEndColumns = []string{"status", "err_text", "duration_ms", "total_rows", "table_count", "run_log"}
+var transferLogEndColumns = []string{"status", "err_text", "duration_ms", "total_rows", "table_count", "target_file", "run_log"}
 
 func (app *DbTransferAppImpl) CreateLog(ctx context.Context, taskId uint64, purpose entity.DbTransferLogPurpose) (uint64, error) {
 	task, err := app.GetById(taskId)
@@ -30,8 +30,10 @@ func (app *DbTransferAppImpl) CreateLog(ctx context.Context, taskId uint64, purp
 		return 0, err
 	}
 	now := time.Now()
+	_, runId := transferRunFromContext(ctx)
 	log := &entity.DbTransferLog{
 		TaskId:     taskId,
+		RunId:      runId,
 		CreateTime: &now,
 		Mode:       task.Mode,
 		Purpose:    purpose,
@@ -165,6 +167,25 @@ func (app *DbTransferAppImpl) EndVerify(ctx context.Context, logId uint64, taskI
 func (app *DbTransferAppImpl) endRun(ctx context.Context, logId uint64, taskId uint64, msg string, err error, titles runEndTitles) {
 	// runGuard.Release 延迟到任务状态更新之后，防止窗口期内另一个 Run 获取守卫并启动
 
+	// 执行标识以 ctx 中携带的为准：收尾可能发生在派生 ctx（WithoutCancel / errgroup）上，
+	// 但执行标识必须一路带下来，否则收尾会退化成「任务级」操作，
+	// 在锁被新执行接管时把新一轮的状态覆盖掉。
+	runTaskId, runId := transferRunFromContext(ctx)
+	if runTaskId != 0 {
+		taskId = runTaskId
+	}
+	// 归属判定：只有 Redis 当前值仍等于本 runId 才允许写任务终态。
+	current, currentErr := app.transferRunCurrent(taskId, runId)
+	// 停止标记按 runId 隔离，旧 run 不会读到新 run 的停止意图。
+	stopped, stopErr := app.runGuard.IsStopRequested(taskId, runId)
+	if currentErr != nil || stopErr != nil {
+		current = false
+		if err == nil {
+			err = fmt.Errorf("cannot confirm transfer run state: ownership=%v stop=%v", currentErr, stopErr)
+		}
+		logx.ErrorfContext(ctx, "transfer task [%d] run-state confirmation failed: ownership=%v stop=%v", taskId, currentErr, stopErr)
+	}
+
 	transferState := entity.DbTransferTaskRunStateSuccess
 	logStatus := entity.DbTransferLogStatusSuccess
 	if err != nil {
@@ -174,6 +195,12 @@ func (app *DbTransferAppImpl) endRun(ctx context.Context, logId uint64, taskId u
 		logStatus = entity.DbTransferLogStatusFail
 	} else {
 		logx.InfoContext(ctx, msg)
+	}
+	// 被停止的执行不算失败：任务与日志均记为终止态，且不发送失败通知
+	if stopped {
+		transferState = entity.DbTransferTaskRunStateStop
+		logStatus = entity.DbTransferLogStatusStop
+		msg = fmt.Sprintf("%s (stopped by user)", msg)
 	}
 
 	// 追加最终消息到运行日志
@@ -190,9 +217,11 @@ func (app *DbTransferAppImpl) endRun(ctx context.Context, logId uint64, taskId u
 		// 输出执行摘要：必须追加到本对象而非经app.Log（其取的是缓存副本，与本对象互不影响），
 		// 否则收尾摘要不会随下面的更新落库，日志只剩执行过程而看不到最终结果
 		appendRunLine(log, "========================================")
-		if err != nil {
+		if err != nil && !stopped {
 			appendRunLine(log, titles.fail)
 			appendRunLine(log, fmt.Sprintf("错误信息: %s", err.Error()))
+		} else if stopped {
+			appendRunLine(log, "迁移执行被手动终止")
 		} else {
 			appendRunLine(log, titles.success)
 		}
@@ -214,7 +243,7 @@ func (app *DbTransferAppImpl) endRun(ctx context.Context, logId uint64, taskId u
 
 		log.Status = logStatus
 		log.ErrText = ""
-		if err != nil {
+		if err != nil && !stopped {
 			log.ErrText = err.Error()
 		}
 		// 回写缓存，保证前端实时视图与落库内容一致
@@ -229,32 +258,68 @@ func (app *DbTransferAppImpl) endRun(ctx context.Context, logId uint64, taskId u
 	}
 
 	// 修改任务状态
-	task := new(entity.DbTransferTask)
-	task.Id = taskId
-	task.RunningState = transferState
-	if err := app.UpdateById(context.Background(), task); err != nil {
-		logx.ErrorfContext(context.Background(), "failed to update transfer task [%d] running state: %s", taskId, err.Error())
+	// 被接管时不得覆盖新一轮的执行状态（否则新一轮跑完会被旧执行改成失败）
+	if current {
+		task := new(entity.DbTransferTask)
+		task.Id = taskId
+		task.RunningState = transferState
+		if err := app.UpdateById(context.Background(), task); err != nil {
+			logx.ErrorfContext(context.Background(), "failed to update transfer task [%d] running state: %s", taskId, err.Error())
+		}
+	} else {
+		logx.WarnfContext(context.Background(), "db transfer task [%d] was preempted, skipping task state update for run [%s]", taskId, runId)
 	}
 
-	if err != nil {
-		app.notifyTaskRunFail(ctx, taskId, err.Error())
+	// 失败通知：手动停止不算失败，不发通知（用户是自己叫停的，不需要告警）
+	if err != nil && !stopped {
+		// 通知用不可取消的 ctx：停止/接管时 ctx 可能已取消，事件总线不应因 ctx 取消而丢消息
+		app.notifyTaskRunFail(context.WithoutCancel(ctx), taskId, err.Error())
 	}
 
-	// 状态更新完成后再释放守卫，防止窗口期内另一个 Run 获取守卫并启动
-	app.runGuard.Release(taskId)
-	// 收敛跨实例停止标记：即使上面 Release 是本实例持有走的清理，Redis 里的停止标记仍需显式清；
-	// 若标记设置方是本实例，这里等价幂等清理。5min TTL 是最终兜底。
-	app.runGuard.ClearStopRequest(taskId)
+	// 状态更新完成后再释放守卫，防止窗口期内另一个 Run 获取守卫并启动。
+	// 只释放自己持有的那一轮：旧执行的收尾不得删掉新持有者的锁。
+	if runId != "" {
+		app.runGuard.ReleaseWithRunId(taskId, runId)
+	} else {
+		app.runGuard.Release(taskId)
+	}
+	// owner 化清理：只删本 run 的标记，旧 run 收尾不会误删新 run 的停止意图。
+	if err := app.runGuard.ClearStopRequest(taskId, runId); err != nil {
+		logx.ErrorfContext(context.Background(), "failed to clear transfer task [%d] stop marker: %s", taskId, err.Error())
+	}
 }
 
 // ResetStaleRunningLogs 启动收尾：把仍处于「执行中」的日志置为失败。
 // 进程重启或异常退出会带走执行协程，这些日志无人收尾，不处理将永远停留在「执行中」。
+// 其他实例仍在持有的 runId 必须跳过，不能在滚动启动时把活跃日志误标为失败。
 func (app *DbTransferAppImpl) ResetStaleRunningLogs(ctx context.Context) error {
-	// 启动时通常没有残留的「执行中」日志，0 行属正常态，因此不按行数判成败
-	_, err := app.transferLogRepo.UpdateByCond(ctx,
-		&entity.DbTransferLog{Status: entity.DbTransferLogStatusFail, ErrText: "transfer interrupted: server restarted"},
-		&entity.DbTransferLog{Status: entity.DbTransferLogStatusRunning})
-	return err
+	logs, err := app.transferLogRepo.SelectByCond(
+		&entity.DbTransferLog{Status: entity.DbTransferLogStatusRunning},
+		"id", "task_id", "run_id",
+	)
+	if err != nil {
+		return err
+	}
+	for _, log := range logs {
+		var active bool
+		if log.RunId != "" {
+			active, err = app.runGuard.IsCurrentRun(log.TaskId, log.RunId)
+		} else {
+			// 升级前旧日志没有 runId；只要任务仍有持有者就保守保留，避免误标活跃执行。
+			active, err = app.runGuard.IsRunning(log.TaskId)
+		}
+		if err != nil {
+			return fmt.Errorf("cannot confirm transfer log [%d] ownership: %w", log.Id, err)
+		}
+		if active {
+			continue
+		}
+		upd := &entity.DbTransferLog{Id: log.Id, Status: entity.DbTransferLogStatusFail, ErrText: "transfer interrupted: server restarted"}
+		if err := app.transferLogRepo.UpdateById(ctx, upd, "status", "err_text"); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // setVerifyMetrics 回填校验记录的表数/行数指标到缓存（收尾时随 transferLogEndColumns 落库）。

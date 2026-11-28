@@ -97,21 +97,19 @@ defineExpose({
 } satisfies MilvusOpTabApi);
 </script>
 
-<style scoped lang="scss">
+<style scoped>
 .milvus-tabs {
-    height: 100%;
-    display: flex;
-    flex-direction: column;
-
-    :deep(.el-tabs__content) {
-        flex: 1;
-        min-height: 0;
-        overflow: visible;
-        padding: 8px;
-    }
-
-    :deep(.el-tab-pane) {
-        height: 100%;
-    }
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+.milvus-tabs :deep(.el-tabs__content) {
+  flex: 1;
+  min-height: 0;
+  overflow: visible;
+  padding: 8px;
+}
+.milvus-tabs :deep(.el-tab-pane) {
+  height: 100%;
 }
 </style>

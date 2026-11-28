@@ -78,7 +78,7 @@ func (m *MachineCronJob) Delete(rc *req.Ctx) {
 	ids := strings.Split(idsStr, ",")
 
 	for _, v := range ids {
-		m.machineCronJobApp.Delete(rc.MetaCtx, cast.ToUint64(v))
+		biz.ErrIsNil(m.machineCronJobApp.Delete(rc.MetaCtx, cast.ToUint64(v)))
 	}
 }
 

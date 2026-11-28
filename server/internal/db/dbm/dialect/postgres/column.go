@@ -12,10 +12,14 @@ func pgSQLValueBytes(val any) string {
 	if val == nil {
 		return dbi.NULL
 	}
-	if strVal, ok := val.(string); ok && dbi.IsHexString(strVal) {
-		return fmt.Sprintf("'\\x%s'", strVal)
+	// BinaryHex/[]byte：确知的二进制中间值，按 hex 还原为 bytea 字面量
+	if hexText, ok := dbi.BinaryHexText(val); ok {
+		if hexText == "" {
+			return "''"
+		}
+		return fmt.Sprintf("'\\x%s'", hexText)
 	}
-	// 非 hex 文本：按字面字节写入（与基础实现/参数路径统一），PG 侧用 \\x escape 形式
+	// 普通文本：按字面字节写入（与基础实现/参数路径统一），PG 侧用 \\x escape 形式
 	if strVal, ok := val.(string); ok && strVal != "" {
 		return fmt.Sprintf("'\\x%x'", strVal)
 	}

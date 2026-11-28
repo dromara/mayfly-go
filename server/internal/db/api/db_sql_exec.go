@@ -1,6 +1,8 @@
 package api
 
 import (
+	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"mayfly-go/internal/db/api/form"
@@ -22,6 +24,7 @@ import (
 
 	"github.com/spf13/cast"
 
+	"sort"
 	"strings"
 )
 
@@ -35,7 +38,7 @@ type DbSQLExec struct {
 func (d *DbSQLExec) ReqConfs() *req.Confs {
 	reqs := [...]*req.Conf{
 		// 获取所有数据库sql执行记录列表
-		req.NewGet("/sql-execs", d.DbSQLExecs),
+		req.NewGet("/sql-execs", d.DbSQLExecs).RequiredPermissionCode("db:sqlscript:run"),
 
 		// 依据执行记录当时采到的旧值生成回滚 SQL（只生成文本，不执行）。
 		// 权限取「能执行SQL脚本」这一档：旧值里可能含明文数据，但能对着同一个库跑 SELECT 的人
@@ -118,6 +121,31 @@ func (d *DbSQLExec) ExportQuery(rc *req.Ctx) {
 	rc.ReqParam = collx.Kvs("dbId", dbId, "db", reqForm.Db, "format", reqForm.Format, "sql", reqForm.SQL, "exportRows", exportRows)
 }
 
+func redactAuditSnapshot(raw string, denied map[string]struct{}) (string, error) {
+	if strings.TrimSpace(raw) == "" || raw == "-" {
+		return raw, nil
+	}
+	decoder := json.NewDecoder(strings.NewReader(raw))
+	decoder.UseNumber()
+	var rows []map[string]any
+	if err := decoder.Decode(&rows); err != nil {
+		return "", err
+	}
+	for _, row := range rows {
+		for key := range row {
+			name := key
+			if idx := strings.LastIndexByte(name, '.'); idx >= 0 {
+				name = name[idx+1:]
+			}
+			if _, blocked := denied[strings.ToLower(name)]; blocked {
+				delete(row, key)
+			}
+		}
+	}
+	data, err := json.Marshal(rows)
+	return string(data), err
+}
+
 func (d *DbSQLExec) DbSQLExecs(rc *req.Ctx) {
 	queryCond := rc.BindQuery[entity.DbSQLExecQuery]()
 	if statusStr := rc.Query("status"); statusStr != "" {
@@ -138,7 +166,95 @@ func (d *DbSQLExec) DbSQLExecs(rc *req.Ctx) {
 	biz.ErrIsNil(err)
 	queryCond.ScopeDbIds = collx.ArrayMap(dbs, func(db *entity.Db) uint64 { return db.Id })
 
+	// 表级 ACL 必须在分页前生效：先取审计涉及的表清单，按当前账号可见性计算拒绝集合，
+	// 再让仓储把拒绝表从 COUNT/OFFSET 中排除。否则当前页过滤后改写 Total 会让后续记录不可达。
+	auditTables, err := d.dbSQLExecApp.ListAuditTables(rc.MetaCtx, queryCond.ScopeDbIds)
+	biz.ErrIsNil(err)
+	acl := sqlexec.GetTableAclApp()
+	queryCond.DeniedTables, err = auditDeniedTables(rc.MetaCtx, acl, auditTables)
+	biz.ErrIsNil(err)
+
 	res, err := d.dbSQLExecApp.GetPageList(queryCond)
 	biz.ErrIsNil(err)
+	filtered := make([]*entity.DbSQLExec, 0, len(res.List))
+	for _, record := range res.List {
+		if record == nil || record.Table == "" || record.Table == "-" {
+			filtered = append(filtered, record)
+			continue
+		}
+		if acl != nil {
+			if err := acl.AssertTablesAllowed(rc.MetaCtx, record.DbId, []string{record.Table}); err != nil {
+				continue
+			}
+		}
+		var denied map[string]struct{}
+		if acl != nil {
+			denied, err = acl.DeniedColumns(rc.MetaCtx, record.DbId, []string{record.Table})
+			if err != nil {
+				biz.ErrIsNil(err)
+			}
+		}
+		if len(denied) > 0 {
+			oldValue, err := redactAuditSnapshot(record.OldValue, denied)
+			if err != nil {
+				continue
+			}
+			newValue, err := redactAuditSnapshot(record.NewValue, denied)
+			if err != nil {
+				continue
+			}
+			record.OldValue, record.NewValue = oldValue, newValue
+		}
+		filtered = append(filtered, record)
+	}
+	res.List = filtered
 	rc.ResData = res
+}
+
+// auditDeniedTables 按当前账号的表级可见性计算拒绝表集合；只处理审计真实出现的表，
+// 避免为每个可达库全量拉取元数据。返回表名统一小写，与仓储 LOWER(table) 判定一致。
+func auditDeniedTables(ctx context.Context, acl sqlexec.TableAcl, rows []*entity.DbSQLExec) (map[uint64][]string, error) {
+	if acl == nil || len(rows) == 0 {
+		return nil, nil
+	}
+	candidates := make(map[uint64]map[string]string)
+	for _, row := range rows {
+		if row == nil || row.DbId == 0 || strings.TrimSpace(row.Table) == "" || row.Table == "-" {
+			continue
+		}
+		if candidates[row.DbId] == nil {
+			candidates[row.DbId] = make(map[string]string)
+		}
+		key := strings.ToLower(row.Table)
+		candidates[row.DbId][key] = row.Table
+	}
+	denied := make(map[uint64][]string)
+	dbIds := make([]uint64, 0, len(candidates))
+	for id := range candidates {
+		dbIds = append(dbIds, id)
+	}
+	sort.Slice(dbIds, func(i, j int) bool { return dbIds[i] < dbIds[j] })
+	for _, dbId := range dbIds {
+		byKey := candidates[dbId]
+		names := make([]string, 0, len(byKey))
+		for _, name := range byKey {
+			names = append(names, name)
+		}
+		sort.Strings(names)
+		visible, err := acl.VisibleTables(ctx, dbId, names)
+		if err != nil {
+			return nil, err
+		}
+		visibleKeys := make(map[string]bool, len(visible))
+		for _, name := range visible {
+			visibleKeys[strings.ToLower(name)] = true
+		}
+		for key, name := range byKey {
+			if !visibleKeys[key] {
+				denied[dbId] = append(denied[dbId], strings.ToLower(name))
+			}
+		}
+		sort.Strings(denied[dbId])
+	}
+	return denied, nil
 }

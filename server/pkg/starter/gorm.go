@@ -38,20 +38,23 @@ func initMysql(dbConf DBConf) (*gorm.DB, error) {
 		SkipInitializeWithVersion: false,                                                                                                         // 根据版本自动配置
 	}
 
-	if db, err := gorm.Open(mysql.New(mysqlConfig), getGormConfig()); err != nil {
+	db, err := gorm.Open(mysql.New(mysqlConfig), getGormConfig())
+	if err != nil {
 		logx.Errorf("failed to connect to mysql! [%s]", err.Error())
 		return nil, err
-	} else {
-		sqlDB, _ := db.DB()
-		sqlDB.SetMaxIdleConns(dbConf.MaxIdleConns)
-		sqlDB.SetMaxOpenConns(dbConf.MaxOpenConns)
-
-		// 如果是开发环境时，打印sql语句
-		if logx.GetConfig().IsDebug() {
-			db = db.Debug()
-		}
-		return db, nil
 	}
+	sqlDB, err := db.DB()
+	if err != nil {
+		return nil, fmt.Errorf("failed to get mysql handle: %w", err)
+	}
+	sqlDB.SetMaxIdleConns(dbConf.MaxIdleConns)
+	sqlDB.SetMaxOpenConns(dbConf.MaxOpenConns)
+
+	// 如果是开发环境时，打印sql语句
+	if logx.GetConfig().IsDebug() {
+		db = db.Debug()
+	}
+	return db, nil
 }
 
 // sqliteBusyTimeoutMs 锁冲突时的等待上限：SQLite 是单写者引擎，元数据库的写入大量来自请求与

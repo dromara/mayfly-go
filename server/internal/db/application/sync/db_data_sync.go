@@ -2,6 +2,8 @@ package sync
 
 import (
 	"context"
+	"fmt"
+	"mayfly-go/internal/db/application/sqlexec"
 	"mayfly-go/internal/db/dbm/dbi"
 	"mayfly-go/internal/db/domain/entity"
 	"mayfly-go/internal/db/domain/repository"
@@ -15,10 +17,12 @@ import (
 	"mayfly-go/pkg/taskx"
 	"mayfly-go/pkg/utils/stringx"
 	"regexp"
+	"time"
 )
 
 type DbApp interface {
 	GetDbConn(ctx context.Context, dbId uint64, dbName string) (*dbi.DbConn, error)
+	GetDbCodesByDbIds(dbIds []uint64) (map[uint64]string, error)
 }
 
 type DataSyncTask interface {
@@ -50,7 +54,9 @@ type DataSyncAppImpl struct {
 
 	dbDataSyncLogRepo repository.DataSyncLog `inject:"T"`
 
-	dbApp DbApp `inject:"T"`
+	dbApp       DbApp             `inject:"T"`
+	sqlExecGate sqlexec.DbSQLExec `inject:"T"`
+	tableAcl    sqlexec.TableAcl  `inject:"T"`
 
 	// runGuard 运行态原子守卫：把 IsRunning 的检查与置位合并为一次原子操作，消除检查-标记间的并发竞态
 	runGuard taskx.RunGuard[uint64]
@@ -65,6 +71,10 @@ func (app *DataSyncAppImpl) GetPageList(condition *entity.DataSyncTaskQuery, ord
 }
 
 func (app *DataSyncAppImpl) Save(ctx context.Context, taskEntity *entity.DataSyncTask) error {
+	if taskEntity.SrcDbId <= 0 || taskEntity.TargetDbId <= 0 {
+		return errorx.NewBiz("source and target db are required")
+	}
+
 	// 会被调度的任务先校验 cron：绑定失败只写日志，不拦下就是「保存成功但永不执行」；
 	// 放在建连之前，避免为一个注定不合法的表达式去开源库连接
 	if syncTaskScheduled(taskEntity) {
@@ -73,11 +83,25 @@ func (app *DataSyncAppImpl) Save(ctx context.Context, taskEntity *entity.DataSyn
 		}
 	}
 
-	// 保存时校验DataSQL与增量字段合法性（运行时Run内还会再校验，双重拦截）；
-	// P1：同一个 srcConn 上顺带做一次增量字段索引存在性探测，无索引直接拒保存，不重复开连接。
-	srcConn, err := app.getSrcConn(taskEntity)
+	// code 是稳定资源身份，保存时按 dbId 从真源补齐，避免信任客户端传入的展示字段。
+	dbCodes, err := app.dbApp.GetDbCodesByDbIds([]uint64{uint64(taskEntity.SrcDbId), uint64(taskEntity.TargetDbId)})
 	if err != nil {
 		return err
+	}
+	taskEntity.SrcDbCode = dbCodes[uint64(taskEntity.SrcDbId)]
+	taskEntity.TargetDbCode = dbCodes[uint64(taskEntity.TargetDbId)]
+	if taskEntity.SrcDbCode == "" || taskEntity.TargetDbCode == "" {
+		return errorx.NewBiz("source or target db code not found")
+	}
+
+	// 保存时校验DataSQL与增量字段合法性（运行时Run内还会再校验，双重拦截）；
+	// P1：同一个 srcConn 上顺带做一次增量字段索引存在性探测，无索引直接拒保存，不重复开连接。
+	srcConn, err := app.getSrcConn(ctx, taskEntity)
+	if err != nil {
+		return err
+	}
+	if _, err := app.dbApp.GetDbConn(ctx, uint64(taskEntity.TargetDbId), taskEntity.TargetDbName); err != nil {
+		return errorx.NewBizf("failed to connect to the target database: %s", err.Error())
 	}
 	if err := validateDataSyncSQL(srcConn.GetDialect(), taskEntity); err != nil {
 		return err
@@ -122,8 +146,10 @@ func (app *DataSyncAppImpl) Delete(ctx context.Context, id uint64) error {
 	if err != nil {
 		return errorx.NewBiz("sync task not found")
 	}
+	if err := app.requestStopAndWait(ctx, id); err != nil {
+		return err
+	}
 	scheduler.RemoveByKey(task.TaskKey)
-	app.runGuard.Release(id)
 
 	// 删除时同步清理关联的反向任务（防止循环引用导致无限递归）
 	if task.BiDirEnabled && task.ReverseTaskId > 0 && task.ReverseTaskId != id {
@@ -132,7 +158,11 @@ func (app *DataSyncAppImpl) Delete(ctx context.Context, id uint64) error {
 		}
 	}
 
-	return app.DeleteById(ctx, id)
+	if err := app.DeleteById(ctx, id); err != nil {
+		app.addCronJob(ctx, task)
+		return err
+	}
+	return nil
 }
 
 // deleteReverseTask 删除反向任务，带循环引用保护。
@@ -141,8 +171,10 @@ func (app *DataSyncAppImpl) deleteReverseTask(ctx context.Context, reverseId uin
 	if err != nil {
 		return errorx.NewBiz("reverse sync task not found")
 	}
+	if err := app.requestStopAndWait(ctx, reverseId); err != nil {
+		return err
+	}
 	scheduler.RemoveByKey(reverseTask.TaskKey)
-	app.runGuard.Release(reverseId)
 
 	// 反向任务的反向如果指向原始任务，不再递归（防止 A→B→A 循环）
 	if reverseTask.BiDirEnabled && reverseTask.ReverseTaskId > 0 && reverseTask.ReverseTaskId != originId {
@@ -151,7 +183,37 @@ func (app *DataSyncAppImpl) deleteReverseTask(ctx context.Context, reverseId uin
 		}
 	}
 
-	return app.DeleteById(ctx, reverseId)
+	if err := app.DeleteById(ctx, reverseId); err != nil {
+		app.addCronJob(ctx, reverseTask)
+		return err
+	}
+	return nil
+}
+
+func (app *DataSyncAppImpl) requestStopAndWait(ctx context.Context, taskId uint64) error {
+	if err := app.runGuard.RequestStop(taskId); err != nil {
+		return fmt.Errorf("request stop for data sync task [%d] failed: %w", taskId, err)
+	}
+	deadline := time.NewTimer(10 * time.Second)
+	defer deadline.Stop()
+	ticker := time.NewTicker(50 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		running, err := app.runGuard.IsRunning(taskId)
+		if err != nil {
+			return fmt.Errorf("cannot confirm data sync task [%d] stopped: %w", taskId, err)
+		}
+		if !running {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-deadline.C:
+			return errorx.NewBizf("data sync task [%d] did not stop in time", taskId)
+		case <-ticker.C:
+		}
+	}
 }
 
 func GetDataSyncTaskApp() DataSyncTask {

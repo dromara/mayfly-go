@@ -66,7 +66,7 @@ const contextmenuRef = ref<InstanceType<typeof Contextmenu> | null>(null);
 const { themeConfig } = storeToRefs(useThemeConfig());
 
 // 终端容器样式：玻璃模式下走 content 材质档(薄白底直透壁纸, 默认零磨砂;
-// 磨砂程度由设置滑杆驱动 --glass-fx-content, 见 themeConfig._applyGlassVariables)
+// 磨砂程度由设置滑杆驱动 --glass-fx-content, 见 themeConfig._applyGlassFrostVariables)
 const terminalContainerStyle = computed(() => {
     if (themeConfig.value.isGlassMode) {
         return {
@@ -689,6 +689,6 @@ const getStatus = (): TerminalStatus => {
 
 defineExpose({ init, fitTerminal, focus, clear, close, getStatus, sendResize, write2Term, writeln2Term });
 </script>
-<style lang="scss" scoped>
-// 终端容器样式
+<style scoped>
+
 </style>

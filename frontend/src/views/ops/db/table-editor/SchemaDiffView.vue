@@ -116,135 +116,120 @@ function getChangeType(type: string): 'success' | 'danger' | 'warning' | 'info' 
 }
 </script>
 
-<style scoped lang="scss">
+<style scoped>
 .schema-diff-view {
-    display: flex;
-    flex-direction: column;
-    height: 100%;
-    border: 1px solid var(--el-border-color-light);
-    border-radius: 4px;
-    overflow: hidden;
-
-    &__header {
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        padding: 10px 16px;
-        background: var(--el-fill-color-light);
-        border-bottom: 1px solid var(--el-border-color-light);
-    }
-
-    &__summary {
-        display: flex;
-        gap: 8px;
-    }
-
-    &__content {
-        flex: 1;
-        overflow: auto;
-        padding: 16px;
-    }
-
-    &__section {
-        margin-bottom: 20px;
-
-        h4 {
-            margin: 0 0 12px;
-            font-size: 14px;
-            &.is-success {
-                color: var(--el-color-success);
-            }
-            &.is-danger {
-                color: var(--el-color-danger);
-            }
-            &.is-warning {
-                color: var(--el-color-warning);
-            }
-        }
-    }
-
-    &__table-diff {
-        margin-bottom: 12px;
-        border: 1px solid var(--el-border-color-lighter);
-        border-radius: 4px;
-        overflow: hidden;
-    }
-
-    &__table-name {
-        padding: 8px 12px;
-        font-weight: 600;
-        font-size: 13px;
-        background: var(--el-color-success-light-9);
-
-        &.is-removed {
-            background: var(--el-color-danger-light-9);
-        }
-        &.is-modified {
-            background: var(--el-color-warning-light-9);
-        }
-    }
-
-    &__columns {
-        padding: 8px 12px;
-    }
-
-    &__col {
-        display: flex;
-        align-items: center;
-        gap: 12px;
-        padding: 4px 8px;
-        border-radius: 3px;
-        font-size: 13px;
-        margin-bottom: 4px;
-
-        &.is-added {
-            background: var(--el-color-success-light-9);
-        }
-        &.is-removed {
-            background: var(--el-color-danger-light-9);
-        }
-        &.is-modified {
-            background: var(--el-color-warning-light-9);
-        }
-
-        .col-name {
-            font-weight: 500;
-            min-width: 120px;
-        }
-        .col-type {
-            color: var(--el-text-color-secondary);
-        }
-        .col-attrs {
-            display: flex;
-            gap: 4px;
-        }
-        .col-changes {
-            color: var(--el-text-color-regular);
-            font-size: 12px;
-        }
-    }
-
-    &__changes {
-        padding: 8px 12px;
-    }
-
-    &__change {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        padding: 4px 0;
-        font-size: 13px;
-
-        .change-before {
-            color: var(--el-color-danger);
-            text-decoration: line-through;
-        }
-        .change-arrow {
-            color: var(--el-text-color-secondary);
-        }
-        .change-after {
-            color: var(--el-color-success);
-        }
-    }
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  border: 1px solid var(--el-border-color-light);
+  border-radius: 4px;
+  overflow: hidden;
+}
+.schema-diff-view__header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 10px 16px;
+  background: var(--el-fill-color-light);
+  border-bottom: 1px solid var(--el-border-color-light);
+}
+.schema-diff-view__summary {
+  display: flex;
+  gap: 8px;
+}
+.schema-diff-view__content {
+  flex: 1;
+  overflow: auto;
+  padding: 16px;
+}
+.schema-diff-view__section {
+  margin-bottom: 20px;
+}
+.schema-diff-view__section h4 {
+  margin: 0 0 12px;
+  font-size: 14px;
+}
+.schema-diff-view__section h4.is-success {
+  color: var(--el-color-success);
+}
+.schema-diff-view__section h4.is-danger {
+  color: var(--el-color-danger);
+}
+.schema-diff-view__section h4.is-warning {
+  color: var(--el-color-warning);
+}
+.schema-diff-view__table-diff {
+  margin-bottom: 12px;
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 4px;
+  overflow: hidden;
+}
+.schema-diff-view__table-name {
+  padding: 8px 12px;
+  font-weight: 600;
+  font-size: 13px;
+  background: var(--el-color-success-light-9);
+}
+.schema-diff-view__table-name.is-removed {
+  background: var(--el-color-danger-light-9);
+}
+.schema-diff-view__table-name.is-modified {
+  background: var(--el-color-warning-light-9);
+}
+.schema-diff-view__columns {
+  padding: 8px 12px;
+}
+.schema-diff-view__col {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 4px 8px;
+  border-radius: 3px;
+  font-size: 13px;
+  margin-bottom: 4px;
+}
+.schema-diff-view__col.is-added {
+  background: var(--el-color-success-light-9);
+}
+.schema-diff-view__col.is-removed {
+  background: var(--el-color-danger-light-9);
+}
+.schema-diff-view__col.is-modified {
+  background: var(--el-color-warning-light-9);
+}
+.schema-diff-view__col .col-name {
+  font-weight: 500;
+  min-width: 120px;
+}
+.schema-diff-view__col .col-type {
+  color: var(--el-text-color-secondary);
+}
+.schema-diff-view__col .col-attrs {
+  display: flex;
+  gap: 4px;
+}
+.schema-diff-view__col .col-changes {
+  color: var(--el-text-color-regular);
+  font-size: 12px;
+}
+.schema-diff-view__changes {
+  padding: 8px 12px;
+}
+.schema-diff-view__change {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0;
+  font-size: 13px;
+}
+.schema-diff-view__change .change-before {
+  color: var(--el-color-danger);
+  text-decoration: line-through;
+}
+.schema-diff-view__change .change-arrow {
+  color: var(--el-text-color-secondary);
+}
+.schema-diff-view__change .change-after {
+  color: var(--el-color-success);
 }
 </style>

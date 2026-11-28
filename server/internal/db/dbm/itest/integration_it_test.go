@@ -184,7 +184,9 @@ func TestITMysqlCopyTable(t *testing.T) {
 	defer dropCopies() // 注册于 defer conn.Close() 之后 → 返回时先清表（此时连接仍在），且 FailNow/panic 也执行
 
 	require.NoError(t, conn.GetDialect().CopyTable(&dbi.DbCopyTable{TableName: "it_copy_src", CopyData: true}))
-	time.Sleep(2 * time.Second) // 数据为异步复制
+	// 复制必须同步完成：建表与数据写入都在调用内完成，失败直接回错（曾放在协程里被静默吞掉）
+	require.Error(t, conn.GetDialect().CopyTable(&dbi.DbCopyTable{TableName: "it_copy_missing_src", CopyData: true}),
+		"源表不存在时必须同步返回错误，不得假报成功")
 
 	tables, err := conn.Metadata().GetTables("it_copy_src_copy_%")
 	// GetTables过滤可能不支持通配，退化用全表名比对

@@ -11,9 +11,10 @@
                 :modal="true"
                 :show-close="false"
                 :fullscreen="openTerminal.fullscreen"
+                body-class="flex min-h-0 flex-1 flex-col overflow-hidden!"
             >
                 <template #header>
-                    <div class="terminal-title-wrapper">
+                    <div class="terminal-title-wrapper flex justify-between text-[16px]">
                         <!-- 左侧 -->
                         <div class="title-left-fixed">
                             <!-- title信息 -->
@@ -25,7 +26,7 @@
                         </div>
 
                         <!-- 右侧 -->
-                        <div class="title-right-fixed">
+                        <div class="title-right-fixed flex items-center text-[20px] text-end">
                             <el-popconfirm @confirm="reConnect(openTerminal.terminalId)" :title="$t('components.terminal.connConfirm')">
                                 <template #reference>
                                     <div class="mr-4 cursor-pointer">
@@ -72,7 +73,7 @@
                         </div>
                     </div>
                 </template>
-                <div :style="{ height: `calc(100vh - ${openTerminal.fullscreen ? '49px' : '200px'})` }">
+                <div class="min-h-0 flex-1">
                     <TerminalPanes
                         @status-change="terminalStatusChange(openTerminal.terminalId, $event)"
                         :ref="(el) => setTerminalRef(el, openTerminal.terminalId)"
@@ -88,11 +89,11 @@
         </div>
 
         <!-- 终端最小化 -->
-        <div class="terminal-minimize-container">
+        <div class="terminal-minimize-container absolute bottom-4 right-4 z-10 flex flex-wrap-reverse justify-end">
             <el-card
                 v-for="minimizeTerminal of minimizeTerminals"
                 :key="minimizeTerminal.terminalId"
-                :class="`terminal-minimize-item cursor-pointer ${minimizeTerminal.styleClass}`"
+                :class="`terminal-minimize-item m-px min-w-[120px] cursor-pointer rounded-[4px] ${minimizeTerminal.styleClass}`"
                 size="small"
                 @click="maximize(minimizeTerminal.terminalId)"
             >
@@ -295,73 +296,33 @@ defineExpose({
 });
 </script>
 
-<style lang="scss">
-.terminal-dialog-container {
-    .el-dialog__header {
-        padding: 10px;
-    }
-
-    .el-dialog {
-        padding: 1px 1px;
-    }
-
-    // 取消body最大高度，否则全屏有问题
-    .el-dialog__body {
-        max-height: 100% !important;
-        overflow: hidden !important;
-    }
-
-    .el-overlay .el-overlay-dialog .el-dialog .el-dialog__body {
-        padding: 0px !important;
-    }
-
-    .terminal-title-wrapper {
-        display: flex;
-        justify-content: space-between;
-        font-size: 16px;
-
-        .title-right-fixed {
-            display: flex;
-            align-items: center;
-            font-size: 20px;
-            text-align: end;
-        }
-    }
+<style>
+.terminal-dialog-container .el-dialog__header {
+  padding: 10px;
 }
-
-.terminal-minimize-container {
-    position: absolute;
-    right: 16px;
-    bottom: 16px;
-    z-index: 10;
-    display: flex;
-    flex-wrap: wrap-reverse;
-    justify-content: flex-end;
-
-    .terminal-minimize-item {
-        min-width: 120px;
-        // box-shadow: 0 3px 4px #dee2e6;
-        border-radius: 4px;
-        margin: 1px 1px;
-    }
-
-    .terminal-status-error {
-        box-shadow: 0 3px 4px var(--el-color-danger);
-        border-color: var(--el-color-danger);
-    }
-
-    .terminal-status-no-connect {
-        box-shadow: 0 3px 4px var(--el-color-warning);
-        border-color: var(--el-color-warning);
-    }
-
-    .terminal-status-success {
-        box-shadow: 0 3px 4px var(--el-color-success);
-        border-color: var(--el-color-success);
-    }
-
-    .el-card__body {
-        padding: 15px !important;
-    }
+.terminal-dialog-container .el-dialog {
+  padding: 1px 1px;
+}
+.terminal-dialog-container .el-dialog__body {
+  max-height: 100% !important;
+  overflow: hidden !important;
+}
+.terminal-dialog-container .el-overlay .el-overlay-dialog .el-dialog .el-dialog__body {
+  padding: 0px !important;
+}
+.terminal-minimize-container .terminal-status-error {
+  box-shadow: 0 3px 4px var(--el-color-danger);
+  border-color: var(--el-color-danger);
+}
+.terminal-minimize-container .terminal-status-no-connect {
+  box-shadow: 0 3px 4px var(--el-color-warning);
+  border-color: var(--el-color-warning);
+}
+.terminal-minimize-container .terminal-status-success {
+  box-shadow: 0 3px 4px var(--el-color-success);
+  border-color: var(--el-color-success);
+}
+.terminal-minimize-container .el-card__body {
+  padding: 15px !important;
 }
 </style>

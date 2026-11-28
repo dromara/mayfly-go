@@ -58,9 +58,9 @@ const scheduleSearch = () => {
 };
 </script>
 
-<style lang="scss" scoped>
+<style scoped>
 .db-table-search {
-    width: 100%;
-    padding: 0 4px;
+  width: 100%;
+  padding: 0 4px;
 }
 </style>

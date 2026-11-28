@@ -143,9 +143,9 @@ const open = async () => {
 
 defineExpose({ open });
 </script>
-<style lang="scss">
+<style>
 .codesql {
-    font-size: 9pt;
-    font-weight: 600;
+  font-size: 9pt;
+  font-weight: 600;
 }
 </style>

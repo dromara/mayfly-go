@@ -151,19 +151,27 @@ func TestMysqlGenIndexDDL(t *testing.T) {
 	gen := newTestSQLGenerator()
 	table := dbi.Table{TableName: "t1"}
 
-	sqls := gen.GenIndexDDL(table, []dbi.Index{
+	sqls, err := gen.GenIndexDDL(table, []dbi.Index{
 		{IndexName: "idx_name", ColumnName: "name", IsUnique: false},
 		{IndexName: "uk_name", ColumnName: "name", IsUnique: true},
 	})
+	require.NoError(t, err)
 	assert.Len(t, sqls, 2)
 	assert.Equal(t, "ALTER TABLE `t1` ADD  INDEX `idx_name`(`name`) USING BTREE", sqls[0])
 	assert.Equal(t, "ALTER TABLE `t1` ADD unique INDEX `uk_name`(`name`) USING BTREE", sqls[1])
 
 	// 前缀索引
-	sqls = gen.GenIndexDDL(table, []dbi.Index{
+	sqls, err = gen.GenIndexDDL(table, []dbi.Index{
 		{IndexName: "idx_name", ColumnName: "name", Extra: collx.Kvs(IndexSubPartKey, 10)},
 	})
+	require.NoError(t, err)
 	assert.Equal(t, "ALTER TABLE `t1` ADD  INDEX `idx_name`(`name`(10)) USING BTREE", sqls[0])
+
+	_, err = gen.GenIndexDDL(table, []dbi.Index{{
+		IndexName: "idx_expr", RequiresDefinition: true,
+		Definition: "CREATE INDEX idx_expr ON t USING btree (lower(note))",
+	}})
+	assert.ErrorIs(t, err, dbi.ErrUnsupportedSQL, "跨方言不得把表达式索引静默降级为普通列索引")
 }
 
 func TestMysqlGenInsert(t *testing.T) {
@@ -241,7 +249,8 @@ func TestMysqlGenIndexDDL_SpecialColumnNames(t *testing.T) {
 	gen := newTestSQLGenerator()
 	indexes := []dbi.Index{{IndexName: "idx;名 --x", ColumnName: "c_中文 列,c_分;号"}}
 
-	sqls := gen.GenIndexDDL(dbi.Table{TableName: "t 特殊"}, indexes)
+	sqls, err := gen.GenIndexDDL(dbi.Table{TableName: "t 特殊"}, indexes)
+	require.NoError(t, err)
 	require.Len(t, sqls, 1)
 	assert.Contains(t, sqls[0], "ALTER TABLE `t 特殊`")
 	assert.Contains(t, sqls[0], "`idx;名 --x`")
@@ -354,14 +363,16 @@ func TestMysqlGenTableDDL_TimeDefault(t *testing.T) {
 
 func TestMysqlGenTruncate(t *testing.T) {
 	gen := newTestSQLGenerator()
-	sqls := gen.GenTruncate("t_user")
+	sqls, err := gen.GenTruncate("t_user")
+	require.NoError(t, err)
 	assert.Len(t, sqls, 1)
 	assert.Equal(t, "TRUNCATE TABLE `t_user`", sqls[0])
 }
 
 func TestMysqlGenBatchDelete_SinglePK(t *testing.T) {
 	gen := newTestSQLGenerator()
-	sqls := gen.GenBatchDelete("t_user", []string{"id"}, [][]any{{1}, {2}, {3}}, nil)
+	sqls, err := gen.GenBatchDelete("t_user", []string{"id"}, [][]any{{1}, {2}, {3}}, nil)
+	require.NoError(t, err)
 	assert.Len(t, sqls, 1)
 	assert.Contains(t, sqls[0], "DELETE FROM `t_user` WHERE")
 	assert.Contains(t, sqls[0], "`id` NOT IN ('1', '2', '3')")
@@ -369,15 +380,31 @@ func TestMysqlGenBatchDelete_SinglePK(t *testing.T) {
 
 func TestMysqlGenBatchDelete_CompositePK(t *testing.T) {
 	gen := newTestSQLGenerator()
-	sqls := gen.GenBatchDelete("t_user", []string{"k1", "k2"}, [][]any{{1, "a"}, {2, "b"}}, nil)
+	sqls, err := gen.GenBatchDelete("t_user", []string{"k1", "k2"}, [][]any{{1, "a"}, {2, "b"}}, nil)
+	require.NoError(t, err)
 	assert.Len(t, sqls, 1)
 	assert.Contains(t, sqls[0], "(`k1`, `k2`) NOT IN (('1', CONVERT(X'61' USING utf8mb4)), ('2', CONVERT(X'62' USING utf8mb4)))")
 }
 
+func TestMysqlGenBatchDeleteRejectsMalformedKeyRow(t *testing.T) {
+	gen := newTestSQLGenerator()
+	sqls, err := gen.GenBatchDelete("t_user", []string{"id"}, [][]any{{1, 2}}, nil)
+	require.Error(t, err)
+	assert.Nil(t, sqls)
+}
+
 func TestMysqlGenBatchDelete_EmptyInput(t *testing.T) {
 	gen := newTestSQLGenerator()
-	assert.Nil(t, gen.GenBatchDelete("t", nil, nil, nil))
-	assert.Nil(t, gen.GenBatchDelete("t", []string{}, [][]any{{1}}, nil))
-	assert.Nil(t, gen.GenBatchDelete("t", []string{"id"}, nil, nil))
-	assert.Nil(t, gen.GenBatchDelete("t", []string{"id"}, [][]any{}, nil))
+	sqls, err := gen.GenBatchDelete("t", nil, nil, nil)
+	require.NoError(t, err)
+	assert.Nil(t, sqls)
+	sqls, err = gen.GenBatchDelete("t", []string{}, [][]any{{1}}, nil)
+	require.NoError(t, err)
+	assert.Nil(t, sqls)
+	sqls, err = gen.GenBatchDelete("t", []string{"id"}, nil, nil)
+	require.NoError(t, err)
+	assert.Nil(t, sqls)
+	sqls, err = gen.GenBatchDelete("t", []string{"id"}, [][]any{}, nil)
+	require.NoError(t, err)
+	assert.Nil(t, sqls)
 }

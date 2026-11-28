@@ -21,9 +21,8 @@
             <template #srcDbId="{ form }">
                 <db-select-tree
                     v-model:db-id="form.srcDbId"
-                    v-model:inst-name="form.srcInstName"
+                    v-model:code="form.srcDbCode"
                     v-model:db-name="form.srcDbName"
-                    v-model:tag-path="form.srcTagPath"
                     v-model:db-type="form.srcDbType"
                     @select-db="onSelectSrcDb"
                 />
@@ -33,9 +32,8 @@
             <template #targetDbId="{ form }">
                 <db-select-tree
                     v-model:db-id="form.targetDbId"
-                    v-model:inst-name="form.targetInstName"
+                    v-model:code="form.targetDbCode"
                     v-model:db-name="form.targetDbName"
-                    v-model:tag-path="form.targetTagPath"
                     v-model:db-type="form.targetDbType"
                     @select-db="onSelectTargetDb"
                 />
@@ -385,14 +383,12 @@ type SyncTaskForm = {
     taskName?: string;
     taskCron: string;
     srcDbId?: number;
-    srcInstName?: string;
+    srcDbCode?: string;
     srcDbName?: string;
     srcDbType?: string;
-    srcTagPath?: string;
     targetDbId?: number;
-    targetInstName?: string;
+    targetDbCode?: string;
     targetDbName?: string;
-    targetTagPath?: string;
     targetTableName?: string;
     targetDbType?: string;
     dataSql?: string;
@@ -545,7 +541,6 @@ const onOpened = openedWith(async () => {
         db.databases = db.database?.split(' ').sort() || [];
         state.srcDbInst = await DbInst.getOrNewInst(db);
         internalForm.value.srcDbType = state.srcDbInst.type;
-        internalForm.value.srcInstName = db.name;
     }
 
     if (targetDbId) {
@@ -554,7 +549,6 @@ const onOpened = openedWith(async () => {
         db.databases = db.database?.split(' ').sort() || [];
         state.targetDbInst = await DbInst.getOrNewInst(db);
         internalForm.value.targetDbType = state.targetDbInst.type;
-        internalForm.value.targetInstName = db.name;
     }
 
     if (targetDbId && formData.targetDbName) {
@@ -716,6 +710,8 @@ const btnOk = async () => {
     const form = requireForm();
     // 字段映射（含转换类型与配置）序列化为 JSON 后提交
     const reqForm = { ...form, fieldMap: JSON.stringify(form.fieldMap ?? []) };
+    delete reqForm.srcDbCode;
+    delete reqForm.targetDbCode;
     await saveExec(reqForm);
     emit('val-change', form);
 };
@@ -729,13 +725,11 @@ const handleDuplicateStrategy = () => {
     refreshPreviewInsertSql();
 };
 </script>
-<style lang="scss">
-.sync-task-edit {
-    .el-select {
-        width: 100%;
-    }
-    .task-sql {
-        width: 100%;
-    }
+<style>
+.sync-task-edit .el-select {
+  width: 100%;
+}
+.sync-task-edit .task-sql {
+  width: 100%;
 }
 </style>

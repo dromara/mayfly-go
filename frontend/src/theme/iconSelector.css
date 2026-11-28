@@ -1,0 +1,23 @@
+/* Popover 弹出框(图标选择器)
+------------------------------- */
+.icon-selector-popper {
+  padding: 0 !important;
+}
+.icon-selector-popper .icon-selector-warp {
+  height: 260px;
+  overflow: hidden;
+  position: relative;
+}
+.icon-selector-popper .icon-selector-warp .el-tabs__header {
+  display: flex;
+  justify-content: flex-end;
+  padding: 0 15px;
+  border-bottom: 1px solid var(--el-border-color-light);
+  margin: 0 !important;
+}
+.icon-selector-popper .icon-selector-warp .el-tabs__header .el-tabs__nav-wrap::after {
+  height: 0 !important;
+}
+.icon-selector-popper .icon-selector-warp .el-tabs__header .el-tabs__nav-wrap .el-tabs__item {
+  padding: 0 5px !important;
+}

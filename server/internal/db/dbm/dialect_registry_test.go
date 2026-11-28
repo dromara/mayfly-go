@@ -14,6 +14,7 @@
 package dbm
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -34,12 +35,42 @@ var primaryDbTypes = []dbi.DbType{
 	"mysql", "postgres", "sqlite", "mssql", "oracle", "dm", "clickhouse",
 }
 
-// aliasToPrimary 别名方言到主方言的映射（用于验证别名 TypeEngine 回退机制）
+// aliasToPrimary 整实例共享的别名方言映射。
 var aliasToPrimary = map[dbi.DbType]dbi.DbType{
-	"mariadb":    "mysql",
+	"mariadb": "mysql",
+}
+
+// overlayAliases 基于主引擎复制并应用局部差异的 PG 兼容方言。
+var overlayAliases = map[dbi.DbType]dbi.DbType{
 	"gauss":      "postgres",
 	"kingbaseEs": "postgres",
 	"vastbase":   "postgres",
+}
+
+func TestSQLGeneratorOperationCapabilities(t *testing.T) {
+	for _, dbType := range expectedDbTypes {
+		generator := dbi.GetDialect(dbType).GetSQLGenerator()
+		_, truncateErr := generator.GenTruncate("t_user")
+		_, indexErr := generator.GenIndexDDL(dbi.Table{TableName: "t_user"}, []dbi.Index{{IndexName: "idx", ColumnName: "id"}})
+		_, deleteErr := generator.GenBatchDelete("t_user", []string{"id"}, [][]any{{1}}, nil)
+		clearer := dbi.GetTransactionalClearer(generator)
+		require.NotNil(t, clearer, "[%s] TransactionalClearer 接口缺失", dbType)
+		_, clearErr := clearer.GenDeleteAll("t_user")
+
+		if dbType == "clickhouse" {
+			require.ErrorIs(t, truncateErr, dbi.ErrUnsupportedSQL)
+			require.ErrorIs(t, indexErr, dbi.ErrUnsupportedSQL)
+			require.ErrorIs(t, clearErr, dbi.ErrUnsupportedSQL)
+			require.NoError(t, deleteErr, "ClickHouse 支持 ALTER TABLE DELETE")
+			continue
+		}
+		for name, err := range map[string]error{
+			"truncate": truncateErr, "index": indexErr, "batch_delete": deleteErr, "transactional_clear": clearErr,
+		} {
+			require.False(t, errors.Is(err, dbi.ErrUnsupportedSQL), "[%s] %s 不应静默不支持", dbType, name)
+			require.NoError(t, err, "[%s] %s 生成失败", dbType, name)
+		}
+	}
 }
 
 func TestDialectRegistryCompleteness(t *testing.T) {
@@ -83,13 +114,20 @@ func TestDialectRegistryCompleteness(t *testing.T) {
 		require.NotNil(t, engine, "[%s] TypeEngine为nil（需调用dbi.RegisterTypeEngine注册）", dt)
 	}
 
-	// 断言5：别名方言TypeEngine通过别名映射可用（与主方言共享同一引擎实例）
+	// 断言5：整实例别名共享主引擎；PG 兼容方言使用独立 overlay 引擎，避免局部类型差异污染主方言。
 	for alias, primary := range aliasToPrimary {
 		aliasEngine := dbi.GetTypeEngine(alias)
 		primaryEngine := dbi.GetTypeEngine(primary)
-		require.NotNil(t, aliasEngine, "[%s] 别名方言TypeEngine为nil（需调用dbi.RegisterTypeEngineAlias）", alias)
-		require.Same(t, primaryEngine, aliasEngine,
-			"[%s] 别名方言TypeEngine应与主方言[%s]共享同一实例", alias, primary)
+		require.NotNil(t, aliasEngine, "[%s] 别名方言TypeEngine为nil", alias)
+		require.Same(t, primaryEngine, aliasEngine)
+	}
+	for alias, primary := range overlayAliases {
+		aliasEngine := dbi.GetTypeEngine(alias)
+		primaryEngine := dbi.GetTypeEngine(primary)
+		require.NotNil(t, aliasEngine, "[%s] overlay TypeEngine为nil", alias)
+		require.NotSame(t, primaryEngine, aliasEngine, "[%s] overlay 必须是独立引擎", alias)
+		_, ok := aliasEngine.ResolveType("int8")
+		require.True(t, ok, "[%s] overlay 应继承主方言类型", alias)
 	}
 
 	// 断言6：每主方言数据类型清单完备（通过TypeEngine.Types()获取）

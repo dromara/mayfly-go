@@ -23,7 +23,7 @@ func testPlan(t *testing.T) *Plan {
 	}
 	tags := []*ColumnTag{
 		// 特异性最高的绑定标签：t_user.phone 用hash而非phone
-		{DbName: "app", TableName: "t_user", ColumnName: "phone", Action: TagActionBind, Algorithm: mustAlg(t, AlgoHash)},
+		{DbCode: "db-app", DbName: "app", TableName: "t_user", ColumnName: "phone", Action: TagActionBind, Algorithm: mustAlg(t, AlgoHash)},
 		// 全表豁免
 		{TableName: "t_log", Action: TagActionExempt},
 		// 精确豁免，覆盖正则误命中
@@ -40,23 +40,23 @@ func TestPlanRuleMatching(t *testing.T) {
 	p := testPlan(t)
 
 	// 正则命中
-	if alg, _ := p.Resolve("app", "t_user", "mobile"); alg == nil || alg.Name() != AlgoPhone {
+	if alg, _ := p.Resolve("db-app", "app", "t_user", "mobile"); alg == nil || alg.Name() != AlgoPhone {
 		t.Fatalf("expect phone algo, got %v", alg)
 	}
 	// 精确规则优先于正则
-	if alg, _ := p.Resolve("app", "t_user", "user_name"); alg.Name() != AlgoFull {
+	if alg, _ := p.Resolve("db-app", "app", "t_user", "user_name"); alg.Name() != AlgoFull {
 		t.Fatalf("expect full algo, got %s", alg.Name())
 	}
 	// 前缀命中
-	if alg, _ := p.Resolve("app", "t_user", "cert_no"); alg.Name() != AlgoIdcard {
+	if alg, _ := p.Resolve("db-app", "app", "t_user", "cert_no"); alg.Name() != AlgoIdcard {
 		t.Fatalf("expect idcard algo, got %s", alg.Name())
 	}
 	// 未命中
-	if alg, _ := p.Resolve("app", "t_user", "address"); alg != nil {
+	if alg, _ := p.Resolve("db-app", "app", "t_user", "address"); alg != nil {
 		t.Fatalf("expect no match, got %s", alg.Name())
 	}
 	// 列名大小写不敏感（前缀）
-	if alg, _ := p.Resolve("app", "t_user", "CERT_CODE"); alg == nil {
+	if alg, _ := p.Resolve("db-app", "app", "t_user", "CERT_CODE"); alg == nil {
 		t.Fatal("expect prefix match case-insensitive")
 	}
 }
@@ -65,20 +65,60 @@ func TestPlanTagPriority(t *testing.T) {
 	p := testPlan(t)
 
 	// 高特异性绑定标签覆盖全局规则
-	if alg, _ := p.Resolve("app", "t_user", "phone"); alg.Name() != AlgoHash {
+	if alg, _ := p.Resolve("db-app", "app", "t_user", "phone"); alg.Name() != AlgoHash {
 		t.Fatalf("expect hash algo by bind tag, got %s", alg.Name())
 	}
 	// 精确豁免标签覆盖正则规则
-	if alg, _ := p.Resolve("app", "t_user", "telephone_ext"); alg != nil {
+	if alg, _ := p.Resolve("db-app", "app", "t_user", "telephone_ext"); alg != nil {
 		t.Fatalf("expect exempt, got %s", alg.Name())
 	}
 	// 整表豁免覆盖一切规则
-	if alg, _ := p.Resolve("app", "t_log", "mobile"); alg != nil {
+	if alg, _ := p.Resolve("db-app", "app", "t_log", "mobile"); alg != nil {
 		t.Fatalf("expect table exempt, got %s", alg.Name())
 	}
 	// 标签库名不匹配时不生效
-	if alg, _ := p.Resolve("other_db", "t_user", "phone"); alg.Name() != AlgoPhone {
+	if alg, _ := p.Resolve("db-app", "other_db", "t_user", "phone"); alg.Name() != AlgoPhone {
 		t.Fatalf("expect phone algo for other db, got %s", alg.Name())
+	}
+}
+
+func TestPlanDbCodeIsolation(t *testing.T) {
+	hash := mustAlg(t, AlgoHash)
+	phone := mustAlg(t, AlgoPhone)
+	p, err := NewPlan([]*Rule{{MatchType: MatchTypeRegex, Pattern: `(?i)phone`, Algorithm: phone}}, []*ColumnTag{
+		{DbCode: "db-a", DbName: "app", TableName: "t_user", ColumnName: "phone", Action: TagActionBind, Algorithm: hash},
+		{DbCode: "db-b", DbName: "app", TableName: "t_user", ColumnName: "phone", Action: TagActionExempt},
+		// 缺少稳定 code 的残缺数据库标签不得参与匹配。
+		{DbName: "app", TableName: "t_user", ColumnName: "phone", Action: TagActionBind, Algorithm: hash},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if alg, _ := p.Resolve("db-a", "app", "t_user", "phone"); alg == nil || alg.Name() != AlgoHash {
+		t.Fatalf("db-a should use its own hash tag, got %v", alg)
+	}
+	if alg, _ := p.Resolve("db-b", "app", "t_user", "phone"); alg != nil {
+		t.Fatalf("db-b should use its own exempt tag, got %v", alg)
+	}
+	if alg, _ := p.Resolve("db-c", "app", "t_user", "phone"); alg == nil || alg.Name() != AlgoPhone {
+		t.Fatalf("db-c should only use the global rule, got %v", alg)
+	}
+	if alg, _ := p.Resolve("DB-A", "app", "t_user", "phone"); alg == nil || alg.Name() != AlgoPhone {
+		t.Fatalf("resource code matching must be exact, got %v", alg)
+	}
+
+	m := NewRowMasker(p, "db-a", "app", []string{"t_user"}, nil, []string{"phone"}, nil, nil)
+	if m == nil {
+		t.Fatal("expect masker for db-a")
+	}
+	row := map[string]any{"phone": "13800001234"}
+	m.MaskRow(row)
+	if len(row["phone"].(string)) != 8 {
+		t.Fatalf("expect db-a hash output, got %v", row["phone"])
+	}
+	if m := NewRowMasker(p, "db-b", "app", []string{"t_user"}, nil, []string{"phone"}, nil, nil); m != nil {
+		t.Fatal("db-b exempt tag should produce no masker")
 	}
 }
 
@@ -99,24 +139,24 @@ func TestPlanTagCrossPriority(t *testing.T) {
 	// 低特异性绑定（仅列名，分4） vs 高特异性豁免（库+表+列，分7）：豁免应胜出
 	p, err := NewPlan(nil, []*ColumnTag{
 		{ColumnName: "phone", Action: TagActionBind, Algorithm: hash},
-		{DbName: "app", TableName: "t_user", ColumnName: "phone", Action: TagActionExempt},
+		{DbCode: "db-app", DbName: "app", TableName: "t_user", ColumnName: "phone", Action: TagActionExempt},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if alg, _ := p.Resolve("app", "t_user", "phone"); alg != nil {
+	if alg, _ := p.Resolve("db-app", "app", "t_user", "phone"); alg != nil {
 		t.Fatal("expect exempt by higher specificity")
 	}
 
 	// 低特异性豁免（仅列名，分4） vs 高特异性绑定（库+表+列，分7）：绑定应胜出
 	p2, err := NewPlan(nil, []*ColumnTag{
 		{ColumnName: "phone", Action: TagActionExempt},
-		{DbName: "app", TableName: "t_user", ColumnName: "phone", Action: TagActionBind, Algorithm: hash},
+		{DbCode: "db-app", DbName: "app", TableName: "t_user", ColumnName: "phone", Action: TagActionBind, Algorithm: hash},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if alg, _ := p2.Resolve("app", "t_user", "phone"); alg == nil || alg.Name() != AlgoHash {
+	if alg, _ := p2.Resolve("db-app", "app", "t_user", "phone"); alg == nil || alg.Name() != AlgoHash {
 		t.Fatalf("expect hash by higher specificity bind, got %v", alg)
 	}
 
@@ -128,7 +168,7 @@ func TestPlanTagCrossPriority(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if alg, _ := p3.Resolve("app", "t_user", "phone"); alg != nil {
+	if alg, _ := p3.Resolve("db-app", "app", "t_user", "phone"); alg != nil {
 		t.Fatal("expect exempt wins on equal specificity")
 	}
 }
@@ -143,10 +183,10 @@ func TestExactRuleCaseInsensitive(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if alg, _ := p.Resolve("", "", "USER_NAME"); alg.Name() != AlgoFull {
+	if alg, _ := p.Resolve("db-app", "", "", "USER_NAME"); alg.Name() != AlgoFull {
 		t.Fatalf("expect case-insensitive exact match first-declared, got %s", alg.Name())
 	}
-	if alg, _ := p.Resolve("", "", "User_Name"); alg.Name() != AlgoFull {
+	if alg, _ := p.Resolve("db-app", "", "", "User_Name"); alg.Name() != AlgoFull {
 		t.Fatalf("expect case-insensitive exact match, got %s", alg.Name())
 	}
 }
@@ -154,13 +194,13 @@ func TestExactRuleCaseInsensitive(t *testing.T) {
 func TestRowMasker(t *testing.T) {
 	p := testPlan(t)
 	marked := make(map[string]bool)
-	m := NewRowMasker(p, "app", []string{"t_user"}, nil, []string{"phone", "mobile", "address", "telephone_ext"},
+	m := NewRowMasker(p, "db-app", "app", []string{"t_user"}, nil, []string{"phone", "mobile", "address", "telephone_ext"},
 		map[string]string{"p": "phone"}, func(col string) { marked[col] = true })
 	if m == nil {
 		t.Fatal("expect non-nil masker")
 	}
 	// 别名列也可通过映射脱敏
-	m2 := NewRowMasker(p, "app", []string{"t_user"}, nil, []string{"p"}, map[string]string{"p": "phone"}, nil)
+	m2 := NewRowMasker(p, "db-app", "app", []string{"t_user"}, nil, []string{"p"}, map[string]string{"p": "phone"}, nil)
 
 	row := map[string]any{"phone": "13800001234", "mobile": "13900002345", "address": "北京市", "telephone_ext": "0101"}
 	m.MaskRow(row)
@@ -190,11 +230,11 @@ func TestRowMasker(t *testing.T) {
 }
 
 func TestRowMaskerNilPlan(t *testing.T) {
-	if m := NewRowMasker(nil, "app", nil, nil, []string{"phone"}, nil, nil); m != nil {
+	if m := NewRowMasker(nil, "", "app", nil, nil, []string{"phone"}, nil, nil); m != nil {
 		t.Fatal("nil plan should return nil masker")
 	}
 	// 空计划返回nil
-	if m := NewRowMasker(&Plan{}, "app", nil, nil, []string{"phone"}, nil, nil); m != nil {
+	if m := NewRowMasker(&Plan{}, "", "app", nil, nil, []string{"phone"}, nil, nil); m != nil {
 		t.Fatal("empty plan should return nil masker")
 	}
 }
@@ -215,7 +255,7 @@ func TestRowMaskerTableOf(t *testing.T) {
 	// op显式归属t_order：不命中t_user的hash标签，也不应误用t_user标签 → 走全局规则phone算法；
 	// ep锁定为无来源表（空串）：仅全局规则，不逐表尝试命中t_user hash；
 	// up未指定归属（键不存在），按tables顺序命中t_user标签
-	m := NewRowMasker(p, "app", []string{"t_user", "t_order"}, map[string]string{"op": "t_order", "ep": ""},
+	m := NewRowMasker(p, "db-app", "app", []string{"t_user", "t_order"}, map[string]string{"op": "t_order", "ep": ""},
 		[]string{"up", "op", "ep"}, map[string]string{"up": "phone", "op": "phone", "ep": "phone"}, func(col string) { marked[col] = true })
 	row := map[string]any{"up": "13800001234", "op": "13900002345", "ep": "13700003456"}
 	m.MaskRow(row)
@@ -238,7 +278,7 @@ func TestRowMaskerNilAndNonString(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m := NewRowMasker(p, "", nil, nil, []string{"phone"}, nil, nil)
+	m := NewRowMasker(p, "", "", nil, nil, []string{"phone"}, nil, nil)
 
 	// nil值保持nil
 	row := map[string]any{"phone": nil}
@@ -262,7 +302,7 @@ func TestRowMaskerNilAndNonString(t *testing.T) {
 func TestPlanMaskValueBasic(t *testing.T) {
 	p := testPlan(t)
 	// 正则命中phone算法：前3后4
-	result := p.MaskValue("app", "t_order", "phone", "13800001234")
+	result := p.MaskValue("db-app", "app", "t_order", "phone", "13800001234")
 	if result != "138****1234" {
 		t.Fatalf("expect 138****1234, got %v", result)
 	}
@@ -271,7 +311,7 @@ func TestPlanMaskValueBasic(t *testing.T) {
 // TestPlanMaskValueTagPriority 标签优先级：t_user.phone绑定hash算法
 func TestPlanMaskValueTagPriority(t *testing.T) {
 	p := testPlan(t)
-	result := p.MaskValue("app", "t_user", "phone", "13800001234")
+	result := p.MaskValue("db-app", "app", "t_user", "phone", "13800001234")
 	// hash算法输出8字符hex
 	s, ok := result.(string)
 	if !ok || len(s) != 8 {
@@ -282,7 +322,7 @@ func TestPlanMaskValueTagPriority(t *testing.T) {
 // TestPlanMaskValueExempt 豁免标签：t_log表整表豁免不脱敏
 func TestPlanMaskValueExempt(t *testing.T) {
 	p := testPlan(t)
-	result := p.MaskValue("app", "t_log", "phone", "13700003456")
+	result := p.MaskValue("db-app", "app", "t_log", "phone", "13700003456")
 	if result != "13700003456" {
 		t.Fatalf("expect unchanged for exempt table, got %v", result)
 	}
@@ -291,7 +331,7 @@ func TestPlanMaskValueExempt(t *testing.T) {
 // TestPlanMaskValueNoMatch 未命中规则：非敏感列返回原值
 func TestPlanMaskValueNoMatch(t *testing.T) {
 	p := testPlan(t)
-	result := p.MaskValue("app", "t_user", "address", "北京市朝阳区")
+	result := p.MaskValue("db-app", "app", "t_user", "address", "北京市朝阳区")
 	if result != "北京市朝阳区" {
 		t.Fatalf("expect unchanged for non-sensitive column, got %v", result)
 	}
@@ -300,12 +340,12 @@ func TestPlanMaskValueNoMatch(t *testing.T) {
 // TestPlanMaskValueNilPlan 空计划返回原值
 func TestPlanMaskValueNilPlan(t *testing.T) {
 	var p *Plan
-	result := p.MaskValue("app", "t_user", "phone", "13800001234")
+	result := p.MaskValue("db-app", "app", "t_user", "phone", "13800001234")
 	if result != "13800001234" {
 		t.Fatalf("nil plan should return original value, got %v", result)
 	}
 	// 空计划（非nil但无规则）
-	result2 := (&Plan{}).MaskValue("app", "t_user", "phone", "13800001234")
+	result2 := (&Plan{}).MaskValue("db-app", "app", "t_user", "phone", "13800001234")
 	if result2 != "13800001234" {
 		t.Fatalf("empty plan should return original value, got %v", result2)
 	}
@@ -314,7 +354,7 @@ func TestPlanMaskValueNilPlan(t *testing.T) {
 // TestPlanMaskValueEmptyColumn 空列名返回原值
 func TestPlanMaskValueEmptyColumn(t *testing.T) {
 	p := testPlan(t)
-	result := p.MaskValue("app", "t_user", "", "sensitive")
+	result := p.MaskValue("db-app", "app", "t_user", "", "sensitive")
 	if result != "sensitive" {
 		t.Fatalf("empty column should return original value, got %v", result)
 	}
@@ -324,12 +364,12 @@ func TestPlanMaskValueEmptyColumn(t *testing.T) {
 func TestPlanMaskValueNilAndNonString(t *testing.T) {
 	p := testPlan(t)
 	// nil值保持nil
-	result := p.MaskValue("app", "t_order", "phone", nil)
+	result := p.MaskValue("db-app", "app", "t_order", "phone", nil)
 	if result != nil {
 		t.Fatalf("expect nil, got %v", result)
 	}
 	// 非字符串（int64）转字符串后脱敏
-	result2 := p.MaskValue("app", "t_order", "phone", int64(13800001234))
+	result2 := p.MaskValue("db-app", "app", "t_order", "phone", int64(13800001234))
 	if result2 != "138****1234" {
 		t.Fatalf("expect 138****1234, got %v", result2)
 	}
@@ -339,7 +379,7 @@ func TestPlanMaskValueNilAndNonString(t *testing.T) {
 func TestPlanMaskValueExactRule(t *testing.T) {
 	p := testPlan(t)
 	// user_name命中精确规则（full算法→****）
-	result := p.MaskValue("app", "t_user", "user_name", "zhangsan")
+	result := p.MaskValue("db-app", "app", "t_user", "user_name", "zhangsan")
 	if result != "********" {
 		t.Fatalf("expect ******** for full mask, got %v", result)
 	}
@@ -349,7 +389,7 @@ func TestPlanMaskValueExactRule(t *testing.T) {
 func TestPlanMaskValuePrefixRule(t *testing.T) {
 	p := testPlan(t)
 	// cert_no命中前缀规则cert_（idcard算法）
-	result := p.MaskValue("app", "t_user", "cert_no", "110101199001011234")
+	result := p.MaskValue("db-app", "app", "t_user", "cert_no", "110101199001011234")
 	if result == "110101199001011234" {
 		t.Fatal("expect idcard masked, got unchanged")
 	}

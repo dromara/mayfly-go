@@ -10,6 +10,9 @@ import (
 	"syscall"
 )
 
+// Run 启动服务。config 必须传已完成 ApplyDefaults 的配置（如 config.Init 的返回值）：
+// 本函数按值收参，内部再次 ApplyDefaults 只是幂等兜底——若传未 apply 的新 Conf，
+// 默认值与随机 jwt key 只落在局部拷贝，不会回写调用方与全局 config.Conf，两者从此分叉。
 func Run(config Conf, opts ...Option) error {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()

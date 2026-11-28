@@ -2,6 +2,7 @@ package vo
 
 import (
 	"mayfly-go/internal/flow/domain/entity"
+	"mayfly-go/pkg/utils/collx"
 	"time"
 )
 
@@ -18,6 +19,7 @@ type ProcinstVO struct {
 	TaskKey      string `json:"taskKey"`      // 当前任务key
 
 	FlowDef  string     `json:"flowDef"` // 流程定义json
+	Vars     collx.M    `json:"vars"`    // 流程变量
 	Remark   string     `json:"remark"`
 	Status   int8       `json:"status"`
 	EndTime  *time.Time `json:"endTime"`

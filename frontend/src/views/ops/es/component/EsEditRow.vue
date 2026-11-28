@@ -133,32 +133,32 @@ const onSaveDoc = async () => {
 };
 </script>
 
-<style scoped lang="scss">
+<style scoped>
 .es-edit-body {
-    display: flex;
-    flex-direction: column;
-    height: 100%;
-    padding: 12px 16px;
-    gap: 12px;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding: 12px 16px;
+  gap: 12px;
 }
 
 .es-edit-id {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-shrink: 0;
 }
 
 .es-edit-label {
-    width: 40px;
-    text-align: right;
-    font-size: 14px;
-    color: var(--el-text-color-regular);
-    flex-shrink: 0;
+  width: 40px;
+  text-align: right;
+  font-size: 14px;
+  color: var(--el-text-color-regular);
+  flex-shrink: 0;
 }
 
 .es-edit-editor {
-    flex: 1;
-    min-height: 0;
+  flex: 1;
+  min-height: 0;
 }
 </style>

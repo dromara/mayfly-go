@@ -17,9 +17,9 @@
             <span class="flex-1 text-sm font-semibold text-gray-700 dark:text-gray-200 truncate" :title="progress.filename">
                 {{ progress.filename }}
             </span>
-            <!-- 取消按钮 -->
+            <!-- 取消按钮：仅上传中可取消，终态后按钮必须失效 -->
             <el-button
-                v-if="progress.status === '' || progress.status === 'uploading'"
+                v-if="progress.status === 'uploading'"
                 type="danger"
                 size="small"
                 text
@@ -73,23 +73,13 @@
 <script lang="ts" setup>
 import { formatByteSize } from '@/common/utils/format';
 import TagCodePath from '@/views/ops/component/TagCodePath.vue';
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
+import type { FileUploadProgress } from './machine-file-upload-progress';
 
 const cancelLoading = ref(false);
 
-interface Progress {
-    authCertName: string; // 授权凭证名
-    path: string; // 文件路径
-    filename: string;
-    percent: number;
-    uploadedSize: number;
-    totalSize: number;
-    timestamp?: number; // 时间戳，用于计算速度
-    status: '' | 'complete' | 'error' | 'uploading';
-}
-
 interface Props {
-    progress?: Progress;
+    progress?: FileUploadProgress;
     onCancel?: () => void;
 }
 
@@ -98,11 +88,10 @@ const props = withDefaults(defineProps<Props>(), {
         authCertName: '',
         path: '',
         filename: '',
-        percent: 0,
         uploadedSize: 0,
         totalSize: 0,
+        status: 'uploading',
         timestamp: 0,
-        status: '',
     }),
     onCancel: undefined,
 });
@@ -112,58 +101,56 @@ const progressStatus = computed(() => {
         return 'success';
     } else if (props.progress.status === 'error') {
         return 'danger';
-    } else if (props.progress.status === 'uploading') {
-        return 'primary';
     } else {
-        return '';
+        return 'primary';
     }
 });
 
-// 计算百分比
+// 计算百分比：总量未知（0）时保持 0%，不能出现除零产生的 NaN
 const percent = computed(() => {
-    if (!props.progress.totalSize || !props.progress.uploadedSize) {
+    const total = props.progress.totalSize;
+    const uploaded = props.progress.uploadedSize;
+    if (!Number.isFinite(total) || total <= 0 || !Number.isFinite(uploaded) || uploaded <= 0) {
         return 0;
     }
-    return Math.min(100, Math.floor((props.progress.uploadedSize / props.progress.totalSize) * 100));
+    return Math.min(100, Math.floor((uploaded / total) * 100));
 });
 
-// 计算速度
-const lastTimestamp = ref(0);
-const lastUploadedSize = ref(0);
+/**
+ * 计算速度
+ *
+ * 速度依赖「相邻两次进度快照」的时间差与字节差，所以必须用 watch 记录上一次快照，
+ * 不能在 computed 里写状态（computed 的重算时机由依赖决定，写入 ref 会造成读到半更新值）。
+ */
+const speed = ref('0 B/s');
+let lastTimestamp = 0;
+let lastUploadedSize = 0;
 
-const speed = computed(() => {
-    if (!props.progress.timestamp || !props.progress.uploadedSize) {
-        return '0 B/s';
-    }
+watch(
+    () => [props.progress.timestamp, props.progress.uploadedSize] as const,
+    ([timestamp, uploadedSize]) => {
+        if (!timestamp || !uploadedSize) {
+            return;
+        }
+        // 首次更新只记录基线，没有时间差无法算速度
+        if (lastTimestamp === 0) {
+            lastTimestamp = timestamp;
+            lastUploadedSize = uploadedSize;
+            return;
+        }
 
-    // 首次更新，记录初始值
-    if (lastTimestamp.value === 0) {
-        lastTimestamp.value = props.progress.timestamp;
-        lastUploadedSize.value = props.progress.uploadedSize;
-        return '0 B/s';
-    }
+        const timeDiff = (timestamp - lastTimestamp) / 1000;
+        const sizeDiff = uploadedSize - lastUploadedSize;
+        lastTimestamp = timestamp;
+        lastUploadedSize = uploadedSize;
 
-    // 计算时间差和大小差
-    const timeDiff = (props.progress.timestamp - lastTimestamp.value) / 1000; // 转换为秒
-    const sizeDiff = props.progress.uploadedSize - lastUploadedSize.value;
-
-    // 更新时间戳和大小
-    lastTimestamp.value = props.progress.timestamp;
-    lastUploadedSize.value = props.progress.uploadedSize;
-
-    // 计算速度
-    if (timeDiff <= 0) return '0 B/s';
-    const speedBytes = sizeDiff / timeDiff;
-
-    // 格式化速度
-    if (speedBytes < 1024) {
-        return `${speedBytes.toFixed(0)} B/s`;
-    } else if (speedBytes < 1024 * 1024) {
-        return `${(speedBytes / 1024).toFixed(1)} KB/s`;
-    } else {
-        return `${(speedBytes / (1024 * 1024)).toFixed(1)} MB/s`;
-    }
-});
+        if (timeDiff <= 0 || sizeDiff < 0) {
+            return;
+        }
+        speed.value = `${formatByteSize(sizeDiff / timeDiff)}/s`;
+    },
+    { immediate: true }
+);
 
 // 处理取消上传
 const handleCancel = () => {

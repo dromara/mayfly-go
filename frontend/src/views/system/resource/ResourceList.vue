@@ -37,22 +37,22 @@
                             <span class="custom-tree-node">
                                 <SvgIcon :name="getMenuIcon(data)" class="mb-0.5!" />
 
-                                <span style="font-size: 13px" v-if="data.type === menuTypeValue">
-                                    <span style="color: #3c8dbc">【</span>
+                                <span class="text-[13px]" v-if="data.type === menuTypeValue">
+                                    <span class="text-primary">【</span>
                                     <span v-if="data.status == 1">{{ $t(data.name) }}</span>
-                                    <span v-if="data.status == -1" style="color: #e6a23c">{{ $t(data.name) }}</span>
-                                    <span style="color: #3c8dbc">】</span>
+                                    <span v-if="data.status == -1" class="text-warning">{{ $t(data.name) }}</span>
+                                    <span class="text-primary">】</span>
                                     <el-tag v-if="data.children !== null" size="small">
                                         {{ data.children.length }}
                                     </el-tag>
                                 </span>
 
-                                <span style="font-size: 13px" v-if="data.type === permissionTypeValue">
-                                    <span style="color: #3c8dbc">【</span>
-                                    <span :style="data.status == 1 ? 'color: #67c23a;' : 'color: #f67c6c;'">
+                                <span class="text-[13px]" v-if="data.type === permissionTypeValue">
+                                    <span class="text-primary">【</span>
+                                    <span :class="data.status == 1 ? 'text-success' : 'text-[var(--el-color-danger)]'">
                                         {{ $t(data.name) }}
                                     </span>
-                                    <span style="color: #3c8dbc">】</span>
+                                    <span class="text-primary">】</span>
                                 </span>
                             </span>
                         </template>
@@ -60,9 +60,9 @@
                 </el-scrollbar>
             </el-splitter-panel>
 
-            <el-splitter-panel>
-                <div class="ml-2">
-                    <el-tabs v-model="state.activeTabName" @tab-click="onTabClick" v-if="currentResource">
+            <el-splitter-panel class="flex min-h-0 flex-1 flex-col">
+                <div class="ml-2 flex min-h-0 flex-1 flex-col">
+                    <el-tabs v-model="state.activeTabName" @tab-click="onTabClick" v-if="currentResource" class="min-h-0 flex-1">
                         <el-tab-pane :label="$t('common.detail')" :name="ResourceDetail">
                             <el-descriptions :title="$t('system.menu.info')" :column="2" border label-width="90">
                                 <el-descriptions-item :label="$t('common.type')">
@@ -103,7 +103,8 @@
                         </el-tab-pane>
 
                         <el-tab-pane :label="$t('system.menu.assignedRole')" :name="ResourceRoles">
-                            <el-table :loading="state.rolesLoading" :data="state.roles" max-height="calc(100vh - 200px)">
+                            <div class="min-h-0 flex-1">
+                                <el-table :loading="state.rolesLoading" :data="state.roles" height="100%">
                                 <el-table-column prop="roleCode" :label="$t('system.role.roleCode')"></el-table-column>
                                 <el-table-column prop="roleName" :label="$t('system.role.roleName')"></el-table-column>
                                 <el-table-column prop="roleStatus" :label="$t('system.account.roleStatus')">
@@ -117,7 +118,8 @@
                                         {{ formatDate(scope.row.allocateTime) }}
                                     </template>
                                 </el-table-column>
-                            </el-table>
+                                </el-table>
+                            </div>
                         </el-tab-pane>
                     </el-tabs>
                 </div>
@@ -442,11 +444,24 @@ const removeDeafultExpandId = (id: number) => {
     }
 };
 </script>
-<style lang="scss">
-.system-resource-list {
-    .el-tree-node__content {
-        height: 35px;
-        line-height: 35px;
-    }
+<style>
+.system-resource-list .el-tree-node__content {
+  height: 35px;
+  line-height: 35px;
+}
+
+.system-resource-list :deep(.el-tabs) {
+  display: flex;
+  flex-direction: column;
+}
+.system-resource-list :deep(.el-tabs__content) {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+.system-resource-list :deep(.el-tab-pane) {
+  height: 100%;
+  min-height: 0;
+  overflow: auto;
 }
 </style>

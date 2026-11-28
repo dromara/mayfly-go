@@ -56,6 +56,7 @@ import { useConversations } from '../hooks/useConversations';
 import { useChatStore } from '../stores/chatStore';
 import { aiApi } from '../api';
 import { ChatContainer, ConversationSidebar } from './';
+import './glass.css';
 import type { ConversationSidebarItem } from './ConversationSidebar.vue';
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty';
 

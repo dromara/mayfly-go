@@ -8,12 +8,16 @@ package mask
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 
+	dbentity "mayfly-go/internal/db/domain/entity"
+	masksvc "mayfly-go/internal/db/domain/mask"
+	"mayfly-go/internal/db/domain/repository"
 	sysapp "mayfly-go/internal/sys/application"
 	"mayfly-go/internal/sys/domain/entity"
 	"mayfly-go/pkg/ioc"
@@ -53,6 +57,47 @@ func maskTestDbmsJson(maskEnabled bool, exemptRoleIds ...uint64) *entity.Config 
 		ids = append(ids, fmt.Sprintf("\"%d\"", id))
 	}
 	return &entity.Config{Id: 1, Value: fmt.Sprintf(`{"maskEnabled":%t,"maskExemptRoleIds":[%s]}`, maskEnabled, strings.Join(ids, ","))}
+}
+
+type emptyMaskRuleRepo struct {
+	repository.MaskRule
+}
+
+func (emptyMaskRuleRepo) ListEnabled() ([]*dbentity.DbMaskRule, error) {
+	return nil, nil
+}
+
+type invalidMaskColumnRepo struct {
+	repository.MaskColumn
+}
+
+func (invalidMaskColumnRepo) ListByInstance(uint64) ([]*dbentity.DbMaskColumn, error) {
+	return []*dbentity.DbMaskColumn{{Id: 1, DbName: "app"}}, nil
+}
+
+func TestInvalidColumnTagIdentityAlwaysFailsClosed(t *testing.T) {
+	fakeConf := &fakeMaskConfigApp{value: maskTestDbmsJson(true)}
+	ioc.Register(fakeConf)
+	m := &MaskAppImpl{maskRuleRepo: emptyMaskRuleRepo{}, maskColumnRepo: invalidMaskColumnRepo{}}
+
+	_, err := m.buildPlan(context.Background(), 7)
+	assert.True(t, errors.Is(err, errInvalidColumnTagIdentity))
+	_, err = m.getPlan(context.Background(), 7)
+	assert.Error(t, err, "即使 MaskFailClosed=false，残缺资源身份也必须阻断查询")
+}
+
+func TestToMaskColumnTagKeepsStableDbCode(t *testing.T) {
+	m := &MaskAppImpl{}
+	tag, err := m.toMaskColumnTag(context.Background(), &dbentity.DbMaskColumn{
+		DbCode:     "db-a",
+		DbName:     "app",
+		MatchTable: "t_user",
+		ColumnName: "phone",
+		Action:     dbentity.MaskColumnActionExempt,
+	}, make(map[uint64]*masksvc.Rule))
+	assert.NoError(t, err)
+	assert.Equal(t, "db-a", tag.DbCode)
+	assert.Equal(t, "app", tag.DbName)
 }
 
 func TestMaskExemptAccountAndEnabledGate(t *testing.T) {

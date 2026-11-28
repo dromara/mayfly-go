@@ -257,20 +257,18 @@ const getEditorLangByValue = (value: string) => {
 };
 </script>
 
-<style lang="scss" scoped>
+<style scoped>
 .kafka-consume-message {
-    overflow: hidden;
-
-    > .el-table {
-        flex: 1;
-        min-height: 0;
-    }
-
-    .string-input-container-icon {
-        color: var(--el-color-primary);
-        &:hover {
-            color: var(--el-color-success);
-        }
-    }
+  overflow: hidden;
+}
+.kafka-consume-message > .el-table {
+  flex: 1;
+  min-height: 0;
+}
+.kafka-consume-message .string-input-container-icon {
+  color: var(--el-color-primary);
+}
+.kafka-consume-message .string-input-container-icon:hover {
+  color: var(--el-color-success);
 }
 </style>

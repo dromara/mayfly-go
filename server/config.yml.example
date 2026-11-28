@@ -1,7 +1,7 @@
 server:
   # en,zh-cn, 默认zh-cn
   lang: zh-cn
-  # debug release test
+  # debug release
   model: release
   port: 18888
   # 上下文路径, 若设置了该值, 则请求地址为ip:port/context-path
@@ -28,6 +28,8 @@ db:
   password:
   config: charset=utf8&loc=Local&parseTime=true
   max-idle-conns: 5
+  # 最大打开连接数（0 会被收成默认值 50：0 在 database/sql 语义里是不限连接，长事务场景会放大成连接风暴）
+  max-open-conns: 50
 # db:
 #   dialect: sqlite
 #   address: ./mayfly-go.db

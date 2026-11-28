@@ -8,6 +8,7 @@
  * 不测请求怎么发。
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { flushPromises } from '@vue/test-utils';
 
 // composable 顶层调用 useI18n()/Msg，测试环境无 app 实例，桩成恒等即可
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }));
@@ -20,7 +21,9 @@ const isQuerySql = vi.fn((sql: string) => /^\s*select/i.test(sql));
 vi.mock('../../../db', () => ({
     DbInst: { getInst: () => ({ isQuerySql, execSql, invalidateSchemaCache }) },
 }));
-vi.mock('../../../api', () => ({ dbApi: { cancelSqlExec: { request: vi.fn() } }, newSqlExecId: () => 'exec-id' }));
+// 取消时通知服务端中断的请求（引用放在闭包里，避免 mock 工厂提前取值）
+const cancelRequest = vi.fn((_arg?: unknown) => Promise.resolve());
+vi.mock('../../../api', () => ({ dbApi: { cancelSqlExec: { request: (arg: unknown) => cancelRequest(arg) } }, newSqlExecId: () => 'exec-id' }));
 vi.mock('@/views/flow/warnAck', () => ({ confirmWarnAck: vi.fn() }));
 
 import { useSqlExec } from '../useSqlExec';
@@ -38,7 +41,7 @@ const setup = (askExecRemark: (sql: string) => Promise<string | null>) => {
         askExecRemark,
         monacoEditor: null,
     });
-    return { state, runMultipleSqls: api.runMultipleSqls, runSql: api.runSql, activeTab: api.activeTab };
+    return { state, runMultipleSqls: api.runMultipleSqls, runSql: api.runSql, activeTab: api.activeTab, onRemoveTab: api.onRemoveTab };
 };
 
 /** 非查询执行回包：单条一个 rowsAffected */
@@ -188,5 +191,168 @@ describe('页签切换与执行落点', () => {
         // 写入下标 0（id=1）那个页签
         expect(state.execResTabs[0].data).toEqual([{ a: 1, policyNotice: '' }]);
         expect(state.execResTabs[1].data).toEqual([{ existing: 'prev' }]);
+    });
+});
+
+/**
+ * 多条语句的原始顺序
+ *
+ * 语句顺序本身就是语义的一部分：旧实现把写语句全部提前、查询语句全部推后，
+ * 于是「INSERT 后立刻 SELECT」看到的是插入前的数据、「UPDATE 后 SELECT」看到的是更新前的数据——
+ * 重排等于执行了另一批语句。这里钉住「按书写顺序执行」。
+ */
+describe('多条语句按原始顺序执行', () => {
+    beforeEach(() => {
+        execSql.mockReset();
+        cancelRequest.mockClear();
+    });
+
+    it('写后查：SELECT 不得被提前到写语句之前', async () => {
+        const ask = vi.fn(async () => '备注');
+        execSql.mockImplementation((_db: string, sql: string) => ({
+            data: { value: [{ sql, res: [{ rowsAffected: 1 }], columns: [] }] },
+            execute: async () => undefined,
+            abort: () => undefined,
+            execId: 'exec-id',
+        }));
+        const { state, runMultipleSqls } = setup(ask);
+
+        await runMultipleSqls(['UPDATE t SET a = 1', 'SELECT * FROM t'], false);
+
+        // 执行顺序必须与语句书写顺序一致
+        expect(execSql.mock.calls.map((c) => c[1])).toEqual(['UPDATE t SET a = 1', 'SELECT * FROM t']);
+        // 写段与查段各自成页签：后一段不能覆盖前一段的结果
+        expect(state.execResTabs).toHaveLength(2);
+    });
+
+    it('查后写：写语句不得被提前到查询之前', async () => {
+        const ask = vi.fn(async () => '备注');
+        execSql.mockImplementation((_db: string, sql: string) => ({
+            data: { value: [{ sql, res: [{ rowsAffected: 1 }], columns: [] }] },
+            execute: async () => undefined,
+            abort: () => undefined,
+            execId: 'exec-id',
+        }));
+        const { runMultipleSqls } = setup(ask);
+
+        await runMultipleSqls(['SELECT * FROM t', 'UPDATE t SET a = 1'], false);
+
+        expect(execSql.mock.calls.map((c) => c[1])).toEqual(['SELECT * FROM t', 'UPDATE t SET a = 1']);
+    });
+
+    it('连续写语句仍合并为一段（原子批次语义不被顺序修复破坏）', async () => {
+        const ask = vi.fn(async () => '备注');
+        execSql.mockImplementation((_db: string, sql: string) => ({
+            data: { value: [{ sql, res: [{ rowsAffected: 1 }], columns: [] }] },
+            execute: async () => undefined,
+            abort: () => undefined,
+            execId: 'exec-id',
+        }));
+        const { state, runMultipleSqls } = setup(ask);
+
+        await runMultipleSqls(['INSERT INTO t VALUES (1)', 'UPDATE t SET a = 1'], false);
+
+        // 两条写语句合并进同一个页签
+        expect(state.execResTabs).toHaveLength(1);
+        expect(state.execResTabs[0].data).toHaveLength(2);
+    });
+
+    it('取消首段查询后不得继续执行后续写语句', async () => {
+        const ask = vi.fn(async () => '备注');
+        let rejectFirst!: (reason: unknown) => void;
+        const first = new Promise<void>((_resolve, reject) => {
+            rejectFirst = reject;
+        });
+        execSql.mockImplementationOnce(() => ({
+            data: { value: [{ sql: 'SELECT 1', res: [], columns: [] }] },
+            execute: () => first,
+            abort: vi.fn(),
+            execId: 'first-exec',
+        }));
+        const { state, runMultipleSqls } = setup(ask);
+
+        const running = runMultipleSqls(['SELECT 1', 'UPDATE t SET a = 1'], false);
+        await flushPromises();
+        expect(state.execResTabs[0].abortFn).toBeTypeOf('function');
+        state.execResTabs[0].abortFn();
+        rejectFirst(Object.assign(new Error('aborted'), { name: 'AbortError' }));
+        await running;
+
+        expect(execSql).toHaveBeenCalledTimes(1);
+        expect(cancelRequest).toHaveBeenCalledTimes(1);
+        expect(state.execResTabs).toHaveLength(1);
+        expect(state.execResTabs[0].cancelled).toBe(true);
+    });
+});
+
+/**
+ * 关闭运行中的结果页签
+ *
+ * 旧实现直接删页签：语句继续在库里跑，页签却已经没了——用户既看不到结果也不知道它还在执行，
+ * 下次再执行同一批语句时还可能与上一次的残留事务撞上。关闭必须先取消。
+ */
+describe('关闭运行中的结果页签', () => {
+    beforeEach(() => {
+        execSql.mockReset();
+        cancelRequest.mockClear();
+    });
+
+    it('关闭运行中的页签：先取消该次执行，迟到结算不得再写页签', async () => {
+        const abort = vi.fn();
+        let resolveExec: (() => void) | undefined;
+        execSql.mockImplementation(() => ({
+            data: { value: [{ sql: 'SELECT 1', res: [{ a: 1 }], columns: [] }] },
+            execute: () =>
+                new Promise<void>((resolve) => {
+                    resolveExec = resolve;
+                }),
+            abort,
+            execId: 'exec-id-1',
+        }));
+        const { state, runSql, onRemoveTab } = setup(async () => '');
+        state.execResTabs = [];
+        state.activeTab = 0;
+
+        const runPromise = runSql('SELECT 1', '', false);
+        // 请求已发出、页签处于执行中
+        expect(state.execResTabs).toHaveLength(1);
+        const tab = state.execResTabs[0];
+        expect(tab.abortFn).toBeTypeOf('function');
+
+        onRemoveTab(tab.id);
+        // 关闭运行中的页签必须先取消执行
+        expect(abort).toHaveBeenCalledTimes(1);
+        expect(cancelRequest).toHaveBeenCalledTimes(1);
+        expect(state.execResTabs).toHaveLength(0);
+
+        // 取消后到达的响应不得再写页签（否则写到已删除的下标上会抛错）
+        resolveExec?.();
+        await flushPromises();
+        expect(tab.data).toEqual([]);
+        expect(state.execResTabs).toHaveLength(0);
+        // 迟到结算不得变成未捕获异常
+        await expect(runPromise).resolves.toBeUndefined();
+    });
+
+    it('关闭已结束的页签：不触发取消', async () => {
+        const abort = vi.fn();
+        execSql.mockImplementation((_db: string, sql: string) => ({
+            data: { value: [{ sql, res: [{ a: 1 }], columns: [] }] },
+            execute: async () => undefined,
+            abort,
+            execId: 'exec-id-2',
+        }));
+        const { state, runSql, onRemoveTab } = setup(async () => '');
+        state.execResTabs = [];
+        state.activeTab = 0;
+
+        await runSql('SELECT 1', '', false);
+        const tabId = state.execResTabs[0].id;
+        // 执行结束即清空取消函数：此时关闭页签不得再发取消
+        expect(state.execResTabs[0].abortFn).toBeUndefined();
+
+        onRemoveTab(tabId);
+        expect(abort).not.toHaveBeenCalled();
+        expect(cancelRequest).not.toHaveBeenCalled();
     });
 });

@@ -21,11 +21,17 @@ func init() {
 }
 
 // 添加ws客户端
-func AddClient(userId UserId, clientId string, conn *websocket.Conn) *Client {
+//
+// readHandler 必须在 Read() 启动读协程之前装配：读协程读取 ReadMsgHandler 没有任何同步，
+// 后置赋值属于数据竞争，且装配之前到达的首帧会被静默丢弃。
+func AddClient(userId UserId, clientId string, conn *websocket.Conn, readHandler ...ReadMsgHandlerFunc) *Client {
 	if len(clientId) == 0 {
 		return nil
 	}
-	cli := NewClient(UserId(userId), clientId, conn)
+	cli := NewClient(userId, clientId, conn)
+	if len(readHandler) > 0 && readHandler[0] != nil {
+		cli.WithReadHandlerFunc(readHandler[0])
+	}
 	cli.Read()
 	Manager.AddClient(cli)
 	return cli

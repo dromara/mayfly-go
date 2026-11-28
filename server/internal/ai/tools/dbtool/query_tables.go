@@ -5,6 +5,7 @@ import (
 
 	"mayfly-go/internal/ai/imsg"
 	"mayfly-go/internal/ai/tools"
+	"mayfly-go/internal/db/application/sqlexec"
 	"mayfly-go/internal/db/dbm/dbi"
 	"mayfly-go/pkg/i18n"
 
@@ -49,6 +50,25 @@ func GetQueryTables() (tool.InvokableTool, error) {
 			if err != nil {
 				return nil, tools.NewToolError(err, tools.RecoverRetry)
 			}
+			names := make([]string, 0, len(tables))
+			for _, table := range tables {
+				names = append(names, table.TableName)
+			}
+			visible, err := sqlexec.GetTableAclApp().VisibleTables(ctx, uint64(param.DbId), names)
+			if err != nil {
+				return nil, tools.NewToolError(err, tools.RecoverNone)
+			}
+			allowed := make(map[string]struct{}, len(visible))
+			for _, name := range visible {
+				allowed[name] = struct{}{}
+			}
+			filtered := tables[:0]
+			for _, table := range tables {
+				if _, ok := allowed[table.TableName]; ok {
+					filtered = append(filtered, table)
+				}
+			}
+			tables = filtered
 
 			output := &QueryTablesOutput{
 				DbId:   param.DbId,

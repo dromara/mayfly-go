@@ -3,7 +3,7 @@
  *
  * 将 Element Plus el-tree-v2 的 API 差异封装在适配器内部：字段映射、
  * 勾选口径归一（check 事件的全量节点 → 叶子 key 列表）、实例方法翻译。
- * 引擎 DOM 的动效皮肤见同目录 elTreeV2Style.scss，随 defaultAdapter 的选择生效。
+ * 引擎 DOM 的动效皮肤见同目录 elTreeV2Style.css，随 defaultAdapter 的选择生效。
  */
 import { ElTreeV2 } from 'element-plus';
 import type { Component } from 'vue';

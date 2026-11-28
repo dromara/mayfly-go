@@ -209,7 +209,7 @@ func (s *bytesValuer) Value() any {
 	if *val == nil {
 		return nil
 	}
-	return hex.EncodeToString(*val)
+	return BinaryHex(hex.EncodeToString(*val))
 }
 
 // datetimeLayout/timeLayout 保留至微秒（.999999 会去除末尾多余的0）：

@@ -407,198 +407,163 @@ defineExpose<{ validate: () => string | null }>({
 });
 </script>
 
-<style lang="scss" scoped>
+<style scoped>
 .procdef-policy-editor {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-
-    .policy-default {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        flex-wrap: wrap;
-    }
-
-    .default-label {
-        font-size: 13px;
-    }
-
-    .default-select {
-        width: 140px;
-    }
-
-    .default-tip {
-        font-size: 12px;
-        color: var(--el-text-color-secondary);
-    }
-
-    .scenario-card {
-        border: 1px solid var(--el-border-color-lighter);
-        border-radius: var(--el-border-radius-base);
-        padding: 10px;
-        margin-bottom: 10px;
-    }
-
-    // 间距挂在「有明细时」而不是挂在头部：折叠态的卡片不该白留一行空隙
-    .scenario-head {
-        display: flex;
-        align-items: center;
-        flex-wrap: wrap;
-        gap: 6px 10px;
-    }
-
-    .scenario-name {
-        font-size: 13px;
-        font-weight: 600;
-        white-space: nowrap;
-    }
-
-    // 明细的间距挂在这里，而不是挂在头部：折叠态卡片不该白留一行空隙
-    :deep(.policy-check-list) {
-        margin-top: 8px;
-    }
-
-    .scenario-templates {
-        margin-left: auto;
-        display: flex;
-        align-items: center;
-        flex-wrap: wrap;
-        justify-content: flex-end;
-        gap: 4px;
-        min-width: 0;
-    }
-
-    .templates-label {
-        font-size: 12px;
-        color: var(--el-text-color-secondary);
-    }
-
-    .custom-body {
-        display: flex;
-        flex-direction: column;
-        gap: 12px;
-    }
-
-    .part-head {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        margin-bottom: 6px;
-    }
-
-    .part-label {
-        font-size: 12px;
-        color: var(--el-text-color-secondary);
-    }
-
-    .part-severity {
-        width: 120px;
-        margin-left: auto;
-    }
-
-    .unless-empty {
-        font-size: 12px;
-        color: var(--el-text-color-placeholder);
-    }
-
-    .simulate-field {
-        margin-bottom: 8px;
-    }
-
-    .simulate-label {
-        font-size: 12px;
-        color: var(--el-text-color-secondary);
-        margin-bottom: 4px;
-    }
-
-    // 折叠行上的「未配置规则」标记与试算不可用说明：都用次要色，不与场景名抢层级
-    .scenario-state,
-    .simulate-unsupported {
-        font-size: 12px;
-        color: var(--el-text-color-secondary);
-    }
-
-    .policy-summary {
-        display: flex;
-        align-items: center;
-        gap: 10px;
-        font-size: 12px;
-        color: var(--el-text-color-secondary);
-    }
-
-    .simulate-result {
-        margin-top: 10px;
-        padding-top: 8px;
-        border-top: 1px dashed var(--el-border-color-lighter);
-        font-size: 12px;
-    }
-
-    .result-verdict {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-    }
-
-    .result-source {
-        color: var(--el-text-color-secondary);
-    }
-
-    .result-findings {
-        margin: 6px 0;
-        padding-left: 18px;
-    }
-
-    .result-fields {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 4px 10px;
-        margin-top: 6px;
-        color: var(--el-text-color-secondary);
-    }
-
-    .fields-label {
-        flex-basis: 100%;
-    }
-
-    .field-item {
-        padding: 1px 6px;
-        border-radius: 4px;
-        background: var(--el-fill-color-light);
-        font-size: 12px;
-        overflow-wrap: anywhere;
-    }
-
-    .label-required {
-        color: var(--el-color-danger);
-        margin-right: 2px;
-    }
-
-    .result-unknown {
-        color: var(--el-color-warning);
-    }
-
-    .policy-preview {
-        border-top: 1px dashed var(--el-border-color-lighter);
-        padding-top: 8px;
-    }
-
-    .preview-title {
-        font-size: 12px;
-        color: var(--el-text-color-secondary);
-        margin-bottom: 4px;
-    }
-
-    .preview-list {
-        margin: 0;
-        padding-left: 18px;
-        font-size: 12px;
-        line-height: 20px;
-    }
-
-    .policy-issues {
-        color: var(--el-color-danger);
-        font-size: 12px;
-    }
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.procdef-policy-editor .policy-default {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.procdef-policy-editor .default-label {
+  font-size: 13px;
+}
+.procdef-policy-editor .default-select {
+  width: 140px;
+}
+.procdef-policy-editor .default-tip {
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+}
+.procdef-policy-editor .scenario-card {
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: var(--el-border-radius-base);
+  padding: 10px;
+  margin-bottom: 10px;
+}
+.procdef-policy-editor .scenario-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+}
+.procdef-policy-editor .scenario-name {
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.procdef-policy-editor :deep(.policy-check-list) {
+  margin-top: 8px;
+}
+.procdef-policy-editor .scenario-templates {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px;
+  min-width: 0;
+}
+.procdef-policy-editor .templates-label {
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+}
+.procdef-policy-editor .custom-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.procdef-policy-editor .part-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.procdef-policy-editor .part-label {
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+}
+.procdef-policy-editor .part-severity {
+  width: 120px;
+  margin-left: auto;
+}
+.procdef-policy-editor .unless-empty {
+  font-size: 12px;
+  color: var(--el-text-color-placeholder);
+}
+.procdef-policy-editor .simulate-field {
+  margin-bottom: 8px;
+}
+.procdef-policy-editor .simulate-label {
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+  margin-bottom: 4px;
+}
+.procdef-policy-editor .scenario-state,
+.procdef-policy-editor .simulate-unsupported {
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+}
+.procdef-policy-editor .policy-summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+}
+.procdef-policy-editor .simulate-result {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--el-border-color-lighter);
+  font-size: 12px;
+}
+.procdef-policy-editor .result-verdict {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.procdef-policy-editor .result-source {
+  color: var(--el-text-color-secondary);
+}
+.procdef-policy-editor .result-findings {
+  margin: 6px 0;
+  padding-left: 18px;
+}
+.procdef-policy-editor .result-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin-top: 6px;
+  color: var(--el-text-color-secondary);
+}
+.procdef-policy-editor .fields-label {
+  flex-basis: 100%;
+}
+.procdef-policy-editor .field-item {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--el-fill-color-light);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.procdef-policy-editor .label-required {
+  color: var(--el-color-danger);
+  margin-right: 2px;
+}
+.procdef-policy-editor .result-unknown {
+  color: var(--el-color-warning);
+}
+.procdef-policy-editor .policy-preview {
+  border-top: 1px dashed var(--el-border-color-lighter);
+  padding-top: 8px;
+}
+.procdef-policy-editor .preview-title {
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+  margin-bottom: 4px;
+}
+.procdef-policy-editor .preview-list {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 12px;
+  line-height: 20px;
+}
+.procdef-policy-editor .policy-issues {
+  color: var(--el-color-danger);
+  font-size: 12px;
 }
 </style>

@@ -10,10 +10,10 @@
                         <el-descriptions-item :label="$t('common.name')">
                             {{ d.params?.name }}
                         </el-descriptions-item>
-                        <el-descriptions-item label="Host">
+                        <el-descriptions-item :label="$t('db.host')">
                             {{ `${d.params?.host}:${d.params?.port}` }}
                         </el-descriptions-item>
-                        <el-descriptions-item label="version">
+                        <el-descriptions-item :label="$t('common.version')">
                             <span v-loading="loadingServerInfo"> {{ `${dbServerInfo?.version}` }}</span>
                         </el-descriptions-item>
                         <el-descriptions-item :label="$t('common.remark')">
@@ -55,4 +55,6 @@ const showDbInfo = async (db: Record<string, unknown>) => {
 };
 </script>
 
-<style lang="scss"></style>
+<style>
+
+</style>

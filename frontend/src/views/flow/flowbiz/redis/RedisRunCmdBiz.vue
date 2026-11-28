@@ -91,4 +91,6 @@ const parseRunCmdForm = async (bizFormStr: string) => {
     });
 };
 </script>
-<style lang="scss"></style>
+<style>
+
+</style>

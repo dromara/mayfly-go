@@ -101,110 +101,93 @@ const summary = computed(() => {
 });
 </script>
 
-<style scoped lang="scss">
+<style scoped>
 .validation-result {
-    border: 1px solid var(--el-border-color-light);
-    border-radius: 6px;
-    overflow: hidden;
-
-    &--success {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        padding: 12px 16px;
-        background: var(--el-color-success-light-9);
-        border-color: var(--el-color-success-light-5);
-        color: var(--el-color-success);
-        font-weight: 500;
-    }
-
-    &__header {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        padding: 10px 16px;
-        background: var(--el-fill-color-light);
-        border-bottom: 1px solid var(--el-border-color-light);
-        font-weight: 600;
-
-        .is-success {
-            color: var(--el-color-success);
-        }
-        .is-error {
-            color: var(--el-color-danger);
-        }
-    }
-
-    &__body {
-        :deep(.el-collapse-item__header) {
-            padding: 0 16px;
-            height: 40px;
-        }
-        :deep(.el-collapse-item__content) {
-            padding: 0;
-        }
-    }
-
-    &__panel-title {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        .is-error {
-            color: var(--el-color-danger);
-        }
-        .is-warning {
-            color: var(--el-color-warning);
-        }
-    }
-
-    &__list {
-        padding: 0 16px 12px;
-    }
-
-    &__item {
-        padding: 10px 12px;
-        border-radius: 4px;
-        margin-bottom: 8px;
-
-        // 状态靠整圈描边 + 底色表达，不用单侧色条（项目 UI 规范的反面清单项）；
-        // 文字取可读色阶，EP 中阶语义色在白底上只有 2.2~2.9:1
-        &.is-error {
-            background: var(--el-color-danger-light-9);
-            border: 1px solid var(--app-color-danger-readable);
-            color: var(--app-color-danger-readable);
-        }
-
-        &.is-warning {
-            background: var(--el-color-warning-light-9);
-            border: 1px solid var(--app-color-warning-readable);
-            color: var(--app-color-warning-readable);
-        }
-
-        &-header {
-            display: flex;
-            align-items: center;
-            gap: 8px;
-            margin-bottom: 6px;
-        }
-
-        &-location {
-            font-size: 12px;
-            color: var(--el-text-color-secondary);
-        }
-
-        &-message {
-            font-size: 13px;
-            margin-bottom: 4px;
-        }
-
-        &-suggestion {
-            display: flex;
-            align-items: center;
-            gap: 4px;
-            font-size: 12px;
-            color: var(--el-color-primary);
-            margin-top: 4px;
-        }
-    }
+  border: 1px solid var(--el-border-color-light);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.validation-result--success {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 16px;
+  background: var(--el-color-success-light-9);
+  border-color: var(--el-color-success-light-5);
+  color: var(--el-color-success);
+  font-weight: 500;
+}
+.validation-result__header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px;
+  background: var(--el-fill-color-light);
+  border-bottom: 1px solid var(--el-border-color-light);
+  font-weight: 600;
+}
+.validation-result__header .is-success {
+  color: var(--el-color-success);
+}
+.validation-result__header .is-error {
+  color: var(--el-color-danger);
+}
+.validation-result__body :deep(.el-collapse-item__header) {
+  padding: 0 16px;
+  height: 40px;
+}
+.validation-result__body :deep(.el-collapse-item__content) {
+  padding: 0;
+}
+.validation-result__panel-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.validation-result__panel-title .is-error {
+  color: var(--el-color-danger);
+}
+.validation-result__panel-title .is-warning {
+  color: var(--el-color-warning);
+}
+.validation-result__list {
+  padding: 0 16px 12px;
+}
+.validation-result__item {
+  padding: 10px 12px;
+  border-radius: 4px;
+  margin-bottom: 8px;
+}
+.validation-result__item.is-error {
+  background: var(--el-color-danger-light-9);
+  border: 1px solid var(--app-color-danger-readable);
+  color: var(--app-color-danger-readable);
+}
+.validation-result__item.is-warning {
+  background: var(--el-color-warning-light-9);
+  border: 1px solid var(--app-color-warning-readable);
+  color: var(--app-color-warning-readable);
+}
+.validation-result__item-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.validation-result__item-location {
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+}
+.validation-result__item-message {
+  font-size: 13px;
+  margin-bottom: 4px;
+}
+.validation-result__item-suggestion {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--el-color-primary);
+  margin-top: 4px;
 }
 </style>

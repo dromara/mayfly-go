@@ -118,36 +118,34 @@ const getContent = () => {
 defineExpose({ getContent });
 </script>
 
-<style lang="scss">
+<style>
 .format-viewer-container .size-text {
-    color: var(--el-text-color-secondary);
-    font-family: var(--el-font-family-mono, ui-monospace, monospace);
-    font-size: 12px;
+  color: var(--el-text-color-secondary);
+  font-family: var(--el-font-family-mono, ui-monospace, monospace);
+  font-size: 12px;
 }
 
-// 编辑器容器：统一圆角与描边，深浅色都走变量，避免写死浅色值
 .format-viewer-container .text-formated-container {
-    border: 1px solid var(--el-border-color-lighter);
-    border-radius: 8px;
-    padding: 4px 8px;
-    clear: both;
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 8px;
+  padding: 4px 8px;
+  clear: both;
 }
 
 .format-viewer-container .el-textarea__inner {
-    border-radius: 8px;
+  border-radius: 8px;
 }
 
 .format-viewer-container .formater-binary-tag {
-    font-size: 80%;
+  font-size: 80%;
 }
 
-// 高度完全由外层 flex 容器决定，不再用「100vh - 魔法数」猜可用空间
 .format-viewer-container .el-textarea,
 .format-viewer-container .text-formated-container {
-    height: 100%;
+  height: 100%;
 }
 
 .format-viewer-container .el-textarea .el-textarea__inner {
-    font-size: 14px;
+  font-size: 14px;
 }
 </style>

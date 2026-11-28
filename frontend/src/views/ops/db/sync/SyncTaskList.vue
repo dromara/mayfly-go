@@ -25,20 +25,28 @@
                 <span>{{ data.taskName }}</span>
             </template>
             <template #srcDb="{ data }">
-                <el-tooltip :content="`${data.srcTagPath} > ${data.srcDbName}`">
+                <div class="flex min-w-0 flex-col gap-[4px]">
+                    <div v-if="data.srcDbCode" class="min-w-0 truncate">
+                        <tag-code-path :code="data.srcDbCode" @loaded="onPathLoaded(srcDbColumn, $event)" />
+                    </div>
+                    <span v-else class="block truncate">{{ data.srcDbName }}</span>
                     <span class="block truncate">
-                        <SvgIcon v-if="data.srcDbType" :name="getDbDialect(data.srcDbType).getInfo().icon" :size="18" />
+                        <SvgIcon v-if="data.srcDbType" :name="getDbDialect(data.srcDbType).getInfo().icon" :size="16" />
                         {{ data.srcDbName }}
                     </span>
-                </el-tooltip>
+                </div>
             </template>
             <template #targetTable="{ data }">
-                <el-tooltip :content="`${data.targetTagPath} > ${data.targetDbName}.${data.targetTableName}`">
+                <div class="flex min-w-0 flex-col gap-[4px]">
+                    <div v-if="data.targetDbCode" class="min-w-0 truncate">
+                        <tag-code-path :code="data.targetDbCode" @loaded="onPathLoaded(targetDbColumn, $event)" />
+                    </div>
+                    <span v-else class="block truncate">{{ data.targetDbName }}</span>
                     <span class="block truncate">
-                        <SvgIcon v-if="data.targetDbType" :name="getDbDialect(data.targetDbType).getInfo().icon" :size="18" />
+                        <SvgIcon v-if="data.targetDbType" :name="getDbDialect(data.targetDbType).getInfo().icon" :size="16" />
                         {{ `${data.targetDbName}.${data.targetTableName}` }}
                     </span>
-                </el-tooltip>
+                </div>
             </template>
             <template #updFieldVal="{ data }">
                 <span>{{ syncCursorText(data) }}</span>
@@ -84,6 +92,7 @@ import { defineAsyncComponent, onMounted, reactive, ref, toRefs, useTemplateRef 
 import { useI18n } from 'vue-i18n';
 import type { PageResult } from '@/types/common';
 import type { DataSyncTaskListVO } from '../types';
+import TagCodePath from '../../component/TagCodePath.vue';
 
 const DataSyncTaskEdit = defineAsyncComponent(() => import('./SyncTaskEdit.vue'));
 const DataSyncTaskLog = defineAsyncComponent(() => import('./SyncTaskLog.vue'));
@@ -133,19 +142,33 @@ const optionalColumns = [
 ];
 optionalColumns.forEach((column) => (column.show = 0));
 
+const srcDbColumn = reactive(
+    TableColumn.new('srcDb', 'db.srcDb')
+        .isSlot()
+        .noShowOverflowTooltip()
+        .setSlotText((row: DataSyncTaskListVO) => row.srcDbName ?? '')
+        .setAutoWidthLimit(600)
+        .setFlexible()
+);
+const targetDbColumn = reactive(
+    TableColumn.new('targetTable', 'db.targetDbTable')
+        .isSlot()
+        .noShowOverflowTooltip()
+        .setSlotText((row: DataSyncTaskListVO) => `${row.targetDbName ?? ''}.${row.targetTableName ?? ''}`)
+        .setAutoWidthLimit(600)
+        .setFlexible()
+);
+const onPathLoaded = (column: TableColumn, width: number) => column.refineMinWidthByDom(width);
+
 // 身份 → 同步链路（源库 → 目标库表）→ 增量水位/定时 → 当前与最近执行态 → 启停用 → 修改信息
 const columns = ref([
     // 任务名是主识别信息，参与列宽自适应（含插槽内标记占位），过长由溢出 tooltip 兼底；
     // 声明为弹性列：容器富余集中到这里吸收，其余列贴内容紧凑（不声明则全员均摊）
     TableColumn.new('taskName', 'db.taskName').isSlot().setFlexible(),
     TableColumn.new('syncMode', 'db.syncMode').typeTag(DbDataSyncModeEnum).alignCenter(),
-    // 插槽内已自带 el-tooltip，需关掉列的溢出提示（否则叠成两个气泡）；
-    // 省略号不跟该开关走，改由插槽内的 block truncate 自己保证单行
-    TableColumn.new('srcDb', 'db.srcDb').isSlot().noShowOverflowTooltip().setSlotText((row: DataSyncTaskListVO) => row.srcDbName ?? ''),
-    TableColumn.new('targetTable', 'db.targetDbTable')
-        .isSlot()
-        .noShowOverflowTooltip()
-        .setSlotText((row: DataSyncTaskListVO) => `${row.targetDbName ?? ''}.${row.targetTableName ?? ''}`),
+    // 资源路径按稳定 dbCode 实时展示；库名/表名作为第二行，避免只看到路径不知道同步目标。
+    srcDbColumn,
+    targetDbColumn,
     TableColumn.new('updFieldVal', 'db.syncCursor').alignCenter().isSlot().setSlotText((row: DataSyncTaskListVO) => syncCursorText(row)),
     TableColumn.new('cron', 'db.cron')
         .alignCenter()
@@ -287,4 +310,6 @@ const del = async () => {
     }
 };
 </script>
-<style lang="scss"></style>
+<style>
+
+</style>

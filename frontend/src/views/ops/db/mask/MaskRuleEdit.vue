@@ -145,7 +145,8 @@ const btnOk = async () => {
     } else {
         await dbMaskApi.saveMaskRule.request(reqForm);
     }
-    emit('val-change', reqForm);
 };
 </script>
-<style lang="scss" scoped></style>
+<style scoped>
+
+</style>

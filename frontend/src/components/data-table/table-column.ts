@@ -42,6 +42,11 @@ export class TableColumn {
     minWidth: number | string;
 
     /**
+     * 自动计宽上限；缺省使用全局 MAX_AUTO_WIDTH。长路径/复合范围等列可按内容提高上限。
+     */
+    autoWidthLimit?: number;
+
+    /**
      * 额外增量宽度（px）：叠加在自动估算的 minWidth 之上。用于「离线文本估算量不到、且 DOM 回填又不兜底」
      * 的定宽渲染占位——典型是插槽里的定宽交互控件（el-switch 圆钮、el-select 下拉箭头等）：
      * 这类控件在列被 el-table fit 撑宽时不溢出，「只量溢出」的回填那一帧量不到它，随后列塌回 min-width 就被裁。
@@ -160,6 +165,14 @@ export class TableColumn {
     }
 
     /**
+     * 设置自动计宽上限，不关闭 autoWidth；用于需要展示更长复合文案的列。
+     */
+    setAutoWidthLimit(limit: number): TableColumn {
+        this.autoWidthLimit = limit;
+        return this;
+    }
+
+    /**
      * 声明本列为弹性列：保留 min-width 吸收容器富余，其余数值 minWidth 列随之固化为 width。
      * 未声明时全员 min-width 均摊（el-table 既有默认）。
      */
@@ -231,7 +244,7 @@ export class TableColumn {
         if (typeof this.minWidth === 'string') {
             return;
         }
-        const measured = Math.min(cellScrollWidth + CELL_PADDING, MAX_AUTO_WIDTH);
+        const measured = Math.min(cellScrollWidth + CELL_PADDING, this.autoWidthLimit ?? MAX_AUTO_WIDTH);
         // 首轮定型已把 minWidth 固化为 width 的列（紧凑贴内容），生效约束是 width，
         // 只修 minWidth 不改变渲染宽度，须同步向上修 width
         if (typeof this.width === 'number') {
@@ -415,7 +428,7 @@ export class TableColumn {
         const flexWidth = Math.max(contentWidth, headerMinWidth(this.label));
         // 上限封顶后叠加该列声明的定宽控件增量（addWidth）：图标/tag 等可被 DOM 回填兜底的占位无需声明，
         // 但定宽交互控件（el-switch 圆钮等）回填量不到，靠此处显式预留
-        this.minWidth = Math.min(flexWidth, MAX_AUTO_WIDTH) + this.addWidth;
+        this.minWidth = Math.min(flexWidth, this.autoWidthLimit ?? MAX_AUTO_WIDTH) + this.addWidth;
         // 紧凑固化列的生效约束是 width：估算结果同步向上（基线不被后续估算缩小）
         if (typeof this.width === 'number' && this.minWidth > this.width) {
             this.width = this.minWidth;

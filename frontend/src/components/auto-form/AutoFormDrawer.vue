@@ -1,6 +1,7 @@
 <template>
     <ADrawer
         class="auto-form-drawer"
+        :class="{ 'auto-form-drawer--fill-body': props.fillBody }"
         v-model="modelVisible"
         :size="props.size"
         :direction="props.direction"
@@ -8,6 +9,7 @@
         :before-close="onCancel"
         :append-to-body="props.appendToBody"
         :close-on-click-modal="props.closeOnClickModal"
+        :body-class="props.fillBody ? 'flex min-h-0 flex-1 flex-col overflow-hidden!' : undefined"
     >
         <template #header>
             <!-- 统一头部：返回箭头 + 标题（对齐 DrawerHeader 全站样式）；header-extra 插槽渲染头部右侧操作区 -->
@@ -19,7 +21,8 @@
         </template>
         <AutoForm
             ref="autoFormRef"
-            class="auto-form-drawer__form"
+            class="auto-form-drawer__form w-full"
+            :class="{ 'flex flex-1 min-h-0 flex-col': props.fillBody }"
             v-model="state.form"
             :items="items"
             :tabs="props.tabs"
@@ -41,7 +44,7 @@
             <slot name="footer" :form="state.form"></slot>
         </template>
         <template v-else #footer>
-            <div class="drawer-footer">
+            <div class="flex justify-end gap-[10px]">
                 <AButton @click="onCancel()">{{ $t('common.cancel') }}</AButton>
                 <AButton type="primary" :loading="confirming || props.confirmLoading" @click="onConfirm">{{ $t('common.confirm') }}</AButton>
             </div>
@@ -68,6 +71,8 @@ const props = withDefaults(
             direction?: 'rtl' | 'ltr' | 'ttb' | 'btt';
             /** 是否挂载到 body（嵌套弹层场景需开启以避免层叠上下文问题） */
             appendToBody?: boolean;
+            /** 表单内容需要填满 drawer body 剩余高度（配合 tab.fill 或 item.fill） */
+            fillBody?: boolean;
         }
     >(),
     {
@@ -76,6 +81,7 @@ const props = withDefaults(
         confirmLoading: false,
         appendToBody: false,
         closeOnClickModal: false,
+        fillBody: false,
         labelPosition: 'top',
     }
 );
@@ -111,41 +117,73 @@ const { items, state, confirming, onCancel, onConfirm, exposed } = useAutoFormHo
 });
 defineExpose(exposed);
 </script>
-<style lang="scss">
-// AutoFormDrawer 专属抽屉样式（全局块：el-drawer teleport 到 body，scoped :deep() 无法穿透）
-// 通过 .auto-form-drawer 类名限定作用域，避免污染其他抽屉
-.auto-form-drawer {
-    // 头部间距收紧（el-drawer__header 默认 margin-bottom: 32px，el-page-header 自带大 padding）
-    .el-drawer__header {
-        margin-bottom: 0 !important;
-        padding: 0 20px !important;
-    }
-
-    .el-drawer__header .el-page-header {
-        padding: 10px 0;
-    }
-
-    // 主体内边距收紧（默认 30px → 10px 20px，减少顶部空白）
-    .el-drawer__body {
-        padding: 10px 20px !important;
-    }
-
-    // 底部按钮区内边距同步
-    .el-drawer__footer {
-        padding: 10px 20px !important;
-    }
+<style>
+.auto-form-drawer .el-drawer__header {
+  margin-bottom: 0 !important;
+  padding: 0 20px !important;
 }
-</style>
-<style lang="scss" scoped>
-// 表单区域：占满抽屉宽度，由抽屉 body 统一滚动
-.auto-form-drawer__form {
-    width: 100%;
+.auto-form-drawer .el-drawer__header .el-page-header {
+  padding: 10px 0;
+}
+.auto-form-drawer .el-drawer__body {
+  padding: 10px 20px !important;
+}
+.auto-form-drawer .el-drawer__footer {
+  padding: 10px 20px !important;
 }
 
-// 底部按钮栏
-.drawer-footer {
-    display: flex;
-    justify-content: flex-end;
-    gap: 10px;
+/* 显式填充契约：只有宿主开启 fillBody 时才建立 flex 高度链，普通表单布局完全不受影响。 */
+.auto-form-drawer--fill-body .el-drawer__body {
+  display: flex;
+  flex-direction: column;
+}
+
+.auto-form-drawer--fill-body .auto-form-drawer__form > .el-tabs {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.auto-form-drawer--fill-body .auto-form-drawer__form > .el-tabs > .el-tabs__content {
+  flex: 1;
+  min-height: 0;
+}
+
+.auto-form-drawer--fill-body .auto-form-tab--fill {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.auto-form-drawer--fill-body .auto-form-tab--fill > .el-row.is-fill-row,
+.auto-form-drawer--fill-body .auto-form-drawer__form > .el-row.is-fill-row {
+  flex: 1;
+  min-height: 0;
+}
+
+.auto-form-drawer--fill-body .is-fill-row > .el-col.is-fill {
+  flex: 1;
+  min-height: 0;
+}
+
+.auto-form-drawer--fill-body .el-form-item.is-fill {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  margin-bottom: 0;
+}
+
+.auto-form-drawer--fill-body .el-form-item.is-fill .el-form-item__content {
+  flex: 1;
+  min-height: 0;
+}
+
+.auto-form-drawer--fill-body .el-form-item.is-fill .el-form-item__content > .w-full {
+  flex: 1;
+  align-self: stretch;
+  height: auto;
+  min-height: 0;
 }
 </style>

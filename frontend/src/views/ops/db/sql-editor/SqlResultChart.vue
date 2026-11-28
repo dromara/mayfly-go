@@ -115,17 +115,17 @@ const notice = computed(() => {
 });
 </script>
 
-<style lang="scss" scoped>
+<style scoped>
 .sql-result-chart {
-    display: flex;
-    flex-direction: column;
-    height: 100%;
-    min-height: 0;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
 }
 
 /* ECharts 以容器尺寸初始化画布，这里必须给出可计算的高度，否则画布是 0x0 */
 .sql-result-chart__canvas {
-    flex: 1;
-    min-height: 200px;
+  flex: 1;
+  min-height: 200px;
 }
 </style>

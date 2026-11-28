@@ -2,6 +2,8 @@ package mask
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"time"
@@ -11,6 +13,7 @@ import (
 	"mayfly-go/internal/db/dbm/sqlparser"
 	sqlbase "mayfly-go/internal/db/dbm/sqlparser/base"
 	"mayfly-go/internal/db/dbm/sqlparser/sqlstmt"
+	"mayfly-go/internal/db/dbm/sqlparser/tokenizer"
 	"mayfly-go/internal/db/domain/entity"
 	masksvc "mayfly-go/internal/db/domain/mask"
 	"mayfly-go/internal/db/domain/repository"
@@ -31,14 +34,14 @@ type MaskEngine interface {
 	// MaskValue 对单个值执行脱敏，返回脱敏后的值。
 	// nil值原样返回nil；字符串值按命中算法脱敏后返回string；
 	// 数值/布尔等非字符串输入会先转为字符串再脱敏，返回类型为string。
-	// instanceId: 数据库实例ID；db/table/column: 列的上下文定位。
+	// instanceId: 数据库实例ID；dbCode: 数据库资源稳定 code；db/table/column: 列的上下文定位。
 	// 未启用脱敏/账号豁免/无规则命中时返回原值(nil error)。
-	MaskValue(ctx context.Context, instanceId uint64, db, table, column string, value any) (any, error)
+	MaskValue(ctx context.Context, instanceId uint64, dbCode, db, table, column string, value any) (any, error)
 
 	// MaskRowMap 对map结构的一行数据执行脱敏（就地修改map中的值）。
-	// instanceId: 数据库实例ID；db/table: 表级上下文。
+	// instanceId: 数据库实例ID；dbCode: 数据库资源稳定 code；db/table: 表级上下文。
 	// 未启用脱敏/账号豁免时不做任何修改。
-	MaskRowMap(ctx context.Context, instanceId uint64, db, table string, row map[string]any) error
+	MaskRowMap(ctx context.Context, instanceId uint64, dbCode, db, table string, row map[string]any) error
 
 	// BuildStmtRowMasker 根据解析后的stmt与查询结果列构建行脱敏器
 	// 未启用脱敏/账号豁免/无规则命中时返回(nil, nil)；
@@ -125,6 +128,8 @@ const (
 	exemptCacheTtl = 5 * time.Minute
 )
 
+var errInvalidColumnTagIdentity = errors.New("invalid mask column tag identity")
+
 // getPlan 获取指定实例的脱敏计划，优先读缓存。
 // 构建失败时按MaskFailClosed配置：fail-close上抛错误阻断本次查询，
 // fail-open（默认）降级为不脱敏，避免系统库抖动阻断正常查询
@@ -140,6 +145,10 @@ func (m *MaskAppImpl) getPlan(ctx context.Context, instanceId uint64) (*masksvc.
 
 	plan, err := m.buildPlan(ctx, instanceId)
 	if err != nil {
+		// 残缺的数据库级标签无法证明归属，任何配置下都必须阻断，不能降级为明文。
+		if errors.Is(err, errInvalidColumnTagIdentity) {
+			return nil, errorx.NewBizf("invalid mask column tag identity, query blocked: %s", err.Error())
+		}
 		if config.GetDbms().MaskFailClosed {
 			return nil, errorx.NewBizf("mask plan build failed, query blocked by maskFailClosed: %s", err.Error())
 		}
@@ -210,6 +219,9 @@ func (m *MaskAppImpl) buildPlan(ctx context.Context, instanceId uint64) (*masksv
 	tagRules := make(map[uint64]*masksvc.Rule, 0)
 	columnTags := make([]*masksvc.ColumnTag, 0, len(tags))
 	for _, te := range tags {
+		if te.DbName != "" && te.DbCode == "" {
+			return nil, fmt.Errorf("%w: tag %d has dbName %q but no dbCode", errInvalidColumnTagIdentity, te.Id, te.DbName)
+		}
 		tag, err := m.toMaskColumnTag(ctx, te, tagRules)
 		if err != nil {
 			logx.ErrorfContext(ctx, "skip mask column tag %d: %s", te.Id, err.Error())
@@ -234,6 +246,7 @@ func sortMaskRules(rules []*entity.DbMaskRule) {
 // toMaskColumnTag 实体转领域列标签，解析绑定的规则或直接指定的算法
 func (m *MaskAppImpl) toMaskColumnTag(ctx context.Context, te *entity.DbMaskColumn, tagRules map[uint64]*masksvc.Rule) (*masksvc.ColumnTag, error) {
 	tag := &masksvc.ColumnTag{
+		DbCode:     te.DbCode,
 		DbName:     te.DbName,
 		TableName:  te.MatchTable,
 		ColumnName: te.ColumnName,
@@ -358,11 +371,7 @@ func (m *MaskAppImpl) BuildStmtRowMasker(ctx context.Context, dbConn *dbi.DbConn
 	if dbConn == nil || dbConn.Info == nil || len(columns) == 0 {
 		return nil, nil
 	}
-	var selectStmt *sqlstmt.SelectStmt
-	if s, ok := stmt.(*sqlstmt.SelectStmt); ok {
-		selectStmt = s
-	}
-	return m.buildRowMasker(ctx, dbConn, selectStmt, columns)
+	return m.buildRowMasker(ctx, dbConn, stmt, columns)
 }
 
 // BuildQueryRowMasker 根据sql与查询结果列构建行脱敏器（内部解析sql）
@@ -370,23 +379,23 @@ func (m *MaskAppImpl) BuildQueryRowMasker(ctx context.Context, dbConn *dbi.DbCon
 	if dbConn == nil || dbConn.Info == nil || len(columns) == 0 {
 		return nil, nil
 	}
-	var selectStmt *sqlstmt.SelectStmt
-	if stmt, err := dbConn.GetDialect().GetSQLParser().Parse(sql); err == nil {
-		if s, ok := stmt.(*sqlstmt.SelectStmt); ok {
-			selectStmt = s
-		}
-	}
-	return m.buildRowMasker(ctx, dbConn, selectStmt, columns)
+	stmt, _ := dbConn.GetDialect().GetSQLParser().Parse(sql)
+	return m.buildRowMasker(ctx, dbConn, stmt, columns)
 }
 
 // buildRowMasker 构建行脱敏器核心逻辑
-func (m *MaskAppImpl) buildRowMasker(ctx context.Context, dbConn *dbi.DbConn, selectStmt *sqlstmt.SelectStmt, columns []*dbi.QueryColumn) (*masksvc.RowMasker, error) {
+func (m *MaskAppImpl) buildRowMasker(ctx context.Context, dbConn *dbi.DbConn, stmt sqlstmt.Stmt, columns []*dbi.QueryColumn) (*masksvc.RowMasker, error) {
 	plan, err := m.maskPlanForQuery(ctx, dbConn)
-	if err != nil || plan == nil {
+	if err != nil || plan == nil || plan.Empty() {
 		return nil, err
 	}
 
-	return buildRowMaskerFromPlan(plan, dbConn.Info.Database, selectStmt, columns, dbConn.GetDialect().GetSQLParser()), nil
+	config := tokenizer.StdConfig
+	if splitter := dbConn.GetDialect().GetSQLSplitter(); splitter != nil {
+		config = splitter.Config()
+	}
+	resolver := newMaskViewResolver(ctx, dbConn, dbConn.GetDialect().GetSQLParser(), config)
+	return buildRowMaskerFromPlan(plan, dbConn.Info.DbCode, dbConn.Info.Database, stmt, columns, dbConn.GetDialect().GetSQLParser(), config, resolver), nil
 }
 
 // BuildTableColumnMasker 为整表导出场景构建行脱敏器（无 SELECT 语句可解析，按 库/表/列 直接解析规则）
@@ -398,8 +407,12 @@ func (m *MaskAppImpl) BuildTableColumnMasker(ctx context.Context, dbConn *dbi.Db
 
 	// tableOf 传 nil、tables 只给当前一张表：列归属未锁定，按表名列表逐个尝试，
 	// 这正是「整表导出」应有的口径（一列只可能属于这一张表）；markMasked 不需要，
-	// 因为导出产物没有前端列头可标记
-	return masksvc.NewRowMasker(plan, db, []string{table}, nil, columns, nil, nil), nil
+	// 因为导出产物没有前端列头可标记。导出入参可能是库位 locator，统一还原为物理库名。
+	database, _ := dbi.ParseLocator(dbConn.Info.Type, db)
+	if database == "" {
+		database = dbConn.Info.Database
+	}
+	return masksvc.NewRowMasker(plan, dbConn.Info.DbCode, database, []string{table}, nil, columns, nil, nil), nil
 }
 
 // maskPlanForQuery 单点收敛「本次请求要不要脱敏」的三道前置判定：未启用、账号豁免、无规则。
@@ -429,7 +442,7 @@ func (m *MaskAppImpl) maskPlanForQuery(ctx context.Context, dbConn *dbi.DbConn) 
 
 // MaskValue 对单个值执行脱敏（通用能力，任意模块可调用）。
 // 未启用脱敏/账号豁免/无规则命中时返回原值。
-func (m *MaskAppImpl) MaskValue(ctx context.Context, instanceId uint64, db, table, column string, value any) (any, error) {
+func (m *MaskAppImpl) MaskValue(ctx context.Context, instanceId uint64, dbCode, db, table, column string, value any) (any, error) {
 	if !config.GetDbms().MaskEnabled {
 		return value, nil
 	}
@@ -443,12 +456,12 @@ func (m *MaskAppImpl) MaskValue(ctx context.Context, instanceId uint64, db, tabl
 	if plan == nil || plan.Empty() {
 		return value, nil
 	}
-	return plan.MaskValue(db, table, column, value), nil
+	return plan.MaskValue(dbCode, db, table, column, value), nil
 }
 
 // MaskRowMap 对map结构的一行数据执行脱敏（就地修改map中的值）。
 // 未启用脱敏/账号豁免时不做任何修改。
-func (m *MaskAppImpl) MaskRowMap(ctx context.Context, instanceId uint64, db, table string, row map[string]any) error {
+func (m *MaskAppImpl) MaskRowMap(ctx context.Context, instanceId uint64, dbCode, db, table string, row map[string]any) error {
 	if !config.GetDbms().MaskEnabled || len(row) == 0 {
 		return nil
 	}
@@ -463,7 +476,7 @@ func (m *MaskAppImpl) MaskRowMap(ctx context.Context, instanceId uint64, db, tab
 		return nil
 	}
 	for column, value := range row {
-		row[column] = plan.MaskValue(db, table, column, value)
+		row[column] = plan.MaskValue(dbCode, db, table, column, value)
 	}
 	return nil
 }
@@ -474,28 +487,45 @@ const maxMaskLineageDepth = 5
 // queryLineage 一条SELECT语句的列级血缘：描述各结果列到源表/源列的映射关系
 // （含派生表别名到其输出列血缘的映射，支持外层限定列跨层归属）
 type queryLineage struct {
-	refs         map[string]exprColRef            // 血缘条目：结果列key -> 源引用
-	tables       []string                         // FROM/JOIN解析出的真实表名（含星号展开的通配来源表）
-	aliasToTable map[string]string                // 表别名/表名(小写) -> 真实表名
-	derivedOf    map[string]map[string]exprColRef // 派生表别名(小写) -> 该表输出列血缘
-	derivedStar  map[string][]string              // 派生表别名(小写) -> 其星号展开的来源表列表（输出列=来源表同名列）
-	starTables   []string                         // 本层星号展开的来源表列表（本层作为派生表被引用时供外层建立通配血缘）
+	refs          map[string]exprColRef            // 血缘条目：结果列key -> 源引用
+	tables        []string                         // FROM/JOIN解析出的真实表名（含星号展开的通配来源表）
+	aliasToTable  map[string]string                // 表别名/表名(小写) -> 真实表名
+	derivedOf     map[string]map[string]exprColRef // 派生表别名(小写) -> 该表输出列血缘
+	derivedStar   map[string][]string              // 派生表/CTE别名(小写) -> 星号展开的来源表列表
+	starTables    []string                         // 本层星号展开的来源表列表（本层作为派生表被引用时供外层建立通配血缘）
+	outputColumns []string                         // 已知输出列顺序，用于 CTE 列清单重命名
+	ctes          map[string]*queryLineage         // 当前作用域可见的 CTE
+	config        tokenizer.DialectConfig          // 词法配置，供 CTE 文本切分使用
+	unknown       bool                             // 存在无法解析的血缘来源，结果列需保守完整遮盖
+	recursive     bool                             // 递归 CTE 占位，自引用不视为未知来源
+	viewResolver  *maskViewResolver                // 视图定义展开器，普通表按需探测
 }
 
 // buildRowMaskerFromPlan 基于给定脱敏计划构建行脱敏器（纯函数，不依赖配置/账号/规则库，便于跨方言运行时验证）
-func buildRowMaskerFromPlan(plan *masksvc.Plan, database string, selectStmt *sqlstmt.SelectStmt, columns []*dbi.QueryColumn, parser sqlparser.SQLParser) *masksvc.RowMasker {
+func buildRowMaskerFromPlan(plan *masksvc.Plan, dbCode, database string, stmt sqlstmt.Stmt, columns []*dbi.QueryColumn, parser sqlparser.SQLParser, config tokenizer.DialectConfig, viewResolver *maskViewResolver) *masksvc.RowMasker {
 	resultKeys := make([]string, 0, len(columns))
 	for _, col := range columns {
 		resultKeys = append(resultKeys, col.Key)
 	}
-	lin := buildQueryLineage(selectStmt, resultKeys, plan, database, parser, 0)
+	lin := buildStmtLineage(stmt, resultKeys, plan, dbCode, database, parser, config, 0, nil, viewResolver)
 	if lin == nil {
-		lin = &queryLineage{refs: map[string]exprColRef{}, aliasToTable: map[string]string{}, derivedOf: map[string]map[string]exprColRef{}, derivedStar: map[string][]string{}}
+		lin = &queryLineage{refs: map[string]exprColRef{}, aliasToTable: map[string]string{}, derivedOf: map[string]map[string]exprColRef{}, derivedStar: map[string][]string{}, unknown: true}
 	}
 	// 血缘条目转换为NewRowMasker所需映射
 	srcColumnOf := make(map[string]string, len(lin.refs))
 	tableOf := make(map[string]string)
+	forceFullColumns := make(map[string]bool)
+	if lin.unknown {
+		for _, key := range resultKeys {
+			forceFullColumns[key] = true
+		}
+	}
 	for key, ref := range lin.refs {
+		if ref.forceFull {
+			forceFullColumns[key] = true
+			continue
+		}
+		ref = chooseSensitiveExprRef(ref, plan, dbCode, database)
 		srcColumnOf[key] = ref.colName
 		if ref.locked {
 			tableOf[key] = ref.table
@@ -503,7 +533,7 @@ func buildRowMaskerFromPlan(plan *masksvc.Plan, database string, selectStmt *sql
 	}
 	// 仅按名字兜底的模式下，重名列场景（行数据key是col.Key，连接查询重名列会被改名）别名映射补充按Name查找；
 	// 位置对应模式下Key已直接映射，不做补充（避免表达式项被邻近同名列的错误归属）
-	if selectStmt != nil && len(selectStmt.Items) != len(columns) {
+	if selectStmt, ok := stmt.(*sqlstmt.SelectStmt); ok && len(selectStmt.Items) != len(columns) {
 		for _, col := range columns {
 			if src, ok := srcColumnOf[col.Name]; ok {
 				if _, exists := srcColumnOf[col.Key]; !exists {
@@ -513,14 +543,33 @@ func buildRowMaskerFromPlan(plan *masksvc.Plan, database string, selectStmt *sql
 		}
 	}
 
-	return masksvc.NewRowMasker(plan, database, lin.tables, tableOf, resultKeys, srcColumnOf, func(colName string) {
+	return masksvc.NewRowMasker(plan, dbCode, database, lin.tables, tableOf, resultKeys, srcColumnOf, func(colName string) {
 		for _, col := range columns {
 			if col.Key == colName || col.Name == colName {
 				col.Masked = true
 				return
 			}
 		}
-	})
+	}, forceFullColumns)
+}
+
+// chooseSensitiveExprRef 在 UNION 等分支血缘中选择第一个能命中脱敏计划的来源；都未命中时保留首分支。
+func chooseSensitiveExprRef(ref exprColRef, plan *masksvc.Plan, dbCode, database string) exprColRef {
+	candidates := flattenExprRefAlternatives(ref)
+	for _, candidate := range candidates {
+		if candidate.forceFull {
+			candidate.alternatives = nil
+			return candidate
+		}
+	}
+	for _, candidate := range candidates {
+		if alg, _ := plan.Resolve(dbCode, database, candidate.table, candidate.colName); alg != nil {
+			candidate.alternatives = nil
+			return candidate
+		}
+	}
+	ref.alternatives = nil
+	return ref
 }
 
 // buildQueryLineage 构建SELECT语句的列级血缘。
@@ -528,9 +577,9 @@ func buildRowMaskerFromPlan(plan *masksvc.Plan, database string, selectStmt *sql
 //     （覆盖别名/无别名/限定名/重名列全部场景）；否则退化为按结果列名/别名映射兜底
 //   - resultKeys为nil表示派生表内层血缘：按输出列名记录（含别名与纯列引用），
 //     星号展开时内层输出列未知，整体放弃
-//   - plan/database用于校验表达式项token引用是否命中脱敏计划（内层血缘传nil）
+//   - plan/dbCode/database用于校验表达式项token引用是否命中脱敏计划（内层血缘传nil）
 //   - parser用于递归解析派生表内层SQL以建立表级血缘，depth限制递归深度
-func buildQueryLineage(sel *sqlstmt.SelectStmt, resultKeys []string, plan *masksvc.Plan, database string, parser sqlparser.SQLParser, depth int) *queryLineage {
+func buildQueryLineage(sel *sqlstmt.SelectStmt, resultKeys []string, plan *masksvc.Plan, dbCode, database string, parser sqlparser.SQLParser, config tokenizer.DialectConfig, depth int, ctes map[string]*queryLineage, viewResolver *maskViewResolver) *queryLineage {
 	if sel == nil || depth > maxMaskLineageDepth {
 		return nil
 	}
@@ -539,11 +588,16 @@ func buildQueryLineage(sel *sqlstmt.SelectStmt, resultKeys []string, plan *masks
 		aliasToTable: make(map[string]string),
 		derivedOf:    make(map[string]map[string]exprColRef),
 		derivedStar:  make(map[string][]string),
+		ctes:         ctes,
+		config:       config,
+		viewResolver: viewResolver,
 	}
 	// 数据源引用按出现顺序收集（纯*展开即按此顺序）
 	sourceRefs := make([]sqlstmt.TableRef, 0, len(sel.From)+len(sel.Joins))
 	addTableRef := func(ref sqlstmt.TableRef) {
 		if ref.Name == "" {
+			// 表值函数/未建模数据源无法证明列来源，结果列保守完整遮盖。
+			lin.unknown = true
 			return
 		}
 		// 派生表（括号子查询文本）：递归解析内层SQL建立输出列血缘
@@ -552,6 +606,51 @@ func buildQueryLineage(sel *sqlstmt.SelectStmt, resultKeys []string, plan *masks
 			return
 		}
 		table := stripTableName(ref.Name)
+		if cte, ok := lin.ctes[strings.ToLower(table)]; ok {
+			if cte.unknown && !cte.recursive {
+				lin.unknown = true
+			}
+			alias := strings.ToLower(stripTableName(ref.Alias))
+			if alias == "" {
+				alias = strings.ToLower(table)
+			}
+			lin.derivedOf[alias] = normalizeExprRefs(cte.refs)
+			lin.derivedStar[alias] = append([]string(nil), cte.tables...)
+			for _, source := range cte.tables {
+				if !collx.ArrayContains(lin.tables, source) {
+					lin.tables = append(lin.tables, source)
+				}
+			}
+			return
+		}
+		if lin.viewResolver != nil {
+			if !lin.viewResolver.schemaMatches(ref.Schema) {
+				lin.unknown = true
+				return
+			}
+			viewLineage, isView, err := lin.viewResolver.resolve(ref.Schema, table)
+			if err != nil {
+				lin.unknown = true
+				return
+			}
+			if isView {
+				if viewLineage.unknown {
+					lin.unknown = true
+				}
+				alias := strings.ToLower(stripTableName(ref.Alias))
+				if alias == "" {
+					alias = strings.ToLower(table)
+				}
+				lin.derivedOf[alias] = normalizeExprRefs(viewLineage.refs)
+				lin.derivedStar[alias] = append([]string(nil), viewLineage.tables...)
+				for _, source := range viewLineage.tables {
+					if !collx.ArrayContains(lin.tables, source) {
+						lin.tables = append(lin.tables, source)
+					}
+				}
+				return
+			}
+		}
 		lin.aliasToTable[strings.ToLower(table)] = table
 		if ref.Alias != "" {
 			lin.aliasToTable[strings.ToLower(stripTableName(ref.Alias))] = table
@@ -585,6 +684,7 @@ func buildQueryLineage(sel *sqlstmt.SelectStmt, resultKeys []string, plan *masks
 		}
 	}
 	if positional {
+		lin.outputColumns = append([]string(nil), resultKeys...)
 		// 先收集查询内已知列（列名 -> 源引用），供表达式项token匹配
 		colRefs := make(map[string]exprColRef, len(sel.Items))
 		for _, item := range sel.Items {
@@ -604,16 +704,22 @@ func buildQueryLineage(sel *sqlstmt.SelectStmt, resultKeys []string, plan *masks
 			// 再退化为裸标识符token匹配；仅当以(表,列)命中脱敏计划时才记录，
 			// 函数名/关键字无命中不会误设；token提取复用base词法能力，字符串字面量/注释自动跳过
 			if isExprItem(item) {
-				lin.resolveExprItem(key, stripExprAliasSuffix(item.Text), colRefs, plan, database)
+				lin.resolveExprItem(key, stripExprAliasSuffix(item.Text), colRefs, plan, dbCode, database)
 				continue
 			}
 			if item.ColumnName == "" {
 				continue
 			}
 			ref := exprColRef{colName: item.ColumnName}
-			// 限定名（u.phone/u.phone AS p）的表限定符确定唯一来源
+			// 限定名（u.phone/u.phone AS p）的表限定符确定唯一来源；单一数据源时无限定列也锁定归属。
 			if q := item.TableAlias; q != "" {
 				lin.qualifyRef(&ref, q, item.ColumnName)
+			} else if len(sourceRefs) == 1 {
+				qualifier := sourceRefs[0].Alias
+				if qualifier == "" {
+					qualifier = sourceRefs[0].Name
+				}
+				lin.qualifyRef(&ref, qualifier, item.ColumnName)
 			}
 			lin.refs[key] = ref
 		}
@@ -639,14 +745,28 @@ func buildQueryLineage(sel *sqlstmt.SelectStmt, resultKeys []string, plan *masks
 			if outCol == "" {
 				continue
 			}
+			lin.outputColumns = append(lin.outputColumns, outCol)
 			if srcCol == "" {
+				// 单参数函数（MAX(amount)/UPPER(phone) 等）且数据源唯一时，可安全建立内层列血缘。
+				if column, ok := singleParenthesizedIdentifier(stripExprAliasSuffix(item.Text), config); ok {
+					if table := lin.singleSourceTable(sel); table != "" {
+						lin.refs[outCol] = exprColRef{colName: column, table: table, locked: true}
+						continue
+					}
+				}
 				// 别名的表达式项：从表达式文本解析源引用（内层无计划，仅接受可解析的限定名对）
-				lin.resolveExprItem(outCol, stripExprAliasSuffix(item.Text), nil, nil, "")
+				lin.resolveExprItem(outCol, stripExprAliasSuffix(item.Text), nil, nil, "", "")
 				continue
 			}
 			ref := exprColRef{colName: srcCol, locked: true}
 			if q := item.TableAlias; q != "" {
 				lin.qualifyRef(&ref, q, srcCol)
+			} else if len(sourceRefs) == 1 {
+				qualifier := sourceRefs[0].Alias
+				if qualifier == "" {
+					qualifier = sourceRefs[0].Name
+				}
+				lin.qualifyRef(&ref, qualifier, srcCol)
 			}
 			// 数据源唯一（单一真实表或唯一单表星号通配的派生表）且无UNION时，无限定列也可精确归属
 			if ref.table == "" {
@@ -676,23 +796,25 @@ func (l *queryLineage) addDerived(alias, rawText string, parser sqlparser.SQLPar
 	}
 	innerSQL := extractParenInner(rawText)
 	if innerSQL == "" {
+		l.unknown = true
 		return
 	}
 	stmt, err := parser.Parse(innerSQL)
 	if err != nil {
+		l.unknown = true
 		return
 	}
-	sel, ok := stmt.(*sqlstmt.SelectStmt)
-	if !ok {
-		return
-	}
-	inner := buildQueryLineage(sel, nil, nil, "", parser, depth+1)
+	inner := buildStmtLineage(stmt, nil, nil, "", "", parser, l.config, depth+1, l.ctes, l.viewResolver)
 	if inner == nil {
+		l.unknown = true
 		return
+	}
+	if inner.unknown {
+		l.unknown = true
 	}
 	aliasKey := strings.ToLower(stripTableName(alias))
 	if len(inner.refs) > 0 {
-		l.derivedOf[aliasKey] = inner.refs
+		l.derivedOf[aliasKey] = normalizeExprRefs(inner.refs)
 	}
 	// 内层星号展开：输出列即来源表同名列，记录通配血缘供外层限定列/结果列归属
 	if len(inner.starTables) > 0 {
@@ -724,6 +846,20 @@ func (l *queryLineage) collectStarSources(sel *sqlstmt.SelectStmt, sourceRefs []
 	addRefSources := func(refs []sqlstmt.TableRef) {
 		for _, ref := range refs {
 			if ref.Name == "" {
+				continue
+			}
+			alias := stripTableName(ref.Alias)
+			if alias == "" {
+				alias = stripTableName(ref.Name)
+			}
+			if sources, ok := l.derivedStar[strings.ToLower(alias)]; ok {
+				// CTE/视图已解析出真实来源表时，星号必须展开到真实表，不能把逻辑对象名当成表。
+				if len(sources) == 0 {
+					l.unknown = true
+				}
+				for _, t := range sources {
+					add(t)
+				}
 				continue
 			}
 			if strings.Contains(ref.Name, "(") {
@@ -819,11 +955,14 @@ func (l *queryLineage) resolveQualifier(q string) qualifierResolve {
 func (l *queryLineage) qualifyRef(ref *exprColRef, qualifier, col string) {
 	r := l.resolveQualifier(qualifier)
 	if !r.ok {
+		l.unknown = true
 		return
 	}
 	if r.derived != nil {
 		if dref, hit := r.derived[strings.ToLower(stripTableAlias(col))]; hit {
 			*ref = dref
+		} else if cte := l.ctes[strings.ToLower(stripTableName(qualifier))]; cte == nil || !cte.recursive {
+			l.unknown = true
 		}
 		return
 	}
@@ -834,19 +973,58 @@ func (l *queryLineage) qualifyRef(ref *exprColRef, qualifier, col string) {
 	ref.table, ref.locked = r.table, true
 }
 
+// singleParenthesizedIdentifier 仅识别「函数名(单个标识符)」表达式，供派生表内层在无脱敏计划时建立安全血缘。
+func singleParenthesizedIdentifier(expr string, config tokenizer.DialectConfig) (string, bool) {
+	tokens := tokenizer.New(expr, config).Tokens
+	open := -1
+	for i, tok := range tokens {
+		if tok.Value == "(" {
+			open = i
+			break
+		}
+	}
+	if open <= 0 {
+		return "", false
+	}
+	// 括号前必须只有一个函数标识符；phone || UPPER(x)、CASE、CAST 等复合表达式不能当成单参数函数。
+	if open != 1 || (tokens[0].Type != tokenizer.TokenIdentifier && tokens[0].Type != tokenizer.TokenKeyword) {
+		return "", false
+	}
+	close := matchingMaskParen(tokens, open)
+	if close < 0 || close != len(tokens)-2 {
+		return "", false
+	}
+	var column string
+	for _, tok := range tokens[open+1 : close] {
+		if tok.Type != tokenizer.TokenIdentifier && tok.Type != tokenizer.TokenKeyword {
+			return "", false
+		}
+		if column != "" {
+			return "", false
+		}
+		column = unquoteMaskIdentifier(tok.Value)
+	}
+	return column, column != ""
+}
+
 // resolveExprItem 解析表达式/函数项的源引用并记录血缘条目：
 // 先提取限定名对(qualifier.col)精确定位来源（真实表或派生表血缘），再退化为裸标识符token匹配查询内已知列；
-// plan非nil时仅记录能命中脱敏计划的引用（函数名/关键字无命中不误设），nil时（内层血缘）仅接受可解析的限定名对
-func (l *queryLineage) resolveExprItem(key, exprBody string, colRefs map[string]exprColRef, plan *masksvc.Plan, database string) {
+// plan非nil时仅记录能命中脱敏计划的引用（函数名/关键字无命中不误设）；nil时保留全部可解析依赖，无法证明时显式未知
+func (l *queryLineage) resolveExprItem(key, exprBody string, colRefs map[string]exprColRef, plan *masksvc.Plan, dbCode, database string) {
+	refs := make([]exprColRef, 0, 2)
 	for _, pair := range sqlbase.ExtractExprQualifiedPairs(exprBody) {
 		r := l.resolveQualifier(pair.Qualifier)
 		if !r.ok {
+			l.unknown = true
 			continue
 		}
 		colName, refTable := pair.Column, r.table
 		if r.derived != nil {
 			dref, hit := r.derived[strings.ToLower(pair.Column)]
 			if !hit {
+				if cte := l.ctes[strings.ToLower(pair.Qualifier)]; cte == nil || !cte.recursive {
+					l.unknown = true
+				}
 				continue
 			}
 			colName, refTable = dref.colName, dref.table
@@ -855,29 +1033,34 @@ func (l *queryLineage) resolveExprItem(key, exprBody string, colRefs map[string]
 			refTable = ""
 		}
 		if plan != nil {
-			if alg, _ := plan.Resolve(database, refTable, colName); alg == nil {
+			if alg, _ := plan.Resolve(dbCode, database, refTable, colName); alg == nil {
 				continue
 			}
 		}
-		l.refs[key] = exprColRef{colName: colName, table: refTable, locked: true}
-		return
+		refs = append(refs, exprColRef{colName: colName, table: refTable, locked: true})
 	}
-	if colRefs == nil {
-		return
-	}
-	for _, token := range sqlbase.ExtractExprIdentifiers(exprBody) {
-		colName, refTable := token, ""
-		if ref, known := colRefs[strings.ToLower(token)]; known {
-			colName, refTable = ref.colName, ref.table
-		}
-		if plan != nil {
-			if alg, _ := plan.Resolve(database, refTable, colName); alg == nil {
-				continue
+	if len(refs) == 0 && colRefs != nil {
+		for _, token := range sqlbase.ExtractExprIdentifiers(exprBody) {
+			colName, refTable := token, ""
+			if ref, known := colRefs[strings.ToLower(token)]; known {
+				colName, refTable = ref.colName, ref.table
 			}
+			if plan != nil {
+				if alg, _ := plan.Resolve(dbCode, database, refTable, colName); alg == nil {
+					continue
+				}
+			}
+			refs = append(refs, exprColRef{colName: colName, table: refTable, locked: true})
 		}
-		// 表达式引用一律锁定归属（无法定位来源表时锁定空串仅全局规则），
-		// 不逐表猜测避免多表JOIN时误归属其他表的标签
-		l.refs[key] = exprColRef{colName: colName, table: refTable, locked: true}
+	}
+	if len(refs) == 0 {
+		if plan == nil {
+			// 内层表达式无法证明依赖时必须显式未知，不能留下没有血缘的输出列。
+			l.unknown = true
+		}
 		return
 	}
+	chosen := refs[0]
+	chosen.alternatives = append([]exprColRef(nil), refs[1:]...)
+	l.refs[key] = chosen
 }

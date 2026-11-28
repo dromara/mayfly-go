@@ -73,10 +73,10 @@
                             {{ $t('redis.batchSelect') }}
                         </el-button>
 
-                        <div class="tool-group flex shrink-0 items-center">
+                        <div class="ops-tool-group flex shrink-0 items-center">
                             <el-tooltip :content="$t('common.refresh')" placement="top">
                                 <el-button
-                                    class="tool-btn"
+                                    class="ops-tool-btn"
                                     text
                                     :aria-label="$t('common.refresh')"
                                     :disabled="!canOperate"
@@ -132,13 +132,13 @@
                     </div>
 
                     <!-- 还有未扫完的数据就给「加载更多」；虚拟树自持视口，按钮固定在其下方 -->
-                    <el-button v-if="keysHasMore" class="load-more shrink-0" text :loading="scanState.scanning" @click="runScan(true)">
+                    <el-button v-if="keysHasMore" class="ops-load-more shrink-0" text :loading="scanState.scanning" @click="runScan(true)">
                         <SvgIcon name="ArrowDown" :size="14" />
                         <span class="ml-1">{{ $t('redis.loadMore') }}</span>
                     </el-button>
 
                     <!-- 底部状态条：常态放「分组」设置与读数，选择态原位换成选择操作，面板高度不变 -->
-                    <div class="list-bar">
+                    <div class="ops-list-bar">
                         <template v-if="!treeState.batchSelect">
                             <el-dropdown trigger="click" @command="onSeparatorChange">
                                 <el-button class="group-btn" text size="small" :aria-label="$t('redis.keyGroupTips')">
@@ -160,7 +160,7 @@
                                 <SvgIcon name="Warning" :size="13" />
                                 <span class="ml-1">{{ $t('redis.flushDb') }}</span>
                             </el-button>
-                            <span class="list-status ml-auto">
+                            <span class="ops-list-status ml-auto">
                                 {{ listStatusText }}
                             </span>
                         </template>
@@ -651,139 +651,137 @@ defineExpose({
 } satisfies RedisOpTabApi);
 </script>
 
-<style lang="scss" scoped>
-@use '../keyview/toolbar.scss' as *;
-
+<style scoped>
 .key-list {
     gap: 8px;
+}
 
-    .search-input :deep(.el-input__wrapper) {
-        border-radius: $redis-radius;
+.key-list .search-input :deep(.el-input__wrapper) {
+    border-radius: var(--ops-radius);
+}
+
+/* 新增 key 收成方形图标按钮，把整行宽度让给搜索框 */
+.key-list .add-btn {
+    width: 32px;
+    padding: 0;
+    border-radius: var(--ops-radius);
+}
+
+.key-list .type-filter {
+    width: 120px;
+}
+
+/* 占位「按类型」+ 前缀图标 + 选中值都要放得下；再窄会让右侧工具条换行 */
+.key-list .type-filter :deep(.el-select__wrapper) {
+    border-radius: var(--ops-radius);
+}
+
+.key-list :deep(.el-tree-node__content) {
+    height: 28px;
+    border-radius: 6px;
+}
+
+.key-list :deep(.el-tree-node__content:hover) {
+    background-color: var(--el-fill-color-light);
+}
+
+.key-list :deep(.el-tree-node.is-current > .el-tree-node__content) {
+    background-color: var(--el-color-primary-light-9);
+}
+
+.key-list .key-node {
+    display: flex;
+    width: 100%;
+    min-width: 0;
+    height: 28px;
+    align-items: center;
+    overflow: hidden;
+    /* 右侧留白：虚拟滚动条浮在内容右缘之上，不留空会压住计数与 TTL 角标 */
+    padding-right: 8px;
+}
+
+.key-list .folder-label {
+    font-weight: 600;
+    color: var(--el-text-color-primary);
+}
+
+.key-list .key-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-family: var(--el-font-family-mono, ui-monospace, monospace);
+    font-size: 12.5px;
+    /* 类型已经由彩色圆点表达，key 名用正文色保证可读性与深浅主题一致 */
+    color: var(--el-text-color-primary);
+}
+
+.key-list .node-count {
+    margin-left: auto;
+    padding-left: 6px;
+    color: var(--el-text-color-placeholder);
+    font-size: 11px;
+}
+
+.key-list .node-ttl {
+    margin-left: auto;
+    padding: 0 6px;
+    border-radius: 999px;
+    background-color: var(--el-color-warning-light-9);
+    color: var(--el-color-warning);
+    font-size: 11px;
+}
+
+/* 首屏骨架：微光扫过表示在读，比转圈遮罩更贴近列表本身的形状 */
+.key-list .tree-skeleton {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 6px 4px;
+}
+
+.key-list .tree-skeleton .skeleton-row {
+    height: 12px;
+    border-radius: 6px;
+    background: linear-gradient(90deg, var(--el-fill-color-light) 25%, var(--el-fill-color) 37%, var(--el-fill-color-light) 63%);
+    background-size: 400% 100%;
+    animation: key-list-shimmer 1.4s ease-in-out infinite;
+}
+
+/* 降级必须排在上面的动画声明之后：同一特异性靠先后顺序覆盖 */
+@media (prefers-reduced-motion: reduce) {
+    .key-list .tree-skeleton .skeleton-row {
+        animation: none;
     }
+}
 
-    // 新增 key 收成方形图标按钮，把整行宽度让给搜索框
-    .add-btn {
-        width: 32px;
-        padding: 0;
-        border-radius: $redis-radius;
-    }
+/* 清空当前库：库级一次性危险动作，放在状态条并用危险色，不再收进图标菜单 */
+.key-list .flush-btn {
+    height: 22px;
+    padding: 0 4px;
+    color: var(--el-color-danger);
+    font-size: 12px;
+}
 
-    .type-filter {
-        // 占位「按类型」+ 前缀图标 + 选中值都要放得下；再窄会让右侧工具条换行
-        width: 120px;
+.key-list .flush-btn:hover {
+    color: var(--el-color-danger-dark-2);
+}
 
-        :deep(.el-select__wrapper) {
-            border-radius: $redis-radius;
-        }
-    }
+/* 分组设置放在底部状态条：文字 + 当前值，比又一个图标好懂，也不占工具条宽度 */
+.key-list .group-btn {
+    height: 22px;
+    padding: 0 4px;
+    color: var(--el-text-color-secondary);
+    font-size: 12px;
+}
 
-    :deep(.el-tree-node__content) {
-        height: 28px;
-        border-radius: 6px;
-    }
-
-    :deep(.el-tree-node__content:hover) {
-        background-color: var(--el-fill-color-light);
-    }
-
-    :deep(.el-tree-node.is-current > .el-tree-node__content) {
-        background-color: var(--el-color-primary-light-9);
-    }
-
-    .key-node {
-        display: flex;
-        width: 100%;
-        min-width: 0;
-        height: 28px;
-        align-items: center;
-        overflow: hidden;
-        // 右侧留白：虚拟滚动条浮在内容右缘之上，不留空会压住计数与 TTL 角标
-        padding-right: 8px;
-    }
-
-    .folder-label {
-        font-weight: 600;
-        color: var(--el-text-color-primary);
-    }
-
-    .key-label {
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-        font-family: var(--el-font-family-mono, ui-monospace, monospace);
-        font-size: 12.5px;
-        // 类型已经由彩色圆点表达，key 名用正文色保证可读性与深浅主题一致
-        color: var(--el-text-color-primary);
-    }
-
-    .node-count {
-        margin-left: auto;
-        padding-left: 6px;
-        color: var(--el-text-color-placeholder);
-        font-size: 11px;
-    }
-
-    .node-ttl {
-        margin-left: auto;
-        padding: 0 6px;
-        border-radius: 999px;
-        background-color: var(--el-color-warning-light-9);
-        color: var(--el-color-warning);
-        font-size: 11px;
-    }
-
-    // 首屏骨架：微光扫过表示在读，比转圈遮罩更贴近列表本身的形状
-    .tree-skeleton {
-        display: flex;
-        flex-direction: column;
-        gap: 10px;
-        padding: 6px 4px;
-
-        .skeleton-row {
-            height: 12px;
-            border-radius: 6px;
-            background: linear-gradient(90deg, var(--el-fill-color-light) 25%, var(--el-fill-color) 37%, var(--el-fill-color-light) 63%);
-            background-size: 400% 100%;
-            animation: key-list-shimmer 1.4s ease-in-out infinite;
-        }
-
-        // 降级要嵌在同一层选择器里，否则特异性低于上面的动画声明而盖不住
-        @media (prefers-reduced-motion: reduce) {
-            .skeleton-row {
-                animation: none;
-            }
-        }
-    }
-
-    // 清空当前库：库级一次性危险动作，放在状态条并用危险色，不再收进图标菜单
-    .flush-btn {
-        height: 22px;
-        padding: 0 4px;
-        color: var(--el-color-danger);
-        font-size: 12px;
-    }
-
-    .flush-btn:hover {
-        color: var(--el-color-danger-dark-2);
-    }
-
-    // 分组设置放在底部状态条：文字 + 当前值，比又一个图标好懂，也不占工具条宽度
-    .group-btn {
-        height: 22px;
-        padding: 0 4px;
-        color: var(--el-text-color-secondary);
-        font-size: 12px;
-    }
-
-    .tree-empty {
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        gap: 2px;
-        padding: 28px 0;
-        color: var(--el-text-color-secondary);
-        font-size: 12px;
-    }
+.key-list .tree-empty {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    padding: 28px 0;
+    color: var(--el-text-color-secondary);
+    font-size: 12px;
 }
 
 @keyframes key-list-shimmer {
@@ -795,8 +793,8 @@ defineExpose({
     }
 }
 
-// 类型徽章：字母是主编码，颜色只用于加速扫读。
-// 底色/字色/描边都由主色与主题变量混合派生，不写死白字——主色上的白字在小字号下对比度不足
+/* 类型徽章：字母是主编码，颜色只用于加速扫读。
+   底色/字色/描边都由主色与主题变量混合派生，不写死白字——主色上的白字在小字号下对比度不足 */
 .type-badge-mini {
     display: inline-flex;
     width: 20px;

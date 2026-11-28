@@ -122,17 +122,16 @@ func TestAfterInsertSequenceCorrection(t *testing.T) {
 		t.Log(out)
 		assert.Equal(t,
 			"SELECT setval('\"t_order_id_seq\"', GREATEST((SELECT max(\"id\") FROM \"t_order\"), "+
-				"(SELECT _v FROM (SELECT pg_advisory_xact_lock(hashtext('\"t_order_id_seq\"'))) _lock, "+
-				"LATERAL (SELECT last_value AS _v FROM \"t_order_id_seq\") _now)), true) "+
+				"(SELECT CASE WHEN pg_advisory_xact_lock(hashtext('\"t_order_id_seq\"')) IS NULL "+
+				"THEN last_value ELSE last_value END FROM \"t_order_id_seq\")), true) "+
 				"WHERE (SELECT max(\"id\") FROM \"t_order\") IS NOT NULL;\n", out)
 		assert.NotContains(t, out, "BEGIN", "不得输出事务包装语句")
 		assert.NotContains(t, out, "COMMIT", "不得输出事务包装语句")
 		// 咨询锁必须走在「读序列当前值」之前，否则临界区不成立（锁取了也白取）
 		assert.Less(t, strings.Index(out, "pg_advisory_xact_lock"), strings.Index(out, "last_value"),
 			"咨询锁要早于序列当前值的读取:\n%s", out)
-		// 不能用 CASE/WHERE 承载锁：实测 pg_advisory_xact_lock 返回 void 且 `void IS NULL` 为 false，
-		// 作为 CASE 条件会永远走 ELSE，把 setval 写成 NULL 而静默不校正
-		assert.NotContains(t, out, "CASE", "咨询锁不得依赖 CASE 分支取值")
+		assert.Contains(t, out, "CASE WHEN pg_advisory_xact_lock", "CASE 必须建立先锁后读的求值依赖")
+		assert.NotContains(t, out, "LATERAL", "不得依赖 PG9.3+ 语法")
 	})
 
 	t.Run("多个自增列各自一条校正", func(t *testing.T) {
@@ -150,7 +149,7 @@ func TestAfterInsertSequenceCorrection(t *testing.T) {
 	t.Run("含引号表名的双位引用", func(t *testing.T) {
 		out := itAfterInsert(t, "it's_tbl", []dbi.Column{{ColumnName: "id", AutoIncrement: true}})
 		assert.Contains(t, out, `setval('"it''s_tbl_id_seq"'`, "序列名在字符串字面量内必须按字面量转义:\n"+out)
-		assert.Contains(t, out, `LATERAL (SELECT last_value AS _v FROM "it's_tbl_id_seq")`, "序列名在FROM位必须按标识符引用:\n"+out)
+		assert.Contains(t, out, `THEN last_value ELSE last_value END FROM "it's_tbl_id_seq"`, "序列名在FROM位必须按标识符引用:\n"+out)
 		assert.Contains(t, out, `hashtext('"it''s_tbl_id_seq"')`, "锁键与 setval 同用一个转义后的序列名:\n"+out)
 	})
 

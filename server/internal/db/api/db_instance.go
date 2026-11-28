@@ -23,7 +23,7 @@ type Instance struct {
 	instanceApp         application.Instance    `inject:"T"`
 	dbApp               application.Db          `inject:"T"`
 	resourceAuthCertApp tagapp.ResourceAuthCert `inject:"T"`
-	tagApp              tagapp.TagTreeReader    `inject:"T"`
+	tagApp              tagapp.TagTreeService   `inject:"T"`
 }
 
 func (d *Instance) ReqConfs() *req.Confs {
@@ -31,21 +31,21 @@ func (d *Instance) ReqConfs() *req.Confs {
 		// 获取数据库列表
 		req.NewGet("", d.Instances),
 
-		req.NewPost("/test-conn", d.TestConn),
+		req.NewPost("/test-conn", d.TestConn).RequiredPermissionCode("db:save"),
 
-		req.NewPost("", d.SaveInstance).Log(req.NewLogSaveI(imsg.LogDbInstSave)),
+		req.NewPost("", d.SaveInstance).Log(req.NewLogSaveI(imsg.LogDbInstSave)).RequiredPermissionCode("db:save"),
 
-		req.NewGet(":instanceId", d.GetInstance),
+		req.NewGet(":instanceId", d.GetInstance).RequiredPermissionCode("db:save"),
 
 		// 获取数据库实例的所有数据库名
-		req.NewPost("/databases", d.GetDatabaseNames),
+		req.NewPost("/databases", d.GetDatabaseNames).RequiredPermissionCode("db:save"),
 
 		// 根据授权凭证名获取其所有库名
-		req.NewGet("/databases/:ac", d.GetDatabaseNamesByAc),
+		req.NewGet("/databases/:ac", d.GetDatabaseNamesByAc).RequiredPermissionCode("db:save"),
 
-		req.NewGet(":instanceId/server-info", d.GetDbServer),
+		req.NewGet(":instanceId/server-info", d.GetDbServer).RequiredPermissionCode("db:save"),
 
-		req.NewDelete(":instanceId", d.DeleteInstance).Log(req.NewLogSaveI(imsg.LogDbInstDelete)),
+		req.NewDelete(":instanceId", d.DeleteInstance).Log(req.NewLogSaveI(imsg.LogDbInstDelete)).RequiredPermissionCode("db:save"),
 	}
 
 	return req.NewConfs("/instances", reqs[:]...)
@@ -85,6 +85,10 @@ func (d *Instance) Instances(rc *req.Ctx) {
 
 func (d *Instance) TestConn(rc *req.Ctx) {
 	form, instance := rc.BindJsonAndCopyTo[form.InstanceForm, entity.DbInstance]()
+	biz.IsTrue(len(form.AuthCerts) > 0 && form.AuthCerts[0] != nil, "auth cert cannot be empty")
+	if instance.Id > 0 {
+		assertInstanceResourceAccess(rc, d.instanceApp, d.tagApp, instance.Id)
+	}
 	res, err := d.instanceApp.TestConn(rc.MetaCtx, instance, form.AuthCerts[0], form.TlsMaterial)
 	biz.ErrIsNil(err)
 	rc.ResData = res
@@ -110,9 +114,7 @@ func (d *Instance) SaveInstance(rc *req.Ctx) {
 // GetInstance 获取数据库实例密码，由于数据库是加密存储，故提供该接口展示原文密码
 // @router /api/instances/:instance [GET]
 func (d *Instance) GetInstance(rc *req.Ctx) {
-	dbId := getInstanceId(rc)
-	dbEntity, err := d.instanceApp.GetById(dbId)
-	biz.ErrIsNilAppendErr(err, "get db instance failed: %s")
+	dbEntity := assertInstanceResourceAccess(rc, d.instanceApp, d.tagApp, getInstanceId(rc))
 	rc.ResData = dbEntity
 }
 
@@ -124,7 +126,9 @@ func (d *Instance) DeleteInstance(rc *req.Ctx) {
 	ids := strings.Split(idsStr, ",")
 
 	for _, v := range ids {
-		biz.ErrIsNilAppendErr(d.instanceApp.Delete(rc.MetaCtx, cast.ToUint64(v)), "delete db instance failed: %s")
+		id := cast.ToUint64(v)
+		assertInstanceResourceAccess(rc, d.instanceApp, d.tagApp, id)
+		biz.ErrIsNilAppendErr(d.instanceApp.Delete(rc.MetaCtx, id), "delete db instance failed: %s")
 	}
 }
 

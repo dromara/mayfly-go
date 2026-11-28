@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func newTestSQLGenerator() *SQLGenerator {
@@ -61,10 +62,11 @@ func TestDmGenIndexDDL(t *testing.T) {
 	gen := newTestSQLGenerator()
 	table := dbi.Table{TableName: "t1"}
 
-	sqls := gen.GenIndexDDL(table, []dbi.Index{
+	sqls, err := gen.GenIndexDDL(table, []dbi.Index{
 		{IndexName: "idx_name", ColumnName: "name", IsUnique: false},
 		{IndexName: "uk_id", ColumnName: "id", IsUnique: true},
 	})
+	require.NoError(t, err)
 	assert.Len(t, sqls, 2)
 	assert.Equal(t, "create  index \"idx_name\" on \"t1\"(\"name\")", sqls[0])
 	assert.Equal(t, "create unique index \"uk_id\" on \"t1\"(\"id\")", sqls[1])
@@ -185,14 +187,16 @@ func TestDmGenInsert_MergeMultiUniqueColumns(t *testing.T) {
 
 func TestDmGenTruncate(t *testing.T) {
 	gen := newTestSQLGenerator()
-	sqls := gen.GenTruncate("T_USER")
+	sqls, err := gen.GenTruncate("T_USER")
+	require.NoError(t, err)
 	assert.Len(t, sqls, 1)
 	assert.Equal(t, "TRUNCATE TABLE \"T_USER\"", sqls[0])
 }
 
 func TestDmGenBatchDelete_SinglePK(t *testing.T) {
 	gen := newTestSQLGenerator()
-	sqls := gen.GenBatchDelete("T_USER", []string{"ID"}, [][]any{{1}, {2}}, nil)
+	sqls, err := gen.GenBatchDelete("T_USER", []string{"ID"}, [][]any{{1}, {2}}, nil)
+	require.NoError(t, err)
 	assert.Len(t, sqls, 1)
 	assert.Contains(t, sqls[0], "DELETE FROM \"T_USER\" WHERE")
 	assert.Contains(t, sqls[0], "\"ID\" NOT IN (")
@@ -202,6 +206,10 @@ func TestDmGenBatchDelete_SinglePK(t *testing.T) {
 
 func TestDmGenBatchDelete_EmptyInput(t *testing.T) {
 	gen := newTestSQLGenerator()
-	assert.Nil(t, gen.GenBatchDelete("t", nil, nil, nil))
-	assert.Nil(t, gen.GenBatchDelete("t", []string{"id"}, [][]any{}, nil))
+	sqls, err := gen.GenBatchDelete("t", nil, nil, nil)
+	require.NoError(t, err)
+	assert.Nil(t, sqls)
+	sqls, err = gen.GenBatchDelete("t", []string{"id"}, [][]any{}, nil)
+	require.NoError(t, err)
+	assert.Nil(t, sqls)
 }

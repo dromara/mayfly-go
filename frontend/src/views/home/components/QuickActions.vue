@@ -90,122 +90,110 @@ const actions: QuickActionItem[] = [
 const visibleActions = computed(() => actions.filter((action) => hasPerm(action.permission)));
 </script>
 
-<style scoped lang="scss">
+<style scoped>
 .quick-actions {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 10px;
-    padding: 16px 18px 18px;
-
-    @media (max-width: 640px) {
-        grid-template-columns: minmax(0, 1fr);
-    }
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  padding: 16px 18px 18px;
+}
+@container (max-width: 640px) {
+  .quick-actions {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .quick-action {
-    --action-tone: var(--el-color-primary);
-    display: flex;
-    align-items: flex-start;
-    gap: 10px;
-    padding: 12px;
-    font: inherit;
-    text-align: left;
-    border: 1px solid var(--el-border-color-lighter);
-    border-radius: 12px;
-    background: transparent;
-    cursor: pointer;
-    transition:
-        border-color 0.2s ease,
-        background-color 0.2s ease,
-        transform 0.2s ease;
-
-    /* 入口为奇数时最后一个占满整行，避免 2 列网格留下空位 */
-    &.is-wide {
-        grid-column: 1 / -1;
-    }
-
-    &--success {
-        --action-tone: var(--el-color-success);
-    }
-
-    &--warning {
-        --action-tone: var(--el-color-warning);
-    }
-
-    &--danger {
-        --action-tone: var(--el-color-danger);
-    }
-
-    &:hover {
-        transform: translateY(-1px);
-        border-color: color-mix(in srgb, var(--action-tone) 40%, var(--el-border-color-lighter));
-        background: color-mix(in srgb, var(--action-tone) 6%, transparent);
-
-        .quick-action__title {
-            color: var(--action-tone);
-        }
-
-        .quick-action__arrow {
-            color: var(--action-tone);
-            transform: translateX(2px);
-        }
-    }
-
-    &:focus-visible {
-        outline: 2px solid var(--action-tone);
-        outline-offset: 2px;
-    }
+  --action-tone: var(--el-color-primary);
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px;
+  font: inherit;
+  text-align: left;
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 12px;
+  background: transparent;
+  cursor: pointer;
+  transition: border-color 0.2s ease, background-color 0.2s ease, transform 0.2s ease;
+  /* 入口为奇数时最后一个占满整行，避免 2 列网格留下空位 */
+}
+.quick-action.is-wide {
+  grid-column: 1/-1;
+}
+.quick-action--success {
+  --action-tone: var(--el-color-success);
+}
+.quick-action--warning {
+  --action-tone: var(--el-color-warning);
+}
+.quick-action--danger {
+  --action-tone: var(--el-color-danger);
+}
+.quick-action:hover {
+  transform: translateY(-1px);
+  border-color: color-mix(in srgb, var(--action-tone) 40%, var(--el-border-color-lighter));
+  background: color-mix(in srgb, var(--action-tone) 6%, transparent);
+}
+.quick-action:hover .quick-action__title {
+  color: var(--action-tone);
+}
+.quick-action:hover .quick-action__arrow {
+  color: var(--action-tone);
+  transform: translateX(2px);
+}
+.quick-action:focus-visible {
+  outline: 2px solid var(--action-tone);
+  outline-offset: 2px;
 }
 
 .quick-action__icon {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    flex-shrink: 0;
-    width: 32px;
-    height: 32px;
-    border-radius: 10px;
-    color: var(--action-tone);
-    background: color-mix(in srgb, var(--action-tone) 12%, transparent);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  color: var(--action-tone);
+  background: color-mix(in srgb, var(--action-tone) 12%, transparent);
 }
 
 .quick-action__text {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    flex: 1;
-    min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
 }
 
 .quick-action__title {
-    font-size: 13px;
-    font-weight: 600;
-    line-height: 1.4;
-    color: var(--el-text-color-primary);
-    transition: color 0.2s ease;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--el-text-color-primary);
+  transition: color 0.2s ease;
 }
 
 .quick-action__desc {
-    font-size: 11px;
-    line-height: 1.4;
-    color: var(--el-text-color-placeholder);
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--el-text-color-placeholder);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .quick-action__arrow {
-    flex-shrink: 0;
-    align-self: center;
-    color: var(--el-text-color-placeholder);
-    transition:
-        color 0.2s ease,
-        transform 0.2s ease;
+  flex-shrink: 0;
+  align-self: center;
+  color: var(--el-text-color-placeholder);
+  transition: color 0.2s ease, transform 0.2s ease;
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .quick-action:hover {
-        transform: none;
-    }
+  .quick-action:hover {
+    transform: none;
+  }
 }
 </style>

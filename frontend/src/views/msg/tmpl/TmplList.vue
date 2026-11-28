@@ -184,4 +184,6 @@ const sendMsg = async () => {
     state.sendMsgDialog.visible = false;
 };
 </script>
-<style lang="scss"></style>
+<style>
+
+</style>

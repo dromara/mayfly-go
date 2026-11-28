@@ -802,42 +802,39 @@ defineExpose({
 });
 </script>
 
-<style lang="scss" scoped>
+<style scoped>
 /* 垂直分割面板 flex 最小尺寸修复：同 ResourceOp 水平分割的 min-width:0 修复，
  * 纵向 flex 对应 min-height:0，允许面板内容（Monaco/表格）不阻止面板收缩 */
 :deep(.el-splitter__vertical > .el-splitter-panel) {
-    min-height: 0;
+  min-height: 0;
 }
 </style>
 
-<style lang="scss">
+<style>
 .sql-file-exec {
-    display: inline-flex;
-    flex-direction: row;
-    align-items: center;
-    justify-content: center;
-    vertical-align: middle;
-    position: relative;
-    text-decoration: none;
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  vertical-align: middle;
+  position: relative;
+  text-decoration: none;
 }
 
 .editor-move-resize {
-    cursor: n-resize;
-    height: 3px;
-    text-align: center;
+  cursor: n-resize;
+  height: 3px;
+  text-align: center;
 }
 
-.sql-exec-res {
-    .el-tabs__header {
-        margin: 0 0 !important;
-    }
-
-    .el-tabs__item {
-        font-size: 12px;
-        height: 25px;
-        margin: 0px;
-        padding: 0 6px !important;
-    }
+.sql-exec-res .el-tabs__header {
+  margin: 0 0 !important;
+}
+.sql-exec-res .el-tabs__item {
+  font-size: 12px;
+  height: 25px;
+  margin: 0px;
+  padding: 0 6px !important;
 }
 
 /*
@@ -847,6 +844,6 @@ defineExpose({
  * :has() 仅显示期间精确匹配，且编辑器高度已恰好填满面板（无滚动条），切换不会引起布局抖动。
  */
 .el-splitter-panel:has(.monaco-hover) {
-    overflow: visible;
+  overflow: visible;
 }
 </style>

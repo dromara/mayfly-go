@@ -8,8 +8,6 @@ import (
 	"mayfly-go/internal/db/dbm/sqlparser"
 	sqlparserch "mayfly-go/internal/db/dbm/sqlparser/clickhouse"
 	"mayfly-go/internal/db/dbm/sqlparser/tokenizer"
-	"mayfly-go/pkg/gox"
-	"mayfly-go/pkg/logx"
 )
 
 var _ dbi.Dialect = (*ClickHouseDialect)(nil)
@@ -53,13 +51,10 @@ func (cd *ClickHouseDialect) CopyTable(copy *dbi.DbCopyTable) error {
 		return err
 	}
 
-	// 复制数据（异步执行，执行失败仅记录日志）
 	if copy.CopyData {
-		gox.Go(func() {
-			if _, err := cd.di.Exec(fmt.Sprintf("insert into %s select * from %s", quote(newTableName), quote(tableName))); err != nil {
-				logx.Errorf("clickhouse copy table [%s] data failed: %s", tableName, err.Error())
-			}
-		})
+		if _, err := cd.di.Exec(fmt.Sprintf("insert into %s select * from %s", quote(newTableName), quote(tableName))); err != nil {
+			return err
+		}
 	}
 	return nil
 }

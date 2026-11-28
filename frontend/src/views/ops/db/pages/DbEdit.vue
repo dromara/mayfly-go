@@ -288,4 +288,6 @@ const filterDbNames = (filterString: string) => {
     checkDbSelect(state.dbNamesSelected);
 };
 </script>
-<style lang="scss"></style>
+<style>
+
+</style>

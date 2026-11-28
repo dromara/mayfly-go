@@ -66,131 +66,119 @@ const onClick = () => {
 };
 </script>
 
-<style scoped lang="scss">
+<style scoped>
 .stat-tile {
-    --el-card-border-radius: 16px;
-    --tile-tone: var(--el-color-primary);
-    height: 100%;
-    transition: transform 0.2s ease;
-
-    &.is-clickable {
-        cursor: pointer;
-
-        &:hover {
-            transform: translateY(-2px);
-
-            .stat-tile__arrow {
-                opacity: 1;
-                transform: translateX(2px);
-            }
-        }
-    }
-
-    &--danger {
-        --tile-tone: var(--el-color-danger);
-    }
-
-    &--warning {
-        --tile-tone: var(--el-color-warning);
-    }
-
-    &--success {
-        --tile-tone: var(--el-color-success);
-    }
+  --el-card-border-radius: 16px;
+  --tile-tone: var(--el-color-primary);
+  height: 100%;
+  transition: transform 0.2s ease;
+}
+.stat-tile.is-clickable {
+  cursor: pointer;
+}
+.stat-tile.is-clickable:hover {
+  transform: translateY(-2px);
+}
+.stat-tile.is-clickable:hover .stat-tile__arrow {
+  opacity: 1;
+  transform: translateX(2px);
+}
+.stat-tile--danger {
+  --tile-tone: var(--el-color-danger);
+}
+.stat-tile--warning {
+  --tile-tone: var(--el-color-warning);
+}
+.stat-tile--success {
+  --tile-tone: var(--el-color-success);
 }
 
 .stat-tile__inner {
-    display: flex;
-    align-items: center;
-    gap: 14px;
-    height: 100%;
-    border-radius: 12px;
-
-    &:focus-visible {
-        outline: 2px solid var(--tile-tone);
-        outline-offset: 4px;
-    }
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  height: 100%;
+  border-radius: 12px;
+}
+.stat-tile__inner:focus-visible {
+  outline: 2px solid var(--tile-tone);
+  outline-offset: 4px;
 }
 
 .stat-tile__icon {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    flex-shrink: 0;
-    width: 40px;
-    height: 40px;
-    border-radius: 12px;
-    color: var(--tile-tone);
-    background: color-mix(in srgb, var(--tile-tone) 14%, transparent);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  color: var(--tile-tone);
+  background: color-mix(in srgb, var(--tile-tone) 14%, transparent);
 }
 
 .stat-tile__content {
-    flex: 1;
-    min-width: 0;
+  flex: 1;
+  min-width: 0;
 }
 
 .stat-tile__label {
-    font-size: 12px;
-    color: var(--el-text-color-secondary);
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .stat-tile__value {
-    margin-top: 2px;
-    font-size: 26px;
-    font-weight: 700;
-    line-height: 1.15;
-    font-variant-numeric: tabular-nums;
-    color: var(--el-text-color-primary);
+  margin-top: 2px;
+  font-size: 26px;
+  font-weight: 700;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+  color: var(--el-text-color-primary);
 }
 
 .stat-tile__hint {
-    margin-top: 2px;
-    font-size: 11px;
-    line-height: 1.4;
-    color: var(--el-text-color-placeholder);
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
+  margin-top: 2px;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--el-text-color-placeholder);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .stat-tile__skeleton {
-    display: inline-block;
-    width: 56px;
-    height: 24px;
-    border-radius: 6px;
-    background: var(--el-fill-color);
-    animation: stat-tile-pulse 1.2s ease-in-out infinite;
+  display: inline-block;
+  width: 56px;
+  height: 24px;
+  border-radius: 6px;
+  background: var(--el-fill-color);
+  animation: stat-tile-pulse 1.2s ease-in-out infinite;
 }
 
 .stat-tile__arrow {
-    flex-shrink: 0;
-    color: var(--tile-tone);
-    opacity: 0;
-    transition:
-        opacity 0.2s ease,
-        transform 0.2s ease;
+  flex-shrink: 0;
+  color: var(--tile-tone);
+  opacity: 0;
+  transition: opacity 0.2s ease, transform 0.2s ease;
 }
 
 @keyframes stat-tile-pulse {
-    0%,
-    100% {
-        opacity: 0.45;
-    }
-    50% {
-        opacity: 1;
-    }
+  0%, 100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 1;
+  }
 }
-
 @media (prefers-reduced-motion: reduce) {
-    .stat-tile.is-clickable:hover {
-        transform: none;
-    }
-
-    .stat-tile__skeleton {
-        animation: none;
-    }
+  .stat-tile.is-clickable:hover {
+    transform: none;
+  }
+  .stat-tile__skeleton {
+    animation: none;
+  }
 }
 </style>

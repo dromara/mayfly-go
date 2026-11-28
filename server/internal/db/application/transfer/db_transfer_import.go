@@ -53,14 +53,27 @@ func (app *DbTransferAppImpl) ImportDumpStream(ctx context.Context, logId uint64
 		return fmt.Errorf("begin import transaction: %w", err)
 	}
 	pending := 0
+	stmtCount := 0
 
 	splitErr := iterImportStmts(splitter, r, func(stmt string) error {
+		stmtCount++
+		// 每批语句做一次存活性检查（停止/被接管）：
+		// 逐语句检查会在大批量导入下放大 Redis 往返，批级检查已足够及时。
+		// 不检查的后果是：任务已被叫停，导入侧仍把剩余数据全部写进目标库。
+		if stmtCount%importStmtBatchSize == 1 && !app.transferAlive(ctx) {
+			return transferStopError()
+		}
 		if _, err := targetConn.TxExecContext(ctx, tx, stmt); err != nil {
 			app.Log(ctx, logId, fmt.Sprintf("sql exec failed: %s", truncateStmtForLog(stmt)))
 			return err
 		}
 		pending++
 		if pending >= importStmtBatchSize {
+			// 提交前最后一道 fencing：停止/接管发生在批内执行期间时，当前批次也必须回滚。
+			if !app.transferAlive(ctx) {
+				dbi.RollbackTx(tx)
+				return transferStopError()
+			}
 			if err := dbi.CommitTargetTx(targetConn, tx); err != nil {
 				return err
 			}
@@ -77,6 +90,10 @@ func (app *DbTransferAppImpl) ImportDumpStream(ctx context.Context, logId uint64
 		return imsg.SplitError(ctx, splitErr)
 	}
 	// 提交尾批（pending可能为0：空事务提交无副作用，但必须关闭tx释放连接）
+	if !app.transferAlive(ctx) {
+		dbi.RollbackTx(tx)
+		return transferStopError()
+	}
 	if err := dbi.CommitTargetTx(targetConn, tx); err != nil {
 		dbi.RollbackTx(tx)
 		return err

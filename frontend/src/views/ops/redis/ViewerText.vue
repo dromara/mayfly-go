@@ -25,8 +25,8 @@ const getContent = () => content.value;
 
 defineExpose({ getContent });
 </script>
-<style lang="scss" scoped>
+<style scoped>
 .viewer-text :deep(.el-textarea__inner) {
-    height: 100%;
+  height: 100%;
 }
 </style>

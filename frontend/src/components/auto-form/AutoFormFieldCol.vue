@@ -1,5 +1,5 @@
 <template>
-    <ACol v-if="visible" :span="toGridSpan(effectiveSpan)">
+    <ACol v-if="visible" :span="toGridSpan(effectiveSpan)" :class="{ 'is-fill': item.fill }">
         <!-- 分隔标题（非字段） -->
         <ADivider v-if="item.type == 'divider'" content-position="left">
             {{ item.label ? $t(item.label, item.labelParams ?? {}) : '' }}
@@ -10,7 +10,7 @@
             :prop="item.prop"
             :label="item.label ? $t(item.label, item.labelParams ?? {}) : ''"
             :required="isRequired || undefined"
-            :class="{ 'is-narrow-col': effectiveSpan < 24, 'has-tooltip-label': !!item.tooltip }"
+            :class="{ 'is-narrow-col': effectiveSpan < 24, 'has-tooltip-label': !!item.tooltip, 'is-fill': item.fill }"
         >
             <!-- 标签旁 tooltip 提示 -->
             <template v-if="item.tooltip" #label>
@@ -18,7 +18,7 @@
                     {{ item.label ? $t(item.label, item.labelParams ?? {}) : '' }}
                     <ATooltip placement="top" popper-class="auto-form-label-tooltip">
                         <template #content>
-                            <span style="white-space: pre-line">{{ tooltipContent }}</span>
+                            <span class="whitespace-pre-line">{{ tooltipContent }}</span>
                         </template>
                         <SvgIcon name="QuestionFilled" class="ml-1" />
                     </ATooltip>
@@ -28,7 +28,7 @@
             <!-- 自定义插槽（type='custom' 或父组件提供了同名插槽）；
                  外层 w-full 保证插槽内容作为 el-form-item__content(flex) 的子项占满整行，
                  避免 flex item 收缩到内容宽度导致表格/选择器等无法撑满 -->
-            <div v-if="slotName" class="w-full">
+            <div v-if="slotName" class="w-full" :class="{ 'h-full': item.fill }">
                 <slot :name="slotName" :form="form" :item="item" />
             </div>
             <AutoFormControl v-else-if="item.prop" v-model="form[item.prop]" :item="item" :form="form" :readonly="readonly" />

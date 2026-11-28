@@ -52,9 +52,9 @@ const handleSelect = (fileConf: { fileId: number; path: string; name: string }) 
 };
 </script>
 
-<style lang="scss" scoped>
+<style scoped>
 .machine-file-tab {
-    height: 100%;
-    overflow: hidden;
+  height: 100%;
+  overflow: hidden;
 }
 </style>

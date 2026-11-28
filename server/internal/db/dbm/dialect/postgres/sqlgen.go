@@ -14,9 +14,15 @@ type SQLGenerator struct {
 	dialect dbi.Dialect
 
 	di *dbi.DbInfo
+
+	// 可注入的实例能力快照；生产环境为 nil 时按真实目录探测，测试可显式固定。
+	indexCapabilities         *pgIndexCapabilities
+	generatedColumnsKnown     bool
+	generatedColumnsSupported bool
 }
 
 func (msg *SQLGenerator) GenTableDDL(table dbi.Table, columns []dbi.Column, dropBeforeCreate bool) []string {
+	columns = msg.prepareColumnsForTarget(columns)
 	quoter := msg.dialect.Quoter()
 	quote := quoter.QuoteIdent
 	quoteTableName := quote(table.TableName)
@@ -28,15 +34,10 @@ func (msg *SQLGenerator) GenTableDDL(table dbi.Table, columns []dbi.Column, drop
 	// 组装建表语句
 	createSQL := fmt.Sprintf("CREATE TABLE %s (\n", quoteTableName)
 	fields := make([]string, 0)
-	pks := make([]string, 0)
 	columnComments := make([]string, 0)
 	commentTmp := "COMMENT ON COLUMN %s.%s IS '%s'"
 
 	for _, column := range columns {
-		if column.IsPrimaryKey {
-			pks = append(pks, quote(column.ColumnName))
-		}
-
 		fields = append(fields, msg.genColumnBasicSQL(quoter, column))
 
 		// 防止注释内含有特殊字符串导致sql出错
@@ -47,7 +48,7 @@ func (msg *SQLGenerator) GenTableDDL(table dbi.Table, columns []dbi.Column, drop
 	}
 
 	createSQL += strings.Join(fields, ",\n")
-	if len(pks) > 0 {
+	if pks := dbi.OrderedPrimaryKeyColumns(columns, quote); len(pks) > 0 {
 		createSQL += fmt.Sprintf(", \nPRIMARY KEY (%s)", strings.Join(pks, ","))
 	}
 	createSQL += "\n)"
@@ -73,69 +74,130 @@ func (msg *SQLGenerator) GenTableDDL(table dbi.Table, columns []dbi.Column, drop
 	return sqlArr
 }
 
-func (msg *SQLGenerator) GenIndexDDL(table dbi.Table, indexes []dbi.Index) []string {
+func (msg *SQLGenerator) GenIndexDDL(table dbi.Table, indexes []dbi.Index) ([]string, error) {
 	quoter := msg.dialect.Quoter()
 	quote := quoter.QuoteIdent
 
 	creates := make([]string, 0)
 	drops := make([]string, 0)
 	comments := make([]string, 0)
+	var capabilities pgIndexCapabilities
+	var capabilitiesErr error
+	capabilitiesLoaded := false
 	for _, index := range indexes {
-		unique := ""
-		if index.IsUnique {
-			unique = " unique"
-		}
-
 		currentSchema := msg.di.Schema
-		// 带上后缀.  避免后续判断
 		if currentSchema != "" {
 			currentSchema = quote(currentSchema) + "."
 		}
-
-		// 如果索引名存在，先删除索引
 		drops = append(drops, fmt.Sprintf("DROP INDEX IF EXISTS %s%s", currentSchema, quote(index.IndexName)))
 
-		// 取出列名，添加引号
-		cols := strings.Split(index.ColumnName, ",")
-		colNames := make([]string, len(cols))
-		for i, name := range cols {
-			colNames[i] = quote(name)
+		if index.RequiresDefinition {
+			if index.Definition == "" || !dbi.SameSyntaxFamily(index.DefinitionDbType, msg.di.Type) {
+				return nil, fmt.Errorf("%w: advanced index [%s] requires a PostgreSQL source definition", dbi.ErrUnsupportedSQL, index.IndexName)
+			}
+			if !capabilitiesLoaded {
+				capabilities, capabilitiesErr = msg.resolveIndexCapabilities()
+				capabilitiesLoaded = true
+			}
+			if capabilitiesErr != nil {
+				return nil, capabilitiesErr
+			}
+			if err := validatePgIndexCapabilities(index, capabilities); err != nil {
+				return nil, err
+			}
+			definition, err := rebindPgIndexDefinition(index.Definition, msg.di.Schema, table.TableName, quote)
+			if err != nil {
+				return nil, err
+			}
+			creates = append(creates, definition)
+		} else {
+			names, err := dbi.PortableIndexColumnNames(index)
+			if err != nil {
+				return nil, err
+			}
+			colNames := make([]string, len(names))
+			for i, name := range names {
+				colNames[i] = quote(name)
+			}
+			unique := ""
+			if index.IsUnique {
+				unique = " unique"
+			}
+			// 跨方言结构化索引统一使用目标默认访问方法；PG 源的非 btree 索引已走 RequiresDefinition 分支。
+			creates = append(creates, fmt.Sprintf("CREATE%s INDEX %s ON %s%s(%s)", unique, quote(index.IndexName), currentSchema, quote(table.TableName), strings.Join(colNames, ",")))
 		}
-		// 创建索引
-		creates = append(creates, fmt.Sprintf("CREATE%s INDEX %s ON %s%s(%s)", unique, quote(index.IndexName), currentSchema, quote(table.TableName), strings.Join(colNames, ",")))
+
 		if index.IndexComment != "" {
-			comment := dbi.QuoteEscape(index.IndexComment)
-			comments = append(comments, fmt.Sprintf("COMMENT ON INDEX %s%s IS '%s'", currentSchema, quote(index.IndexName), comment))
+			comments = append(comments, fmt.Sprintf("COMMENT ON INDEX %s%s IS '%s'", currentSchema, quote(index.IndexName), dbi.QuoteEscape(index.IndexComment)))
 		}
 	}
 
 	sqlArr := make([]string, 0)
-
 	if len(drops) > 0 {
 		sqlArr = append(sqlArr, drops...)
 	}
-
 	if len(creates) > 0 {
 		sqlArr = append(sqlArr, creates...)
 	}
 	if len(comments) > 0 {
 		sqlArr = append(sqlArr, comments...)
 	}
-	return sqlArr
+	return sqlArr, nil
+}
+
+func (msg *SQLGenerator) supportsGeneratedColumns() bool {
+	if msg.generatedColumnsKnown {
+		return msg.generatedColumnsSupported
+	}
+	if msg.di == nil {
+		return false
+	}
+	_, _, err := msg.di.Query("SELECT attgenerated FROM pg_catalog.pg_attribute LIMIT 0")
+	return err == nil
+}
+
+// prepareColumnsForTarget 在目标实例不支持生成列时退化为普通列；INSERT 同步保留源值，避免静默 NULL。
+func (msg *SQLGenerator) prepareColumnsForTarget(columns []dbi.Column) []dbi.Column {
+	hasPreservable := false
+	for _, column := range columns {
+		if dbi.PreservableGeneratedColumn(column, msg.di.Type) {
+			hasPreservable = true
+			break
+		}
+	}
+	if !hasPreservable || msg.supportsGeneratedColumns() {
+		return columns
+	}
+	prepared := append([]dbi.Column(nil), columns...)
+	for i := range prepared {
+		if dbi.PreservableGeneratedColumn(prepared[i], msg.di.Type) {
+			prepared[i].IsGenerated = false
+		}
+	}
+	return prepared
+}
+
+func (msg *SQLGenerator) GenTruncate(tableName string) ([]string, error) {
+	return []string{fmt.Sprintf("TRUNCATE TABLE %s", msg.dialect.Quoter().QuoteIdent(tableName))}, nil
+}
+
+func (msg *SQLGenerator) GenDeleteAll(tableName string) ([]string, error) {
+	return []string{fmt.Sprintf("DELETE FROM %s", msg.dialect.Quoter().QuoteIdent(tableName))}, nil
+}
+
+func (msg *SQLGenerator) GenBatchDelete(tableName string, keyColumns []string, keyValues [][]any, _ *dbi.TargetTableMeta) ([]string, error) {
+	return dbi.BuildBatchDelete("DELETE FROM", tableName, keyColumns, keyValues, msg.dialect.Quoter().QuoteIdent), nil
 }
 
 func (psg *SQLGenerator) GenInsert(tableName string, columns []dbi.Column, values [][]any, duplicateStrategy int, targetTableMeta *dbi.TargetTableMeta) []string {
+	columns = psg.prepareColumnsForTarget(columns)
 	insertSQL := dbi.GenCommonInsert(psg.dialect, psg.di.Type, tableName, columns, values)
 
 	// 根据冲突策略生成后缀
 	suffix := ""
-	if psg.di.Type == DbTypeGauss {
-		// 高斯db使用ON DUPLICATE KEY UPDATE 语法参考 https://support.huaweicloud.com/distributed-devg-v3-gaussdb/gaussdb-12-0607.html#ZH-CN_TOPIC_0000001633948138
+	if pgVariantFor(psg.di.Type).Upsert == PGUpsertGauss {
 		suffix = psg.gaussOnDuplicateStrategySQL(duplicateStrategy, targetTableMeta, columns)
 	} else {
-		// pgsql 默认使用 on conflict 语法参考 http://www.postgres.cn/docs/12/sql-insert.html
-		// vastbase语法参考 https://docs.vastdata.com.cn/zh/docs/VastbaseE100Ver3.0.0/doc/SQL%E8%AF%AD%E6%B3%95/INSERT.html
-		// kingbase语法参考 https://help.kingbase.com.cn/v8/development/sql-plsql/sql/SQL_Statements_9.html#insert
 		suffix = psg.pgsqlOnDuplicateStrategySQL(duplicateStrategy, targetTableMeta, columns)
 	}
 
@@ -168,7 +230,7 @@ func (psg *SQLGenerator) pgsqlOnDuplicateStrategySQL(duplicateStrategy int, targ
 			continue
 		}
 		// 生成列不可更新（pg报428C9），且其值本就由表达式派生，写入SET会使整条upsert失败
-		if dbi.PreservableGeneratedColumn(col, DbTypePostgres) || col.IsGenerated {
+		if dbi.PreservableGeneratedColumn(col, psg.di.Type) || col.IsGenerated {
 			continue
 		}
 		// set子句列名需引用，避免保留字/特殊字符列名导致语法错误
@@ -252,7 +314,7 @@ func (pd *SQLGenerator) genColumnBasicSQL(quoter dbi.Quoter, column dbi.Column) 
 	// 生成列（仅源与目标同为pg时才能重建，表达式文本属于源方言SQL）：形态为
 	// 「col type GENERATED ALWAYS AS (expr) STORED [NOT NULL]」且不接受DEFAULT子句；
 	// 不重建则目标列退化为普通列，与INSERT阶段的剔除叠加会使生成列值静默变NULL
-	if dbi.PreservableGeneratedColumn(column, DbTypePostgres) {
+	if dbi.PreservableGeneratedColumn(column, pd.di.Type) {
 		expr := dbi.GeneratedColumnExpr(column)
 		if !strings.HasPrefix(expr, "(") {
 			expr = "(" + expr + ")"

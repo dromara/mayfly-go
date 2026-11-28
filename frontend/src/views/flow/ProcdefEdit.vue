@@ -168,9 +168,9 @@ const onConfirm = async () => {
     emit('val-change', submitForm.value);
 };
 </script>
-<style lang="scss" scoped>
+<style scoped>
 .policy-pending {
-    font-size: 12px;
-    color: var(--el-text-color-secondary);
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
 }
 </style>

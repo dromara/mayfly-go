@@ -18,6 +18,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"mayfly-go/pkg/rediscli"
+	"mayfly-go/pkg/taskx"
 )
 
 func TestITStopTaskWritesCrossInstanceStopSignal(t *testing.T) {
@@ -36,12 +37,16 @@ func TestITStopTaskWritesCrossInstanceStopSignal(t *testing.T) {
 	t.Cleanup(func() { _ = cli.Del(ctx, stopKey).Err() })
 
 	app, fake := newApp()
+	guard := &taskx.RunGuard[uint64]{}
+	runId, ok := guard.AcquireWithRunId(taskId)
+	require.True(t, ok)
+	t.Cleanup(func() { guard.ReleaseWithRunId(taskId, runId) })
 	require.NoError(t, app.StopTask(ctx, taskId))
 	require.NotEmpty(t, fake.updated, "StopTask 仍应把任务状态置为停止")
 
 	v, err := cli.Get(ctx, stopKey).Result()
 	require.NoError(t, err, "StopTask 必须写跨实例停止标记（否则他实例的执行侧感知不到）")
-	require.Equal(t, "1", v)
+	require.Equal(t, runId, v)
 
 	// 对照：清理后标记消失，证明上一条断言读到的就是本次写入
 	require.NoError(t, cli.Del(ctx, stopKey).Err())

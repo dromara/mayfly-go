@@ -86,46 +86,40 @@ const onDialogClosed = () => {
 };
 </script>
 
-<style lang="scss" scoped>
+<style scoped>
 .type-picker {
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-
-    .type-card {
-        display: flex;
-        align-items: center;
-        gap: 14px;
-        padding: 14px 16px;
-        border: 1px solid var(--el-border-color-light);
-        border-radius: 8px;
-        cursor: pointer;
-        transition: all 0.2s;
-
-        &:hover {
-            border-color: var(--el-color-primary);
-            background-color: var(--el-color-primary-light-9);
-        }
-
-        .type-info {
-            flex: 1;
-
-            .type-name {
-                font-size: 14px;
-                font-weight: 600;
-                color: var(--el-text-color-primary);
-            }
-
-            .type-desc {
-                margin-top: 2px;
-                font-size: 12px;
-                color: var(--el-text-color-secondary);
-            }
-        }
-
-        .type-arrow {
-            color: var(--el-text-color-placeholder);
-        }
-    }
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.type-picker .type-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 16px;
+  border: 1px solid var(--el-border-color-light);
+  border-radius: 8px;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+.type-picker .type-card:hover {
+  border-color: var(--el-color-primary);
+  background-color: var(--el-color-primary-light-9);
+}
+.type-picker .type-card .type-info {
+  flex: 1;
+}
+.type-picker .type-card .type-info .type-name {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--el-text-color-primary);
+}
+.type-picker .type-card .type-info .type-desc {
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+}
+.type-picker .type-card .type-arrow {
+  color: var(--el-text-color-placeholder);
 }
 </style>

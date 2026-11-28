@@ -119,14 +119,14 @@ defineExpose({
 });
 </script>
 
-<style lang="scss">
+<style>
 .machine-terminal-tab {
-    height: 100%;
-    display: flex;
-    flex-direction: column;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
 }
 
 .terminal-body {
-    overflow: hidden;
+  overflow: hidden;
 }
 </style>

@@ -55,7 +55,7 @@
                         </el-popover>
                     </el-descriptions-item>
 
-                    <el-descriptions-item label-align="right" label="tag">{{ nowDbInst.tagPath }}</el-descriptions-item>
+                    <el-descriptions-item label-align="right" :label="$t('common.tag')">{{ nowDbInst.tagPath }}</el-descriptions-item>
 
                     <el-descriptions-item label-align="right">
                         <template #label>
@@ -563,10 +563,8 @@ defineExpose({
 } satisfies DbOpTabApi);
 </script>
 
-<style lang="scss" scoped>
-.db-sql-exec {
-    .update_field_active {
-        background-color: var(--el-color-success);
-    }
+<style scoped>
+.db-sql-exec .update_field_active {
+  background-color: var(--el-color-success);
 }
 </style>

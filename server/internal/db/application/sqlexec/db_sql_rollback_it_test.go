@@ -26,7 +26,9 @@ import (
 	"mayfly-go/internal/db/dbm/dbi"
 	"mayfly-go/internal/db/dbm/dbi/value"
 	"mayfly-go/internal/db/domain/entity"
+	"mayfly-go/internal/db/imsg"
 	"mayfly-go/pkg/base"
+	"mayfly-go/pkg/i18n"
 )
 
 const rbTableName = "it_sql_rollback"
@@ -361,6 +363,7 @@ func TestITRollbackRefusesTableWithoutPrimaryKey(t *testing.T) {
 			record := rbExec(t, conn, fmt.Sprintf("UPDATE %s SET %s = 'x' WHERE %s = 1", quote(rbTableName), quote("val"), quote("id")))
 			statements, _, err := rbGenerateUpdate(t, conn, record)
 			require.Error(t, err, "无主键表不得生成回滚 UPDATE")
+			assert.Equal(t, i18n.TC(context.Background(), imsg.ErrRollbackNoPrimaryKey, "table", rbTableName), err.Error(), "必须命中无主键专用拒绝，不能被其它下游错误掩盖")
 			assert.Empty(t, statements)
 		})
 	}

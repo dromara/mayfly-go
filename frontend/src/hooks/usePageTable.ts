@@ -36,6 +36,8 @@ export const usePageTable = (
         searchParams: params,
         loading: false,
     });
+    // 只接受最后一次列表请求的结果，避免停止/切换查询等操作后，更早发出的慢响应把新状态覆盖回旧值。
+    let requestSeq = 0;
 
     /**
      * @description 获取表格数据
@@ -43,6 +45,7 @@ export const usePageTable = (
      * */
     const getTableData = async () => {
         if (!api) return;
+        const seq = ++requestSeq;
         try {
             state.loading = true;
             let sp = toValue(state.searchParams);
@@ -53,6 +56,9 @@ export const usePageTable = (
             let res: any = await api.request(sp);
             res.list = res.list || [];
             dataCallBack && (res = await dataCallBack(res));
+            if (seq !== requestSeq) {
+                return;
+            }
 
             if (pageable) {
                 state.tableData = res.list;
@@ -61,7 +67,9 @@ export const usePageTable = (
                 state.tableData = res;
             }
         } finally {
-            state.loading = false;
+            if (seq === requestSeq) {
+                state.loading = false;
+            }
         }
     };
 

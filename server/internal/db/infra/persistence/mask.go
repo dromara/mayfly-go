@@ -21,7 +21,7 @@ var (
 		"update_time", "modifier_id", "modifier",
 	}
 	maskColumnColumns = []string{
-		"instance_id", "db_name", "table_name", "column_name", "action", "rule_id", "algorithm", "params", "remark",
+		"instance_id", "db_code", "db_name", "table_name", "column_name", "action", "rule_id", "algorithm", "params", "remark",
 		"update_time", "modifier_id", "modifier",
 	}
 )
@@ -77,8 +77,16 @@ func (m *maskColumnRepoImpl) SaveAllColumns(ctx context.Context, tag *entity.DbM
 
 // GetPageList 分页获取列标签
 func (m *maskColumnRepoImpl) GetPageList(condition *entity.DbMaskColumnQuery, orderBy ...string) (*model.PageResult[*entity.DbMaskColumn], error) {
-	qd := model.NewCond().
-		Eq("instance_id", condition.InstanceId).
+	qd := model.NewCond()
+	if condition.InstanceId > 0 {
+		qd = qd.Eq("instance_id", condition.InstanceId)
+	} else {
+		if len(condition.AccessibleInstanceIds) == 0 {
+			return model.NewEmptyPageResultOf[*entity.DbMaskColumn](condition.PageParam), nil
+		}
+		qd = qd.In("instance_id", condition.AccessibleInstanceIds)
+	}
+	qd = qd.
 		Eq("db_name", condition.DbName).
 		Eq("table_name", condition.TableName).
 		Eq("column_name", condition.ColumnName).

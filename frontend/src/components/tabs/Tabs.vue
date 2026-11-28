@@ -1,5 +1,5 @@
 <template>
-    <div class="mf-tabs">
+    <div class="mf-tabs flex min-h-0 flex-col">
         <template v-if="tabs.length">
             <!-- 标签条：委托给可换皮实现（见 tab-bar.ts）；透传其全部事件与插槽 -->
             <TabBar
@@ -22,14 +22,14 @@
 
             <!-- 内容面板：内置 v-for + v-show「常驻挂载」保活，切换只显隐、不销毁，页面不必再手写样板 -->
             <div class="mf-tabs__content" :class="contentClass">
-                <div v-for="tab in tabs" :key="tab.key" v-show="tab.key === modelValue" class="mf-tabs__pane" :class="paneClass">
+                <div v-for="tab in tabs" :key="tab.key" v-show="tab.key === modelValue" class="mf-tabs__pane h-full" :class="paneClass">
                     <slot :tab="tab" :active="tab.key === modelValue" />
                 </div>
             </div>
         </template>
 
         <!-- 无标签时的空态（可选）：由使用方通过 #empty 提供 -->
-        <div v-else-if="$slots.empty" class="mf-tabs__empty">
+        <div v-else-if="$slots.empty" class="mf-tabs__empty flex flex-1 items-center justify-center min-h-0">
             <slot name="empty" />
         </div>
     </div>
@@ -74,29 +74,14 @@ const onActivate = (key: string) => {
 </script>
 
 <style scoped>
-.mf-tabs {
-    display: flex;
-    flex-direction: column;
-    min-height: 0;
+@layer components {
+    .mf-tabs__content {
+        flex: 1;
+        min-height: 0;
+        /* 组件默认呼吸空间归 components 层；页面用普通 content-class="pt-2" 即可覆盖，
+           不再需要 important 后缀。保留默认值，未传 content-class 的页面外观不变。 */
+        padding-top: 8px;
+    }
 }
 
-.mf-tabs__content {
-    flex: 1;
-    min-height: 0;
-    /* 标签条与内容间的默认呼吸空间。本规则未分层、优先级高于工具类，
-       页面如需不同值须用 content-class 传 important 工具类覆盖（如 pt-0! / pt-2!） */
-    padding-top: 8px;
-}
-
-.mf-tabs__pane {
-    height: 100%;
-}
-
-.mf-tabs__empty {
-    display: flex;
-    flex: 1;
-    align-items: center;
-    justify-content: center;
-    min-height: 0;
-}
 </style>

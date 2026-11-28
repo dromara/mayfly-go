@@ -45,7 +45,6 @@
                 <el-upload
                     class="sql-file-exec"
                     :before-upload="beforeUpload"
-                    :on-success="execSqlFileSuccess"
                     :http-request="handleSqlFileUpload"
                     :headers="{ Authorization: token }"
                     :action="uploadUrl"
@@ -113,11 +112,5 @@ const beforeUpload = (file: File) => {
 
 const handleSqlFileUpload = (options: { file: File }) => {
     return props.uploadFn(options);
-};
-
-const execSqlFileSuccess = (res: { code: number; msg: string }) => {
-    if (res.code !== 200) {
-        Msg.error(res.msg);
-    }
 };
 </script>

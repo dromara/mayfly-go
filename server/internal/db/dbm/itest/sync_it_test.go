@@ -19,7 +19,8 @@ func TestSyncGenTruncate_MySQL(t *testing.T) {
 	mustExec(t, conn, "INSERT INTO `sync_trunc_test` VALUES (1, 'a'), (2, 'b'), (3, 'c')")
 	rows := readAllRows(t, conn, "sync_trunc_test", "id")
 	assert.Len(t, rows, 3)
-	sqls := conn.GetDialect().GetSQLGenerator().GenTruncate("sync_trunc_test")
+	sqls, err := conn.GetDialect().GetSQLGenerator().GenTruncate("sync_trunc_test")
+	require.NoError(t, err)
 	require.Len(t, sqls, 1)
 	mustExec(t, conn, sqls[0])
 	rows = readAllRows(t, conn, "sync_trunc_test", "id")
@@ -35,7 +36,8 @@ func TestSyncGenTruncate_Postgres(t *testing.T) {
 	mustExec(t, conn, "INSERT INTO sync_trunc_test VALUES (1, 'a'), (2, 'b'), (3, 'c')")
 	rows := readAllRows(t, conn, "sync_trunc_test", "id")
 	assert.Len(t, rows, 3)
-	sqls := conn.GetDialect().GetSQLGenerator().GenTruncate("sync_trunc_test")
+	sqls, err := conn.GetDialect().GetSQLGenerator().GenTruncate("sync_trunc_test")
+	require.NoError(t, err)
 	require.Len(t, sqls, 1)
 	mustExec(t, conn, sqls[0])
 	rows = readAllRows(t, conn, "sync_trunc_test", "id")
@@ -50,7 +52,8 @@ func TestSyncGenTruncate_SQLite(t *testing.T) {
 	mustExec(t, conn, "INSERT INTO sync_trunc_test VALUES (1, 'a'), (2, 'b'), (3, 'c')")
 	rows := readAllRows(t, conn, "sync_trunc_test", "id")
 	assert.Len(t, rows, 3)
-	sqls := conn.GetDialect().GetSQLGenerator().GenTruncate("sync_trunc_test")
+	sqls, err := conn.GetDialect().GetSQLGenerator().GenTruncate("sync_trunc_test")
+	require.NoError(t, err)
 	require.Len(t, sqls, 1)
 	assert.Contains(t, sqls[0], "DELETE FROM")
 	mustExec(t, conn, sqls[0])
@@ -69,7 +72,8 @@ func TestSyncGenBatchDelete_MySQL(t *testing.T) {
 	mustExec(t, conn, "CREATE TABLE `sync_del_test` (`id` int PRIMARY KEY, `name` varchar(64))")
 	mustExec(t, conn, "INSERT INTO `sync_del_test` VALUES (1, 'a'), (2, 'b'), (3, 'c'), (4, 'd'), (5, 'e')")
 	// GenBatchDelete 生成 NOT IN 语句：删除 NOT IN (2, 4) 的记录，即删除 1, 3, 5
-	sqls := conn.GetDialect().GetSQLGenerator().GenBatchDelete("sync_del_test", []string{"id"}, [][]any{{2}, {4}}, nil)
+	sqls, err := conn.GetDialect().GetSQLGenerator().GenBatchDelete("sync_del_test", []string{"id"}, [][]any{{2}, {4}}, nil)
+	require.NoError(t, err)
 	require.Len(t, sqls, 1)
 	mustExec(t, conn, sqls[0])
 	rows := readAllRows(t, conn, "sync_del_test", "id")
@@ -86,7 +90,8 @@ func TestSyncGenBatchDelete_Postgres(t *testing.T) {
 	mustExec(t, conn, "CREATE TABLE sync_del_test (id int PRIMARY KEY, name varchar(64))")
 	mustExec(t, conn, "INSERT INTO sync_del_test VALUES (1, 'a'), (2, 'b'), (3, 'c'), (4, 'd'), (5, 'e')")
 	// GenBatchDelete 生成 NOT IN 语句：删除 NOT IN (2, 4) 的记录，即删除 1, 3, 5
-	sqls := conn.GetDialect().GetSQLGenerator().GenBatchDelete("sync_del_test", []string{"id"}, [][]any{{2}, {4}}, nil)
+	sqls, err := conn.GetDialect().GetSQLGenerator().GenBatchDelete("sync_del_test", []string{"id"}, [][]any{{2}, {4}}, nil)
+	require.NoError(t, err)
 	require.Len(t, sqls, 1)
 	mustExec(t, conn, sqls[0])
 	rows := readAllRows(t, conn, "sync_del_test", "id")
@@ -100,7 +105,8 @@ func TestSyncGenBatchDelete_SQLite(t *testing.T) {
 	mustExec(t, conn, "CREATE TABLE sync_del_test (id int PRIMARY KEY, name text)")
 	mustExec(t, conn, "INSERT INTO sync_del_test VALUES (1, 'a'), (2, 'b'), (3, 'c'), (4, 'd'), (5, 'e')")
 	// GenBatchDelete 生成 NOT IN 语句：删除 NOT IN (2, 4) 的记录，即删除 1, 3, 5
-	sqls := conn.GetDialect().GetSQLGenerator().GenBatchDelete("sync_del_test", []string{"id"}, [][]any{{2}, {4}}, nil)
+	sqls, err := conn.GetDialect().GetSQLGenerator().GenBatchDelete("sync_del_test", []string{"id"}, [][]any{{2}, {4}}, nil)
+	require.NoError(t, err)
 	require.Len(t, sqls, 1)
 	mustExec(t, conn, sqls[0])
 	rows := readAllRows(t, conn, "sync_del_test", "id")
@@ -124,7 +130,9 @@ func TestSyncFullRefresh_MySQLToPG(t *testing.T) {
 	mustExec(t, targetConn, "INSERT INTO sync_tgt_full VALUES (99, 'old_data', 0)")
 
 	// 全量刷新：truncate + insert
-	for _, sql := range targetConn.GetDialect().GetSQLGenerator().GenTruncate("sync_tgt_full") {
+	truncateSQLs, err := targetConn.GetDialect().GetSQLGenerator().GenTruncate("sync_tgt_full")
+	require.NoError(t, err)
+	for _, sql := range truncateSQLs {
 		mustExec(t, targetConn, sql)
 	}
 

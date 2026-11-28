@@ -168,31 +168,31 @@ const cancelAll = async () => {
 };
 </script>
 
-<style lang="scss" scoped>
+<style scoped>
 .agentops-gov-switch {
-    display: flex;
-    align-items: center;
-    gap: 12px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
 }
 
 .agentops-gov-tip {
-    margin-top: 8px;
-    font-size: 12px;
-    color: var(--el-text-color-secondary);
-    line-height: 1.6;
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+  line-height: 1.6;
 }
 
 .agentops-gov-cancel {
-    margin-top: 12px;
+  margin-top: 12px;
 }
 
 .agentops-gov-row2 {
-    margin-top: 12px;
+  margin-top: 12px;
 }
 
 .agentops-gov-tags {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 </style>

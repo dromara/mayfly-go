@@ -47,14 +47,14 @@ export default defineComponent({
 });
 </script>
 
-<style scoped lang="scss">
+<style scoped>
 .login-content-form {
-    margin-top: 20px;
-    .login-content-submit {
-        width: 100%;
-        letter-spacing: 2px;
-        font-weight: 300;
-        margin-top: 15px;
-    }
+  margin-top: 20px;
+}
+.login-content-form .login-content-submit {
+  width: 100%;
+  letter-spacing: 2px;
+  font-weight: 300;
+  margin-top: 15px;
 }
 </style>

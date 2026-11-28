@@ -4,7 +4,8 @@
     "type": "module",
     "scripts": {
         "dev": "vite",
-        "build": "vite build",
+        "build": "vite build && node scripts/check-css-budget.mjs",
+        "check:css-budget": "node scripts/check-css-budget.mjs",
         "preview": "vite preview",
         "build-preview": "npm run build && npm run preview",
         "lint": "eslint src",
@@ -80,7 +81,6 @@
         "happy-dom": "^18.0.1",
         "postcss": "^8.5.28",
         "prettier": "^3.9.9",
-        "sass": "^1.105.0",
         "tailwindcss": "^4.3.3",
         "typescript": "^6.0.3",
         "typescript-eslint": "^8.70.1",

@@ -13,7 +13,6 @@ import (
 	"mayfly-go/internal/db/domain/entity"
 	"mayfly-go/pkg/errorx"
 	"mayfly-go/pkg/gox"
-	"mayfly-go/pkg/logx"
 	"mayfly-go/pkg/utils/collx"
 )
 
@@ -52,19 +51,22 @@ type TransferVerifyReport struct {
 // return logId, error
 func (app *DbTransferAppImpl) Verify(ctx context.Context, taskId uint64) (uint64, error) {
 	// 先原子占位再创建运行日志：顺序颠倒时并发触发的失败方会留下一条永不结束的Running日志
-	if !app.runGuard.Acquire(taskId) {
+	// AcquireWithRunId 额外返回本次执行的 runId，收尾据此判定归属（避免旧执行覆盖新一轮状态）
+	runId, ok := app.runGuard.AcquireWithRunId(taskId)
+	if !ok {
 		return 0, errorx.NewBizf("the db transfer task [%d] is running, please do not repeat the operation", taskId)
 	}
+	ctx = withTransferRun(ctx, taskId, runId)
 
 	task, err := app.GetById(taskId)
 	if err != nil {
-		app.runGuard.Release(taskId)
+		app.runGuard.ReleaseWithRunId(taskId, runId)
 		return 0, errorx.NewBizf("db transfer task [%d] not found", taskId)
 	}
 
 	logId, err := app.CreateLog(ctx, taskId, entity.DbTransferLogPurposeVerify)
 	if err != nil {
-		app.runGuard.Release(taskId)
+		app.runGuard.ReleaseWithRunId(taskId, runId)
 		return 0, err
 	}
 	task.LogId = logId
@@ -78,7 +80,12 @@ func (app *DbTransferAppImpl) Verify(ctx context.Context, taskId uint64) (uint64
 	gox.Go(func() {
 		// 后台异步执行，脱离请求ctx取消信号并保留链路信息
 		ctx = context.WithoutCancel(ctx)
-		defer app.runGuard.Release(taskId)
+		// 停止/被接管时取消校验：逐表比对是长耗时循环，没有取消信号就只能跑完全部表
+		stopCtx, stopCancel := app.withTransferStopCancel(ctx)
+		defer stopCancel()
+		ctx = stopCtx
+		// 守卫由 EndVerify 统一释放（ReleaseWithRunId）：此处不再重复释放，
+		// 否则旧执行的 defer 会在新一轮刚占位时把新锁删掉
 
 		app.Log(ctx, logId, fmt.Sprintf("开始执行数据校验: %s（只读比对，不迁移数据）", task.TaskName))
 		report := app.buildVerifyReport(ctx, logId, task)
@@ -96,19 +103,9 @@ func (app *DbTransferAppImpl) Verify(ctx context.Context, taskId uint64) (uint64
 		}
 		app.Log(ctx, logId, string(reportJson))
 
-		// 更新任务运行状态
-		transferState := entity.DbTransferTaskRunStateSuccess
-		if !report.AllMatch {
-			transferState = entity.DbTransferTaskRunStateFail
-		}
-		ut := new(entity.DbTransferTask)
-		ut.Id = taskId
-		ut.RunningState = transferState
-		if err := app.UpdateById(context.Background(), ut); err != nil {
-			logx.ErrorfContext(ctx, "failed to update transfer task [%d] running state: %s", taskId, err.Error())
-		}
-
-		// 结束日志（更新状态和耗时）
+		// 结束日志（更新状态和耗时）。
+		// 任务运行状态由 EndVerify 统一落定（成功/失败/终止），此处不再重复写：
+		// 两处各写一次时，被停止的执行会把「终止」写成「失败」。
 		var endErr error
 		if !report.AllMatch {
 			endErr = fmt.Errorf("verification failed: not all tables match")
@@ -158,6 +155,12 @@ func (app *DbTransferAppImpl) buildVerifyReport(ctx context.Context, logId uint6
 
 	results := make([]TableVerifyResult, 0, len(tableNames))
 	for _, tableName := range tableNames {
+		// 逐表前检查存活性：校验是长耗时循环，被停止时不应继续比对剩余表
+		if !app.transferAlive(ctx) {
+			report.Results = results
+			report.AllMatch = false
+			return report
+		}
 		res := app.VerifyTableWithNameCase(ctx, srcConn, targetConn, tableName, int(task.NameCase))
 		results = append(results, res)
 		if res.Err != "" {
@@ -193,6 +196,18 @@ func (app *DbTransferAppImpl) VerifyTable(ctx context.Context, srcConn, targetCo
 func (app *DbTransferAppImpl) VerifyTableWithNameCase(ctx context.Context, srcConn, targetConn *dbi.DbConn, tableName string, nameCase int) TableVerifyResult {
 	res := TableVerifyResult{TableName: tableName}
 	targetTable := export.ConvertName(tableName, nameCase)
+
+	// 目标表必须包含源表的全部列：比对只取两侧的公共列，
+	// 目标缺列会被静默跳过 → 「目标少了列但报告显示一致」，迁移丢数据却无人察觉。
+	missing, err := missingTargetColumns(srcConn, targetConn, tableName, targetTable)
+	if err != nil {
+		res.Err = err.Error()
+		return res
+	}
+	if len(missing) > 0 {
+		res.Err = fmt.Sprintf("target table [%s] is missing columns: %s", targetTable, strings.Join(missing, ", "))
+		return res
+	}
 
 	// count比对
 	srcCount, err := countTableRows(ctx, srcConn, tableName)
@@ -313,7 +328,11 @@ func pkColumnSQLValue(conn *dbi.DbConn, tableName, pkColumn string) (func(any) s
 	}
 	for i := range columns {
 		if columns[i].ColumnName == pkColumn {
-			return dbi.GetDbDataType(conn.Info.Type, columns[i].DataType).Codec.SQLValue, nil
+			dataType, err := dbi.GetDbDataTypeStrict(conn.Info.Type, columns[i].DataType)
+			if err != nil {
+				return nil, fmt.Errorf("primary key column [%s]: %w", pkColumn, err)
+			}
+			return dataType.Codec.SQLValue, nil
 		}
 	}
 	return nil, fmt.Errorf("primary key column [%s] not found in table [%s]", pkColumn, tableName)
@@ -348,7 +367,8 @@ func numericCommonColumns(srcConn, tgtConn *dbi.DbConn, tableName string, target
 		set := make(map[string]bool, len(cols))
 		for i := range cols {
 			col := &cols[i]
-			if dbi.IsNumericCategory(dbi.GetDbDataType(conn.Info.Type, col.DataType).Category()) {
+			dataType, err := dbi.GetDbDataTypeStrict(conn.Info.Type, col.DataType)
+			if err == nil && dbi.IsNumericCategory(dataType.Category()) {
 				set[strings.ToLower(col.ColumnName)] = true
 			}
 		}
@@ -367,6 +387,32 @@ func numericCommonColumns(srcConn, tgtConn *dbi.DbConn, tableName string, target
 		}
 	}
 	return result
+}
+
+// missingTargetColumns 返回「源侧有、目标侧缺失」的列名（列名忽略大小写）。
+//
+// 两侧列元数据读取失败时返回错误，不做「查不到就认为不缺」的乐观假设：
+// 拿不到列信息时判为「不缺」，等于把无法证明的差异当成一致。
+func missingTargetColumns(srcConn, tgtConn *dbi.DbConn, tableName, targetTable string) ([]string, error) {
+	srcCols, err := srcConn.Metadata().GetColumns(tableName)
+	if err != nil {
+		return nil, fmt.Errorf("get columns of source table [%s] failed: %w", tableName, err)
+	}
+	tgtCols, err := tgtConn.Metadata().GetColumns(targetTable)
+	if err != nil {
+		return nil, fmt.Errorf("get columns of target table [%s] failed: %w", targetTable, err)
+	}
+	tgtSet := make(map[string]struct{}, len(tgtCols))
+	for _, c := range tgtCols {
+		tgtSet[strings.ToLower(c.ColumnName)] = struct{}{}
+	}
+	missing := make([]string, 0)
+	for _, c := range srcCols {
+		if _, ok := tgtSet[strings.ToLower(c.ColumnName)]; !ok {
+			missing = append(missing, c.ColumnName)
+		}
+	}
+	return missing, nil
 }
 
 // countTableRows 查询表行数

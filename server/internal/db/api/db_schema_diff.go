@@ -8,8 +8,10 @@ package api
 
 import (
 	"mayfly-go/internal/db/api/form"
+	"mayfly-go/internal/db/application"
 	"mayfly-go/internal/db/application/schema"
 	"mayfly-go/internal/db/imsg"
+	tagapp "mayfly-go/internal/tag/application"
 	"mayfly-go/pkg/biz"
 	"mayfly-go/pkg/req"
 	"mayfly-go/pkg/utils/collx"
@@ -20,6 +22,8 @@ import (
 type DbSchemaDiff struct {
 	schemaDiffApp schema.SchemaDiff     `inject:"T"`
 	baselineApp   schema.SchemaBaseline `inject:"T"`
+	dbApp         application.Db        `inject:"T"`
+	tagApp        tagapp.TagTreeChecker `inject:"T"`
 }
 
 func (d *DbSchemaDiff) ReqConfs() *req.Confs {
@@ -74,7 +78,7 @@ func (d *DbSchemaDiff) SaveBaseline(rc *req.Ctx) {
 
 func (d *DbSchemaDiff) ListBaseline(rc *req.Ctx) {
 	dbId := cast.ToUint64(rc.Query("dbId"))
-	biz.IsTrue(dbId > 0, "dbId error")
+	assertDbResourceAccess(rc, d.dbApp, d.tagApp, dbId)
 
 	rows, err := d.baselineApp.List(rc.MetaCtx, dbId, rc.Query("db"))
 	biz.ErrIsNil(err)
@@ -93,7 +97,7 @@ func (d *DbSchemaDiff) CheckBaseline(rc *req.Ctx) {
 
 func (d *DbSchemaDiff) DeleteBaseline(rc *req.Ctx) {
 	dbId := cast.ToUint64(rc.Query("dbId"))
-	biz.IsTrue(dbId > 0, "dbId error")
+	assertDbResourceAccess(rc, d.dbApp, d.tagApp, dbId)
 	rc.ReqParam = collx.Kvs("dbId", dbId, "db", rc.Query("db"))
 
 	biz.ErrIsNil(d.baselineApp.Delete(rc.MetaCtx, dbId, rc.Query("db")))

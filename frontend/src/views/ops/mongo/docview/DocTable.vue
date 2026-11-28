@@ -245,98 +245,88 @@ function onSelectionChange(docs: MongoDoc[]) {
 }
 </script>
 
-<style lang="scss" scoped>
+<style scoped>
+.doc-table .th-sort {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.doc-table .th-sort:hover .th-mark {
+  color: var(--el-color-primary);
+}
+.doc-table .th-mark {
+  min-width: 10px;
+  color: var(--el-color-primary);
+  font-weight: 700;
+}
 .doc-table {
-    .th-sort {
-        display: inline-flex;
-        align-items: center;
-        gap: 3px;
-        padding: 0;
-        border: 0;
-        background: none;
-        color: inherit;
-        font: inherit;
-        cursor: pointer;
-
-        &:hover .th-mark {
-            color: var(--el-color-primary);
-        }
-    }
-
-    .th-mark {
-        min-width: 10px;
-        color: var(--el-color-primary);
-        font-weight: 700;
-    }
-
-    /*
-      单元格与量宽探针共用的字体契约：字号与字族只在这一处定义，
-      量宽从探针的计算样式读取，因此「量出来的」与「渲染出来的」不可能分叉。
-    */
-    --doc-cell-font-size: 12px;
-    --doc-cell-font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-
-    :deep(.el-table) {
-        font-size: var(--doc-cell-font-size);
-    }
-
-    :deep(.font-mono) {
-        font-family: var(--doc-cell-font-family);
-    }
-
-    /*
-      主键列渲染成 el-link，Element Plus 给链接自带 14px 字号：不压回基准字号，
-      这一列会比其他列大一号（且量宽口径与渲染不一致）。
-    */
-    :deep(.el-table .el-link) {
-        font-size: var(--doc-cell-font-size);
-    }
-
-    .cell-probe {
-        font-size: var(--doc-cell-font-size);
-        font-family: var(--doc-cell-font-family);
-        position: absolute;
-        top: 0;
-        left: -9999px;
-        visibility: hidden;
-        white-space: pre;
-        pointer-events: none;
-    }
-
-    .bson-dot {
-        flex-shrink: 0;
-        padding: 0 4px;
-        border-radius: 3px;
-        background: var(--el-color-warning-light-9);
-        color: var(--el-color-warning-dark-2);
-        font-size: 10px;
-        line-height: 14px;
-    }
-
-    .th-kind {
-        padding: 0 5px;
-        border-radius: 999px;
-        background: var(--el-color-warning-light-9);
-        color: var(--el-color-warning-dark-2);
-        font-size: 11px;
-        line-height: 15px;
-    }
-
-    .column-picker {
-        display: flex;
-        flex-direction: column;
-        gap: 2px;
-        max-height: 280px;
-        overflow: auto;
-    }
-
-    :deep(.el-table__cell) {
-        padding-top: 5px;
-        padding-bottom: 5px;
-    }
-
-    :deep(.cell) {
-        line-height: 18px;
-    }
+  /*
+    单元格与量宽探针共用的字体契约：字号与字族只在这一处定义，
+    量宽从探针的计算样式读取，因此「量出来的」与「渲染出来的」不可能分叉。
+  */
+  --doc-cell-font-size: 12px;
+  --doc-cell-font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+.doc-table :deep(.el-table) {
+  font-size: var(--doc-cell-font-size);
+}
+.doc-table :deep(.font-mono) {
+  font-family: var(--doc-cell-font-family);
+}
+.doc-table {
+  /*
+    主键列渲染成 el-link，Element Plus 给链接自带 14px 字号：不压回基准字号，
+    这一列会比其他列大一号（且量宽口径与渲染不一致）。
+  */
+}
+.doc-table :deep(.el-table .el-link) {
+  font-size: var(--doc-cell-font-size);
+}
+.doc-table .cell-probe {
+  font-size: var(--doc-cell-font-size);
+  font-family: var(--doc-cell-font-family);
+  position: absolute;
+  top: 0;
+  left: -9999px;
+  visibility: hidden;
+  white-space: pre;
+  pointer-events: none;
+}
+.doc-table .bson-dot {
+  flex-shrink: 0;
+  padding: 0 4px;
+  border-radius: 3px;
+  background: var(--el-color-warning-light-9);
+  color: var(--el-color-warning-dark-2);
+  font-size: 10px;
+  line-height: 14px;
+}
+.doc-table .th-kind {
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--el-color-warning-light-9);
+  color: var(--el-color-warning-dark-2);
+  font-size: 11px;
+  line-height: 15px;
+}
+.doc-table .column-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 280px;
+  overflow: auto;
+}
+.doc-table :deep(.el-table__cell) {
+  padding-top: 5px;
+  padding-bottom: 5px;
+}
+.doc-table :deep(.cell) {
+  line-height: 18px;
 }
 </style>

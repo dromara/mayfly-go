@@ -178,4 +178,6 @@ const copyRollbackSql = () => {
     void copyToClipboard(rollbackDialog.sql);
 };
 </script>
-<style lang="scss"></style>
+<style>
+
+</style>

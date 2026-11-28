@@ -48,21 +48,19 @@ defineExpose({
 } satisfies ContainerOpTabApi);
 </script>
 
-<style lang="scss" scoped>
+<style scoped>
 .container-op-tabs {
-    flex: 1;
-    min-height: 0;
-    display: flex;
-    flex-direction: column;
-
-    :deep(.el-tabs__content) {
-        flex: 1;
-        min-height: 0;
-        overflow: visible;
-    }
-
-    :deep(.el-tab-pane) {
-        height: 100%;
-    }
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.container-op-tabs :deep(.el-tabs__content) {
+  flex: 1;
+  min-height: 0;
+  overflow: visible;
+}
+.container-op-tabs :deep(.el-tab-pane) {
+  height: 100%;
 }
 </style>

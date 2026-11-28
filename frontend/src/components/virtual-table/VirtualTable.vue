@@ -150,15 +150,14 @@ defineExpose({
 });
 </script>
 
-<style lang="scss">
+<style>
 .virtual-table {
-    position: relative;
-    overflow: hidden;
-    height: 100%;
-
-    &__inner {
-        border-left: var(--el-table-border);
-        border-top: var(--el-table-border);
-    }
+  position: relative;
+  overflow: hidden;
+  height: 100%;
+}
+.virtual-table__inner {
+  border-left: var(--el-table-border);
+  border-top: var(--el-table-border);
 }
 </style>

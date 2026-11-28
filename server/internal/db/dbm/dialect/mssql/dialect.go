@@ -6,7 +6,6 @@ import (
 	"mayfly-go/internal/db/dbm/sqlparser"
 	mssqlparser "mayfly-go/internal/db/dbm/sqlparser/mssql"
 	"mayfly-go/internal/db/dbm/sqlparser/tokenizer"
-	"mayfly-go/pkg/gox"
 	"mayfly-go/pkg/logx"
 	"strings"
 	"time"
@@ -56,36 +55,31 @@ func (md *MssqlDialect) CopyTable(copy *dbi.DbCopyTable) error {
 	}
 	// 复制数据
 	if copy.CopyData {
-		gox.Go(func() {
-			// 查询所有的列
-			columns, err := msMetadata.GetColumns(copy.TableName)
-			if err != nil {
-				logx.Warnf("复制表[%s]数据失败: %s", copy.TableName, err.Error())
-				return
+		columns, err := msMetadata.GetColumns(copy.TableName)
+		if err != nil {
+			return err
+		}
+		columnNames := make([]string, 0, len(columns))
+		hasIdentity := false
+		for _, v := range columns {
+			columnNames = append(columnNames, fmt.Sprintf("[%s]", v.ColumnName))
+			if v.AutoIncrement {
+				hasIdentity = true
 			}
-			// 取出每列名, 需要显示指定列名插入数据
-			columnNames := make([]string, 0)
-			hasIdentity := false
-			for _, v := range columns {
-				columnNames = append(columnNames, fmt.Sprintf("[%s]", v.ColumnName))
-				if v.AutoIncrement {
-					hasIdentity = true
-				}
-
+		}
+		columnsSQL := strings.Join(columnNames, ",")
+		identityInsertOn := ""
+		if hasIdentity {
+			identityInsertOn = fmt.Sprintf("SET IDENTITY_INSERT [%s].[%s] ON", schema, newTableName)
+		}
+		if _, err := md.di.Exec(fmt.Sprintf(" %s INSERT INTO [%s].[%s] (%s) SELECT * FROM [%s].[%s]", identityInsertOn, schema, newTableName, columnsSQL, schema, copy.TableName)); err != nil {
+			return err
+		}
+		if hasIdentity {
+			if _, err := md.di.Exec(fmt.Sprintf("SET IDENTITY_INSERT [%s].[%s] OFF", schema, newTableName)); err != nil {
+				return err
 			}
-			columnsSQL := strings.Join(columnNames, ",")
-
-			// 复制数据
-			// 设置允许填充自增列之后，显示指定列名可以插入自增列
-			identityInsertOn := ""
-			if hasIdentity {
-				identityInsertOn = fmt.Sprintf("SET IDENTITY_INSERT [%s].[%s] ON", schema, newTableName)
-			}
-			_, err = md.di.Exec(fmt.Sprintf(" %s INSERT INTO [%s].[%s] (%s) SELECT * FROM [%s].[%s]", identityInsertOn, schema, newTableName, columnsSQL, schema, copy.TableName))
-			if err != nil {
-				logx.Warnf("复制表[%s]数据失败: %s", copy.TableName, err.Error())
-			}
-		})
+		}
 	}
 
 	return err
@@ -123,7 +117,11 @@ func (md *MssqlDialect) CopyTableDDL(tableName string, newTableName string) (str
 		logx.Errorf("failed to get indexes, %s", tableName)
 		return strings.Join(sqlArr, ";"), err
 	}
-	sqlArr = append(sqlArr, sqlGener.GenIndexDDL(*tabInfo, indexes)...)
+	indexDDL, err := sqlGener.GenIndexDDL(*tabInfo, indexes)
+	if err != nil {
+		return "", err
+	}
+	sqlArr = append(sqlArr, indexDDL...)
 	return strings.Join(sqlArr, ";"), nil
 }
 

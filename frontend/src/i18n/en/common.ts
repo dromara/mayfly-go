@@ -79,6 +79,7 @@ export default {
         searchFields: 'Switch search field',
         empty: 'No data yet',
         loadingMore: 'Loading...',
+        loadMore: 'Load more',
         noMore: 'All loaded',
         pleaseInput: 'Please enter {label}',
         pleaseSelect: 'Please select {label}',

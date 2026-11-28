@@ -353,77 +353,67 @@ defineExpose({
 });
 </script>
 
-<style lang="scss">
+<style>
 .es-index-data-box {
-    height: 100%;
-    display: flex;
-    flex-direction: column;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
 }
 
 .es-op-header {
-    padding: 4px 0;
+  padding: 4px 0;
 }
 
 .es-table-data {
-    overflow: hidden;
-    height: 100%;
-
-    .es-table {
-        border-left: var(--el-table-border);
-        border-top: var(--el-table-border);
-    }
-
-    .es-table-column {
-        padding: 0 2px;
-        font-size: 12px;
-        border-right: var(--el-table-border);
-    }
-
-    .header-column-title {
-        height: 30px;
-        display: flex;
-        justify-content: center;
-    }
-
-    .table-data-cell {
-        width: 100%;
-        height: 100%;
-        line-height: 30px;
-        cursor: pointer;
-    }
-
-    .es-row-selected {
-        background-color: var(--el-table-current-row-bg-color);
-    }
-
-    .es-row-hover:hover {
-        background-color: var(--el-fill-color-light);
-    }
-
-    .data-selection {
-        background-color: var(--el-table-current-row-bg-color);
-    }
-
-    .update_field_active {
-        background-color: var(--el-color-success-light-3);
-    }
-
-    .el-table-v2__overlay {
-        z-index: 1;
-    }
+  overflow: hidden;
+  height: 100%;
+}
+.es-table-data .es-table {
+  border-left: var(--el-table-border);
+  border-top: var(--el-table-border);
+}
+.es-table-data .es-table-column {
+  padding: 0 2px;
+  font-size: 12px;
+  border-right: var(--el-table-border);
+}
+.es-table-data .header-column-title {
+  height: 30px;
+  display: flex;
+  justify-content: center;
+}
+.es-table-data .table-data-cell {
+  width: 100%;
+  height: 100%;
+  line-height: 30px;
+  cursor: pointer;
+}
+.es-table-data .es-row-selected {
+  background-color: var(--el-table-current-row-bg-color);
+}
+.es-table-data .es-row-hover:hover {
+  background-color: var(--el-fill-color-light);
+}
+.es-table-data .data-selection {
+  background-color: var(--el-table-current-row-bg-color);
+}
+.es-table-data .update_field_active {
+  background-color: var(--el-color-success-light-3);
+}
+.es-table-data .el-table-v2__overlay {
+  z-index: 1;
 }
 
 .export-fields-group {
-    max-height: 180px;
-    overflow-y: auto;
-    border: 1px solid var(--el-border-color-lighter);
-    border-radius: 4px;
-    padding: 8px;
-
-    .el-checkbox {
-        display: block;
-        margin-right: 0;
-        margin-bottom: 4px;
-    }
+  max-height: 180px;
+  overflow-y: auto;
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 4px;
+  padding: 8px;
+}
+.export-fields-group .el-checkbox {
+  display: block;
+  margin-right: 0;
+  margin-bottom: 4px;
 }
 </style>

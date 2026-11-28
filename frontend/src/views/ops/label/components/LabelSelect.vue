@@ -242,205 +242,195 @@ const removeLabel = (index: number) => {
 };
 </script>
 
-<style lang="scss" scoped>
+<style scoped>
 .label-selector {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 
 .selected-labels {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-    min-height: 24px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-height: 24px;
 }
 
 .label-tag {
-    margin: 0;
-    font-weight: 500;
-    transition: all 0.2s ease-out;
-
-    &:hover {
-        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
-    }
-
-    :deep(.el-tag__close) {
-        margin-left: 4px;
-        opacity: 0.7;
-
-        &:hover {
-            opacity: 1;
-        }
-    }
+  margin: 0;
+  font-weight: 500;
+  transition: all 0.2s ease-out;
+}
+.label-tag:hover {
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+}
+.label-tag :deep(.el-tag__close) {
+  margin-left: 4px;
+  opacity: 0.7;
+}
+.label-tag :deep(.el-tag__close):hover {
+  opacity: 1;
 }
 
 .add-btn {
-    align-self: flex-start;
+  align-self: flex-start;
 }
 
-// Popover 样式
 .label-popover {
-    display: flex;
-    flex-direction: column;
-    max-height: 480px;
+  display: flex;
+  flex-direction: column;
+  max-height: 480px;
 }
 
 .search-box {
-    padding: 12px;
-    border-bottom: 1px solid var(--el-border-color-lighter);
-
-    :deep(.el-input__wrapper) {
-        box-shadow: none;
-        background-color: var(--el-fill-color-light);
-    }
+  padding: 12px;
+  border-bottom: 1px solid var(--el-border-color-lighter);
+}
+.search-box :deep(.el-input__wrapper) {
+  box-shadow: none;
+  background-color: var(--el-fill-color-light);
 }
 
 .stats-bar {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    padding: 8px 12px;
-    background-color: var(--el-fill-color-lighter);
-    font-size: 12px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 8px 12px;
+  background-color: var(--el-fill-color-lighter);
+  font-size: 12px;
 }
 
 .stats-text {
-    color: var(--el-text-color-secondary);
+  color: var(--el-text-color-secondary);
 }
 
 .stats-selected {
-    color: var(--el-color-primary);
-    font-weight: 500;
+  color: var(--el-color-primary);
+  font-weight: 500;
 }
 
 .label-list {
-    overflow-y: auto;
-    padding: 8px 0;
-    flex: 1;
+  overflow-y: auto;
+  padding: 8px 0;
+  flex: 1;
 }
 
 .label-group {
-    margin-bottom: 12px;
-
-    &:last-child {
-        margin-bottom: 0;
-    }
+  margin-bottom: 12px;
+}
+.label-group:last-child {
+  margin-bottom: 0;
 }
 
 .group-header {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 6px 12px 4px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px 4px;
 }
 
 .group-key {
-    font-size: 12px;
-    font-weight: 600;
-    color: var(--el-text-color-primary);
-    text-transform: uppercase;
-    letter-spacing: 0.5px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--el-text-color-primary);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
 }
 
 .group-values {
-    display: flex;
-    flex-direction: column;
+  display: flex;
+  flex-direction: column;
 }
 
 .label-item {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    padding: 8px 12px 8px 20px;
-    cursor: pointer;
-    transition: all 0.15s ease-out;
-    border-left: 2px solid transparent;
-
-    &:hover {
-        background-color: var(--el-fill-color-light);
-        border-left-color: var(--el-color-primary);
-    }
-
-    &.selected {
-        background-color: var(--el-color-primary-light-9);
-        border-left-color: var(--el-color-primary);
-
-        .value-name {
-            color: var(--el-color-primary);
-            font-weight: 600;
-        }
-    }
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px 8px 20px;
+  cursor: pointer;
+  transition: all 0.15s ease-out;
+  border-left: 2px solid transparent;
+}
+.label-item:hover {
+  background-color: var(--el-fill-color-light);
+  border-left-color: var(--el-color-primary);
+}
+.label-item.selected {
+  background-color: var(--el-color-primary-light-9);
+  border-left-color: var(--el-color-primary);
+}
+.label-item.selected .value-name {
+  color: var(--el-color-primary);
+  font-weight: 600;
 }
 
 .value-color {
-    flex-shrink: 0;
-    width: 10px;
-    height: 10px;
-    border-radius: 50%;
+  flex-shrink: 0;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
 }
 
 .value-info {
-    flex: 1;
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
 }
 
 .value-name {
-    font-weight: 500;
-    font-size: 13px;
+  font-weight: 500;
+  font-size: 13px;
 }
 
 .value-desc {
-    color: var(--el-text-color-secondary);
-    font-size: 11px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+  color: var(--el-text-color-secondary);
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .value-action {
-    flex-shrink: 0;
-    width: 40px;
-    text-align: right;
+  flex-shrink: 0;
+  width: 40px;
+  text-align: right;
 }
 
 .check-icon {
-    color: var(--el-color-primary);
-    font-size: 14px;
+  color: var(--el-color-primary);
+  font-size: 14px;
 }
 
 .add-hint {
-    color: var(--el-text-color-placeholder);
-    font-size: 12px;
-    opacity: 0;
-    transition: opacity 0.15s ease-out;
-
-    .label-item:hover & {
-        opacity: 1;
-    }
+  color: var(--el-text-color-placeholder);
+  font-size: 12px;
+  opacity: 0;
+  transition: opacity 0.15s ease-out;
+}
+.label-item:hover .add-hint {
+  opacity: 1;
 }
 
 .empty-state {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 8px;
-    padding: 32px;
-    color: var(--el-text-color-secondary);
-    font-size: 13px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 32px;
+  color: var(--el-text-color-secondary);
+  font-size: 13px;
 }
 
 .empty-icon {
-    font-size: 24px;
-    opacity: 0.5;
+  font-size: 24px;
+  opacity: 0.5;
 }
 
 .load-more {
-    padding: 8px;
-    border-top: 1px solid var(--el-border-color-lighter);
-    text-align: center;
+  padding: 8px;
+  border-top: 1px solid var(--el-border-color-lighter);
+  text-align: center;
 }
 </style>

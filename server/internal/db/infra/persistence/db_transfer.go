@@ -5,6 +5,7 @@ import (
 	"mayfly-go/internal/db/domain/repository"
 	"mayfly-go/pkg/base"
 	"mayfly-go/pkg/model"
+	"strings"
 )
 
 type dbTransferTaskRepoImpl struct {
@@ -23,6 +24,17 @@ func (d *dbTransferTaskRepoImpl) GetPageList(condition *entity.DbTransferTaskQue
 		Like("task_name", condition.Name).
 		Eq("status", condition.Status).
 		Eq("cron_enabled", condition.CronEnabled)
+	if len(condition.AccessibleDbIds) > 0 {
+		// DB→File 只要求源库可达；历史文件任务可能残留 target_db_id，仍按模式而不是该字段判定。
+		// DB→DB 才要求两侧都可达，避免目标库无权时整条任务从列表消失。
+		placeholders := strings.TrimSuffix(strings.Repeat("?,", len(condition.AccessibleDbIds)), ",")
+		args := make([]any, 0, len(condition.AccessibleDbIds))
+		for _, id := range condition.AccessibleDbIds {
+			args = append(args, id)
+		}
+		qd.In("src_db_id", condition.AccessibleDbIds).
+			And("(mode = ? OR target_db_id = 0 OR target_db_id IN ("+placeholders+"))", append([]any{entity.DbTransferTaskModeFile}, args...)...)
+	}
 	return d.PageByCond(qd, condition.PageParam)
 }
 

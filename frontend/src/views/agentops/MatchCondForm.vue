@@ -206,37 +206,31 @@ function leaveRawMode() {
 }
 </script>
 
-<style lang="scss" scoped>
-.agentops-matchcond {
-    &__grid {
-        display: grid;
-        grid-template-columns: 1fr 1fr;
-        gap: 8px;
-    }
-
-    &__field {
-        display: flex;
-        flex-direction: column;
-        gap: 2px;
-    }
-
-    &__label {
-        font-size: 12px;
-        color: var(--el-text-color-secondary);
-    }
-
-    &__opt-key {
-        float: right;
-        margin-left: 12px;
-        font-size: 12px;
-        color: var(--el-text-color-secondary);
-    }
-
-    &__preview {
-        margin-top: 6px;
-        font-size: 12px;
-        color: var(--el-text-color-secondary);
-        word-break: break-all;
-    }
+<style scoped>
+.agentops-matchcond__grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.agentops-matchcond__field {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.agentops-matchcond__label {
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+}
+.agentops-matchcond__opt-key {
+  float: right;
+  margin-left: 12px;
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+}
+.agentops-matchcond__preview {
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+  word-break: break-all;
 }
 </style>

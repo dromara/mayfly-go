@@ -16,6 +16,7 @@ import (
 	"mayfly-go/internal/db/domain/entity"
 	"mayfly-go/internal/db/imsg"
 	msgdto "mayfly-go/internal/msg/application/dto"
+	"mayfly-go/internal/pkg/consts"
 	"mayfly-go/internal/pkg/event"
 	"mayfly-go/internal/pkg/utils"
 	tagapp "mayfly-go/internal/tag/application"
@@ -51,7 +52,7 @@ func (d *Db) ReqConfs() *req.Confs {
 
 		req.NewPost("", d.Save).Log(req.NewLogSaveI(imsg.LogDbSave)),
 
-		req.NewDelete(":dbId", d.DeleteDb).Log(req.NewLogSaveI(imsg.LogDbDelete)),
+		req.NewDelete(":dbId", d.DeleteDb).Log(req.NewLogSaveI(imsg.LogDbDelete)).RequiredPermissionCode("db:save"),
 
 		req.NewGet(":dbId/t-create-ddl", d.GetTableDDL),
 
@@ -61,7 +62,7 @@ func (d *Db) ReqConfs() *req.Confs {
 
 		req.NewGet(":dbId/pg/schemas", d.GetSchemas),
 
-		req.NewPost(":dbId/exec-sql", d.ExecSQL).Log(req.NewLogI(imsg.LogDbRunSQL)),
+		req.NewPost(":dbId/exec-sql", d.ExecSQL).Log(req.NewLogI(imsg.LogDbRunSQL)).RequiredPermissionCode("db:sqlscript:run"),
 
 		// DDL 预检：只读，不参与放行判定（策略管「要不要批」，它管「批的是什么」）
 		req.NewPost(":dbId/ddl-precheck", d.DdlPrecheck).RequiredPermissionCode("db:sqlscript:run"),
@@ -393,7 +394,16 @@ func (d *Db) streamDump(rc *req.Ctx, req *dumpRequest) {
 	}()
 
 	gzipWriter := writerx.NewGzipWriter(rc.GetWriter())
-	defer gzipWriter.Close()
+	exportDone := false
+	defer func() {
+		if !exportDone {
+			// 中途失败不能补合法 gzip 尾块，否则截断文件会被当成完整导出。
+			return
+		}
+		if err := gzipWriter.Close(); err != nil {
+			logx.ErrorfContext(rc.MetaCtx, "close dump gzip writer failed: %s", err.Error())
+		}
+	}()
 
 	// 按表记录导出数据行数（每张表写完自己那一段时上报一次最终值），用于回答「这次被拉走了多少数据」。
 	// 取 end=true 的那次上报而非累加：进度回调对同一表会多次报当前计数，累加会把同一行重复计数
@@ -429,6 +439,7 @@ func (d *Db) streamDump(rc *req.Ctx, req *dumpRequest) {
 		params[key] = value
 	}
 	rc.ReqParam = params
+	exportDone = true
 }
 
 func (d *Db) TableInfos(rc *req.Ctx) {
@@ -532,6 +543,7 @@ func (d *Db) MetaObjectDDL(rc *req.Ctx) {
 	name := rc.Query("name")
 	biz.NotEmpty(string(kind), "kind cannot be empty")
 	biz.NotEmpty(name, "name cannot be empty")
+	assertTableMetadataAccess(rc, getDbId(rc), name)
 	ddl, err := d.getDbConn(rc).Metadata().ObjectDDL(rc.MetaCtx, rc.Query("schema"), kind, name)
 	biz.ErrIsNilAppendErr(err, "get metadata object ddl error: %s")
 	rc.ResData = ddl
@@ -540,6 +552,7 @@ func (d *Db) MetaObjectDDL(rc *req.Ctx) {
 func (d *Db) TableIndex(rc *req.Ctx) {
 	tn := rc.Query("tableName")
 	biz.NotEmpty(tn, "tableName cannot be empty")
+	assertTableMetadataAccess(rc, getDbId(rc), tn)
 	res, err := d.getDbConn(rc).Metadata().GetTableIndex(tn)
 	biz.ErrIsNilAppendErr(err, "get table index error: %s")
 	rc.ResData = res
@@ -555,6 +568,7 @@ func (d *Db) TableIndex(rc *req.Ctx) {
 func (d *Db) TableKeys(rc *req.Ctx) {
 	tn := rc.Query("tableName")
 	biz.NotEmpty(tn, "tableName cannot be empty")
+	assertTableMetadataAccess(rc, getDbId(rc), tn)
 	res, err := d.getDbConn(rc).Metadata().GetKeys(rc.MetaCtx, rc.Query("schema"), tn)
 	biz.ErrIsNilAppendErr(err, "get table keys error: %s")
 	rc.ResData = res
@@ -566,6 +580,7 @@ func (d *Db) TableKeys(rc *req.Ctx) {
 func (d *Db) ColumnMetadata(rc *req.Ctx) {
 	tn := rc.Query("tableName")
 	biz.NotEmpty(tn, "tableName cannot be empty")
+	assertTableMetadataAccess(rc, getDbId(rc), tn)
 
 	dbConn := d.getDbConn(rc)
 	res, err := dbConn.Metadata().GetColumns(tn)
@@ -618,6 +633,7 @@ func (d *Db) ColumnValues(rc *req.Ctx) {
 func (d *Db) GetTableDDL(rc *req.Ctx) {
 	tn := rc.Query("tableName")
 	biz.NotEmpty(tn, "tableName cannot be empty")
+	assertTableMetadataAccess(rc, getDbId(rc), tn)
 	res, err := d.getDbConn(rc).Metadata().GetTableDDL(tn, false)
 	biz.ErrIsNilAppendErr(err, "get table DDL error: %s")
 	rc.ResData = res
@@ -716,6 +732,53 @@ func rfc5987Encode(val string) string {
 		sb.WriteString(fmt.Sprintf("%%%02X", b))
 	}
 	return sb.String()
+}
+
+// requireAdmin 平台级安全配置（如全局脱敏规则）只允许管理员修改。
+func requireAdmin(rc *req.Ctx) {
+	la := rc.GetLoginAccount()
+	biz.IsTrue(la != nil && la.Id == consts.AdminId, "no permission")
+}
+
+// assertDbResourceAccess 功能权限只说明“能操作这类资源”，资源标签才说明“能操作哪一个库”。
+func assertDbResourceAccess(rc *req.Ctx, dbApp application.Db, tagApp tagapp.TagTreeChecker, dbId uint64) *entity.Db {
+	biz.IsTrue(dbId > 0, "dbId error")
+	db, err := dbApp.GetById(dbId)
+	biz.ErrIsNil(err)
+	biz.IsTrue(db != nil && db.Code != "", "db not found")
+	biz.ErrIsNil(tagApp.CanAccessByCode(rc.MetaCtx, int8(tagentity.TagTypeDb), db.Code))
+	return db
+}
+
+// assertInstanceResourceAccess 实例级配置与连接信息统一按实例资源校验。
+func assertInstanceResourceAccess(rc *req.Ctx, instanceApp application.Instance, tagApp tagapp.TagTreeChecker, instanceId uint64) *entity.DbInstance {
+	biz.IsTrue(instanceId > 0, "instanceId error")
+	instance, err := instanceApp.GetById(instanceId)
+	biz.ErrIsNil(err)
+	biz.IsTrue(instance != nil && instance.Code != "", "db instance not found")
+	biz.ErrIsNil(tagApp.CanAccessByCode(rc.MetaCtx, consts.ResourceTypeDbInstance, instance.Code))
+	return instance
+}
+
+// assertTableMetadataAccess 元数据也是受保护数据面：不能只有库资源可达就读取他库保护表的结构。
+func assertTableMetadataAccess(rc *req.Ctx, dbId uint64, tables ...string) {
+	if len(tables) == 0 {
+		return
+	}
+	biz.ErrIsNil(sqlexec.GetTableAclApp().AssertTablesAllowed(rc.MetaCtx, dbId, tables))
+}
+
+// accessibleDbIds 返回当前账号可达的库 id；空集合必须按“什么都看不到”处理，不能退化成全量查询。
+func accessibleDbIds(rc *req.Ctx, dbApp application.Db, tagApp tagapp.TagTreeReader) []uint64 {
+	la := rc.GetLoginAccount()
+	biz.IsTrue(la != nil && la.Id != 0, "login account not found")
+	codes := tagApp.GetAccountResourceCodes(la.Id, "", tagentity.TagTypeDb)
+	if len(codes) == 0 {
+		return nil
+	}
+	dbs, err := dbApp.ListByCond(model.NewCond().In("code", codes), "id")
+	biz.ErrIsNil(err)
+	return collx.ArrayMap(dbs, func(db *entity.Db) uint64 { return db.Id })
 }
 
 func getDbId(rc *req.Ctx) uint64 {

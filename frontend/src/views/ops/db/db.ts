@@ -293,15 +293,20 @@ export class DbInst {
      *
      * @param sql sql
      * @param remark 执行备注
+     * @param atomic 是否整批原子执行
+     * @param signal 中断信号：数据网格翻页时用它中断上一条查询（配合请求序号丢弃迟到响应）
      */
-    async runSql(dbName: string, sql: string, remark: string = '', atomic = false) {
-        const res = await dbApi.sqlExec.request({
-            id: this.id,
-            db: dbName,
-            sql: sql.trim(),
-            remark,
-            atomic,
-        });
+    async runSql(dbName: string, sql: string, remark: string = '', atomic = false, signal?: AbortSignal) {
+        const res = await dbApi.sqlExec.request(
+            {
+                id: this.id,
+                db: dbName,
+                sql: sql.trim(),
+                remark,
+                atomic,
+            },
+            signal ? { signal } : {}
+        );
         for (let re of res) {
             if (re.errorMsg) {
                 Msg.error('db.sqlExecFailDetail', { sql: re.sql, error: re.errorMsg });

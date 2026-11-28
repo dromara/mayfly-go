@@ -2,6 +2,7 @@ import Api from '@/common/Api';
 import type { PageParam, PageResult } from '@/types/common';
 import type {
     HisProcinstOp,
+    FlowDef,
     PolicySchema,
     Procdef,
     ProcdefPolicyHis,
@@ -25,7 +26,7 @@ export interface PolicySimulateParam {
 export const procdefApi = {
     list: Api.newGet<PageResult<ProcdefVO>, PageParam>('/flow/procdefs'),
     detail: Api.newGet<ProcdefVO>('/flow/procdefs/detail/{id}'),
-    flowDef: Api.newGet<Record<string, unknown>>('/flow/procdefs/flowdef/{id}'),
+    flowDef: Api.newGet<FlowDef>('/flow/procdefs/flowdef/{id}'),
     getByResource: Api.newGet<Procdef, ProcdefResourceParam>('/flow/procdefs/{resourceType}/{resourceCode}'),
     save: Api.newPost<number>('/flow/procdefs'),
     saveFlowDef: Api.newPost<void>('/flow/procdefs/flowdef'),

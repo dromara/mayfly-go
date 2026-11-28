@@ -1,0 +1,41 @@
+/* AI 助手 feature 的玻璃态适配：抽屉壳、会话侧栏、聊天面板都在 AI 模块内维护，theme 只提供材质 token。 */
+body.glass-mode .ai-assistant-drawer.el-drawer {
+    isolation: isolate;
+    background: transparent !important;
+    box-shadow: none !important;
+}
+
+body.glass-mode .ai-assistant-drawer.el-drawer::before {
+    display: block;
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background: rgba(var(--glass-tint-rgb, 255, 255, 255), 0.5);
+    backdrop-filter: var(--glass-fx-elevated);
+    -webkit-backdrop-filter: var(--glass-fx-elevated);
+}
+
+body.glass-mode .ai-fab-drawer,
+body.glass-mode .ai-assistant-body,
+body.glass-mode .chat-container,
+body.glass-mode .chat-panel,
+body.glass-mode .chat-panel__content {
+    background: transparent !important;
+}
+
+body.glass-mode .ai-fab-drawer__header {
+    background: rgba(var(--glass-tint-rgb, 255, 255, 255), 0.3) !important;
+    border-bottom: 1px solid var(--glass-hairline) !important;
+}
+
+body.glass-mode .conv-sidebar {
+    background: rgba(var(--glass-tint-rgb, 255, 255, 255), 0.3) !important;
+    border: 1px solid var(--glass-hairline-strong) !important;
+}
+
+body.glass-mode .ai-assistant-body__chat {
+    background: rgba(var(--glass-tint-rgb, 255, 255, 255), 0.26) !important;
+    border: 1px solid var(--glass-hairline) !important;
+    border-radius: 12px;
+}

@@ -439,13 +439,6 @@ const removeDeafultExpandId = (id: number) => {
     }
 };
 </script>
-<style lang="scss" scoped>
-.tag-tree-list {
-    .tag-tree-data {
-        // .el-tree-node__content {
-        //     height: 40px;
-        //     line-height: 40px;
-        // }
-    }
-}
+<style scoped>
+
 </style>

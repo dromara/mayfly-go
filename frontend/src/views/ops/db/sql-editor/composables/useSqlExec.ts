@@ -19,6 +19,11 @@ export interface DbTableDataRef {
     cancelUpdateFields: () => void;
 }
 
+/** 多条 SQL 的一轮执行令牌：任一段取消后，外层循环必须立即停止，不能继续写库 */
+interface SqlRunBatchToken {
+    cancelled: boolean;
+}
+
 export class ExecResTab {
     id: number;
 
@@ -278,29 +283,40 @@ export function useSqlExec(options: UseSqlExecOptions) {
     };
 
     /**
-     * 执行多条SQL并合并结果
+     * 执行多条SQL：按原始顺序逐段执行
+     *
+     * 分段规则：连续的写语句合成一段（原子开关开启时整段一次请求、共用一个事务），
+     * 查询语句各自成段。分段的目的是**不改变语句之间的先后语义**：
+     * 旧实现把写语句全部提前、查询语句全部推后，于是「INSERT 后立刻 SELECT」
+     * 看到的是插入前的数据、「UPDATE 后 SELECT」看到的是更新后的数据——
+     * 语句顺序本身就是语义的一部分，重排等于执行了另一批语句。
+     *
+     * 原子批次语义保留在「连续写语句」这一段上：整段写语句仍是一次请求、一个事务，
+     * 全成功才提交、任一条失败整批回滚。写与查询交错时无法再合成一个事务
+     * （查询不参与事务、也不该被包进写事务），此时按段各自原子。
      */
     const runMultipleSqls = async (sqls: string[], newTab: boolean) => {
-        // 分类SQL语句
-        const nonQuerySqls: string[] = []; // 影响行数类SQL (UPDATE, INSERT, DELETE等)
-        const querySqls: string[] = []; // 查询类SQL (SELECT等)
-
         const dbInst = getNowDbInst();
-        // 分类SQL
-        sqls.forEach((sql) => {
-            if (!dbInst.isQuerySql(sql)) {
-                nonQuerySqls.push(sql);
-            } else {
-                querySqls.push(sql);
+
+        // 按原始顺序切分执行段
+        const segments: { sqls: string[]; isQuery: boolean }[] = [];
+        for (const sql of sqls) {
+            const isQuery = dbInst.isQuerySql(sql);
+            const last = segments[segments.length - 1];
+            if (last && !last.isQuery && !isQuery) {
+                last.sqls.push(sql);
+                continue;
             }
-        });
+            segments.push({ sqls: [sql], isQuery });
+        }
 
         // 非查询整批的执行备注确认必须先于清空旧结果：清空是不可逆的破坏性动作，而确认框可取消。
         // 一旦先清空再弹窗，用户点「取消」后上一批结果就永久消失且无从恢复。取消即整体中止——
         // 既不新建结果 tab，也不误跑同批的查询语句，旧结果原样留在界面上。
+        const writeSqls = segments.filter((seg) => !seg.isQuery).flatMap((seg) => seg.sqls);
         let nonQueryRemark = '';
-        if (nonQuerySqls.length > 0 && askExecRemark) {
-            const asked = await askExecRemark(nonQuerySqls.join(';\n'));
+        if (writeSqls.length > 0 && askExecRemark) {
+            const asked = await askExecRemark(writeSqls.join(';\n'));
             if (asked === null) {
                 return;
             }
@@ -310,16 +326,22 @@ export function useSqlExec(options: UseSqlExecOptions) {
         // 已确认真要执行，才用本轮结果替换旧结果集（多条合并执行需要一个干净的起点）
         state.execResTabs = [];
 
-        // 先执行非查询类SQL（可以合并结果）
-        if (nonQuerySqls.length > 0) {
-            await runNonQuerySqls(nonQuerySqls, newTab, nonQueryRemark);
-            newTab = true; // 后续查询需要新标签页
-        }
-
-        // 再执行查询类SQL（每条需要独立标签页）
-        for (let i = 0; i < querySqls.length; i++) {
-            const sql = querySqls[i];
-            await runSql(sql, '', newTab || i > 0);
+        // 按原始顺序逐段执行
+        const batch: SqlRunBatchToken = { cancelled: false };
+        let written = false;
+        for (let segIndex = 0; segIndex < segments.length; segIndex++) {
+            if (batch.cancelled) {
+                break;
+            }
+            const seg = segments[segIndex];
+            // 第一段可以复用当前页签；之后每段都另起页签，否则后一段会覆盖前一段的结果
+            const useNewTab = newTab || segIndex > 0 || written;
+            if (seg.isQuery) {
+                await runSql(seg.sqls[0], '', useNewTab, batch);
+            } else {
+                await runNonQuerySqls(seg.sqls, useNewTab, nonQueryRemark, batch);
+                written = true;
+            }
         }
     };
 
@@ -329,7 +351,7 @@ export function useSqlExec(options: UseSqlExecOptions) {
      * 执行备注确认由调用方 runMultipleSqls 在清空旧结果前统一完成（取消即整体中止），
      * 这里直接用传入的 remark 逐条/原子执行，不再重复弹窗
      */
-    const runNonQuerySqls = async (sqls: string[], newTab: boolean, remark: string) => {
+    const runNonQuerySqls = async (sqls: string[], newTab: boolean, remark: string, batch?: SqlRunBatchToken) => {
         let execRes: ExecResTabState;
         let i = 0;
         let id;
@@ -362,6 +384,9 @@ export function useSqlExec(options: UseSqlExecOptions) {
         // 取消收尾：同步让页签离开「执行中」并把代号加一，使旧请求的迟到结算不能再写页签
         const terminate = () => {
             batchCancelled = true;
+            if (batch) {
+                batch.cancelled = true;
+            }
             loadingRef.value = false;
             execRes.cancelled = true;
             execRes.abortFn = undefined;
@@ -492,7 +517,7 @@ export function useSqlExec(options: UseSqlExecOptions) {
      * @param remark 执行备注
      * @param newTab 是否新建tab
      */
-    const runSql = async (sql: string, remark = '', newTab = false) => {
+    const runSql = async (sql: string, remark = '', newTab = false, batch?: SqlRunBatchToken) => {
         let execRes: ExecResTabState;
         let i = 0;
         let id;
@@ -527,6 +552,9 @@ export function useSqlExec(options: UseSqlExecOptions) {
         execRes.loading = loadingRef as unknown as boolean;
         // 取消收尾：同步让页签离开「执行中」并把代号加一，使旧请求的迟到结算不能抹掉新一轮运行的状态
         const terminate = () => {
+            if (batch) {
+                batch.cancelled = true;
+            }
             loadingRef.value = false;
             execRes.cancelled = true;
             execRes.abortFn = undefined;
@@ -595,7 +623,7 @@ export function useSqlExec(options: UseSqlExecOptions) {
             }
 
             if (colAndData.res?.length == 0) {
-                state.tableDataEmptyText = 'No Data';
+                state.tableDataEmptyText = t('common.empty');
             }
 
             // 要实时响应，故需要用索引改变数据才生效
@@ -767,6 +795,10 @@ export function useSqlExec(options: UseSqlExecOptions) {
             if (tabId !== targetId) {
                 continue;
             }
+            // 关闭运行中的结果页签必须先取消：否则语句继续在库里跑，
+            // 页签却已经没了——用户既看不到结果也不知道它还在执行，
+            // 下次再执行同一批语句时还可能与上一次的残留事务撞上。
+            tabs[i].abortFn?.();
             const nextTab = tabs[i + 1] || tabs[i - 1];
             if (nextTab) {
                 activeTab = nextTab.id;

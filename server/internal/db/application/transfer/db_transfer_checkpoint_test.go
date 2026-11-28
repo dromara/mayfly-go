@@ -171,17 +171,18 @@ func TestInitCheckpoint_FreshAndResume(t *testing.T) {
 	planned := []string{"t1", "t2", "t3"}
 
 	// 首次：新建检查点，非续传
-	cp, resume, err := initCheckpoint(store, 1, planned)
+	cp, resume, err := initCheckpoint(store, 1, planned, "fp1")
 	require.NoError(t, err)
 	assert.False(t, resume)
 	assert.Equal(t, planned, cp.PlannedTables)
 	assert.Empty(t, cp.DoneTables)
+	assert.Equal(t, "fp1", cp.ConfigFingerprint)
 
 	// 记录表1完成
 	require.NoError(t, store.AppendDone(1, "t1"))
 
-	// 重跑：计划一致 → 续传，剩余t2/t3
-	cp, resume, err = initCheckpoint(store, 1, planned)
+	// 重跑：计划一致且配置指纹一致 → 续传，剩余t2/t3
+	cp, resume, err = initCheckpoint(store, 1, planned, "fp1")
 	require.NoError(t, err)
 	assert.True(t, resume)
 	assert.Equal(t, []string{"t1"}, cp.DoneTables)
@@ -191,16 +192,34 @@ func TestInitCheckpoint_FreshAndResume(t *testing.T) {
 func TestInitCheckpoint_PlannedChanged(t *testing.T) {
 	store := newMemoryCheckpointStore()
 	require.NoError(t, store.Save(1, &transferCheckpoint{
-		PlannedTables: []string{"t1", "t2"},
-		DoneTables:    []string{"t1"},
+		PlannedTables:     []string{"t1", "t2"},
+		DoneTables:        []string{"t1"},
+		ConfigFingerprint: "fp1",
 	}))
 
 	// 计划表清单变更（任务配置调整）→ 作废重建，非续传
-	cp, resume, err := initCheckpoint(store, 1, []string{"t1", "t3"})
+	cp, resume, err := initCheckpoint(store, 1, []string{"t1", "t3"}, "fp1")
 	require.NoError(t, err)
 	assert.False(t, resume)
 	assert.Equal(t, []string{"t1", "t3"}, cp.PlannedTables)
 	assert.Empty(t, cp.DoneTables)
+}
+
+// 配置指纹变更（表清单不变，如改了名称大小写规则/目标库）同样必须作废旧检查点：
+// 否则「按旧规则已迁完」的表会被当成完成而跳过，新规则下这些表从未真正写入。
+func TestInitCheckpoint_ConfigFingerprintChanged(t *testing.T) {
+	store := newMemoryCheckpointStore()
+	require.NoError(t, store.Save(1, &transferCheckpoint{
+		PlannedTables:     []string{"t1", "t2"},
+		DoneTables:        []string{"t1"},
+		ConfigFingerprint: "fp-old",
+	}))
+
+	cp, resume, err := initCheckpoint(store, 1, []string{"t1", "t2"}, "fp-new")
+	require.NoError(t, err)
+	assert.False(t, resume, "配置指纹变更时不得续传")
+	assert.Empty(t, cp.DoneTables, "旧完成记录必须作废")
+	assert.Equal(t, "fp-new", cp.ConfigFingerprint)
 }
 
 func TestAppendDone_ConcurrentNoLostUpdate(t *testing.T) {

@@ -1,7 +1,7 @@
 import Api from '@/common/Api';
 import { AesEncrypt } from '@/common/crypto';
 import { getClientId } from '@/common/utils/storage';
-import type { PageParam, PageResult } from '@/types/common';
+import type { ConnTestResult, PageParam, PageResult } from '@/types/common';
 import { createSqlExecNotification, finishSqlExecNotification, registerSqlExecAborter } from '@/components/system-message/db/db-sql-exec-progress';
 import { createDataImportNotification, finishDataImportNotification } from '@/components/system-message/db/db-data-import-progress';
 import type {
@@ -47,7 +47,6 @@ import type {
     ImportColumn,
     ImportPreviewResult,
     DataImportResult,
-    ConnTestResult,
 } from './types';
 
 export const dbApi = {

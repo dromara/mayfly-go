@@ -25,16 +25,16 @@ func withoutRedis(t *testing.T) {
 func TestRunGuard_AcquireRelease(t *testing.T) {
 	withoutRedis(t)
 	g := &RunGuard[int]{}
-	assert.False(t, g.IsRunning(1), "初始状态不应为运行中")
+	assert.False(t, mustRunning(t, g, 1), "初始状态不应为运行中")
 
 	assert.True(t, g.Acquire(1), "首次获取应成功")
-	assert.True(t, g.IsRunning(1))
+	assert.True(t, mustRunning(t, g, 1))
 
 	assert.False(t, g.Acquire(1), "运行中重复获取应失败")
 	assert.False(t, g.Acquire(1), "失败后仍不应改变运行态")
 
 	g.Release(1)
-	assert.False(t, g.IsRunning(1))
+	assert.False(t, mustRunning(t, g, 1))
 	assert.True(t, g.Acquire(1), "释放后可再次获取")
 
 	// 重复Release安全
@@ -48,11 +48,11 @@ func TestRunGuard_TaskIsolation(t *testing.T) {
 	g := &RunGuard[int]{}
 	assert.True(t, g.Acquire(1))
 	assert.True(t, g.Acquire(2), "任务2不受任务1运行态影响")
-	assert.True(t, g.IsRunning(1))
-	assert.True(t, g.IsRunning(2))
+	assert.True(t, mustRunning(t, g, 1))
+	assert.True(t, mustRunning(t, g, 2))
 	g.Release(1)
-	assert.False(t, g.IsRunning(1))
-	assert.True(t, g.IsRunning(2))
+	assert.False(t, mustRunning(t, g, 1))
+	assert.True(t, mustRunning(t, g, 2))
 }
 
 // TestRunGuard_ConcurrentAcquire 并发获取同一任务仅一个成功（竞态修复的核心语义）
@@ -78,7 +78,7 @@ func TestRunGuard_ConcurrentAcquire(t *testing.T) {
 	wg.Wait()
 
 	assert.Equal(t, int32(1), acquired, "并发Acquire仅应一个成功")
-	assert.True(t, g.IsRunning(42))
+	assert.True(t, mustRunning(t, g, 42))
 }
 
 // ========== RunGuard[string] Tests ==========
@@ -92,8 +92,8 @@ func TestRunGuard_StringKey(t *testing.T) {
 	assert.False(t, g.Acquire("cron-job-A"), "同 key 重复获取应失败")
 
 	g.Release("cron-job-A")
-	assert.False(t, g.IsRunning("cron-job-A"))
-	assert.True(t, g.IsRunning("cron-job-B"))
+	assert.False(t, mustRunning(t, g, "cron-job-A"))
+	assert.True(t, mustRunning(t, g, "cron-job-B"))
 }
 
 // TestRunGuard_StringKeyConcurrent 字符串 key 并发安全

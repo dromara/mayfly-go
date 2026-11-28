@@ -498,20 +498,20 @@ const onRemoveAlias = async (idxName: string, alias: string) => {
 };
 </script>
 
-<style scoped lang="scss">
+<style scoped>
 .es-index-manage-box {
-    height: 100%;
-    display: flex;
-    flex-direction: column;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
 }
 
 .es-idx-toolbar {
-    padding: 6px 8px;
-    border-bottom: 1px solid var(--el-border-color-light);
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--el-border-color-light);
 }
 
 .es-idx-table {
-    flex: 1;
-    min-height: 0;
+  flex: 1;
+  min-height: 0;
 }
 </style>

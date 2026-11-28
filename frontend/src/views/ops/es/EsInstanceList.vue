@@ -182,4 +182,6 @@ const search = (tagPath?: string) => {
 
 defineExpose({ search });
 </script>
-<style lang="scss"></style>
+<style>
+
+</style>

@@ -1,7 +1,7 @@
 package application
 
-// GetDbTypesByDbIds 回归测试：数据同步列表的方言图标依赖「库id -> 所属实例类型」的批量映射，
-// 需锁定同实例多库去重、空输入不查库、以及库/实例已被删除时不产出脏类型这三条语义。
+// GetDbTypesByDbIds 回归测试：同步/迁移列表的方言图标依赖「库id -> 所属实例类型」的批量映射，
+// 需锁定同实例多库去重、空输入不查库、以及库/实例已被删除时不产出脏元数据这三条语义。
 //
 // 运行：cd server && go test -count=1 -run TestGetDbTypesByDbIds ./internal/db/application/
 
@@ -96,4 +96,13 @@ func TestGetDbTypesByDbIds(t *testing.T) {
 	empty, err := app.GetDbTypesByDbIds(nil)
 	require.NoError(t, err)
 	assert.Empty(t, empty)
+
+	codes, err := app.GetDbCodesByDbIds([]uint64{pgDbId, mysqlDb1, mysqlDb2, danglingDbId, 404})
+	require.NoError(t, err)
+	assert.Equal(t, "pg_db", codes[pgDbId])
+	assert.Equal(t, "mysql_db1", codes[mysqlDb1])
+	assert.Equal(t, "mysql_db2", codes[mysqlDb2])
+	assert.Equal(t, "dangling", codes[danglingDbId], "code 只依赖库记录，不依赖实例是否存在")
+	assert.NotContains(t, codes, uint64(404))
+	assert.Len(t, codes, 4)
 }

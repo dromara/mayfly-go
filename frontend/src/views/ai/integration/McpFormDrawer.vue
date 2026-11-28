@@ -251,63 +251,56 @@ const handleSave = async () => {
 };
 </script>
 
-<style lang="scss" scoped>
+<style scoped>
 .headers-editor {
-    width: 100%;
-
-    .field-tip {
-        margin-top: 4px;
-        font-size: 12px;
-        line-height: 1.4;
-        color: var(--el-text-color-secondary);
-    }
+  width: 100%;
+}
+.headers-editor .field-tip {
+  margin-top: 4px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--el-text-color-secondary);
 }
 
 .unit-label {
-    margin-left: 8px;
-    color: var(--el-text-color-secondary);
+  margin-left: 8px;
+  color: var(--el-text-color-secondary);
 }
 
 .test-block {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-
-    .tool-count {
-        font-size: 12px;
-        color: var(--el-text-color-secondary);
-    }
-
-    .tool-list {
-        display: flex;
-        flex-direction: column;
-        gap: 4px;
-        max-height: 220px;
-        overflow: auto;
-        padding: 8px;
-        border: 1px solid var(--el-border-color-lighter);
-        border-radius: 6px;
-
-        .tool-item {
-            display: flex;
-            flex-direction: column;
-
-            .tool-name {
-                font-size: 13px;
-                font-weight: 600;
-                color: var(--el-text-color-primary);
-            }
-
-            .tool-desc {
-                font-size: 12px;
-                color: var(--el-text-color-secondary);
-            }
-        }
-    }
-
-    .tool-empty {
-        font-size: 12px;
-        color: var(--el-text-color-placeholder);
-    }
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.test-block .tool-count {
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+}
+.test-block .tool-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 220px;
+  overflow: auto;
+  padding: 8px;
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 6px;
+}
+.test-block .tool-list .tool-item {
+  display: flex;
+  flex-direction: column;
+}
+.test-block .tool-list .tool-item .tool-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--el-text-color-primary);
+}
+.test-block .tool-list .tool-item .tool-desc {
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+}
+.test-block .tool-empty {
+  font-size: 12px;
+  color: var(--el-text-color-placeholder);
 }
 </style>

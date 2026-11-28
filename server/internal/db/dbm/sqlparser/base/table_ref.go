@@ -28,6 +28,10 @@ func (l *Lexer) parseTableRef() sqlstmt.TableRef {
 	if l.wordIs("ONLY") {
 		l.Consume()
 	}
+	// LATERAL 是数据源修饰词，不是表名；消费后继续解析括号派生表。
+	if l.wordIs("LATERAL") {
+		l.Consume()
+	}
 	// 括号项：派生表或括号表名列表
 	if l.Current().Value == "(" {
 		start := l.Pos

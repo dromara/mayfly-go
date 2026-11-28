@@ -6,8 +6,6 @@ import (
 	"mayfly-go/internal/db/dbm/sqlparser"
 	"mayfly-go/internal/db/dbm/sqlparser/mysql"
 	"mayfly-go/internal/db/dbm/sqlparser/tokenizer"
-	"mayfly-go/pkg/gox"
-	"mayfly-go/pkg/logx"
 	"time"
 )
 
@@ -39,13 +37,11 @@ func (md *MysqlDialect) CopyTable(copy *dbi.DbCopyTable) error {
 		return err
 	}
 
-	// 复制数据（异步执行，执行失败仅记录日志）
+	// 数据复制必须在本次请求内完成，失败时不能把“已建表”冒充“复制成功”。
 	if copy.CopyData {
-		gox.Go(func() {
-			if _, err := md.di.Exec(fmt.Sprintf("insert into %s select * from %s", quote(newTableName), quote(tableName))); err != nil {
-				logx.Errorf("mysql copy table [%s] data failed: %s", tableName, err.Error())
-			}
-		})
+		if _, err := md.di.Exec(fmt.Sprintf("insert into %s select * from %s", quote(newTableName), quote(tableName))); err != nil {
+			return err
+		}
 	}
 	return nil
 }

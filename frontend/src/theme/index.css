@@ -1,0 +1,2317 @@
+/* 层叠顺序必须在首个分层规则前确立；后置声明不能重排已经存在的 layer。 */
+@layer theme, base, components, utilities;
+
+/* 初始化样式
+------------------------------- */
+:root {
+  --color-white: #ffffff;
+  --bg-main-color: #f8f8f8;
+  --bg-color: #f5f5ff;
+  /* 顶栏 / 菜单 / 分栏菜单的静态默认值：首次无缓存启动时，CSS 必须先于 JS 建立完整可读状态。
+     运行时 themeConfig 仍可覆盖这些同名变量，静态层只负责兜底，避免首屏透明或继承色。 */
+  --bg-topBar: #ffffff;
+  --bg-menuBar: #ffffff;
+  --bg-columnsMenuBar: #545c64;
+  --bg-topBarColor: #606266;
+  --bg-menuBarColor: #606266;
+  --bg-columnsMenuBarColor: #e6e6e6;
+  --bg-menuBarActiveColor: #0000000a;
+  --border-color-light: #f1f2f3;
+  --el-color-primary-lighter: #ecf5ff;
+  --color-success-lighter: #f0f9eb;
+  --color-warning-lighter: #fdf6ec;
+  --color-danger-lighter: #fef0f0;
+  --color-dark-hover: #0000001a;
+  --color-menu-hover: rgba(0, 0, 0, 0.2);
+  --color-user-hover: rgba(0, 0, 0, 0.04);
+  --color-seting-main: #e9eef3;
+  --color-seting-aside: #d3dce6;
+  --color-seting-header: #b3c0d1;
+  --tagsview3-active-background-color: var(--el-color-primary-light-9);
+}
+
+html,
+body,
+#app {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  font-family: "Helvetica Neue", Helvetica, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "微软雅黑", Arial, sans-serif;
+  font-weight: 500;
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+  background-color: var(--bg-main-color);
+  font-size: 14px;
+  overscroll-behavior-x: none;
+}
+
+/* 主布局样式
+------------------------------- */
+.layout-container {
+  display: flex;
+  width: 100%;
+  height: 100%;
+}
+.layout-container .layout-aside {
+  background: var(--bg-menuBar);
+  box-shadow: 2px 0 6px rgba(0, 21, 41, 0.01);
+  height: inherit;
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  overflow-x: hidden !important;
+}
+.layout-container .layout-aside .el-scrollbar__view {
+  overflow: hidden;
+}
+.layout-container .layout-header {
+  padding: 0 !important;
+  height: auto !important;
+}
+.layout-container .layout-main {
+  box-sizing: border-box;
+  padding: 10px 10px;
+  overflow-x: hidden;
+  width: 100%;
+  background-color: var(--bg-main-color);
+}
+.layout-container .el-scrollbar {
+  width: 100%;
+}
+.layout-container .layout-view-bg-white {
+  background: var(--bg-main-color);
+  width: 100%;
+  height: 100%;
+  border-radius: 4px;
+  border: 1px solid var(--el-border-color-light, #ebeef5);
+}
+.layout-container .layout-el-aside-br-color {
+  border-right: 1px solid var(--el-border-color-light, #ebeef5);
+}
+.layout-container .layout-aside-width-default {
+  width: 220px !important;
+  transition: width 0.3s ease;
+}
+.layout-container .layout-aside-width64 {
+  width: 64px !important;
+  transition: width 0.3s ease;
+}
+.layout-container .layout-aside-width1 {
+  width: 1px !important;
+  transition: width 0.3s ease;
+}
+.layout-container .layout-columns-warp {
+  flex: 1;
+  display: flex;
+  overflow: hidden;
+}
+.layout-container .layout-hide {
+  display: none;
+}
+.layout-container .el-footer {
+  height: auto;
+  padding: 0;
+}
+
+/* element plus 全局样式
+------------------------------- */
+.layout-breadcrumb-seting .el-drawer__header {
+  padding: 0 15px !important;
+  height: 50px;
+  display: flex;
+  align-items: center;
+  margin-bottom: 0 !important;
+  border-bottom: 1px solid var(--el-border-color-light, #ebeef5);
+}
+.layout-breadcrumb-seting .el-divider {
+  background-color: rgb(230, 230, 230);
+}
+
+/* nprogress 进度条跟随主题颜色
+------------------------------- */
+#nprogress .bar {
+  background: var(--el-color-primary) !important;
+  z-index: 9999999 !important;
+}
+
+/* flex 弹性布局
+------------------------------- */
+.flex {
+  display: flex;
+}
+
+.flex-auto {
+  flex: 1;
+}
+
+.flex-center {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  overflow: hidden;
+}
+
+.flex-margin {
+  margin: auto;
+}
+
+.flex-warp {
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  margin: 0 -5px;
+}
+.flex-warp .flex-warp-item {
+  padding: 5px;
+}
+.flex-warp .flex-warp-item .flex-warp-item-box {
+  width: 100%;
+  height: 100%;
+}
+
+.flex-all-center {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* 颜色值
+------------------------------- */
+.color-primary {
+  color: var(--el-color-primary);
+}
+
+.color-success {
+  color: var(--el-color-success);
+}
+
+.color-warning {
+  color: var(--el-color-warning);
+}
+
+.color-danger {
+  color: var(--el-color-danger);
+}
+
+.color-info {
+  color: var(--el-color-info);
+}
+
+/* 全局滚动条（统一样式：细条、圆角、透明轨道、主题 token，
+   对齐 shadcn scroll-area 的 bg-border 基准；窄屏宽度收窄见本文件 scrollbar 段 */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--el-border-color-darker) transparent;
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background-color: var(--el-border-color-darker);
+  border: 2px solid transparent;
+  background-clip: padding-box;
+  border-radius: 8px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background-color: var(--el-text-color-placeholder);
+}
+
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+.el-menu .fa {
+  vertical-align: middle;
+  margin-right: 5px;
+  width: 24px;
+  text-align: center;
+}
+
+.el-menu .fa:not(.is-children) {
+  font-size: 14px;
+}
+
+.gray-mode {
+  filter: grayscale(100%);
+}
+
+.fade-enter-active,
+.fade-leave-active {
+  transition: opacity 0.2s ease-in-out;
+}
+
+.fade-enter,
+.fade-leave-to {
+  opacity: 0;
+}
+
+/* custom card：组件默认样式归 components 层，页面的 p-*、bg-* 等 utility 才能正常覆盖 */
+@layer components {
+  .card {
+    box-sizing: border-box;
+    padding: 20px;
+    overflow-x: hidden;
+    background-color: var(--el-bg-color);
+    border: 1px solid var(--el-border-color-light);
+    border-radius: 6px;
+    box-shadow: 0 0 12px rgba(0, 0, 0, 0.05);
+  }
+}
+/* content-box (常用内容盒子) */
+.content-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  height: 100%;
+}
+
+.search-form .el-form-item {
+  margin-bottom: 3px;
+}
+
+/* 表单内嵌弹窗/抽屉中的表单项间距修复：
+ * 在一个 el-form 的 DOM 内部原地打开的 el-dialog / el-drawer（如编辑抽屉的 custom 插槽内嵌的编辑弹窗），
+ * 其内部表单项会被 element-plus 的嵌套规则 .el-form-item .el-form-item { margin-bottom: 0 } 命中而全部贴合；
+ * 该规则本意是同一表单内的嵌套分组，弹层是独立表单，此处恢复默认间距（inline 横排表单除外，保持原生归零） */
+.el-form .el-dialog .el-form:not(.el-form--inline) .el-form-item,
+.el-form .el-drawer .el-form:not(.el-form--inline) .el-form-item {
+  margin-bottom: var(--el-form-item-margin-bottom);
+}
+.el-form {
+  /* 同类泄漏的 label 修复：外层 label-top 表单（如 AutoFormDrawer）内原地打开的弹层中，
+   * 内层表单 label 会被 element-plus 后代选择器 .el-form-item--label-top .el-form-item__label 误伤：
+   * padding-right:0 → label 文字贴死输入框；height:auto/line-height:22px → 与控件不居中。
+   * 此处恢复 right 布局 label 默认渲染，并让 label 垂直居中于控件行 */
+}
+.el-form .el-form-item--label-top .el-dialog .el-form:not(.el-form--inline) .el-form-item:not(.el-form-item--label-top) .el-form-item__label,
+.el-form .el-form-item--label-top .el-drawer .el-form:not(.el-form--inline) .el-form-item:not(.el-form-item--label-top) .el-form-item__label {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  height: 100%;
+  min-height: 32px;
+  margin-bottom: 0;
+  padding-right: 12px;
+  line-height: normal;
+  text-align: right;
+  width: auto;
+}
+.el-form {
+  /* 窄列（多字段并排，span < 24，由 AutoFormFieldCol 标记 is-narrow-col）
+   * 不参与 label-width=auto 的全局 label 右对齐：该偏移按全表单最宽 label 计算，
+   * 窄列可用宽小于「偏移 + label」时 content 被挤为 0（控件不可见且触发横向滚动） */
+}
+.el-form .el-form-item.is-narrow-col .el-form-item__label-wrap {
+  margin-left: 0 !important;
+}
+.el-form {
+  /* 带 tooltip 的自定义 label 插槽：Element Plus 的 required * 会渲染在插槽外部，
+   * 通过 flex 布局让 * 与标签文本同行显示 */
+}
+.el-form .el-form-item.has-tooltip-label .el-form-item__label {
+  display: flex !important;
+  align-items: center !important;
+}
+.el-form {
+  /* 栅格列允许收缩到内容以下（min-width:auto 时 min-content 会撑破窄容器产生横向滚动） */
+}
+.el-form .el-row .el-col {
+  min-width: 0;
+}
+
+.el-table-z-index-inherit .el-table .el-table__cell {
+  z-index: inherit !important;
+}
+
+.pointer-icon {
+  cursor: pointer;
+  transition: color 0.3s;
+}
+
+.pointer-icon:hover {
+  color: var(--el-color-primary);
+  /* 鼠标移动到图标时的颜色 */
+}
+
+/* 列表空态（DataTable 的 #empty 插槽）
+------------------------------- */
+.table-empty p {
+  margin: 0;
+  line-height: 22px;
+}
+
+.table-empty .empty-tip {
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+}
+
+/* 页面切换动画
+------------------------------- */
+.slide-right-enter-active,
+.slide-right-leave-active,
+.slide-left-enter-active,
+.slide-left-leave-active {
+  will-change: transform;
+  transition: all 0.3s ease;
+}
+
+.slide-right-enter-from {
+  opacity: 0;
+  transform: translateX(-20px);
+}
+
+.slide-right-leave-to {
+  opacity: 0;
+  transform: translateX(20px);
+}
+
+.slide-left-enter-from {
+  opacity: 0;
+  transform: translateX(20px);
+}
+
+.slide-left-leave-to {
+  opacity: 0;
+  transform: translateX(-20px);
+}
+
+.opacitys-enter-active,
+.opacitys-leave-active {
+  will-change: transform;
+  transition: all 0.3s ease;
+}
+
+.opacitys-enter-from,
+.opacitys-leave-to {
+  opacity: 0;
+}
+
+.slide-fade-enter-active {
+  transition: all 0.3s ease;
+}
+
+.slide-fade-leave-active {
+  transition: all 0.3s cubic-bezier(1, 0.5, 0.8, 1);
+}
+
+.slide-fade-enter-from {
+  transform: translateX(20px);
+  opacity: 0;
+}
+
+.slide-fade-leave-to {
+  transform: translateX(-20px);
+  opacity: 0;
+}
+
+.slide-x-enter-active,
+.slide-x-leave-active {
+  transition: all 0.25s ease-out;
+}
+
+.slide-x-enter-from {
+  opacity: 0;
+  transform: translateX(30px);
+}
+
+.slide-x-leave-to {
+  opacity: 0;
+  transform: translateX(-30px);
+}
+
+/* Breadcrumb 面包屑过渡动画
+------------------------------- */
+.breadcrumb-enter-active,
+.breadcrumb-leave-active {
+  transition: all 0.3s;
+}
+
+.breadcrumb-enter-from,
+.breadcrumb-leave-active {
+  opacity: 0;
+  transform: translateX(20px);
+}
+
+.breadcrumb-leave-active {
+  position: absolute;
+}
+
+/* logo 过渡动画
+------------------------------- */
+@keyframes logoAnimation {
+  0% {
+    transform: scale(0);
+  }
+  80% {
+    transform: scale(1.2);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+/* 404、401 过渡动画
+------------------------------- */
+@keyframes error-num {
+  0% {
+    transform: translateY(60px);
+    opacity: 0;
+  }
+  100% {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+@keyframes error-img {
+  0% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+/* 统一缓动 token（PRODUCT.md：指数 ease-out、150–300ms、无弹跳）
+------------------------------- */
+:root {
+  --ease-out-quart: cubic-bezier(0.25, 1, 0.5, 1);
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* 系统级减弱动态效果：所有动画/过渡瞬时完成（可访问性兜底，全局覆盖）
+------------------------------- */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+/* NavMenu 导航菜单
+------------------------------- */
+/* 语义层级：浮层/全屏窗口/模态遮罩/消息/ Tooltip 统一消费 --z-*，
+   不再让每个页面各自猜一个 2000/9999/10200。具体数值只在本文件 token 段维护。 */
+.el-overlay {
+  z-index: var(--z-modal-backdrop) !important;
+}
+
+.el-message,
+.el-notification {
+  z-index: var(--z-toast) !important;
+}
+
+.el-popper {
+  z-index: var(--z-tooltip) !important;
+}
+
+.el-menu {
+  border-right: none !important;
+  width: 220px;
+}
+
+.el-menu-item,
+.el-sub-menu__title {
+  height: 42px !important;
+  line-height: 42px !important;
+  border-radius: 6px;
+  color: #5a5a5a;
+  transition: all 0.2s ease;
+}
+
+.el-menu-item {
+  margin: 2px 8px;
+  width: calc(100% - 16px);
+}
+
+.el-menu--collapse {
+  width: 64px !important;
+}
+.el-menu--collapse .el-menu-item,
+.el-menu--collapse .el-sub-menu__title {
+  margin: 4px 0;
+  width: auto;
+}
+.el-menu--collapse .el-menu-item .iconfont,
+.el-menu--collapse .el-menu-item .fa,
+.el-menu--collapse .el-sub-menu__title .iconfont,
+.el-menu--collapse .el-sub-menu__title .fa {
+  margin-right: 0 !important;
+}
+.el-menu--collapse .el-sub-menu__title {
+  padding-right: 0 !important;
+}
+
+.el-menu-item a,
+.el-menu-item a:hover,
+.el-menu-item i,
+.el-sub-menu__title i {
+  color: inherit;
+  text-decoration: none;
+}
+
+.el-menu-item.is-active,
+.el-sub-menu.is-active > .el-sub-menu__title,
+.el-sub-menu:not(.is-opened):hover .el-sub-menu__title {
+  background-color: color-mix(in srgb, var(--el-color-primary) 8%, var(--el-bg-color)) !important;
+  color: var(--el-color-primary);
+}
+
+.el-menu-item:hover {
+  background-color: color-mix(in srgb, var(--el-color-primary) 8%, var(--el-bg-color)) !important;
+  transform: translateX(2px);
+}
+
+.el-sub-menu.is-opened .el-sub-menu__title:hover {
+  background-color: color-mix(in srgb, var(--el-color-primary) 8%, var(--el-bg-color)) !important;
+}
+
+.el-menu-item.is-active {
+  color: var(--el-color-primary) !important;
+}
+
+.el-menu-item.is-active:not(.is-disabled) {
+  color: var(--el-color-primary) !important;
+}
+
+.el-sub-menu .el-sub-menu__title {
+  color: #5a5a5a !important;
+}
+
+.el-sub-menu.is-active:not(.is-opened) > .el-sub-menu__title {
+  color: var(--el-color-primary) !important;
+}
+
+.el-sub-menu.is-active.is-opened > .el-sub-menu__title {
+  background-color: unset !important;
+  color: #5a5a5a !important;
+}
+
+.el-popper.is-dark a {
+  color: var(--el-color-white) !important;
+  text-decoration: none;
+}
+
+.el-popper.is-pure.is-light .el-menu--vertical {
+  background: #fafafa;
+}
+.el-popper.is-pure.is-light .el-menu--vertical .el-sub-menu.is-active .el-sub-menu__title {
+  color: var(--el-menu-active-color);
+}
+.el-popper.is-pure.is-light .el-menu--horizontal .el-menu-item,
+.el-popper.is-pure.is-light .el-menu--horizontal .el-sub-menu {
+  color: var(--bg-topBarColor);
+}
+
+.el-menu.el-menu--horizontal {
+  border-bottom: none !important;
+  width: 100% !important;
+}
+.el-menu.el-menu--horizontal .el-menu-item,
+.el-menu.el-menu--horizontal .el-sub-menu__title {
+  color: var(--bg-topBarColor);
+  padding: 0 10px !important;
+  border-bottom: none !important;
+}
+.el-menu.el-menu--horizontal .el-sub-menu .el-sub-menu__title {
+  padding-right: 22px !important;
+  border-bottom: none !important;
+}
+.el-menu.el-menu--horizontal .el-sub-menu .el-sub-menu__icon-arrow {
+  right: 8px !important;
+  margin-top: -6px !important;
+}
+.el-menu.el-menu--horizontal .el-menu-item::after,
+.el-menu.el-menu--horizontal .el-sub-menu__title::after {
+  display: none !important;
+}
+
+html.dark .el-menu-item.is-active,
+html.dark .el-sub-menu.is-active > .el-sub-menu__title,
+html.dark .el-sub-menu:not(.is-opened):hover .el-sub-menu__title,
+html.dark .el-menu-item:hover,
+html.dark .el-sub-menu.is-opened .el-sub-menu__title:hover {
+  background-color: #2c2c2c !important;
+}
+html.dark .el-menu-item,
+html.dark .el-sub-menu__title {
+  color: #b2b2b2;
+}
+html.dark .el-menu-item.is-active,
+html.dark .el-menu-item.is-active:not(.is-disabled) {
+  color: var(--el-color-primary) !important;
+}
+html.dark .el-sub-menu .el-sub-menu__title {
+  color: #b2b2b2 !important;
+}
+html.dark .el-sub-menu.is-active:not(.is-opened) > .el-sub-menu__title {
+  color: var(--el-color-primary) !important;
+}
+html.dark .el-sub-menu.is-active.is-opened > .el-sub-menu__title {
+  background-color: unset !important;
+  color: #b2b2b2 !important;
+}
+html.dark .el-popper.is-pure.is-light .el-menu--vertical {
+  background: #1f1f1f;
+}
+html.dark .el-menu.el-menu--horizontal .el-menu-item,
+html.dark .el-menu.el-menu--horizontal .el-sub-menu__title {
+  color: #b2b2b2;
+}
+html.dark .el-menu {
+  background-color: #1f1f1f;
+}
+
+/* Tabs 标签页
+------------------------------- */
+/* Dropdown 下拉菜单
+------------------------------- */
+.el-dropdown-menu {
+  list-style: none !important;
+  /*修复 Dropdown 下拉菜单样式问题 2022.03.04*/
+}
+
+.el-dropdown-menu .el-dropdown-menu__item {
+  white-space: nowrap;
+}
+.el-dropdown-menu .el-dropdown-menu__item:not(.is-disabled):hover {
+  background-color: var(--el-dropdown-menuItem-hover-fill);
+  color: var(--el-dropdown-menuItem-hover-color);
+}
+
+/* Card 卡片
+------------------------------- */
+.el-card__header {
+  padding: 15px 20px;
+}
+
+/* Breadcrumb 面包屑
+------------------------------- */
+.el-breadcrumb__inner a:hover,
+.el-breadcrumb__inner.is-link:hover {
+  color: var(--el-color-primary);
+}
+
+.el-breadcrumb__inner a,
+.el-breadcrumb__inner.is-link {
+  color: var(--bg-topBarColor);
+  font-weight: normal;
+}
+
+.el-popper.auto-form-label-tooltip {
+  max-width: 400px;
+  line-height: 1.6;
+}
+
+.el-popper.is-customized {
+  /* Set padding to ensure the height is 32px */
+  background: linear-gradient(90deg, rgb(159, 229, 151), rgb(204, 229, 129));
+}
+
+.el-popper.is-customized .el-popper__arrow::before {
+  background: linear-gradient(45deg, #b2e68d, #bce689);
+  right: 0;
+}
+
+/* Bounce Animation */
+.dialog-bounce-enter-active,
+.dialog-bounce-leave-active {
+  transition: opacity 0.2s ease;
+}
+
+.dialog-bounce-enter-active .el-dialog {
+  transition: opacity 0.2s ease, transform 0.24s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+}
+
+.dialog-bounce-leave-active .el-dialog {
+  transition: opacity 0.2s ease, transform 0.18s ease-out;
+}
+
+.dialog-bounce-enter-from,
+.dialog-bounce-leave-to {
+  opacity: 0;
+}
+
+.dialog-bounce-enter-from .el-dialog,
+.dialog-bounce-leave-to .el-dialog {
+  transform: scale(0.3) translateY(-50px);
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dialog-bounce-enter-active,
+  .dialog-bounce-leave-active,
+  .dialog-bounce-enter-active .el-dialog,
+  .dialog-bounce-leave-active .el-dialog {
+    transition: opacity 0.15s linear;
+  }
+  .dialog-bounce-enter-from .el-dialog,
+  .dialog-bounce-leave-to .el-dialog {
+    transform: none;
+  }
+}
+/* 文字与状态的可读性（WCAG AA）
+------------------------------- */
+html:not(.dark) .el-tag--dark.el-tag--success {
+  --el-tag-bg-color: var(--app-color-success-readable);
+  --el-tag-border-color: var(--app-color-success-readable);
+}
+
+html.dark .el-tag--dark.el-tag--success {
+  --el-tag-bg-color: var(--app-color-success-readable);
+  --el-tag-border-color: var(--app-color-success-readable);
+  --el-tag-text-color: #141414;
+}
+
+html:not(.dark) .el-tag.el-tag--primary:not(.el-tag--dark) {
+  --el-tag-text-color: var(--app-color-primary-strong);
+}
+html:not(.dark) .el-tag.el-tag--success:not(.el-tag--dark) {
+  --el-tag-text-color: #3f7a1f;
+}
+html:not(.dark) .el-tag.el-tag--warning:not(.el-tag--dark) {
+  --el-tag-text-color: #7a5310;
+}
+html:not(.dark) .el-tag.el-tag--danger:not(.el-tag--dark) {
+  --el-tag-text-color: #a83a3a;
+}
+html:not(.dark) .el-tag.el-tag--info:not(.el-tag--dark) {
+  --el-tag-text-color: #5c5f66;
+}
+
+.el-button--primary {
+  --el-button-bg-color: var(--app-color-primary-strong);
+  --el-button-border-color: var(--app-color-primary-strong);
+  --el-button-hover-bg-color: var(--app-color-primary-hover);
+  --el-button-hover-border-color: var(--app-color-primary-hover);
+  --el-button-active-bg-color: var(--app-color-primary-active);
+  --el-button-active-border-color: var(--app-color-primary-active);
+}
+
+html:not(.dark) .el-button--primary.is-link,
+html:not(.dark) .el-button--primary.is-text,
+html:not(.dark) .el-button--primary.is-plain {
+  --el-button-text-color: var(--app-color-primary-strong);
+  --el-button-hover-text-color: var(--app-color-primary-active);
+}
+
+.el-descriptions__label.el-descriptions__cell.is-bordered-label {
+  font-weight: 600;
+}
+
+.el-input__wrapper.is-focus,
+.el-textarea__inner:focus {
+  --el-input-focus-border-color: var(--app-color-primary-strong);
+}
+
+/* 可读语义色阶
+------------------------------- */
+:root {
+  --app-color-primary-strong: color-mix(in srgb, var(--el-color-primary) 62%, #062c5c);
+  --app-color-primary-hover: color-mix(in srgb, var(--el-color-primary) 58%, #062c5c);
+  --app-color-primary-active: color-mix(in srgb, var(--el-color-primary) 52%, #062c5c);
+  --app-color-success-readable: #3f7a1f;
+  --app-color-warning-readable: #8a5b12;
+  --app-color-danger-readable: #b03a3a;
+}
+
+html.dark {
+  --app-color-success-readable: #95d475;
+  --app-color-warning-readable: #e6c07a;
+  --app-color-danger-readable: #f89890;
+}
+
+/* 共享断点值：640 / 768 / 1024 / 1280 / 1536，与 Tailwind v4 默认断点一致。 */
+/* 全站共享断点（与 Tailwind v4 默认断点一致）。
+   页面/组件响应式优先用容器查询；只有登录、错误页、全局布局壳等无法依赖局部容器的样式使用本文件。 */
+/* 页面宽度小于640px
+------------------------------- */
+@media screen and (max-width: 640px) {
+  .login-container .login-content {
+    width: 90% !important;
+    padding: 20px 0 !important;
+  }
+  .login-container .login-content-form-btn {
+    width: 100% !important;
+    padding: 12px 0 !important;
+  }
+  .login-container .login-copyright .login-copyright-msg {
+    white-space: unset !important;
+  }
+}
+/* 页面宽度小于768px
+------------------------------- */
+@media screen and (max-width: 768px) {
+  .error .error-flex {
+    flex-direction: column-reverse !important;
+    height: auto !important;
+    width: 100% !important;
+  }
+  .error .right,
+  .error .left {
+    flex: unset !important;
+    display: flex !important;
+  }
+  .error .left-item {
+    margin: auto !important;
+  }
+  .error .right img {
+    max-width: 450px !important;
+    margin: auto !important;
+  }
+}
+/* 页面宽度大于768px小于1024px
+------------------------------- */
+@media screen and (min-width: 768px) and (max-width: 1024px) {
+  .error .error-flex {
+    padding-left: 30px !important;
+  }
+}
+/* 页面宽度小于640px
+------------------------------- */
+@media screen and (max-width: 640px) {
+  .el-message-box {
+    width: 80% !important;
+  }
+}
+/* 页面宽度小于768px
+------------------------------- */
+@media screen and (max-width: 768px) {
+  .layout-navbars-breadcrumb-hide {
+    display: none;
+  }
+  .layout-view-link a {
+    max-width: 80%;
+    text-align: center;
+  }
+  .layout-search-dialog .el-autocomplete {
+    width: 80% !important;
+  }
+}
+/* 页面宽度小于 1024px（Tailwind md）
+------------------------------- */
+@media screen and (max-width: 1024px) {
+  .layout-drawer-content-flex {
+    position: relative;
+  }
+  .layout-drawer-content-flex::after {
+    content: "手机版不支持切换布局";
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 1;
+    text-align: center;
+    height: 140px;
+    line-height: 140px;
+    background: rgba(255, 255, 255, 0.9);
+    color: #666666;
+  }
+}
+/* 页面宽度小于768px
+------------------------------- */
+@media screen and (max-width: 768px) {
+  .personal-info {
+    padding-left: 0 !important;
+    margin-top: 15px;
+  }
+  .personal-recommend-col {
+    margin-bottom: 15px;
+  }
+  .personal-recommend-col:last-of-type {
+    margin-bottom: 0;
+  }
+}
+/* 页面宽度小于768px
+------------------------------- */
+@media screen and (max-width: 768px) {
+  .tags-view-form .tags-view-form-col {
+    margin-bottom: 20px;
+  }
+}
+/* 页面宽度小于768px
+------------------------------- */
+@media screen and (max-width: 768px) {
+  .home-warning-media,
+  .home-dynamic-media {
+    margin-top: 15px;
+  }
+}
+/* 页面宽度小于768px
+------------------------------- */
+@media screen and (max-width: 768px) {
+  .big-data-down-left {
+    width: 100% !important;
+    flex-direction: unset !important;
+    flex-wrap: wrap;
+  }
+  .big-data-down-left .flex-warp-item {
+    min-height: 196.24px;
+    padding: 0 7.5px 15px 15px !important;
+  }
+  .big-data-down-left .flex-warp-item .flex-warp-item-box {
+    border: none !important;
+    border-bottom: 1px solid #ebeef5 !important;
+  }
+  .big-data-down-center {
+    width: 100% !important;
+  }
+  .big-data-down-center .big-data-down-center-one,
+  .big-data-down-center .big-data-down-center-two {
+    min-height: 196.24px;
+    padding-left: 15px !important;
+  }
+  .big-data-down-center .big-data-down-center-one .big-data-down-center-one-content,
+  .big-data-down-center .big-data-down-center-two .big-data-down-center-one-content {
+    border: none !important;
+    border-bottom: 1px solid #ebeef5 !important;
+  }
+  .big-data-down-center .big-data-down-center-one .flex-warp-item-box,
+  .big-data-down-center .big-data-down-center-two .flex-warp-item-box {
+    border: none !important;
+    border-bottom: 1px solid #ebeef5 !important;
+  }
+  .big-data-down-right .flex-warp-item .flex-warp-item-box {
+    border: none !important;
+    border-bottom: 1px solid #ebeef5 !important;
+  }
+  .big-data-down-right .flex-warp-item:nth-of-type(2) {
+    padding-left: 15px !important;
+  }
+  .big-data-down-right .flex-warp-item:last-of-type .flex-warp-item-box {
+    border: none !important;
+  }
+}
+/* 页面宽度大于768px小于1280px
+------------------------------- */
+@media screen and (min-width: 768px) and (max-width: 1280px) {
+  .chart-warp-bottom .big-data-down-left {
+    width: 50% !important;
+  }
+  .chart-warp-bottom .big-data-down-center {
+    width: 50% !important;
+  }
+  .chart-warp-bottom .big-data-down-right .flex-warp-item {
+    width: 50% !important;
+  }
+  .chart-warp-bottom .big-data-down-right .flex-warp-item:nth-of-type(2) {
+    padding-left: 7.5px !important;
+  }
+}
+/* 页面宽度小于1280px
+------------------------------- */
+@media screen and (max-width: 1280px) {
+  .chart-warp-top .up-left {
+    display: none;
+  }
+  .chart-warp-bottom {
+    overflow-y: auto !important;
+    flex-wrap: wrap;
+  }
+  .chart-warp-bottom .big-data-down-right {
+    width: 100% !important;
+    flex-direction: unset !important;
+    flex-wrap: wrap;
+  }
+  .chart-warp-bottom .big-data-down-right .flex-warp-item {
+    min-height: 196.24px;
+    padding: 0 7.5px 15px 15px !important;
+  }
+}
+/* 页面宽度小于640px
+------------------------------- */
+@media screen and (max-width: 640px) {
+  .el-form-item__label {
+    width: 100% !important;
+    text-align: left !important;
+  }
+  .el-form-item__content {
+    margin-left: 0 !important;
+  }
+}
+/* 滚动条统一样式定义在本文件（全局），此处仅覆盖：
+   1. 页面宽度小于768px 时滚动条收窄
+   2. element plus 自绘滚动条的粗细
+------------------------------- */
+@media screen and (max-width: 768px) {
+  ::-webkit-scrollbar {
+    width: 5px;
+    height: 5px;
+  }
+  ::-webkit-scrollbar-thumb {
+    border-width: 1px;
+  }
+  .el-scrollbar__bar.is-vertical {
+    width: 2px !important;
+  }
+  .el-scrollbar__bar.is-horizontal {
+    height: 2px !important;
+  }
+}
+/* 页面宽度小于640px
+------------------------------- */
+@media screen and (max-width: 640px) {
+  .el-pager,
+  .el-pagination__jump {
+    display: none !important;
+  }
+}
+.el-pagination {
+  text-align: center !important;
+}
+
+/* 页面宽度小于 768px（Tailwind sm）
+------------------------------- */
+@media screen and (max-width: 768px) {
+  .el-dialog {
+    width: 90% !important;
+  }
+  .el-dialog.is-fullscreen {
+    width: 100% !important;
+  }
+}
+/* 页面宽度小于640px
+------------------------------- */
+@media screen and (max-width: 640px) {
+  .el-cascader__dropdown.el-popper {
+    overflow: auto;
+    max-width: 100%;
+  }
+}
+/* Glass Module Entry (模块聚合入口)
+------------------------------- */
+/* Glass Design Tokens (玻璃态设计令牌)
+------------------------------- */
+:root {
+  --glass-tint-rgb: 255, 255, 255;
+  --glass-bg-alpha: 0.58;
+  --glass-bg-heavy-alpha: 0.66;
+  --glass-bg-accent-alpha: 0.2;
+  --glass-blur: 0px;
+  --glass-blur-heavy: 10px;
+  --glass-blur-light: 0px;
+  --glass-saturate: 190%;
+  --glass-frost-rgb: 255, 255, 255;
+  --glass-frost-alpha: 0;
+  --glass-frost-veil: rgba(var(--glass-frost-rgb), var(--glass-frost-alpha));
+  --glass-fx-chrome: none;
+  --glass-fx-panel: none;
+  --glass-fx-content: none;
+  --glass-fx-elevated: blur(18px) saturate(1.6);
+  --glass-accent-bg: color-mix(in srgb, var(--el-color-primary, #409eff) 20%, transparent);
+  --glass-accent-edge: inset 0 1px 0 rgba(255, 255, 255, 0.5);
+  --glass-alpha-chrome: 0.22;
+  --glass-alpha-panel: 0.26;
+  --glass-alpha-elevated: 0.72;
+  --glass-alpha-modal: 0.74;
+  --glass-alpha-drawer: 0.74;
+  --glass-alpha-content: 0.55;
+  --glass-bg-chrome: rgba(var(--glass-tint-rgb, 255, 255, 255), var(--glass-alpha-chrome));
+  --glass-bg-panel: rgba(var(--glass-tint-rgb, 255, 255, 255), var(--glass-alpha-panel));
+  --glass-bg-elevated: rgba(var(--glass-tint-rgb, 255, 255, 255), var(--glass-alpha-elevated));
+  --glass-bg-modal: rgba(var(--glass-tint-rgb, 255, 255, 255), var(--glass-alpha-modal));
+  --glass-bg-drawer: rgba(var(--glass-tint-rgb, 255, 255, 255), var(--glass-alpha-drawer));
+  --glass-bg-content: rgba(var(--glass-tint-rgb, 255, 255, 255), var(--glass-alpha-content));
+  --glass-app-main: transparent;
+  --glass-app-surface: transparent;
+  --glass-el-bg: var(--glass-bg-panel);
+  --glass-el-bg-page: transparent;
+  --glass-el-bg-overlay: var(--glass-bg-elevated);
+  --glass-el-fill-blank: rgba(255, 255, 255, 0.22);
+  --glass-el-fill-light: rgba(255, 255, 255, 0.14);
+  --glass-el-fill: rgba(255, 255, 255, 0.1);
+  --glass-el-fill-lighter: rgba(255, 255, 255, 0.07);
+  --glass-el-fill-extra-light: rgba(255, 255, 255, 0.04);
+  --glass-el-table-bg: transparent;
+  --glass-el-table-tr: rgba(255, 255, 255, 0.04);
+  --glass-el-table-header: rgba(255, 255, 255, 0.14);
+  --glass-el-table-hover: rgba(255, 255, 255, 0.12);
+  --glass-text-primary: #1f2937;
+  --glass-text-regular: #374151;
+  --glass-text-secondary: #64748b;
+  --glass-text-placeholder: #6b7280;
+  --glass-sheen: linear-gradient(120deg, rgba(255, 255, 255, 0.18), rgba(255, 255, 255, 0.06) 45%, transparent 60%, rgba(255, 255, 255, 0.12));
+  --glass-edge: inset 0 1.5px 0 rgba(255, 255, 255, 0.85), inset 0 0 0 1px rgba(255, 255, 255, 0.3);
+  --glass-ambient: 0 2px 10px rgba(15, 40, 70, 0.1), 0 16px 44px -8px color-mix(in srgb, var(--el-color-primary, #409eff) 16%, transparent);
+  --glass-border-alpha: 0.15;
+  --glass-border-width: 1px;
+  --glass-hairline-soft: rgba(255, 255, 255, 0.28);
+  --glass-hairline: rgba(255, 255, 255, 0.35);
+  --glass-hairline-strong: rgba(255, 255, 255, 0.55);
+  --glass-fx-veil: blur(10px) saturate(1.2);
+  --glass-fx-soft: blur(8px) saturate(1.3);
+  --glass-editor-gutter-fg: #999;
+  --z-float: 1000;
+  --z-fullscreen: 2000;
+  --z-floating-panel: 2100;
+  --z-window: 9999;
+  --z-modal-backdrop: 10000;
+  --z-toast: 10100;
+  --z-tooltip: 10200;
+  --glass-shadow-opacity: 0.08;
+  --glass-shadow-spread: 20px;
+  --glass-highlight-alpha: 0.3;
+  --backdrop-image: none;
+  --backdrop-blur: 0px;
+  --backdrop-opacity: 1;
+  --backdrop-overlay: none;
+  --glass-bg: rgba(255, 255, 255, var(--glass-bg-alpha));
+  --glass-bg-heavy: rgba(255, 255, 255, var(--glass-bg-heavy-alpha));
+  --glass-bg-accent: rgba(255, 255, 255, var(--glass-bg-accent-alpha));
+  --glass-border: rgba(255, 255, 255, var(--glass-border-alpha));
+  --glass-shadow: 0 2px var(--glass-shadow-spread) rgba(0, 0, 0, var(--glass-shadow-opacity));
+  --glass-highlight: inset 0 1px 0 rgba(255, 255, 255, var(--glass-highlight-alpha));
+  --glass-btn-primary-grad: linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--el-color-primary, #409eff) 84%, #062c5c),
+      color-mix(in srgb, var(--el-color-primary, #409eff) 58%, #062c5c)
+  );
+  --glass-btn-primary-hover-grad: linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--el-color-primary, #409eff) 92%, #062c5c),
+      color-mix(in srgb, var(--el-color-primary, #409eff) 68%, #062c5c)
+  );
+  --glass-btn-primary-sheen: linear-gradient(to bottom, oklch(1 0 0 / 0.26), oklch(1 0 0 / 0) 46%);
+  --glass-btn-primary-shadow:
+      inset 0 1px 0 oklch(1 0 0 / 0.35), inset 0 -1px 0 oklch(0 0 0 / 0.18), 0 2px 12px color-mix(in oklab, var(--el-color-primary, #409eff) 40%, transparent);
+  --glass-btn-white-bg: oklch(1 0 0 / 0.6);
+  --glass-btn-white-hover-bg: oklch(1 0 0 / 0.72);
+  --glass-btn-white-border: oklch(0 0 0 / 0.12);
+  --glass-btn-white-grad: linear-gradient(to bottom, oklch(1 0 0 / 0.35), oklch(1 0 0 / 0) 60%);
+  --glass-btn-white-shadow: inset 0 1px 0 oklch(1 0 0 / 0.6), inset 0 0 0 1px oklch(1 0 0 / 0.15), 0 1px 6px oklch(0 0 0 / 0.06);
+  --glass-btn-danger-plain-bg: color-mix(in oklab, var(--el-color-danger, #f56c6c) 14%, oklch(1 0 0 / 0.72));
+  --glass-btn-danger-plain-hover-bg: color-mix(in oklab, var(--el-color-danger, #f56c6c) 22%, oklch(1 0 0 / 0.8));
+  --glass-btn-danger-plain-text: color-mix(in srgb, var(--el-color-danger, #f56c6c) 76%, #4a0d0d);
+  --glass-btn-active-shadow: inset 0 2px 6px oklch(0 0 0 / 0.14);
+  --glass-menu-active-bg: color-mix(in srgb, var(--el-color-primary, #409eff) 14%, rgba(255, 255, 255, 0.68));
+  --glass-menu-active-text: color-mix(in srgb, var(--el-color-primary, #409eff) 40%, #062c5c);
+  --glass-switch-on-bg: color-mix(in srgb, var(--el-switch-on-color, var(--el-color-primary)) 80%, black);
+  --glass-input-bg: oklch(1 0 0 / 0.25);
+  --glass-input-hover-bg: oklch(1 0 0 / 0.5);
+  --glass-input-shadow: inset 0 0 0 1px oklch(0 0 0 / 0.08), inset 0 1px 2px oklch(0 0 0 / 0.05), inset 0 -1px 0 oklch(1 0 0 / 0.3);
+  --glass-switch-off-bg: oklch(0 0 0 / 0.12);
+  --glass-switch-off-shadow: inset 0 1px 2px oklch(0 0 0 / 0.12);
+}
+
+html.dark {
+  --glass-tint-rgb: 30, 32, 48;
+  --glass-bg-alpha: 0.55;
+  --glass-bg-heavy-alpha: 0.66;
+  --glass-bg-accent-alpha: 0.15;
+  --glass-border-alpha: 0.1;
+  --glass-shadow-opacity: 0.15;
+  --glass-highlight-alpha: 0.1;
+  --glass-saturate: 200%;
+  --glass-alpha-chrome: 0.46;
+  --glass-alpha-panel: 0.46;
+  --glass-alpha-elevated: 0.72;
+  --glass-alpha-modal: 0.78;
+  --glass-alpha-drawer: 0.76;
+  --glass-alpha-content: 0.68;
+  --glass-frost-rgb: 30, 32, 48;
+  --glass-app-main: var(--glass-bg-chrome);
+  --glass-app-surface: var(--glass-bg-chrome);
+  --glass-el-bg: var(--glass-bg-chrome);
+  --glass-el-bg-page: transparent;
+  --glass-el-bg-overlay: rgba(40, 44, 60, 0.72);
+  --glass-el-fill-blank: rgba(255, 255, 255, 0.05);
+  --glass-el-fill-light: rgba(255, 255, 255, 0.09);
+  --glass-el-fill: rgba(255, 255, 255, 0.11);
+  --glass-el-fill-lighter: rgba(255, 255, 255, 0.06);
+  --glass-el-fill-extra-light: rgba(255, 255, 255, 0.03);
+  --glass-el-table-bg: transparent;
+  --glass-el-table-tr: rgba(30, 32, 48, 0.25);
+  --glass-el-table-header: rgba(30, 32, 48, 0.18);
+  --glass-el-table-hover: rgba(255, 255, 255, 0.06);
+  --glass-accent-bg: color-mix(in srgb, var(--el-color-primary, #409eff) 34%, transparent);
+  --glass-accent-edge: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  --glass-sheen: linear-gradient(120deg, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0.02) 45%, transparent 60%, rgba(255, 255, 255, 0.04));
+  --glass-edge: inset 0 1.5px 0 rgba(255, 255, 255, 0.14), inset 0 0 0 1px rgba(255, 255, 255, 0.05);
+  --glass-ambient: 0 4px 24px rgba(0, 0, 0, 0.3), 0 12px 48px rgba(0, 0, 0, 0.25);
+  --glass-hairline-soft: rgba(255, 255, 255, 0.08);
+  --glass-hairline: rgba(255, 255, 255, 0.12);
+  --glass-hairline-strong: rgba(255, 255, 255, 0.2);
+  --glass-editor-gutter-fg: #6b7280;
+  --glass-bg: rgba(30, 30, 40, var(--glass-bg-alpha));
+  --glass-bg-heavy: rgba(30, 30, 40, var(--glass-bg-heavy-alpha));
+  --glass-bg-accent: rgba(30, 30, 40, var(--glass-bg-accent-alpha));
+  --glass-border: rgba(255, 255, 255, var(--glass-border-alpha));
+  --glass-shadow: 0 2px var(--glass-shadow-spread) rgba(0, 0, 0, var(--glass-shadow-opacity));
+  --glass-highlight: inset 0 1px 0 rgba(255, 255, 255, var(--glass-highlight-alpha));
+  --glass-btn-primary-grad: linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--el-color-primary, #409eff) 92%, #062c5c),
+      color-mix(in srgb, var(--el-color-primary, #409eff) 66%, #062c5c)
+  );
+  --glass-btn-primary-hover-grad: linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--el-color-primary, #409eff) 100%, #062c5c),
+      color-mix(in srgb, var(--el-color-primary, #409eff) 76%, #062c5c)
+  );
+  --glass-btn-primary-sheen: linear-gradient(to bottom, oklch(1 0 0 / 0.18), oklch(1 0 0 / 0) 46%);
+  --glass-btn-primary-shadow:
+      inset 0 1px 0 oklch(1 0 0 / 0.22), inset 0 -1px 0 oklch(0 0 0 / 0.25), 0 2px 12px color-mix(in oklab, var(--el-color-primary, #409eff) 30%, transparent);
+  --glass-btn-white-bg: oklch(1 0 0 / 0.12);
+  --glass-btn-white-hover-bg: oklch(1 0 0 / 0.16);
+  --glass-btn-white-border: oklch(1 0 0 / 0.2);
+  --glass-btn-white-grad: linear-gradient(to bottom, oklch(1 0 0 / 0.1), oklch(1 0 0 / 0) 60%);
+  --glass-btn-white-shadow: inset 0 1px 0 oklch(1 0 0 / 0.12), inset 0 0 0 1px oklch(1 0 0 / 0.04);
+  --glass-btn-danger-plain-bg: color-mix(in oklab, var(--el-color-danger, #f56c6c) 26%, oklch(0 0 0 / 0.3));
+  --glass-btn-danger-plain-hover-bg: color-mix(in oklab, var(--el-color-danger, #f56c6c) 34%, oklch(0 0 0 / 0.36));
+  --glass-btn-danger-plain-text: color-mix(in srgb, var(--el-color-danger, #f56c6c) 62%, white);
+  --glass-btn-active-shadow: inset 0 2px 6px oklch(0 0 0 / 0.45);
+  --glass-menu-active-bg: color-mix(in srgb, var(--el-color-primary, #409eff) 26%, rgba(30, 32, 48, 0.6));
+  --glass-menu-active-text: color-mix(in srgb, var(--el-color-primary, #409eff) 45%, white);
+  --glass-switch-on-bg: color-mix(in srgb, var(--el-switch-on-color, var(--el-color-primary)) 84%, black);
+  --glass-input-bg: oklch(1 0 0 / 0.06);
+  --glass-input-hover-bg: oklch(1 0 0 / 0.1);
+  --glass-input-shadow: inset 0 0 0 1px oklch(1 0 0 / 0.12), inset 0 1px 2px oklch(0 0 0 / 0.25), inset 0 -1px 0 oklch(1 0 0 / 0.06);
+  --glass-switch-off-bg: oklch(1 0 0 / 0.14);
+  --glass-switch-off-shadow: inset 0 1px 2px oklch(0 0 0 / 0.3);
+}
+
+/* 玻璃模式开关：只做状态到契约变量的映射，材质值全部来自本文件 token 段。 */
+body.glass-mode {
+  --bg-main-color: var(--glass-app-main);
+  --bg-color: var(--glass-app-surface);
+  --bg-menuBar: var(--glass-bg-chrome);
+  --bg-topBar: var(--glass-bg-chrome);
+  --el-bg-color: var(--glass-el-bg);
+  --el-bg-color-page: var(--glass-el-bg-page);
+  --el-bg-color-overlay: var(--glass-el-bg-overlay);
+  --el-fill-color-blank: var(--glass-el-fill-blank);
+  --el-fill-color-light: var(--glass-el-fill-light);
+  --el-fill-color: var(--glass-el-fill);
+  --el-fill-color-lighter: var(--glass-el-fill-lighter);
+  --el-fill-color-extra-light: var(--glass-el-fill-extra-light);
+  --el-table-bg-color: var(--glass-el-table-bg);
+  --el-table-tr-bg-color: var(--glass-el-table-tr);
+  --el-table-header-bg-color: var(--glass-el-table-header);
+  --el-table-row-hover-bg-color: var(--glass-el-table-hover);
+}
+
+/* 亮色玻璃才需要加深墨色；暗色不声明这四个变量，沿用 EP 暗模式，避免深字压深底。 */
+html:not(.dark) body.glass-mode {
+  --el-text-color-primary: var(--glass-text-primary);
+  --el-text-color-regular: var(--glass-text-regular);
+  --el-text-color-secondary: var(--glass-text-secondary);
+  --el-text-color-placeholder: var(--glass-text-placeholder);
+}
+
+/* Glass Utilities (玻璃态内部工具函数)
+------------------------------- */
+/* Glass Core Engine (核心引擎层)
+------------------------------- */
+/* Glass Material Presets (材质预设层)
+------------------------------- */
+.glass-mode .glass-material-sidebar {
+  background: var(--glass-bg) !important;
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate)) !important;
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate)) !important;
+  border: 1px solid var(--glass-border) !important;
+  box-shadow: var(--glass-shadow) !important;
+}
+.glass-mode .glass-material-navbar {
+  background: var(--glass-bg) !important;
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate)) !important;
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate)) !important;
+  border: 1px solid var(--glass-border) !important;
+  box-shadow: var(--glass-shadow) !important;
+}
+.glass-mode .glass-material-card {
+  background: var(--glass-bg) !important;
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate)) !important;
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate)) !important;
+  border: 1px solid var(--glass-border) !important;
+  box-shadow: var(--glass-shadow) !important;
+  position: relative;
+  border-radius: 8px;
+  border-radius: 10px;
+}
+.glass-mode .glass-material-card::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: var(--glass-highlight);
+  pointer-events: none;
+}
+.glass-mode .glass-material-overlay {
+  background: var(--glass-bg) !important;
+  backdrop-filter: blur(var(--glass-blur-heavy)) saturate(var(--glass-saturate)) !important;
+  -webkit-backdrop-filter: blur(var(--glass-blur-heavy)) saturate(var(--glass-saturate)) !important;
+  border: 1px solid var(--glass-border) !important;
+  box-shadow: var(--glass-shadow) !important;
+  background: var(--glass-bg-heavy) !important;
+}
+.glass-mode .glass-material-accent {
+  background: var(--glass-bg) !important;
+  backdrop-filter: blur(var(--glass-blur-light)) saturate(var(--glass-saturate)) !important;
+  -webkit-backdrop-filter: blur(var(--glass-blur-light)) saturate(var(--glass-saturate)) !important;
+  border: 1px solid var(--glass-border) !important;
+  box-shadow: var(--glass-shadow) !important;
+  background: var(--glass-bg-accent) !important;
+}
+
+/* Glass Backdrop System (背景图层系统)
+------------------------------- */
+body.glass-mode,
+html.dark body.glass-mode {
+  background: transparent !important;
+}
+
+body.glass-mode #app {
+  background: transparent !important;
+}
+
+body.glass-mode .layout-container {
+  background: transparent !important;
+}
+
+body.glass-mode .layout-main {
+  background: transparent !important;
+}
+
+:root {
+  --app-backdrop-spots:
+      linear-gradient(135deg, oklch(1 0 0 / 0.55), transparent 45%),
+      radial-gradient(ellipse 70% 55% at 12% 18%, color-mix(in srgb, var(--el-color-primary, #409eff) 52%, transparent), transparent 68%),
+      radial-gradient(ellipse 55% 70% at 88% 78%, oklch(0.8 0.11 20 / 0.46), transparent 66%),
+      radial-gradient(ellipse 60% 45% at 62% 2%, oklch(0.83 0.1 200 / 0.38), transparent 62%),
+      radial-gradient(ellipse 45% 55% at 80% 42%, oklch(0.78 0.11 300 / 0.32), transparent 58%),
+      radial-gradient(ellipse 50% 40% at 26% 88%, oklch(0.82 0.11 160 / 0.26), transparent 60%),
+      color-mix(in srgb, var(--el-text-color-primary, #303133) 3%, white);
+}
+
+html.dark {
+  --app-backdrop-spots:
+      linear-gradient(135deg, oklch(1 0 0 / 0.08), transparent 45%),
+      radial-gradient(ellipse 70% 55% at 12% 18%, color-mix(in srgb, var(--el-color-primary, #409eff) 44%, transparent), transparent 68%),
+      radial-gradient(ellipse 55% 70% at 88% 78%, oklch(0.4 0.1 20 / 0.38), transparent 66%),
+      radial-gradient(ellipse 60% 45% at 62% 2%, oklch(0.42 0.1 200 / 0.32), transparent 62%),
+      radial-gradient(ellipse 45% 55% at 80% 42%, oklch(0.38 0.1 300 / 0.24), transparent 58%),
+      radial-gradient(ellipse 50% 40% at 26% 88%, oklch(0.4 0.1 160 / 0.2), transparent 60%),
+      color-mix(in srgb, var(--el-text-color-primary, #e5eaf3) 5%, black);
+}
+
+.app-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  overflow: hidden;
+  background: var(--app-backdrop-spots);
+}
+.app-backdrop__image {
+  position: absolute;
+  inset: 0;
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+  background-image: var(--backdrop-image);
+  opacity: 1;
+  filter: saturate(1.3) contrast(1.08);
+  transform: scale(1.05);
+}
+.app-backdrop__overlay {
+  position: absolute;
+  inset: 0;
+  background: var(--backdrop-overlay);
+}
+.app-backdrop__frost {
+  position: absolute;
+  inset: 0;
+  background: var(--glass-frost-veil, transparent);
+  backdrop-filter: var(--glass-frost-fx, none);
+  -webkit-backdrop-filter: var(--glass-frost-fx, none);
+}
+.app-backdrop::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  opacity: 0.035;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+html.dark .app-backdrop::after {
+  opacity: 0.05;
+}
+
+.glass-mode .app-backdrop {
+  display: block;
+}
+
+.app-backdrop {
+  display: none;
+}
+
+/* Glass Wallpaper Presets (壁纸预设层)
+------------------------------- */
+:root {
+  --wallpaper-spots:
+      linear-gradient(135deg, rgba(255, 255, 255, 0.55), transparent 45%),
+      radial-gradient(ellipse 70% 55% at 12% 18%, rgba(64, 158, 255, 0.55), transparent 62%),
+      radial-gradient(ellipse 55% 70% at 88% 78%, rgba(255, 145, 200, 0.5), transparent 64%),
+      radial-gradient(ellipse 60% 45% at 62% 2%, rgba(120, 215, 255, 0.5), transparent 60%),
+      radial-gradient(ellipse 45% 55% at 80% 42%, rgba(185, 160, 255, 0.42), transparent 58%),
+      radial-gradient(ellipse 50% 40% at 26% 88%, rgba(150, 250, 210, 0.42), transparent 60%), #e9f1fb;
+  --wallpaper-aurora:
+      radial-gradient(ellipse 75% 55% at 22% 12%, oklch(0.78 0.15 175 / 0.85), transparent 62%),
+      radial-gradient(ellipse 60% 65% at 80% 22%, oklch(0.62 0.19 300 / 0.7), transparent 64%),
+      radial-gradient(ellipse 70% 55% at 62% 88%, oklch(0.68 0.14 230 / 0.8), transparent 60%),
+      radial-gradient(ellipse 45% 40% at 8% 78%, oklch(0.8 0.14 150 / 0.55), transparent 58%),
+      linear-gradient(160deg, oklch(0.42 0.09 265), oklch(0.55 0.1 210));
+  --wallpaper-dusk:
+      radial-gradient(ellipse 70% 55% at 18% 20%, oklch(0.82 0.13 60 / 0.9), transparent 60%),
+      radial-gradient(ellipse 60% 60% at 85% 30%, oklch(0.7 0.17 25 / 0.75), transparent 62%),
+      radial-gradient(ellipse 75% 50% at 55% 92%, oklch(0.58 0.15 345 / 0.8), transparent 62%),
+      linear-gradient(165deg, oklch(0.7 0.11 45), oklch(0.5 0.12 320));
+  --wallpaper-reef:
+      radial-gradient(ellipse 70% 60% at 78% 15%, oklch(0.84 0.12 200 / 0.9), transparent 60%),
+      radial-gradient(ellipse 55% 65% at 12% 40%, oklch(0.62 0.14 245 / 0.8), transparent 62%),
+      radial-gradient(ellipse 65% 45% at 45% 90%, oklch(0.74 0.13 180 / 0.7), transparent 58%),
+      linear-gradient(150deg, oklch(0.58 0.11 235), oklch(0.72 0.1 200));
+  --wallpaper-bloom:
+      radial-gradient(ellipse 65% 55% at 20% 18%, oklch(0.86 0.09 350 / 0.9), transparent 60%),
+      radial-gradient(ellipse 60% 60% at 82% 28%, oklch(0.78 0.1 310 / 0.8), transparent 62%),
+      radial-gradient(ellipse 70% 50% at 60% 90%, oklch(0.88 0.08 60 / 0.75), transparent 60%),
+      linear-gradient(155deg, oklch(0.84 0.06 330), oklch(0.72 0.09 290));
+  --wallpaper-nebula:
+      radial-gradient(ellipse 60% 50% at 75% 20%, oklch(0.55 0.22 320 / 0.8), transparent 60%),
+      radial-gradient(ellipse 65% 60% at 15% 35%, oklch(0.47 0.16 280 / 0.85), transparent 62%),
+      radial-gradient(ellipse 55% 45% at 55% 88%, oklch(0.6 0.18 350 / 0.6), transparent 58%),
+      linear-gradient(170deg, oklch(0.36 0.08 290), oklch(0.46 0.12 330));
+}
+
+html[data-wallpaper=aurora] .app-backdrop {
+  background: var(--wallpaper-aurora);
+}
+
+html[data-wallpaper=dusk] .app-backdrop {
+  background: var(--wallpaper-dusk);
+}
+
+html[data-wallpaper=reef] .app-backdrop {
+  background: var(--wallpaper-reef);
+}
+
+html[data-wallpaper=bloom] .app-backdrop {
+  background: var(--wallpaper-bloom);
+}
+
+html[data-wallpaper=nebula] .app-backdrop {
+  background: var(--wallpaper-nebula);
+}
+
+html[data-wallpaper]:not([data-wallpaper=custom]) .app-backdrop__image {
+  display: none;
+}
+
+html[data-wallpaper] {
+  --wallpaper-scrim: oklch(1 0 0 / 0.06);
+}
+
+html.dark[data-wallpaper] {
+  --wallpaper-scrim: oklch(0.13 0.01 270 / 0.52);
+}
+
+html[data-wallpaper] .app-backdrop__overlay {
+  background: var(--wallpaper-scrim);
+}
+
+html[data-wallpaper=aurora] body.glass-mode .loading-next {
+  background: linear-gradient(var(--wallpaper-scrim), var(--wallpaper-scrim)), var(--wallpaper-aurora) !important;
+}
+
+html[data-wallpaper=dusk] body.glass-mode .loading-next {
+  background: linear-gradient(var(--wallpaper-scrim), var(--wallpaper-scrim)), var(--wallpaper-dusk) !important;
+}
+
+html[data-wallpaper=reef] body.glass-mode .loading-next {
+  background: linear-gradient(var(--wallpaper-scrim), var(--wallpaper-scrim)), var(--wallpaper-reef) !important;
+}
+
+html[data-wallpaper=bloom] body.glass-mode .loading-next {
+  background: linear-gradient(var(--wallpaper-scrim), var(--wallpaper-scrim)), var(--wallpaper-bloom) !important;
+}
+
+html[data-wallpaper=nebula] body.glass-mode .loading-next {
+  background: linear-gradient(var(--wallpaper-scrim), var(--wallpaper-scrim)), var(--wallpaper-nebula) !important;
+}
+
+html[data-wallpaper]:not([data-wallpaper=custom]) body.glass-mode .loading-next::before {
+  display: none;
+}
+
+/* Glass Component Overrides (组件覆盖层)
+------------------------------- */
+body.glass-mode {
+  /* TagsView 玻璃效果
+     同顶栏: backdrop-filter 移入 ::before, 避免页签 hover / 关闭按钮重绘触发模糊层重采样而闪动
+  ------------------------------- */
+}
+body.glass-mode .layout-navbars-tagsview {
+  position: relative;
+  isolation: isolate;
+  background: transparent !important;
+  border-bottom: 1px solid var(--glass-hairline-soft) !important;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06) !important;
+}
+body.glass-mode .layout-navbars-tagsview::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--glass-bg-chrome);
+  backdrop-filter: var(--glass-fx-chrome);
+  -webkit-backdrop-filter: var(--glass-fx-chrome);
+}
+body.glass-mode .layout-navbars-tagsview-ul-li {
+  border: 1px solid var(--glass-hairline) !important;
+}
+body.glass-mode .layout-navbars-tagsview-ul .is-active {
+  background: var(--glass-btn-primary-grad) !important;
+  background-image: var(--glass-btn-primary-sheen), var(--glass-btn-primary-grad);
+  color: oklch(100% 0 0deg / 0.98) !important;
+  box-shadow: inset 0 1px 0 oklch(100% 0 0deg / 0.3), 0 1px 6px color-mix(in oklab, var(--el-color-primary, #409eff) 30%, transparent);
+}
+body.glass-mode {
+  /* 顶栏玻璃效果（transverse 布局顶部菜单栏）
+     关键: backdrop-filter 挂 ::before 伪元素, 而非容器本体。容器自带 backdrop-filter 即成为 backdrop root,
+     其内部 hover / 右上角图标的 scale 动画每帧强制模糊层重采样 → 顶栏连同下方玻璃内容不停闪动(Chrome 已知行为)。
+     伪元素不是这些子节点的祖先, 子节点重绘不再触发 backdrop 重采样, 闪动消除。
+  ------------------------------- */
+}
+body.glass-mode .layout-navbars-breadcrumb-index {
+  position: relative;
+  isolation: isolate;
+  background: transparent !important;
+  border-bottom: 1px solid var(--glass-hairline-soft) !important;
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.08) !important;
+}
+body.glass-mode .layout-navbars-breadcrumb-index::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--glass-bg-chrome);
+  backdrop-filter: var(--glass-fx-chrome);
+  -webkit-backdrop-filter: var(--glass-fx-chrome);
+}
+body.glass-mode .layout-navbars-breadcrumb-index .el-menu,
+body.glass-mode .el-menu.el-menu--horizontal {
+  background-color: transparent !important;
+  border-bottom: none !important;
+}
+body.glass-mode .layout-navbars-breadcrumb-index .el-menu-item,
+body.glass-mode .layout-navbars-breadcrumb-index .el-sub-menu__title {
+  background-color: transparent !important;
+}
+body.glass-mode .layout-navbars-breadcrumb-index .el-menu-item.is-active {
+  background-color: rgba(255, 255, 255, 0.4) !important;
+  border-radius: 6px;
+}
+body.glass-mode {
+  /* 侧边栏玻璃效果
+  ------------------------------- */
+}
+body.glass-mode .layout-aside {
+  backdrop-filter: var(--glass-fx-chrome) !important;
+  -webkit-backdrop-filter: var(--glass-fx-chrome) !important;
+  border-right: 1px solid var(--glass-hairline-soft) !important;
+  box-shadow: 2px 0 12px rgba(0, 0, 0, 0.08) !important;
+}
+body.glass-mode .layout-aside .el-menu {
+  background-color: transparent !important;
+}
+body.glass-mode .layout-columns-warp > aside {
+  backdrop-filter: var(--glass-fx-chrome) !important;
+  -webkit-backdrop-filter: var(--glass-fx-chrome) !important;
+  border-right: 1px solid var(--glass-hairline-soft) !important;
+}
+body.glass-mode {
+  /* 弹层（下拉 / 选择器 / Popover / 气泡）- 强制半透明背景 + 模糊
+     注意：必须显式 background，否则实色白背景会让 backdrop-filter 完全失效（看着就是纯白）
+  ------------------------------- */
+}
+body.glass-mode .el-dropdown-menu,
+body.glass-mode .el-select-dropdown,
+body.glass-mode .el-autocomplete-suggestion,
+body.glass-mode .el-popover,
+body.glass-mode .el-popper:not(.is-dark) {
+  background: var(--glass-bg-elevated) !important;
+  background-image: var(--glass-sheen) !important;
+  backdrop-filter: var(--glass-fx-elevated) !important;
+  -webkit-backdrop-filter: var(--glass-fx-elevated) !important;
+  border-radius: 8px !important;
+  border: 1px solid var(--glass-hairline) !important;
+  box-shadow: var(--glass-edge), var(--glass-ambient) !important;
+}
+body.glass-mode .el-popper:not(.is-dark) .el-popper__arrow::before {
+  background: var(--glass-bg-elevated) !important;
+}
+body.glass-mode .el-popover .el-checkbox,
+body.glass-mode .el-popover .el-table,
+body.glass-mode .el-popover .el-table tr,
+body.glass-mode .el-popover .el-table th,
+body.glass-mode .el-popover .el-table td,
+body.glass-mode .el-popover .el-table__inner-wrapper,
+body.glass-mode .el-popover .el-table__inner-wrapper::before {
+  background: transparent !important;
+}
+body.glass-mode .el-popover .el-table tbody tr:hover > td {
+  background: rgba(var(--glass-tint-rgb, 255, 255, 255), 0.2) !important;
+}
+body.glass-mode {
+  /* Dialog 弹窗 - 大型浮层玻璃(bg 0.78 + elevated 模糊)
+     同 Drawer: blur 挂 ::before, 规避 monaco fixedOverflowWidgets 弹层被包含块劫持错位。
+     ⚠ isolation: isolate 必需: 让 ::before 的 z-index:-1 留在 dialog 层叠上下文内
+     分割线穿透问题由下方 .el-splitter-bar__* z-index 归零 + .el-overlay 高 z-index 根治 */
+}
+body.glass-mode .el-dialog {
+  position: relative;
+  isolation: isolate;
+  background: transparent !important;
+  border-radius: 12px !important;
+  border: 1px solid var(--glass-hairline) !important;
+  box-shadow: var(--glass-edge), var(--glass-ambient), 0 16px 48px rgba(0, 0, 0, 0.18) !important;
+}
+body.glass-mode .el-dialog::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: var(--glass-bg-modal);
+  background-image: var(--glass-sheen);
+  backdrop-filter: var(--glass-fx-elevated);
+  -webkit-backdrop-filter: var(--glass-fx-elevated);
+}
+body.glass-mode {
+  /* MessageBox（ElMessageBox.prompt / confirm 等，独立于 el-dialog 的类名） */
+}
+body.glass-mode .el-message-box {
+  background: var(--glass-bg-modal) !important;
+  background-image: var(--glass-sheen) !important;
+  backdrop-filter: var(--glass-fx-elevated) !important;
+  -webkit-backdrop-filter: var(--glass-fx-elevated) !important;
+  border-radius: 12px !important;
+  border: 1px solid var(--glass-hairline) !important;
+  box-shadow: var(--glass-edge), var(--glass-ambient), 0 16px 48px rgba(0, 0, 0, 0.18) !important;
+}
+body.glass-mode {
+  /* 顶栏溢出/弹出子菜单容器（append to body，脱离顶栏祖先）玻璃化，
+     消除 Element 暗模式默认实色灰底(#2c2c2c)脏块 */
+}
+body.glass-mode .el-menu--popup {
+  background: var(--glass-bg-elevated) !important;
+  background-image: var(--glass-sheen) !important;
+  backdrop-filter: var(--glass-fx-elevated) !important;
+  -webkit-backdrop-filter: var(--glass-fx-elevated) !important;
+  border: 1px solid var(--glass-hairline-soft) !important;
+  border-radius: 8px !important;
+  box-shadow: var(--glass-edge), var(--glass-ambient) !important;
+}
+body.glass-mode .el-menu--popup .el-menu-item,
+body.glass-mode .el-menu--popup .el-sub-menu__title {
+  background-color: transparent !important;
+}
+body.glass-mode {
+  /* 菜单项悬浮/键盘高亮（统一）：Element Plus 的 dropdown / select / cascader / 弹出子菜单
+     在白玻璃面板上默认 hover 走 --el-fill-color-light(白 .22)，白盖白完全看不出。
+     统一换成主色派生浅衬 + 顶部 1px 玻璃高光（对齐 tokhub --glass-accent-bg 手法）。 */
+}
+body.glass-mode .el-dropdown-menu__item:not(.is-disabled):hover,
+body.glass-mode .el-select-dropdown__item.is-hovering,
+body.glass-mode .el-select-dropdown__item:hover,
+body.glass-mode .el-cascader-node:not(.is-disabled):hover,
+body.glass-mode .el-autocomplete-suggestion__list li:hover,
+body.glass-mode .el-menu--popup .el-menu-item:hover,
+body.glass-mode .el-menu--popup .el-sub-menu__title:hover {
+  background: var(--glass-accent-bg) !important;
+  box-shadow: var(--glass-accent-edge) !important;
+  color: var(--el-color-primary) !important;
+}
+body.glass-mode {
+  /* 右键菜单(reka-ui context-menu)：菜单项高亮走 focus:bg-accent，
+     在菜单内容根把 --accent 局部换成主色浅衬，与上方 EP 菜单高亮同源，保持全站一致。
+     (子菜单 SubContent 是独立 portal，单独覆盖；SubTrigger 在父 content 内，随其继承生效) */
+}
+body.glass-mode [data-slot=context-menu-content],
+body.glass-mode [data-slot=context-menu-sub-content] {
+  --accent: var(--glass-accent-bg);
+}
+body.glass-mode .el-drawer {
+  isolation: isolate;
+  background: transparent !important;
+  box-shadow: var(--glass-edge) !important;
+}
+body.glass-mode .el-drawer::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--glass-bg-drawer);
+  background-image: var(--glass-sheen);
+  backdrop-filter: var(--glass-fx-elevated);
+  -webkit-backdrop-filter: var(--glass-fx-elevated);
+}
+body.glass-mode .el-overlay {
+  background: rgba(0, 0, 0, 0.28) !important;
+}
+body.glass-mode .el-splitter-bar__dragger,
+body.glass-mode .el-splitter-bar__collapse-icon,
+body.glass-mode .el-splitter__mask {
+  z-index: 0 !important;
+}
+body.glass-mode {
+  /* 表格固定列 - 遮挡滚动内容
+     ⚠ 性能: 此前每格挂 backdrop-filter:blur(24)，宽表横向滚动时几十个模糊层每帧重采样 → 掉帧。
+     固定列用近实底遮挡而非逐格模糊（兼顾性能与观感）。改 0.88 tint 底: 足以挡住滚过的文字,
+     又保留 ~12% 壁纸色透(非死白带), 材质仍与玻璃面板同调。
+  ------------------------------- */
+}
+body.glass-mode .el-table-fixed-column--left,
+body.glass-mode .el-table-fixed-column--right,
+body.glass-mode [class*=fixed-column--left],
+body.glass-mode [class*=fixed-column--right],
+body.glass-mode .el-table__fixed,
+body.glass-mode .el-table__fixed-right,
+body.glass-mode .el-table-v2__left,
+body.glass-mode .el-table-v2__right {
+  background: rgba(var(--glass-tint-rgb, 255, 255, 255), 0.88) !important;
+}
+body.glass-mode {
+  /* 卡片 - 磨砂玻璃(panel 档): 镜面光泽 + 高光环 + 环境投影, 底色沿用 --el-bg-color 半透明档
+     blur 挂 ::before 而非卡片本体: 卡片自带 backdrop-filter 会成为 backdrop root,
+     导致内部 sticky 表格单元格的 backdrop-filter 采样不到卡片外的背景(全失效)。
+     伪元素不是单元格祖先, 无此限制(对齐 tokhub surfaces 手法) */
+}
+body.glass-mode .el-card {
+  position: relative;
+  isolation: isolate;
+  background-image: var(--glass-sheen) !important;
+  border: 1px solid var(--glass-hairline-strong) !important;
+  box-shadow: var(--glass-edge), var(--glass-ambient) !important;
+}
+body.glass-mode .el-card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  backdrop-filter: var(--glass-fx-panel);
+  -webkit-backdrop-filter: var(--glass-fx-panel);
+}
+body.glass-mode {
+  /* 输入框 / 文本域 / 选择器（表单控件统一视觉语言）
+     Element Plus 的边框与 hover/focus 反馈均由 inset box-shadow 环实现，填充色取自 --el-fill-color-blank，
+     两者都已随明暗模式自适应（见本文件玻璃材质段）。
+     因此玻璃模式下表单控件【无需任何覆盖】：不碰 box-shadow（否则抹掉边框与焦点反馈），
+     不改 background（否则与选择器不一致）。
+     历史坑：曾用 `border: rgba(255,255,255,.3) + box-shadow:none` 覆盖，导致白底弹窗上边框不可见且失去焦点态。
+  ------------------------------- */
+  /* 主内容区透明（让背景渐变透出）
+  ------------------------------- */
+}
+body.glass-mode .layout-main {
+  background: transparent !important;
+}
+body.glass-mode .el-container,
+body.glass-mode .el-header,
+body.glass-mode .el-aside,
+body.glass-mode .el-main,
+body.glass-mode .el-footer {
+  background: transparent !important;
+}
+body.glass-mode .el-scrollbar__view {
+  background: transparent !important;
+}
+body.glass-mode {
+  /* 全组件覆盖补齐（审计产物）：以下表面此前未接入材质档位
+  ------------------------------- */
+}
+body.glass-mode .el-message,
+body.glass-mode .el-notification {
+  background: var(--glass-bg-elevated) !important;
+  background-image: var(--glass-sheen) !important;
+  backdrop-filter: var(--glass-fx-elevated) !important;
+  -webkit-backdrop-filter: var(--glass-fx-elevated) !important;
+  border: 1px solid var(--glass-hairline) !important;
+  box-shadow: var(--glass-edge), var(--glass-ambient) !important;
+}
+body.glass-mode .el-backtop {
+  background: var(--glass-bg-elevated) !important;
+  backdrop-filter: var(--glass-fx-elevated) !important;
+  -webkit-backdrop-filter: var(--glass-fx-elevated) !important;
+  box-shadow: var(--glass-edge), var(--glass-ambient) !important;
+}
+body.glass-mode .el-loading-mask {
+  backdrop-filter: var(--glass-fx-veil) !important;
+  -webkit-backdrop-filter: var(--glass-fx-veil) !important;
+}
+body.glass-mode .loading-next {
+  background: var(--app-backdrop-spots) !important;
+}
+body.glass-mode .loading-next::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(var(--wallpaper-scrim, transparent), var(--wallpaper-scrim, transparent)), var(--backdrop-image, none) center/cover no-repeat;
+  filter: saturate(1.3) contrast(1.08);
+}
+body.glass-mode .el-table th.el-table__cell {
+  border-bottom: 1px solid var(--glass-hairline-soft) !important;
+}
+body.glass-mode .el-pagination .el-pager li:not(.is-disabled),
+body.glass-mode .el-pagination button:not(:disabled) {
+  background: rgba(var(--glass-tint-rgb, 255, 255, 255), 0.28) !important;
+  border-radius: 6px;
+}
+body.glass-mode .el-pagination .el-pager li.is-active {
+  background-image: var(--glass-btn-primary-sheen), var(--glass-btn-primary-grad) !important;
+  color: oklch(100% 0 0deg / 0.98) !important;
+  box-shadow: var(--glass-btn-primary-shadow);
+}
+body.glass-mode .el-alert {
+  border: 1px solid var(--glass-hairline-soft) !important;
+}
+body.glass-mode .el-alert--success {
+  background: color-mix(in srgb, var(--el-color-success) 16%, transparent) !important;
+}
+body.glass-mode .el-alert--warning {
+  background: color-mix(in srgb, var(--el-color-warning) 16%, transparent) !important;
+}
+body.glass-mode .el-alert--error {
+  background: color-mix(in srgb, var(--el-color-danger) 16%, transparent) !important;
+}
+body.glass-mode .el-alert--info {
+  background: color-mix(in srgb, var(--el-color-info) 16%, transparent) !important;
+}
+body.glass-mode .el-tabs--border-card {
+  position: relative;
+  isolation: isolate;
+  background: transparent !important;
+  border: 1px solid var(--glass-hairline) !important;
+  box-shadow: var(--glass-edge), var(--glass-ambient) !important;
+}
+body.glass-mode .el-tabs--border-card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: var(--glass-bg-panel);
+  backdrop-filter: var(--glass-fx-panel);
+  -webkit-backdrop-filter: var(--glass-fx-panel);
+}
+body.glass-mode .el-tabs--border-card > .el-tabs__header {
+  background: transparent !important;
+  border-bottom: 1px solid var(--glass-hairline-soft) !important;
+}
+body.glass-mode .el-tabs--border-card > .el-tabs__header .el-tabs__item.is-active {
+  background: rgba(var(--glass-tint-rgb, 255, 255, 255), 0.35) !important;
+}
+body.glass-mode .el-divider {
+  border-color: var(--glass-hairline) !important;
+  background-color: var(--glass-hairline) !important;
+}
+body.glass-mode .el-divider .el-divider__text {
+  background-color: rgba(var(--glass-tint-rgb, 255, 255, 255), 0.15) !important;
+  backdrop-filter: var(--glass-fx-soft);
+  -webkit-backdrop-filter: var(--glass-fx-soft);
+  border-radius: 4px;
+  padding: 2px 8px;
+}
+body.glass-mode {
+  /* shadcn-vue(reka) 浮层表面：背景半透已由 tailwind.css 变量映射保证(--popover→--el-bg-color-overlay)，
+     此处补 blur/高光环/发丝边，与 EP 浮层同档；tooltip 保留 shadcn 实色深芯片(与 EP dark tooltip 同语义)。
+     ⚠ blur 必须挂 ::before 而非元素自身: reka 的 SubContent 无独立 Portal, 是父 Content 的
+     DOM 子元素 + position:fixed —— 父层 backdrop-filter 会劫持其包含块, 二级菜单坐标飞出屏幕 */
+}
+body.glass-mode [data-slot=dropdown-menu-content],
+body.glass-mode [data-slot=dropdown-menu-sub-content],
+body.glass-mode [data-slot=context-menu-content],
+body.glass-mode [data-slot=context-menu-sub-content] {
+  isolation: isolate;
+  background: transparent !important;
+  border: 1px solid var(--glass-hairline) !important;
+  box-shadow: var(--glass-edge), var(--glass-ambient) !important;
+}
+body.glass-mode [data-slot=dropdown-menu-content]::before,
+body.glass-mode [data-slot=dropdown-menu-sub-content]::before,
+body.glass-mode [data-slot=context-menu-content]::before,
+body.glass-mode [data-slot=context-menu-sub-content]::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: var(--glass-bg-elevated);
+  backdrop-filter: var(--glass-fx-elevated);
+  -webkit-backdrop-filter: var(--glass-fx-elevated);
+}
+body.glass-mode [data-slot=alert-dialog-content] {
+  background: var(--glass-bg-modal) !important;
+  backdrop-filter: var(--glass-fx-elevated) !important;
+  -webkit-backdrop-filter: var(--glass-fx-elevated) !important;
+  border: 1px solid var(--glass-hairline) !important;
+  box-shadow: var(--glass-edge), var(--glass-ambient) !important;
+}
+body.glass-mode [data-slot=card] {
+  border-color: var(--glass-hairline-strong) !important;
+  box-shadow: var(--glass-edge), var(--glass-ambient) !important;
+}
+body.glass-mode {
+  /* 滚动条样式
+  ------------------------------- */
+}
+body.glass-mode ::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+body.glass-mode ::-webkit-scrollbar-track {
+  background: rgba(var(--glass-tint-rgb, 255, 255, 255), 0.1) !important;
+  border-radius: 4px;
+}
+body.glass-mode ::-webkit-scrollbar-thumb {
+  background: rgba(0, 0, 0, 0.15) !important;
+  border-radius: 4px;
+}
+body.glass-mode ::-webkit-scrollbar-thumb:hover {
+  background: rgba(0, 0, 0, 0.25) !important;
+}
+body.glass-mode {
+  /* 小控件玻璃材质（按钮 / 输入框 / 开关 / 菜单选中）
+     对齐 tokhub buttons.css 结论: 小面积控件不挂 backdrop-filter(数量多开销大、视觉几乎无感),
+     用「半透明底色 + 顶部镜面光泽 + inset 高光/暗影(+主色辉光)」模拟玻璃。
+     配方令牌见本文件 --glass-btn / --glass-input / --glass-switch 系列(明暗各一档)
+  ------------------------------- */
+}
+body.glass-mode .el-button--primary:not(.is-link, .is-text) {
+  background-color: transparent !important;
+  background-image: var(--glass-btn-primary-sheen), var(--glass-btn-primary-grad);
+  border-color: transparent !important;
+  box-shadow: var(--glass-btn-primary-shadow) !important;
+}
+body.glass-mode .el-button--primary:not(.is-link, .is-text):hover, body.glass-mode .el-button--primary:not(.is-link, .is-text):focus {
+  background-image: var(--glass-btn-primary-sheen), var(--glass-btn-primary-hover-grad);
+  border-color: transparent !important;
+}
+body.glass-mode .el-button--primary:not(.is-link, .is-text).is-disabled {
+  background-image: var(--glass-btn-primary-grad);
+  box-shadow: none;
+  opacity: 0.5;
+}
+body.glass-mode .el-button--default:not(.is-link, .is-text) {
+  background-color: var(--glass-btn-white-bg) !important;
+  background-image: var(--glass-btn-white-grad);
+  border-color: var(--glass-btn-white-border) !important;
+  box-shadow: var(--glass-btn-white-shadow) !important;
+}
+body.glass-mode .el-button--default:not(.is-link, .is-text):hover, body.glass-mode .el-button--default:not(.is-link, .is-text):focus {
+  background-color: var(--glass-btn-white-hover-bg) !important;
+}
+body.glass-mode .el-button--danger.is-plain {
+  background-color: var(--glass-btn-danger-plain-bg) !important;
+  background-image: var(--glass-btn-white-grad);
+  color: var(--glass-btn-danger-plain-text) !important;
+  border-color: color-mix(in oklab, var(--el-color-danger, #f56c6c) 35%, transparent) !important;
+  box-shadow: inset 0 1px 0 oklch(100% 0 0deg / 0.3) !important;
+}
+body.glass-mode .el-button--danger.is-plain:hover, body.glass-mode .el-button--danger.is-plain:focus {
+  background-color: var(--glass-btn-danger-plain-hover-bg) !important;
+  color: var(--glass-btn-danger-plain-text) !important;
+}
+body.glass-mode .el-button--success:not(.is-plain, .is-link, .is-text),
+body.glass-mode .el-button--warning:not(.is-plain, .is-link, .is-text),
+body.glass-mode .el-button--info:not(.is-plain, .is-link, .is-text) {
+  border-color: transparent !important;
+  box-shadow: inset 0 1px 0 oklch(100% 0 0deg / 0.35), inset 0 -1px 0 oklch(0% 0 0deg / 0.18) !important;
+}
+body.glass-mode .el-button--success:not(.is-plain, .is-link, .is-text) {
+  background-image: var(--glass-btn-primary-sheen), linear-gradient(180deg, color-mix(in srgb, var(--el-color-success, #67c23a) 80%, black), color-mix(in srgb, var(--el-color-success, #67c23a) 56%, black));
+}
+body.glass-mode .el-button--warning:not(.is-plain, .is-link, .is-text) {
+  background-image: var(--glass-btn-primary-sheen), linear-gradient(180deg, color-mix(in srgb, var(--el-color-warning, #e6a23c) 82%, black), color-mix(in srgb, var(--el-color-warning, #e6a23c) 58%, black));
+}
+body.glass-mode .el-button--info:not(.is-plain, .is-link, .is-text) {
+  background-image: var(--glass-btn-primary-sheen), linear-gradient(180deg, color-mix(in srgb, var(--el-color-info, #909399) 84%, black), color-mix(in srgb, var(--el-color-info, #909399) 62%, black));
+}
+body.glass-mode .el-button:active:not(.is-disabled, .is-link, .is-text) {
+  box-shadow: var(--glass-btn-active-shadow) !important;
+}
+body.glass-mode .el-input__wrapper,
+body.glass-mode .el-select__wrapper,
+body.glass-mode .el-textarea__inner {
+  background-color: var(--glass-input-bg) !important;
+  box-shadow: var(--glass-input-shadow) !important;
+}
+body.glass-mode .el-input__wrapper:hover,
+body.glass-mode .el-select__wrapper:hover,
+body.glass-mode .el-textarea__inner:hover {
+  background-color: var(--glass-input-hover-bg) !important;
+}
+body.glass-mode .el-input__wrapper.is-focus,
+body.glass-mode .el-select__wrapper.is-focused,
+body.glass-mode .el-textarea__inner:focus {
+  background-color: var(--glass-input-hover-bg) !important;
+  box-shadow: inset 0 0 0 1px var(--el-color-primary), inset 0 1px 2px oklch(0% 0 0deg / 0.05) !important;
+}
+body.glass-mode .el-switch .el-switch__core {
+  background-color: var(--glass-switch-off-bg) !important;
+  border-color: transparent !important;
+  box-shadow: var(--glass-switch-off-shadow);
+}
+body.glass-mode .el-switch.is-checked .el-switch__core {
+  background-color: var(--glass-switch-on-bg) !important;
+  border-color: transparent !important;
+  box-shadow: inset 0 1px 0 oklch(100% 0 0deg / 0.35), 0 0 10px color-mix(in oklab, var(--el-switch-on-color, var(--el-color-primary)) 35%, transparent) !important;
+}
+body.glass-mode .el-switch__action {
+  background-color: oklch(100% 0 0deg / 0.95) !important;
+  box-shadow: 0 1px 3px oklch(0% 0 0deg / 0.25);
+}
+body.glass-mode .el-switch.is-checked .el-switch__inner {
+  color: oklch(100% 0 0deg / 0.98) !important;
+}
+body.glass-mode .el-menu-item.is-active,
+body.glass-mode .el-sub-menu__title.is-active {
+  background-color: var(--glass-menu-active-bg) !important;
+  background-image: var(--glass-btn-white-grad);
+  color: var(--glass-menu-active-text) !important;
+  box-shadow: var(--glass-btn-white-shadow);
+}
+
+/* Glass Layout Integration (布局适配层)
+------------------------------- */
+body.glass-mode {
+  /* 全局容器透明化 - 让背景渐变透出
+  ------------------------------- */
+}
+body.glass-mode #app,
+body.glass-mode .layout-container,
+body.glass-mode .layout-main,
+body.glass-mode .layout-view-bg-white,
+body.glass-mode .layout-padding-view,
+body.glass-mode .layout-padding {
+  background: transparent !important;
+}
+body.glass-mode {
+  /* Logo
+  ------------------------------- */
+}
+body.glass-mode .layout-logo {
+  background: transparent !important;
+  border-bottom: none !important;
+}
+body.glass-mode {
+  /* 滚动条容器
+  ------------------------------- */
+}
+body.glass-mode .el-scrollbar__wrap {
+  overflow-x: auto;
+  overflow-y: auto;
+}
+body.glass-mode .el-scrollbar__bar.is-horizontal,
+body.glass-mode .el-scrollbar__bar.is-vertical {
+  background: rgba(255, 255, 255, 0.1) !important;
+}
+body.glass-mode .el-scrollbar__thumb {
+  background: rgba(0, 0, 0, 0.15) !important;
+  border-radius: 4px;
+}
+
+/* Glass Motion System (过渡动画层)
+------------------------------- */
+.glass-mode .layout-aside,
+.glass-mode .layout-navbars-breadcrumb-index,
+.glass-mode .el-dialog,
+.glass-mode .el-drawer {
+  transition: background 0.25s var(--ease-out-quart), border-color 0.25s var(--ease-out-quart);
+}
+.glass-mode.layout-aside-transition-false,
+.glass-mode .layout-aside-transition-false .layout-aside,
+.glass-mode .layout-aside-transition-false .layout-navbars-breadcrumb-index {
+  transition-duration: 0.01ms !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .glass-mode .layout-aside,
+  .glass-mode .layout-navbars-breadcrumb-index,
+  .glass-mode .el-dialog,
+  .glass-mode .el-drawer {
+    transition-duration: 0.01ms !important;
+  }
+}
+/* Glass Fallback Strategy (降级策略层)
+------------------------------- */
+@supports not (backdrop-filter: blur(1px)) {
+  .glass-mode .layout-aside,
+  .glass-mode .layout-navbars-breadcrumb-index,
+  .glass-mode .layout-navbars-tagsview,
+  .glass-mode .el-dropdown-menu,
+  .glass-mode .el-select-dropdown,
+  .glass-mode .el-input__wrapper,
+  .glass-mode .el-card,
+  .glass-mode .card {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    background: var(--el-bg-color) !important;
+  }
+}
+/* Waves v0.6.0
+* http://fian.my.id/Waves
+*
+* Copyright 2014 Alfiana E. Sibuea and other contributors
+* Released under the MIT license
+* https://github.com/fians/Waves/blob/master/LICENSE
+*/
+.waves-effect {
+  position: relative;
+  cursor: pointer;
+  display: inline-block;
+  overflow: hidden;
+  -webkit-user-select: none;
+  -moz-user-select: none;
+  -ms-user-select: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  vertical-align: middle;
+  z-index: 1;
+  will-change: opacity, transform;
+  transition: all 0.3s ease-out;
+}
+
+.waves-effect .waves-ripple {
+  position: absolute;
+  border-radius: 50%;
+  width: 20px;
+  height: 20px;
+  margin-top: -10px;
+  margin-left: -10px;
+  opacity: 0;
+  background: rgba(0, 0, 0, 0.2);
+  transition: all 0.7s ease-out;
+  transition-property: opacity, -webkit-transform;
+  transition-property: transform, opacity;
+  transition-property: transform, opacity, -webkit-transform;
+  -webkit-transform: scale(0);
+  transform: scale(0);
+  pointer-events: none;
+}
+
+.waves-effect.waves-light .waves-ripple {
+  background-color: rgba(255, 255, 255, 0.45);
+}
+
+.waves-effect.waves-red .waves-ripple {
+  background-color: rgba(244, 67, 54, 0.7);
+}
+
+.waves-effect.waves-yellow .waves-ripple {
+  background-color: rgba(255, 235, 59, 0.7);
+}
+
+.waves-effect.waves-orange .waves-ripple {
+  background-color: rgba(255, 152, 0, 0.7);
+}
+
+.waves-effect.waves-purple .waves-ripple {
+  background-color: rgba(156, 39, 176, 0.7);
+}
+
+.waves-effect.waves-green .waves-ripple {
+  background-color: rgba(76, 175, 80, 0.7);
+}
+
+.waves-effect.waves-teal .waves-ripple {
+  background-color: rgba(0, 150, 136, 0.7);
+}
+
+.waves-effect input[type=button],
+.waves-effect input[type=reset],
+.waves-effect input[type=submit] {
+  border: 0;
+  font-style: normal;
+  font-size: inherit;
+  text-transform: inherit;
+  background: none;
+}
+
+.waves-notransition {
+  transition: none !important;
+}
+
+.waves-circle {
+  -webkit-transform: translateZ(0);
+  transform: translateZ(0);
+  -webkit-mask-image: -webkit-radial-gradient(circle, #fff 100%, #000 100%);
+}
+
+.waves-input-wrapper {
+  border-radius: 0.2em;
+  vertical-align: bottom;
+}
+
+.waves-input-wrapper .waves-button-input {
+  position: relative;
+  top: 0;
+  left: 0;
+  z-index: 1;
+}
+
+.waves-circle {
+  text-align: center;
+  width: 2.5em;
+  height: 2.5em;
+  line-height: 2.5em;
+  border-radius: 50%;
+  -webkit-mask-image: none;
+}
+
+.waves-block {
+  display: block;
+}
+
+a.waves-effect .waves-ripple {
+  z-index: -1;
+}
+
+html.dark {
+  --next-bg-main: #1f1f1f;
+  --next-color-white: #ffffff;
+  --next-color-disabled: #191919;
+  --next-color-bar: #dadada;
+  --next-color-primary: #303030;
+  --next-border-color: #424242;
+  --next-border-black: #333333;
+  --next-border-columns: #2a2a2a;
+  --next-color-seting: #505050;
+  --next-text-color-regular: #9b9da1;
+  --next-text-color-placeholder: #7a7a7a;
+  --next-color-hover: #3c3c3c;
+  --next-color-hover-rgba: rgba(0, 0, 0, 0.3);
+  /* 自定义深色背景颜色 */
+  --bg-main-color: var(--next-bg-main);
+  --bg-topBar: var(--next-color-disabled);
+  --bg-topBarColor: var(--next-color-bar);
+  --bg-menuBar: var(--next-color-disabled);
+  --bg-menuBarColor: var(--next-color-bar);
+  --bg-menuBarActiveColor: var(--next-color-hover-rgba);
+  --bg-columnsMenuBar: var(--next-color-disabled);
+  --bg-columnsMenuBarColor: var(--next-color-bar);
+  --tagsview3-active-background-color: var(--next-color-hover);
+}
+

@@ -28,8 +28,8 @@ const getContent = () => content.value;
 
 defineExpose({ getContent });
 </script>
-<style lang="scss" scoped>
+<style scoped>
 .text-formated-container :deep(.monaco-editor-content) {
-    height: 100% !important;
+  height: 100% !important;
 }
 </style>

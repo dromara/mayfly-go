@@ -462,51 +462,46 @@ defineExpose({
 });
 </script>
 
-<style scoped lang="scss">
+<style scoped>
 .login-content-form {
-    margin-top: 20px;
-
-    .login-content-code {
-        display: flex;
-        align-items: center;
-        justify-content: space-around;
-
-        .login-content-code-img {
-            width: 100%;
-            height: 40px;
-            line-height: 40px;
-            background-color: #ffffff;
-            border: 1px solid rgb(220, 223, 230);
-            color: #333;
-            font-size: 16px;
-            font-weight: 700;
-            letter-spacing: 5px;
-            text-indent: 5px;
-            text-align: center;
-            cursor: pointer;
-            transition: all ease 0.2s;
-            border-radius: 4px;
-            user-select: none;
-
-            &:hover {
-                border-color: #c0c4cc;
-                transition: all ease 0.2s;
-            }
-        }
-    }
-
-    .login-content-submit {
-        width: 100%;
-        letter-spacing: 2px;
-        font-weight: 300;
-        margin-top: 15px;
-    }
+  margin-top: 20px;
+}
+.login-content-form .login-content-code {
+  display: flex;
+  align-items: center;
+  justify-content: space-around;
+}
+.login-content-form .login-content-code .login-content-code-img {
+  width: 100%;
+  height: 40px;
+  line-height: 40px;
+  background-color: #ffffff;
+  border: 1px solid rgb(220, 223, 230);
+  color: #333;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: 5px;
+  text-indent: 5px;
+  text-align: center;
+  cursor: pointer;
+  transition: all ease 0.2s;
+  border-radius: 4px;
+  user-select: none;
+}
+.login-content-form .login-content-code .login-content-code-img:hover {
+  border-color: #c0c4cc;
+  transition: all ease 0.2s;
+}
+.login-content-form .login-content-submit {
+  width: 100%;
+  letter-spacing: 2px;
+  font-weight: 300;
+  margin-top: 15px;
 }
 
-// 修复表单label与输入框不对齐的问题
 :deep(.el-form-item .el-form-item__label) {
-    align-items: center;
-    display: flex;
-    height: 100%;
+  align-items: center;
+  display: flex;
+  height: 100%;
 }
 </style>

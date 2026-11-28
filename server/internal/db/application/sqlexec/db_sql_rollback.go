@@ -92,6 +92,13 @@ func (d *DbSQLExecAppImpl) GenRollback(ctx context.Context, execRecordId uint64)
 	if err != nil {
 		return nil, err
 	}
+	// 回滚文本包含受保护表的整行旧值，必须与数据出口同档判表/列权限。
+	if err := d.tableAcl.AssertTablesAllowed(ctx, record.DbId, []string{record.Table}); err != nil {
+		return nil, err
+	}
+	if err := d.tableAcl.AssertWholeTableAllowed(ctx, record.DbId, []string{record.Table}); err != nil {
+		return nil, err
+	}
 
 	table, err := loadRollbackColumns(ctx, conn, record.Table)
 	if err != nil {
@@ -763,6 +770,13 @@ func rollbackLiteral(dbType dbi.DbType, column dbi.Column, value any) string {
 		return "NULL"
 	}
 	dataType := dbi.GetDbDataType(dbType, column.DataType)
+	// 审计 JSON 会把 BinaryHex 解成普通 string；已知列是二进制时必须恢复其 hex 语义。
+	// 类别判定覆盖全部二进制类别（pg 的 bytea 属于 TCBinary 而非 TCBlob，只判 TCBlob 会漏）。
+	if dbi.IsBinaryCategory(dataType.Category()) {
+		if text, ok := value.(string); ok {
+			value = dbi.BinaryHex(text)
+		}
+	}
 
 	if number, ok := value.(json.Number); ok {
 		// 保文本形态交给 codec，而不是先转成 float64：超过 2^53 的 BIGINT 主键一旦经 float64

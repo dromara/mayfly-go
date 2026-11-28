@@ -1,7 +1,7 @@
 <template>
-    <div class="w-full! tag-tree-check">
+    <div class="tag-tree-check w-full!" :class="{ 'tag-tree-check--fill': props.fill, 'flex h-full min-h-0 flex-col': props.fill }">
         <el-input v-model="filterTag" @input="onFilterValChanged" clearable :placeholder="$t('tag.keywordFilterPlaceholder')" size="small" />
-        <div class="mt-0.5 tag-tree-box" :class="heightClass" :style="boxStyle">
+        <div class="tag-tree-box mt-0.5 overflow-y-auto border border-[var(--el-border-color)] bg-white/22" :class="heightClass" :style="boxStyle">
             <el-tree
                 v-bind="$attrs"
                 ref="tagTreeRef"
@@ -13,6 +13,7 @@
                 show-checkbox
                 check-strictly
                 :node-key="$props.nodeKey"
+                class="inline-block min-w-full bg-transparent!"
                 :props="
                     {
                         label: 'codePath',
@@ -83,6 +84,11 @@ const props = defineProps({
     height: {
         type: [String, Number],
         default: '45vh',
+    },
+    /** 填满宿主分配的高度（用于 AutoFormDrawer fillBody 契约） */
+    fill: {
+        type: Boolean,
+        default: false,
     },
     /** max 模式下的最小高度（内容少时盒子不低于此高度） */
     minHeight: {
@@ -214,32 +220,17 @@ const disableParentNodes = (node: TreeNode | null, disable = true) => {
     disableParentNodes(node.parent, disable);
 };
 </script>
-<style lang="scss" scoped>
-.tag-tree-check {
-    .tag-tree-box {
-        border: 1px solid var(--el-border-color);
-        overflow-y: auto;
-        // 背景色挂在固定高度的盒子上，而非树上，确保展开/收起时背景始终均匀铺满
-        background: rgba(255, 255, 255, 0.22);
-    }
-
-    // 固定高度模式：盒子高度锁定，不随内容展开/收起变化
-    .tag-tree-box--fixed {
-        height: var(--tree-box-height);
-    }
-
-    // 最大高度模式：内容少时自适应，超出时滚动
-    .tag-tree-box--max {
-        min-height: var(--tree-box-min-height);
-        max-height: var(--tree-box-height);
-    }
-
-    .el-tree {
-        min-width: 100%;
-        // 横向滚动生效
-        display: inline-block;
-        // 树本身透明，背景由父容器 .tag-tree-box 提供
-        background: transparent !important;
-    }
+<style scoped>
+.tag-tree-check .tag-tree-box--fixed {
+  height: var(--tree-box-height);
+}
+.tag-tree-check.tag-tree-check--fill .tag-tree-box {
+  flex: 1;
+  height: auto;
+  min-height: 0;
+}
+.tag-tree-check .tag-tree-box--max {
+  min-height: var(--tree-box-min-height);
+  max-height: var(--tree-box-height);
 }
 </style>

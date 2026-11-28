@@ -135,3 +135,23 @@ func TestITVerifyTable_NoPkTable(t *testing.T) {
 	assert.Empty(t, res.MismatchPk)
 	assert.NotEmpty(t, res.SampleErr, "无主键应记录抽样跳过原因")
 }
+
+// TestITVerifyTable_TargetMissingColumn 目标表缺列时必须判为不匹配并点名缺列。
+//
+// 缺陷现场：比对只取两侧的公共列，目标缺列会被静默跳过——行数一致、抽样全对，
+// 报告显示「一致」，而迁移实际丢了一整列数据。只能在真库上造出「行数相同、列不同」才测得出来。
+func TestITVerifyTable_TargetMissingColumn(t *testing.T) {
+	srcConn, tgtConn := setupVerifyPair(t, 3)
+	defer srcConn.Close()
+	defer tgtConn.Close()
+
+	quote := tgtConn.GetDialect().Quoter().Quote
+	_, err := tgtConn.Exec(fmt.Sprintf("ALTER TABLE %s DROP COLUMN val", quote(verifyItTable)))
+	require.NoError(t, err)
+
+	res := (&transfer.DbTransferAppImpl{}).VerifyTable(context.Background(), srcConn, tgtConn, verifyItTable)
+	require.NotEmpty(t, res.Err, "目标缺列不得因为行数一致就判成匹配")
+	assert.Contains(t, res.Err, "missing columns")
+	assert.Contains(t, res.Err, "val", "错因必须点名缺失的列，否则用户无从修复")
+	assert.False(t, res.CountMatch, "缺列属不匹配，不能给出 count 匹配结论")
+}

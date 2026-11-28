@@ -56,9 +56,7 @@
                 <template #targetDbId>
                     <db-select-tree
                         v-model:db-id="state.runDialog.runForm.targetDbId"
-                        v-model:inst-name="state.runDialog.runForm.targetInstName"
                         v-model:db-name="state.runDialog.runForm.targetDbName"
-                        v-model:tag-path="state.runDialog.runForm.targetTagPath"
                         v-model:db-type="state.runDialog.runForm.targetDbType"
                         @select-db="state.runDialog.onSelectRunTargetDb"
                     />
@@ -96,8 +94,6 @@ interface RunForm {
     clientId: string;
     targetDbId: number;
     targetDbName: string;
-    targetTagPath: string;
-    targetInstName: string;
     targetDbType: string;
 }
 
@@ -108,8 +104,6 @@ const initialRunForm = (): RunForm => ({
     clientId: '',
     targetDbId: 0,
     targetDbName: '',
-    targetTagPath: '',
-    targetInstName: '',
     targetDbType: '',
 });
 
@@ -245,4 +239,6 @@ watch(dialogVisible, async (newValue: boolean) => {
     await search();
 });
 </script>
-<style lang="scss"></style>
+<style>
+
+</style>

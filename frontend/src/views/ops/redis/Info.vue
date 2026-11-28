@@ -195,8 +195,8 @@ const initMemStats = () => {
 };
 </script>
 
-<style lang="scss" scoped>
+<style scoped>
 .redis-info {
-    margin-top: 12px;
+  margin-top: 12px;
 }
 </style>

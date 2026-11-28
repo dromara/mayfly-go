@@ -6,13 +6,15 @@
  * 2) 抽屉内 status el-switch（activeValue 1 / inactiveValue 0）在各打开路径挂载时都必须拿到 0/1
  *    （宿主以 visible=true 直接挂载时不回填的历史缺陷由 useAutoFormHost 修复，此处覆盖真实调用链）
  */
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { defineComponent } from 'vue';
 import { flushPromises, mount } from '@vue/test-utils';
 import ElementPlus from 'element-plus';
 import { createI18n } from 'vue-i18n';
 import MaskRuleEdit from '../MaskRuleEdit.vue';
-import type { DbMaskRule } from '@/views/ops/db/types';
+import AutoFormDrawer from '@/components/auto-form/AutoFormDrawer.vue';
+import { dbMaskApi } from '@/views/ops/db/api';
+import type { DbMaskRule, DbMaskRuleSaveForm } from '@/views/ops/db/types';
 import zhDb from '@/i18n/zh-cn/db';
 import enDb from '@/i18n/en/db';
 
@@ -107,7 +109,13 @@ const algoOptionTexts = (): string[] => {
         .filter(Boolean);
 };
 
+const isRuleForm = (value: unknown): value is DbMaskRuleSaveForm => typeof value === 'object' && value !== null && !Array.isArray(value);
+
 describe('MaskRuleEdit 脱敏规则编辑', () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+    });
+
     it('params 提示文案的字面量 JSON 花括号可被 vue-i18n 编译（中英双语）', async () => {
         for (const locale of ['zh-cn', 'en'] as const) {
             i18n.global.locale.value = locale;
@@ -131,6 +139,32 @@ describe('MaskRuleEdit 脱敏规则编辑', () => {
             expect(algoOptions.join('|')).not.toContain('db.maskAlgo');
         }
         i18n.global.locale.value = 'zh-cn';
+    });
+
+    it('新建规则保存成功后只通知父级刷新一次', async () => {
+        document.body.replaceChildren();
+        const wrapper = mount(MaskRuleEdit, {
+            attachTo: document.body,
+            props: { visible: true, title: '新增规则', data: null },
+            global: { plugins: [ElementPlus, i18n] },
+        });
+        await flushPromises();
+        await new Promise((resolve) => setTimeout(resolve, 50));
+
+        const drawer = wrapper.findComponent(AutoFormDrawer);
+        const form = drawer.emitted('opened')?.[0]?.[0];
+        if (!isRuleForm(form) || !drawer.vm.submit) {
+            throw new Error('规则抽屉未完成回填或未暴露 submit');
+        }
+        form.name = '手机号';
+        form.pattern = 'phone';
+        form.algorithm = 'phone';
+        await drawer.vm.submit();
+        await flushPromises();
+
+        expect(dbMaskApi.saveMaskRule.request).toHaveBeenCalledTimes(1);
+        expect(wrapper.emitted('val-change')).toHaveLength(1);
+        wrapper.unmount();
     });
 
     it('宿主以 visible=true 直接挂载（异步组件/HMR）同样不报警告', async () => {

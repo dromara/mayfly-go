@@ -79,6 +79,14 @@ func NewTransformEngine(transformRulesJSON string) (*TransformEngine, error) {
 		funcs: defaultBuiltinFuncs(),
 	}
 	for i := range rules {
+		switch rules[i].Type {
+		case TransformTypeColumn, TransformTypeConstant, TransformTypeExpr:
+		default:
+			return nil, fmt.Errorf("unsupported transform type %q for column %q", rules[i].Type, rules[i].TargetColumn)
+		}
+		if strings.TrimSpace(rules[i].TargetColumn) == "" {
+			return nil, fmt.Errorf("transform target column cannot be empty")
+		}
 		engine.rules[rules[i].TargetColumn] = &rules[i]
 	}
 	return engine, nil
@@ -100,6 +108,14 @@ func (e *TransformEngine) Transform(srcRow map[string]any, fieldMap []map[string
 				val, skip := e.applyRule(rule, srcRow)
 				if skip {
 					return nil, true
+				}
+				if val == nil && task != nil {
+					switch task.NullStrategy {
+					case entity.NullStrategyDefault:
+						val = task.NullDefault
+					case entity.NullStrategySkipRow:
+						return nil, true
+					}
 				}
 				target[targetCol] = val
 				continue
@@ -165,9 +181,8 @@ func (e *TransformEngine) applyRule(rule *TransformRule, srcRow map[string]any) 
 		return result, false
 
 	default:
-		logx.Warnf("unknown transform type [%s] for column [%s], falling back to direct mapping", rule.Type, rule.TargetColumn)
-		val := srcRow[rule.TargetColumn]
-		return val, false
+		e.recordErr(fmt.Errorf("unsupported transform type %q for column %q", rule.Type, rule.TargetColumn))
+		return nil, true
 	}
 }
 
@@ -213,10 +228,21 @@ func (e *TransformEngine) evalExpression(expr string, srcRow map[string]any) (an
 		if err != nil {
 			return nil, fmt.Errorf("failed to evaluate argument [%s]: %s", arg, err.Error())
 		}
-		resolvedArgs = append(resolvedArgs, fmt.Sprintf("%v", val))
+		if val == nil {
+			resolvedArgs = append(resolvedArgs, nullExprSentinel)
+		} else {
+			resolvedArgs = append(resolvedArgs, fmt.Sprintf("%v", val))
+		}
 	}
 
-	return fn(resolvedArgs)
+	result, err := fn(resolvedArgs)
+	if err != nil {
+		return nil, err
+	}
+	if result == nullExprSentinel {
+		return nil, nil
+	}
+	return result, nil
 }
 
 // parseFuncCall 解析函数调用表达式：FUNC_NAME(arg1, arg2, ...)
@@ -237,7 +263,13 @@ func parseFuncCall(expr string) (string, []string, error) {
 	return funcName, args, nil
 }
 
-// splitArgs 按顶层逗号分割参数（忽略括号内的逗号）
+const nullExprSentinel = "\x00mayfly-null"
+
+func transformStringArg(value string) (string, bool) {
+	return value, value != nullExprSentinel
+}
+
+// splitArgs 按顶层逗号分割参数，括号与字符串字面量都参与状态判断。
 func splitArgs(s string) []string {
 	if s == "" {
 		return nil
@@ -245,8 +277,22 @@ func splitArgs(s string) []string {
 	var args []string
 	depth := 0
 	start := 0
-	for i, ch := range s {
+	inQuote := false
+	for i := 0; i < len(s); i++ {
+		ch := s[i]
+		if inQuote {
+			if ch == '\'' {
+				if i+1 < len(s) && s[i+1] == '\'' {
+					i++
+					continue
+				}
+				inQuote = false
+			}
+			continue
+		}
 		switch ch {
+		case '\'':
+			inQuote = true
 		case '(':
 			depth++
 		case ')':
@@ -270,41 +316,61 @@ func defaultBuiltinFuncs() map[string]TransformFunc {
 			if len(args) < 1 {
 				return "", fmt.Errorf("UPPER requires 1 argument")
 			}
-			return strings.ToUpper(args[0]), nil
+			value, ok := transformStringArg(args[0])
+			if !ok {
+				return nullExprSentinel, nil
+			}
+			return strings.ToUpper(value), nil
 		},
 		"LOWER": func(args []string) (string, error) {
 			if len(args) < 1 {
 				return "", fmt.Errorf("LOWER requires 1 argument")
 			}
-			return strings.ToLower(args[0]), nil
+			value, ok := transformStringArg(args[0])
+			if !ok {
+				return nullExprSentinel, nil
+			}
+			return strings.ToLower(value), nil
 		},
 		"TRIM": func(args []string) (string, error) {
 			if len(args) < 1 {
 				return "", fmt.Errorf("TRIM requires 1 argument")
 			}
-			return strings.TrimSpace(args[0]), nil
+			value, ok := transformStringArg(args[0])
+			if !ok {
+				return nullExprSentinel, nil
+			}
+			return strings.TrimSpace(value), nil
 		},
 		"CONCAT": func(args []string) (string, error) {
+			for _, arg := range args {
+				if arg == nullExprSentinel {
+					return nullExprSentinel, nil
+				}
+			}
 			return strings.Join(args, ""), nil
 		},
 		"COALESCE": func(args []string) (string, error) {
 			for _, a := range args {
-				if a != "" && a != "NULL" {
+				if a != nullExprSentinel {
 					return a, nil
 				}
 			}
-			return "", nil
+			return nullExprSentinel, nil
 		},
 		"SUBSTRING": func(args []string) (string, error) {
 			if len(args) < 2 {
 				return "", fmt.Errorf("SUBSTRING requires at least 2 arguments (str, start[, len])")
 			}
-			s := args[0]
-			start := 0
-			for _, c := range args[1] {
-				if c >= '0' && c <= '9' {
-					start = start*10 + int(c-'0')
+			for _, arg := range args {
+				if arg == nullExprSentinel {
+					return nullExprSentinel, nil
 				}
+			}
+			s := args[0]
+			start, err := strconv.Atoi(args[1])
+			if err != nil {
+				return "", fmt.Errorf("SUBSTRING start must be an integer: %w", err)
 			}
 			if start > 0 {
 				start-- // SQL SUBSTRING is 1-based
@@ -317,11 +383,9 @@ func defaultBuiltinFuncs() map[string]TransformFunc {
 				return "", nil
 			}
 			if len(args) >= 3 {
-				length := 0
-				for _, c := range args[2] {
-					if c >= '0' && c <= '9' {
-						length = length*10 + int(c-'0')
-					}
+				length, err := strconv.Atoi(args[2])
+				if err != nil || length < 0 {
+					return "", fmt.Errorf("SUBSTRING length must be a non-negative integer")
 				}
 				end := start + length
 				if end > len(runes) {
@@ -335,6 +399,11 @@ func defaultBuiltinFuncs() map[string]TransformFunc {
 			if len(args) < 3 {
 				return "", fmt.Errorf("REPLACE requires 3 arguments (str, old, new)")
 			}
+			for _, arg := range args {
+				if arg == nullExprSentinel {
+					return nullExprSentinel, nil
+				}
+			}
 			return strings.ReplaceAll(args[0], args[1], args[2]), nil
 		},
 		"NOW": func(args []string) (string, error) {
@@ -344,11 +413,12 @@ func defaultBuiltinFuncs() map[string]TransformFunc {
 			if len(args) < 2 {
 				return "", fmt.Errorf("LEFT requires 2 arguments (str, count)")
 			}
-			n := 0
-			for _, c := range args[1] {
-				if c >= '0' && c <= '9' {
-					n = n*10 + int(c-'0')
-				}
+			if args[0] == nullExprSentinel || args[1] == nullExprSentinel {
+				return nullExprSentinel, nil
+			}
+			n, err := strconv.Atoi(args[1])
+			if err != nil || n < 0 {
+				return "", fmt.Errorf("LEFT count must be a non-negative integer")
 			}
 			runes := []rune(args[0])
 			if n >= len(runes) {
@@ -360,11 +430,12 @@ func defaultBuiltinFuncs() map[string]TransformFunc {
 			if len(args) < 2 {
 				return "", fmt.Errorf("RIGHT requires 2 arguments (str, count)")
 			}
-			n := 0
-			for _, c := range args[1] {
-				if c >= '0' && c <= '9' {
-					n = n*10 + int(c-'0')
-				}
+			if args[0] == nullExprSentinel || args[1] == nullExprSentinel {
+				return nullExprSentinel, nil
+			}
+			n, err := strconv.Atoi(args[1])
+			if err != nil || n < 0 {
+				return "", fmt.Errorf("RIGHT count must be a non-negative integer")
 			}
 			runes := []rune(args[0])
 			if n >= len(runes) {

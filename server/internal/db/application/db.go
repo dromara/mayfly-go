@@ -42,9 +42,12 @@ type Db interface {
 	// 根据数据库实例id获取连接，随机返回该instanceId下已连接的conn，若不存在则是使用该instanceId关联的db进行连接并返回。
 	GetDbConnByInstanceId(ctx context.Context, instanceId uint64) (*dbi.DbConn, error)
 
-	// GetDbTypesByDbIds 按库id批量获取其所属实例的数据库类型（mysql/pgsql等），返回 dbId -> dbType。
-	// 只读元数据不开库连接；库或实例已被删除时该 dbId 不出现在结果里
+	// GetDbTypesByDbIds 按库id批量获取所属实例类型，返回 dbId -> dbType。
+	// 只读元数据不开库连接；库或实例已被删除时该 dbId 不出现在结果里。
 	GetDbTypesByDbIds(dbIds []uint64) (map[uint64]string, error)
+
+	// GetDbCodesByDbIds 按库id批量获取稳定 code，供任务保存时补齐资源身份。
+	GetDbCodesByDbIds(dbIds []uint64) (map[uint64]string, error)
 
 	// DumpDb dumpDb
 	DumpDb(ctx context.Context, reqParam *dto.DumpDb) error
@@ -87,12 +90,11 @@ type dbAppImpl struct {
 	resourceAuthCertApp tagapp.ResourceAuthCert `inject:"T"`
 	// maskApp 查询结果脱敏引擎：dump 与交互式查询必须共用同一个引擎实例，
 	// 否则两边会因规则缓存/豁免角色配置不一致而对同一列给出不一致的结论
-	maskApp mask.MaskEngine `inject:"T"`
+	maskApp  mask.MaskEngine  `inject:"T"`
+	tableAcl sqlexec.TableAcl `inject:"T"`
 }
 
 var _ Db = (*dbAppImpl)(nil)
-
-var _ (Db) = (*dbAppImpl)(nil)
 
 // GetPageList 分页获取数据库信息列表
 func (d *dbAppImpl) GetPageList(condition *entity.DbQuery, orderBy ...string) (*model.PageResult[*entity.DbListPO], error) {
@@ -158,15 +160,17 @@ func (d *dbAppImpl) SaveDb(ctx context.Context, dbEntity *entity.Db) error {
 		dbm.CloseDb(dbEntity.Id, v)
 	}
 
-	for _, v := range delDb {
-		// 删除该库关联的所有sql记录
-		d.dbSQLRepo.DeleteByCond(ctx, &entity.DbSQL{DbId: dbId, Db: v})
-	}
-
 	// 防止误传修改
 	dbEntity.Code = ""
 	return d.Tx(ctx, func(ctx context.Context) error {
 		return d.UpdateById(ctx, dbEntity)
+	}, func(ctx context.Context) error {
+		for _, v := range delDb {
+			if err := d.dbSQLRepo.DeleteByCond(ctx, &entity.DbSQL{DbId: dbId, Db: v}); err != nil {
+				return err
+			}
+		}
+		return nil
 	}, func(ctx context.Context) error {
 		if old.Name != dbEntity.Name {
 			if err := d.tagApp.UpdateTagName(ctx, tagentity.TagTypeDb, old.Code, dbEntity.Name); err != nil {
@@ -184,6 +188,9 @@ func (d *dbAppImpl) Delete(ctx context.Context, id uint64) error {
 	db, err := d.GetById(id)
 	if err != nil {
 		return errorx.NewBiz("db not found")
+	}
+	if err := d.tagApp.CanAccessByCode(ctx, int8(tagentity.TagTypeDb), db.Code); err != nil {
+		return err
 	}
 	dbs := strings.Split(db.Database, " ")
 	for _, v := range dbs {
@@ -269,11 +276,9 @@ func (d *dbAppImpl) GetDbTypesByDbIds(dbIds []uint64) (map[uint64]string, error)
 		return nil, errorx.NewBiz("failed to get database list by ids")
 	}
 
-	// 先取库关联的实例并去重，再按实例主键批量取类型，避免逐库查询
-	dbId2InstId := make(map[uint64]uint64, len(dbs))
+	// 先取库关联的实例并去重，再按实例主键批量取类型，避免逐库查询。
 	instIdSet := make(map[uint64]struct{}, len(dbs))
 	for _, db := range dbs {
-		dbId2InstId[db.Id] = db.InstanceId
 		instIdSet[db.InstanceId] = struct{}{}
 	}
 	if len(instIdSet) == 0 {
@@ -293,12 +298,27 @@ func (d *dbAppImpl) GetDbTypesByDbIds(dbIds []uint64) (map[uint64]string, error)
 		instTypes[inst.Id] = inst.Type
 	}
 
-	for dbId, instId := range dbId2InstId {
-		if dbType, ok := instTypes[instId]; ok {
-			dbTypes[dbId] = dbType
+	for _, db := range dbs {
+		if dbType, ok := instTypes[db.InstanceId]; ok {
+			dbTypes[db.Id] = dbType
 		}
 	}
 	return dbTypes, nil
+}
+
+func (d *dbAppImpl) GetDbCodesByDbIds(dbIds []uint64) (map[uint64]string, error) {
+	codes := make(map[uint64]string, len(dbIds))
+	if len(dbIds) == 0 {
+		return codes, nil
+	}
+	dbs, err := d.ListByCond(model.NewCond().In("id", dbIds), "id", "code")
+	if err != nil {
+		return nil, errorx.NewBiz("failed to get database codes by ids")
+	}
+	for _, db := range dbs {
+		codes[db.Id] = db.Code
+	}
+	return codes, nil
 }
 
 // ListSessions 代理方言的会话内省能力（能力缺失返回 ErrUnsupportedKind，不虚构空列表）
@@ -328,6 +348,20 @@ func (d *dbAppImpl) CancelSession(ctx context.Context, dbId uint64, dbName, sess
 func (d *dbAppImpl) DumpDb(ctx context.Context, reqParam *dto.DumpDb) error {
 	dbConn, err := d.GetDbConn(ctx, reqParam.DbId, reqParam.DbName)
 	if err != nil {
+		return err
+	}
+
+	// 所有 dump 调用方（即席导出、迁移到库、备份到文件）共享同一道表/列 ACL，
+	// 不能再由 API 单独守卫而把应用服务旁路留出来。
+	tables := reqParam.Tables
+	if len(tables) == 0 {
+		all, err := dbConn.Metadata().GetTables()
+		if err != nil {
+			return err
+		}
+		tables = collx.ArrayMap(all, func(table dbi.Table) string { return table.TableName })
+	}
+	if err := sqlexec.AssertDumpTablesAllowed(ctx, d.tableAcl, reqParam.DbId, tables); err != nil {
 		return err
 	}
 

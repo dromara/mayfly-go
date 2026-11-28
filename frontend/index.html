@@ -9,8 +9,12 @@
     <meta http-equiv="X-UA-Compatible" content="IE=edge" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="keywords" content="mayfly-go" />
-    <meta name="description" content="" />
+    <meta name="description" content="">
 
+    <!-- 全局 cascade 锚点必须早于首屏与懒加载 CSS；构建压缩会删除单文件内看似冗余的 layer 声明。 -->
+    <style>
+        @layer theme, base, components, utilities;
+    </style>
     <link type="favicon" rel="shortcut icon" href="favicon.ico" />
     <title>mayfly-go</title>
 </head>

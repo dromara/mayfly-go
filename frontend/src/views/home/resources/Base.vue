@@ -190,85 +190,78 @@ defineExpose({
 });
 </script>
 
-<style scoped lang="scss">
+<style scoped>
 .resource-tile {
-    --tile-color: var(--el-color-primary);
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-    padding: 12px 14px;
-    border: 1px solid var(--el-border-color-lighter);
-    border-radius: 14px;
-    background: var(--el-fill-color-lighter);
-    cursor: pointer;
-    transition:
-        border-color 0.2s ease,
-        background-color 0.2s ease,
-        transform 0.2s ease;
-
-    &:hover {
-        transform: translateY(-1px);
-        border-color: color-mix(in srgb, var(--tile-color) 38%, var(--el-border-color-lighter));
-        background: color-mix(in srgb, var(--tile-color) 7%, var(--el-fill-color-lighter));
-    }
-
-    &:focus-visible {
-        outline: 2px solid var(--tile-color);
-        outline-offset: 2px;
-    }
-
-    &.is-empty {
-        cursor: default;
-        opacity: 0.62;
-
-        &:hover {
-            transform: none;
-            border-color: var(--el-border-color-lighter);
-            background: var(--el-fill-color-lighter);
-        }
-    }
+  --tile-color: var(--el-color-primary);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 14px;
+  background: var(--el-fill-color-lighter);
+  cursor: pointer;
+  transition: border-color 0.2s ease, background-color 0.2s ease, transform 0.2s ease;
+}
+.resource-tile:hover {
+  transform: translateY(-1px);
+  border-color: color-mix(in srgb, var(--tile-color) 38%, var(--el-border-color-lighter));
+  background: color-mix(in srgb, var(--tile-color) 7%, var(--el-fill-color-lighter));
+}
+.resource-tile:focus-visible {
+  outline: 2px solid var(--tile-color);
+  outline-offset: 2px;
+}
+.resource-tile.is-empty {
+  cursor: default;
+  opacity: 0.62;
+}
+.resource-tile.is-empty:hover {
+  transform: none;
+  border-color: var(--el-border-color-lighter);
+  background: var(--el-fill-color-lighter);
 }
 
 /* 名称独占一行：6/12 宽度下 4 列卡片只有 130-220px，横向排布会把 Elasticsearch 这类长名截断 */
 .resource-tile__label {
-    font-size: 13px;
-    font-weight: 500;
-    color: var(--el-text-color-regular);
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--el-text-color-regular);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .resource-tile__stats {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
 }
 
 .resource-tile__icon {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    flex-shrink: 0;
-    width: 32px;
-    height: 32px;
-    border-radius: 10px;
-    color: var(--tile-color);
-    background: color-mix(in srgb, var(--tile-color) 14%, transparent);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  color: var(--tile-color);
+  background: color-mix(in srgb, var(--tile-color) 14%, transparent);
 }
 
 .resource-tile__value {
-    font-size: 22px;
-    font-weight: 700;
-    line-height: 1.1;
-    font-variant-numeric: tabular-nums;
-    color: var(--el-text-color-primary);
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+  color: var(--el-text-color-primary);
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .resource-tile:hover {
-        transform: none;
-    }
+  .resource-tile:hover {
+    transform: none;
+  }
 }
 </style>

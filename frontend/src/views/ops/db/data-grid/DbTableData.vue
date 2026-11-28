@@ -595,84 +595,71 @@ defineExpose({
 });
 </script>
 
-<style lang="scss">
+<style>
 .db-table-data {
-    height: 100%;
-    display: flex;
-    flex-direction: column;
-
-    .table-column {
-        padding: 0 2px;
-        font-size: 12px;
-        border-right: var(--el-table-border);
-    }
-
-    .header-column-title {
-        height: 30px;
-        display: flex;
-        justify-content: center;
-    }
-
-    .table-data-cell {
-        width: 100%;
-        height: 100%;
-        line-height: 30px;
-        cursor: pointer;
-    }
-
-    .data-selection {
-        background-color: var(--el-table-current-row-bg-color);
-    }
-
-    .update_field_active {
-        background-color: var(--el-color-success-light-3);
-    }
-
-    .column-type {
-        color: var(--el-color-info-light-3);
-        font-weight: bold;
-        position: absolute;
-        top: -7px;
-        padding: 2px;
-    }
-
-    .column-right {
-        position: absolute;
-        top: 2px;
-        right: 0;
-        padding: 2px;
-        display: flex;
-        align-items: center;
-    }
-
-    .column-actions-trigger {
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        width: 16px;
-        height: 16px;
-        border-radius: 50%;
-        cursor: pointer;
-
-        &:hover {
-            background-color: var(--el-fill-color-light);
-        }
-    }
-
-    // 多列排序的生效序号（1 起）：与箭头同色，放在触发区外不撑圆热区
-    .column-sort-order {
-        font-size: 10px;
-        line-height: 16px;
-        color: var(--el-color-primary);
-    }
-
-    .column-more-icon {
-        opacity: 0;
-        transition: opacity 0.2s;
-    }
-
-    .column-more-icon-visible {
-        opacity: 1 !important;
-    }
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+.db-table-data .table-column {
+  padding: 0 2px;
+  font-size: 12px;
+  border-right: var(--el-table-border);
+}
+.db-table-data .header-column-title {
+  height: 30px;
+  display: flex;
+  justify-content: center;
+}
+.db-table-data .table-data-cell {
+  width: 100%;
+  height: 100%;
+  line-height: 30px;
+  cursor: pointer;
+}
+.db-table-data .data-selection {
+  background-color: var(--el-table-current-row-bg-color);
+}
+.db-table-data .update_field_active {
+  background-color: var(--el-color-success-light-3);
+}
+.db-table-data .column-type {
+  color: var(--el-color-info-light-3);
+  font-weight: bold;
+  position: absolute;
+  top: -7px;
+  padding: 2px;
+}
+.db-table-data .column-right {
+  position: absolute;
+  top: 2px;
+  right: 0;
+  padding: 2px;
+  display: flex;
+  align-items: center;
+}
+.db-table-data .column-actions-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  cursor: pointer;
+}
+.db-table-data .column-actions-trigger:hover {
+  background-color: var(--el-fill-color-light);
+}
+.db-table-data .column-sort-order {
+  font-size: 10px;
+  line-height: 16px;
+  color: var(--el-color-primary);
+}
+.db-table-data .column-more-icon {
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+.db-table-data .column-more-icon-visible {
+  opacity: 1 !important;
 }
 </style>

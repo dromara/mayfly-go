@@ -18,13 +18,15 @@ import (
 type DbSchemaBaseline struct {
 	model.Model
 
-	DbId uint64 `json:"dbId" gorm:"not null;index:idx_schema_baseline_db"`
+	DbId uint64 `json:"dbId" gorm:"not null;uniqueIndex:idx_schema_baseline_scope,priority:1;index:idx_schema_baseline_db"`
 	// InstanceId 冗余存一份所属实例 id：告警按实例评估，否则每评一次都要关联查一遍 t_db
 	InstanceId uint64 `json:"instanceId" gorm:"not null;index:idx_schema_baseline_inst"`
 	// Db 库名（pg 系可能是 `库/schema` 形态，与结构对比的库标识同源）
-	Db string `json:"db" gorm:"size:150;not null;"`
+	Db string `json:"db" gorm:"size:150;not null;uniqueIndex:idx_schema_baseline_scope,priority:2"`
 	// Table 表名，一律以小写存：比对按表名不区分大小写进行
-	Table string `json:"table" gorm:"size:150;not null;"`
+	Table string `json:"table" gorm:"size:150;not null;uniqueIndex:idx_schema_baseline_scope,priority:3"`
+	// ScopeAll 为 true 表示基线覆盖整库，需要检测新增表；false 表示只覆盖行内记录的显式表集合。
+	ScopeAll bool `json:"scopeAll" gorm:"not null;default:true"`
 
 	// Fingerprint 基线结构指纹；空串表示这张表是漂移时才被记下的（基线里没有它）
 	Fingerprint string `json:"fingerprint" gorm:"size:64;"`

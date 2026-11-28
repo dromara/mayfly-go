@@ -3,6 +3,7 @@ package application
 import (
 	"context"
 	"errors"
+	"fmt"
 	"mayfly-go/internal/machine/application/dto"
 	"mayfly-go/internal/machine/domain/entity"
 	"mayfly-go/internal/machine/domain/repository"
@@ -39,7 +40,7 @@ type MachineCronJob interface {
 
 	SaveMachineCronJob(ctx context.Context, param *dto.SaveMachineCronJob) error
 
-	Delete(ctx context.Context, id uint64)
+	Delete(ctx context.Context, id uint64) error
 
 	// 初始化计划任务
 	InitCronJob()
@@ -77,8 +78,6 @@ type runCancelEntry struct {
 }
 
 var _ MachineCronJob = (*machineCronJobAppImpl)(nil)
-
-var _ (MachineCronJob) = (*machineCronJobAppImpl)(nil)
 
 // 分页获取机器脚本任务列表
 func (m *machineCronJobAppImpl) GetPageList(condition *entity.MachineCronJob, pageParam model.PageParam, orderBy ...string) (*model.PageResult[*entity.MachineCronJob], error) {
@@ -139,18 +138,28 @@ func (m *machineCronJobAppImpl) SaveMachineCronJob(ctx context.Context, param *d
 	return nil
 }
 
-func (m *machineCronJobAppImpl) Delete(ctx context.Context, id uint64) {
-	// 先停调度与在跑执行：仅软删任务时，执行体还会在数秒后补插一条执行记录（实测删除后 14s 仍插入），
-	// 先取消才能让「删除」对已在跑的机器也立即生效
-	if cronJob, err := m.GetById(id); err == nil && cronJob != nil {
-		taskx.UnbindCronTask(cronJob.Key)
-		m.cancelRuns(cronJob.Key)
-		// 跨实例：有 Redis 时写停止标记让其他实例上的执行也尽快收敛；无 Redis 时仅本地 Release
-		m.runGuard.RequestStop(cronJob.Key)
+func (m *machineCronJobAppImpl) Delete(ctx context.Context, id uint64) error {
+	cronJob, err := m.GetById(id)
+	if err != nil {
+		return errorx.NewBiz("cronjob not found")
 	}
 
-	m.DeleteById(ctx, id)
-	m.machineCronJobExecRepo.DeleteByCond(ctx, &entity.MachineCronJobExec{CronJobId: id})
+	// 先表达停止意图再动调度：Redis 无法确认时拒绝删除，不能把“查不到”当成“已停止”。
+	if err := m.runGuard.RequestStop(cronJob.Key); err != nil {
+		return fmt.Errorf("failed to request stop for machine cronjob %s: %w", cronJob.Key, err)
+	}
+	m.cancelRuns(cronJob.Key)
+	taskx.UnbindCronTask(cronJob.Key)
+
+	if err := m.DeleteById(ctx, id); err != nil {
+		// 删除失败时恢复调度，避免任务记录仍在、本地却永久不执行。
+		m.addCronJob(cronJob)
+		return err
+	}
+	if err := m.machineCronJobExecRepo.DeleteByCond(ctx, &entity.MachineCronJobExec{CronJobId: id}); err != nil {
+		logx.Warnf("cronjob %s deleted but exec records cleanup failed: %v", cronJob.Key, err)
+	}
+	return nil
 }
 
 // registerRun 登记一轮在跑执行，返回登记项供收尾摘除
@@ -197,8 +206,16 @@ func (m *machineCronJobAppImpl) cancelRuns(key string) {
 }
 
 // runStopped 本轮执行是否已应停止：本地取消信号 + 跨实例停止标记
-func (m *machineCronJobAppImpl) runStopped(ctx context.Context, key string) bool {
-	return ctx.Err() != nil || m.runGuard.IsStopRequested(key)
+func (m *machineCronJobAppImpl) runStopped(ctx context.Context, key, runId string) bool {
+	if ctx.Err() != nil {
+		return true
+	}
+	stopped, err := m.runGuard.IsStopRequested(key, runId)
+	if err != nil {
+		logx.Errorf("machine cronjob [%s] stop-state check failed, stop execution: %v", key, err)
+		return true
+	}
+	return stopped
 }
 
 func (m *machineCronJobAppImpl) InitCronJob() {
@@ -222,10 +239,25 @@ func (m *machineCronJobAppImpl) RunCronJob(key string) {
 	ctx := contextx.WithTraceId(context.Background())
 
 	// 分布式互斥：多实例部署时只有一个实例执行同一 cron job
-	if !m.runGuard.Acquire(key) {
+	runId, ok := m.runGuard.AcquireWithRunId(key)
+	if !ok {
 		return
 	}
-	defer m.runGuard.Release(key)
+	releaseOnce := sync.Once{}
+	release := func() {
+		releaseOnce.Do(func() {
+			m.runGuard.ReleaseWithRunId(key, runId)
+			if err := m.runGuard.ClearStopRequest(key, runId); err != nil {
+				logx.Errorf("failed to clear machine cronjob [%s] stop marker: %v", key, err)
+			}
+		})
+	}
+	handedOff := false
+	defer func() {
+		if !handedOff {
+			release()
+		}
+	}()
 
 	cronJob := new(entity.MachineCronJob)
 	cronJob.Key = key
@@ -254,11 +286,21 @@ func (m *machineCronJobAppImpl) RunCronJob(key string) {
 		return
 	}
 
+	var runs sync.WaitGroup
 	for _, machine := range machines {
+		runs.Add(1)
 		gox.Go(func() {
-			m.runCronJob0(ctx, machine.Id, cronJob)
+			defer runs.Done()
+			m.runCronJob0(ctx, machine.Id, cronJob, runId)
 		})
 	}
+	// 守卫必须覆盖所有机器执行，而不是只覆盖“派发动作”；否则 RunCronJob 返回后锁已释放，
+	// 跨实例 Delete/Stop 会看到“无人运行”，无法给仍在执行的命令写停止意图。
+	handedOff = true
+	gox.Go(func() {
+		runs.Wait()
+		release()
+	})
 }
 
 // cronJobScheduled 计划任务是否会被注册为定时任务：禁用态只解绑不注册。
@@ -282,7 +324,7 @@ func (m *machineCronJobAppImpl) addCronJob(mcj *entity.MachineCronJob) {
 	}
 }
 
-func (m *machineCronJobAppImpl) runCronJob0(ctx context.Context, mid uint64, cronJob *entity.MachineCronJob) {
+func (m *machineCronJobAppImpl) runCronJob0(ctx context.Context, mid uint64, cronJob *entity.MachineCronJob, runId string) {
 	timeout := time.Duration(cronJob.TimeoutSeconds) * time.Second
 	if timeout <= 0 {
 		timeout = cronJobDefaultTimeout
@@ -304,7 +346,7 @@ func (m *machineCronJobAppImpl) runCronJob0(ctx context.Context, mid uint64, cro
 	var err error
 	attempts := int(cronJob.RetryTimes) + 1
 	for attempt := 1; attempt <= attempts; attempt++ {
-		if m.runStopped(ctx, cronJob.Key) {
+		if m.runStopped(ctx, cronJob.Key, runId) {
 			logx.Warnf("machine[%d] cronjob[%s] run canceled, stop remaining attempts", mid, cronJob.Name)
 			break
 		}
@@ -330,7 +372,7 @@ func (m *machineCronJobAppImpl) runCronJob0(ctx context.Context, mid uint64, cro
 
 	// 任务在执行期间被删除/停止：不再落执行记录与通知，
 	// 否则删除动作清理完执行记录后，执行体还会补插一条孤儿记录
-	if m.runStopped(ctx, cronJob.Key) {
+	if m.runStopped(ctx, cronJob.Key, runId) {
 		logx.Warnf("machine[%d] cronjob[%s] execution canceled, skip saving exec record", mid, cronJob.Name)
 		return
 	}

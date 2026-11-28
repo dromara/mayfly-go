@@ -1,5 +1,7 @@
 package dbi
 
+import "fmt"
+
 // GetDbDataType 按类型名查找方言的类型注册表，未命中返回 DefaultDbDataType。
 // 委托给 TypeEngine，单一数据源。
 func GetDbDataType(dbType DbType, databaseColumnType string) *DbDataType {
@@ -9,6 +11,16 @@ func GetDbDataType(dbType DbType, databaseColumnType string) *DbDataType {
 		}
 	}
 	return DefaultDbDataType
+}
+
+// GetDbDataTypeStrict 用于迁移/同步等必须保持类型语义的路径；未知类型明确报错，禁止静默按字符串处理。
+func GetDbDataTypeStrict(dbType DbType, databaseColumnType string) (*DbDataType, error) {
+	if engine := GetTypeEngine(dbType); engine != nil {
+		if dt, ok := engine.ResolveType(databaseColumnType); ok {
+			return dt, nil
+		}
+	}
+	return nil, fmt.Errorf("database type %q is not registered for dialect %q", databaseColumnType, dbType)
 }
 
 var DefaultDbDataType = NewDbDataType("string", DTString).WithCategory(TCVarchar)

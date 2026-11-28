@@ -56,6 +56,7 @@ type DbMaskColumn struct {
 	model.Model
 
 	InstanceId uint64 `json:"instanceId" gorm:"not null;comment:数据库实例id"`
+	DbCode     string `json:"dbCode" gorm:"size:32;not null;default:'';comment:数据库稳定code"`
 	DbName     string `json:"dbName" gorm:"size:128;not null;default:'';comment:库名，空为所有库"`
 	// MatchTable 标签匹配的表名；不能直接命名为TableName，与gorm.TableName()表名方法冲突
 	MatchTable string           `json:"tableName" gorm:"column:table_name;size:128;not null;default:'';comment:表名，空为所有表"`
@@ -85,7 +86,9 @@ type DbMaskColumnQuery struct {
 	model.PageParam
 
 	InstanceId uint64 `json:"instanceId" form:"instanceId"`
-	DbName     string `json:"dbName" form:"dbName"`
-	TableName  string `json:"tableName" form:"tableName"`
-	ColumnName string `json:"columnName" form:"columnName"`
+	// AccessibleInstanceIds 由 API 按当前账号可达实例集合注入；InstanceId 为空时作为分页前权限范围。
+	AccessibleInstanceIds []uint64 `json:"-" form:"-" gorm:"-"`
+	DbName                string   `json:"dbName" form:"dbName"`
+	TableName             string   `json:"tableName" form:"tableName"`
+	ColumnName            string   `json:"columnName" form:"columnName"`
 }

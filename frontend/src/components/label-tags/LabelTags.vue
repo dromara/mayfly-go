@@ -32,24 +32,21 @@ const props = withDefaults(defineProps<LabelTagsProps>(), {
 const pairs = computed(() => parseLabelPairs(props.labels));
 </script>
 
-<style lang="scss" scoped>
+<style scoped>
 .label-tags {
-    display: inline-flex;
-    flex-wrap: wrap;
-    gap: 4px;
-    align-items: center;
-
-    &--small {
-        gap: 3px;
-    }
-
-    &__item {
-        margin: 0;
-        cursor: default;
-    }
-
-    &__empty {
-        color: var(--el-text-color-placeholder);
-    }
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+}
+.label-tags--small {
+  gap: 3px;
+}
+.label-tags__item {
+  margin: 0;
+  cursor: default;
+}
+.label-tags__empty {
+  color: var(--el-text-color-placeholder);
 }
 </style>

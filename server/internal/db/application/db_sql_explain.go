@@ -45,6 +45,10 @@ func (d *dbAppImpl) Explain(ctx context.Context, dbId uint64, dbName string, sql
 	if err != nil {
 		return nil, err
 	}
+	// EXPLAIN 也会读取优化器统计与受保护表结构，必须与执行入口共用 ACL/策略判定。
+	if _, err := d.dbSQLExecApp.CheckSqlsWithoutTicket(ctx, conn, statements); err != nil {
+		return nil, err
+	}
 	dialect := conn.GetDialect()
 
 	plans := make([]*ExplainPlan, 0, len(statements))

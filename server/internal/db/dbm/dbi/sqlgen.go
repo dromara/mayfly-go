@@ -1,9 +1,13 @@
 package dbi
 
 import (
+	"errors"
 	"fmt"
+	"sort"
 	"strings"
 )
+
+var ErrUnsupportedSQL = errors.New("dialect does not support this SQL operation")
 
 // SQLGenerator 各方言不一致的 SQL 生成契约：建表/索引 DDL、插入、清空、批量删除。
 type SQLGenerator interface {
@@ -11,7 +15,7 @@ type SQLGenerator interface {
 	GenTableDDL(table Table, columns []Column, dropBeforeCreate bool) []string
 
 	// GenIndexDDL 生成索引语句
-	GenIndexDDL(table Table, indexes []Index) []string
+	GenIndexDDL(table Table, indexes []Index) ([]string, error)
 
 	// GenInsert 生成插入语句，返回可直接执行的sql列表
 	//  - duplicateStrategy: 重复数据处理策略
@@ -23,8 +27,8 @@ type SQLGenerator interface {
 	// 各方言差异：
 	//   - MySQL/PG/MSSQL/Oracle/达梦：TRUNCATE TABLE
 	//   - SQLite：无 TRUNCATE，退化为 DELETE FROM
-	//   - ClickHouse：不支持 TRUNCATE，返回空切片并记录日志告警
-	GenTruncate(tableName string) []string
+	//   - ClickHouse：不支持 TRUNCATE，返回 ErrUnsupportedSQL
+	GenTruncate(tableName string) ([]string, error)
 
 	// GenBatchDelete 生成按主键/唯一键批量删除语句（删除 NOT IN 给定值的记录）。
 	// 用于删除对账：删除目标中不属于完整保留集合的行，不能拆成多个独立 NOT IN(batch)。
@@ -36,7 +40,21 @@ type SQLGenerator interface {
 	//   - Oracle/达梦：DELETE FROM t WHERE pk NOT IN (SELECT v FROM dual UNION ALL ...)
 	//   - SQLite：DELETE FROM t WHERE pk NOT IN (v1,v2,...)
 	//   - ClickHouse：ALTER TABLE t DELETE WHERE (pk) NOT IN (v1,v2,...)
-	GenBatchDelete(tableName string, keyColumns []string, keyValues [][]any, targetTableMeta *TargetTableMeta) []string
+	GenBatchDelete(tableName string, keyColumns []string, keyValues [][]any, targetTableMeta *TargetTableMeta) ([]string, error)
+}
+
+// TransactionalClearer 生成可在事务内回滚的清表语句。
+// 全量刷新需要“源读取失败时恢复旧表”，不能使用 MySQL/PG 的 TRUNCATE（隐式提交）。
+type TransactionalClearer interface {
+	GenDeleteAll(tableName string) ([]string, error)
+}
+
+// GetTransactionalClearer 探测方言是否支持事务内清表；默认实现均支持 DELETE FROM。
+func GetTransactionalClearer(gen SQLGenerator) TransactionalClearer {
+	if clearer, ok := gen.(TransactionalClearer); ok {
+		return clearer
+	}
+	return nil
 }
 
 // ParamInserter 目标方言的「占位符批量插入」可选能力（由方言 SQLGenerator 实现，复用其标识符引用）。
@@ -84,16 +102,41 @@ func (b *DefaultSQLGenerator) QuoteIdentFn() func(string) string {
 	return DefaultQuoter.QuoteIdent
 }
 
-// GenTruncate 默认实现：TRUNCATE TABLE（适用于 MySQL/PG/Oracle/DM 等大多数方言）
-func (b *DefaultSQLGenerator) GenTruncate(tableName string) []string {
-	quote := b.QuoteIdentFn()
-	return []string{fmt.Sprintf("TRUNCATE TABLE %s", quote(tableName))}
+// GenDeleteAll 默认不支持；方言必须显式实现事务内清表，避免嵌入基类后谎报能力。
+func (b *DefaultSQLGenerator) GenDeleteAll(tableName string) ([]string, error) {
+	return nil, ErrUnsupportedSQL
 }
 
-// GenBatchDelete 默认实现：DELETE FROM t WHERE (pk) NOT IN ((v1),(v2),...)
-// 适用于 MySQL/PG/SQLite 等标准方言。Oracle/DM/MSSQL/ClickHouse 需覆写。
-func (b *DefaultSQLGenerator) GenBatchDelete(tableName string, keyColumns []string, keyValues [][]any, targetTableMeta *TargetTableMeta) []string {
-	return BuildBatchDelete("DELETE FROM", tableName, keyColumns, keyValues, b.QuoteIdentFn())
+// GenTruncate 默认不支持；方言必须显式实现清表语句。
+func (b *DefaultSQLGenerator) GenTruncate(tableName string) ([]string, error) {
+	return nil, ErrUnsupportedSQL
+}
+
+// GenBatchDelete 默认不支持；方言必须显式实现完整保留键集的删除语句。
+func (b *DefaultSQLGenerator) GenBatchDelete(tableName string, keyColumns []string, keyValues [][]any, targetTableMeta *TargetTableMeta) ([]string, error) {
+	return nil, ErrUnsupportedSQL
+}
+
+// OrderedPrimaryKeyColumns 按约束内顺序返回主键列；未提供 ordinal 时保留原物理顺序。
+func OrderedPrimaryKeyColumns(columns []Column, quote func(string) string) []string {
+	primary := make([]Column, 0, 2)
+	for _, column := range columns {
+		if column.IsPrimaryKey {
+			primary = append(primary, column)
+		}
+	}
+	sort.SliceStable(primary, func(i, j int) bool {
+		left, right := primary[i].PrimaryKeyOrdinal, primary[j].PrimaryKeyOrdinal
+		if left == 0 || right == 0 || left == right {
+			return false
+		}
+		return left < right
+	})
+	quoted := make([]string, 0, len(primary))
+	for _, column := range primary {
+		quoted = append(quoted, quote(column.ColumnName))
+	}
+	return quoted
 }
 
 // BuildBatchDelete 构建通用的批量删除 SQL。

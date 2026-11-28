@@ -127,7 +127,7 @@ func newSchemaCacheConn(t *testing.T) (*DbConn, sqlmock.Sqlmock) {
 
 	info := &DbInfo{
 		Type:        DbType("test-schema-cache"),
-		db:          db,
+		dbState:     newDBState(db),
 		Backend:     &stubBackend{dialect: newStubDialect()},
 		schemaCache: newSchemaCache(),
 	}

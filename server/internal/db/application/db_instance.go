@@ -23,6 +23,7 @@ import (
 	"mayfly-go/pkg/utils/collx"
 	"mayfly-go/pkg/utils/stringx"
 	"mayfly-go/pkg/utils/structx"
+	"reflect"
 	"strings"
 	"time"
 )
@@ -80,19 +81,30 @@ func (app *instanceAppImpl) GetPageList(condition *entity.DbInstanceQuery, order
 }
 
 func (app *instanceAppImpl) TestConn(ctx context.Context, instanceEntity *entity.DbInstance, authCert *tagentity.ResourceAuthCert, material *tlsx.Material) (*dto.ConnTestResult, error) {
+	if authCert == nil {
+		return nil, errorx.NewBiz("auth cert cannot be empty")
+	}
 	instanceEntity.Network = resolveInstanceNetwork(instanceEntity)
 
 	authCert, err := app.resourceAuthCertApp.GetRealAuthCert(authCert)
 	if err != nil {
 		return nil, err
 	}
+	if err := app.assertAuthCertAccess(ctx, authCert); err != nil {
+		return nil, err
+	}
 
 	// 编辑态测试连接：表单不回传证书内容，按 id 回查旧密文，保证「留空=沿用旧证书」
 	var old *entity.DbInstance
 	if instanceEntity.Id > 0 {
-		if stored, getErr := app.GetById(instanceEntity.Id); getErr == nil {
-			old = stored
+		stored, getErr := app.GetById(instanceEntity.Id)
+		if getErr != nil {
+			return nil, errorx.NewBiz("db instance not found")
 		}
+		if err := app.tagApp.CanAccessByCode(ctx, consts.ResourceTypeDbInstance, stored.Code); err != nil {
+			return nil, err
+		}
+		old = stored
 	}
 	if err := app.normalizeDbTLS(instanceEntity, old, material); err != nil {
 		return nil, err
@@ -131,6 +143,11 @@ func (app *instanceAppImpl) SaveDbInstance(ctx context.Context, instance *dto.Sa
 
 	if len(authCerts) == 0 {
 		return 0, errorx.NewBiz("ac cannot be empty")
+	}
+	for _, ac := range authCerts {
+		if ac == nil {
+			return 0, errorx.NewBiz("auth cert cannot be empty")
+		}
 	}
 
 	// 查找是否存在该库
@@ -188,9 +205,14 @@ func (app *instanceAppImpl) SaveDbInstance(ctx context.Context, instance *dto.Sa
 	if err := app.normalizeDbTLS(instanceEntity, oldInstance, instance.TLSMaterial); err != nil {
 		return 0, err
 	}
-	tlsChanged := oldInstance.GetExtraString(entity.ExtraKeyTLSFingerprint) != instanceEntity.GetExtraString(entity.ExtraKeyTLSFingerprint) ||
-		oldInstance.TLSMaterialEnc != instanceEntity.TLSMaterialEnc
-
+	oldAuthCerts, err := app.resourceAuthCertApp.ListByCond(&tagentity.ResourceAuthCert{
+		ResourceCode: oldInstance.Code,
+		ResourceType: int8(resourceType),
+	})
+	if err != nil {
+		return 0, err
+	}
+	credentialsChanged := dbInstanceAuthCertsChanged(oldAuthCerts, authCerts)
 	err = app.Tx(ctx, func(ctx context.Context) error {
 		return app.UpdateById(ctx, instanceEntity)
 	}, func(ctx context.Context) error {
@@ -219,12 +241,61 @@ func (app *instanceAppImpl) SaveDbInstance(ctx context.Context, instance *dto.Sa
 	if err != nil {
 		return 0, err
 	}
-	// 连接级配置变了必须让旧连接池失效：池按「库+locator」缓存，不关就会继续
-	// 用旧证书/明文握手，用户只看到「改了没生效」。放在事务提交之后，避免回滚了却已断连
-	if tlsChanged {
+	// 只有实际连接语义变化才失效池：名称/备注等展示字段保存不应打断活跃会话。
+	if dbInstanceConnectionChanged(oldInstance, instanceEntity, credentialsChanged) {
 		dbm.CloseInstanceConns(oldInstance.Id)
 	}
 	return oldInstance.Id, nil
+}
+
+// dbInstanceConnectionChanged 比较真正影响建连的实例字段；Code/Name/Remark 等展示字段不参与。
+func dbInstanceConnectionChanged(old, next *entity.DbInstance, credentialsChanged bool) bool {
+	if old == nil || next == nil {
+		return true
+	}
+	if credentialsChanged || old.Type != next.Type || old.Host != next.Host || old.Port != next.Port ||
+		old.Network != next.Network || old.SshTunnelMachineId != next.SshTunnelMachineId ||
+		old.TLSMaterialEnc != next.TLSMaterialEnc || !sameOptionalString(old.Params, next.Params) {
+		return true
+	}
+	return !reflect.DeepEqual(old.Extra, next.Extra)
+}
+
+func sameOptionalString(a, b *string) bool {
+	if a == nil || b == nil {
+		return (a == nil || *a == "") && (b == nil || *b == "")
+	}
+	return *a == *b
+}
+
+// dbInstanceAuthCertsChanged 判断资源凭证是否发生连接语义变化。
+// 前端不回显密码，未修改时 Ciphertext 为空；只有显式提交的新值才与旧密文比较。
+func dbInstanceAuthCertsChanged(oldCerts, nextCerts []*tagentity.ResourceAuthCert) bool {
+	if len(oldCerts) != len(nextCerts) {
+		return true
+	}
+	oldByName := make(map[string]*tagentity.ResourceAuthCert, len(oldCerts))
+	for _, cert := range oldCerts {
+		if cert != nil {
+			oldByName[cert.Name] = cert
+		}
+	}
+	for _, cert := range nextCerts {
+		if cert == nil {
+			return true
+		}
+		old := oldByName[cert.Name]
+		if old == nil || old.Username != cert.Username || old.Type != cert.Type || old.CiphertextType != cert.CiphertextType {
+			return true
+		}
+		if cert.Ciphertext != "" && cert.Ciphertext != old.Ciphertext {
+			return true
+		}
+		if passphrase := cert.GetExtraString(tagentity.ExtraKeyPassphrase); passphrase != "" && passphrase != old.GetExtraString(tagentity.ExtraKeyPassphrase) {
+			return true
+		}
+	}
+	return false
 }
 
 func (app *instanceAppImpl) Delete(ctx context.Context, instanceId uint64) error {
@@ -274,11 +345,17 @@ func (app *instanceAppImpl) GetDatabases(ctx context.Context, ed *entity.DbInsta
 		if err != nil {
 			return nil, err
 		}
+		if err := app.assertAuthCertAccess(ctx, newAuthCert); err != nil {
+			return nil, err
+		}
 		authCert = newAuthCert
 	} else {
 		if authCert.CiphertextType == tagentity.AuthCertCiphertextTypePublic {
 			publicAuthCert, err := app.resourceAuthCertApp.GetAuthCert(authCert.Ciphertext)
 			if err != nil {
+				return nil, err
+			}
+			if err := app.assertAuthCertAccess(ctx, publicAuthCert); err != nil {
 				return nil, err
 			}
 			authCert = publicAuthCert
@@ -292,6 +369,9 @@ func (app *instanceAppImpl) GetDatabasesByAc(ctx context.Context, acName string)
 	ac, err := app.resourceAuthCertApp.GetAuthCert(acName)
 	if err != nil {
 		return nil, errorx.NewBiz("db ac not found")
+	}
+	if err := app.assertAuthCertAccess(ctx, ac); err != nil {
+		return nil, err
 	}
 
 	instance := &entity.DbInstance{Code: ac.ResourceCode}
@@ -471,6 +551,17 @@ func (m *instanceAppImpl) genDbInstanceResourceTag(me *entity.DbInstance, authCe
 		Name:     me.Name,
 		Children: authCertTags,
 	}
+}
+
+// assertAuthCertAccess 复用已有凭证时必须校验凭证所属资源；内联新凭证没有 ResourceCode，由入口功能权限兜底。
+func (app *instanceAppImpl) assertAuthCertAccess(ctx context.Context, ac *tagentity.ResourceAuthCert) error {
+	if ac == nil {
+		return errorx.NewBiz("auth cert cannot be empty")
+	}
+	if ac.ResourceCode == "" {
+		return nil
+	}
+	return app.tagApp.CanAccessByCode(ctx, int8(ac.ResourceType), ac.ResourceCode)
 }
 
 // resolveInstanceNetwork 根据实例配置计算实际连接网络协议。

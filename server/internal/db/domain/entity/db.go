@@ -1,6 +1,8 @@
 package entity
 
 import (
+	"strings"
+
 	"mayfly-go/pkg/model"
 )
 
@@ -22,3 +24,16 @@ const (
 	DbGetDatabaseModeAuto   DbGetDatabaseMode = -1 // 自动获取（根据凭证获取对应所有库名）
 	DbGetDatabaseModeAssign DbGetDatabaseMode = 1  // 指定库名
 )
+
+// AllowsDatabase 判断资源是否允许访问指定物理库名。空库名表示资源下全部物理库。
+func (d *Db) AllowsDatabase(dbName string) bool {
+	if dbName == "" || d.GetDatabaseMode == DbGetDatabaseModeAuto {
+		return true
+	}
+	for _, name := range strings.Fields(d.Database) {
+		if name == dbName {
+			return true
+		}
+	}
+	return false
+}

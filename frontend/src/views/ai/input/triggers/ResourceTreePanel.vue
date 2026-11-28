@@ -39,6 +39,7 @@ import type { TreeNode, TreeNodeData } from '@/views/ops/resource/tree/types';
 // db 资源树物理库节点 kind：引用面板将库节点叶子化（不展开表/schema）
 import { DbKind } from '@/views/ops/db/resource/helpers';
 import { MachineAuthCertKind } from '@/views/ops/machine/resource';
+import './glass.css';
 
 /** 树叶子选中后上抛的引用数据（extra 随芯片下发后端） */
 export interface ResourceTreeSelectPayload {
@@ -149,45 +150,42 @@ const onNodeClick = (node: TreeNode) => {
 const queryText = computed(() => props.query || '');
 </script>
 
-<style lang="scss" scoped>
+<style scoped>
 .resource-tree-panel {
-    /* 悬浮浮层：与 TriggerMenu 的 .trigger-menu 一致（scoped 隔离，需在此重复声明，
-       否则静态定位挤占文档流把输入框顶起，floating-ui 的 top/left 也不生效） */
-    position: fixed;
-    z-index: 1000;
-    width: 300px;
-    /* 高度上限声明为变量：useMenuPosition 的 size 中间件据此收缩（贴边不溢出视口），
-       var 作 fallback 保证未命中收缩时也维持原设计高度 */
-    --trigger-layer-max: 320px;
-    max-height: var(--trigger-layer-max);
-    display: flex;
-    flex-direction: column;
-    overflow: hidden;
-    padding: 6px 0 4px;
-    background: var(--el-bg-color-overlay);
-    border: 1px solid var(--el-border-color-light);
-    border-radius: 10px;
-    box-shadow: var(--el-box-shadow-light);
-
-    &__header {
-        padding: 2px 12px 6px;
-        font-size: 11px;
-        color: var(--el-text-color-secondary);
-        border-bottom: 1px solid var(--el-border-color-lighter);
-    }
-
-    &__tree {
-        flex: 1;
-        min-height: 0;
-        overflow: hidden;
-        padding: 4px 6px;
-    }
-
-    &__tip {
-        padding: 4px 12px 2px;
-        font-size: 10px;
-        color: var(--el-text-color-placeholder);
-        border-top: 1px solid var(--el-border-color-lighter);
-    }
+  /* 悬浮浮层：与 TriggerMenu 的 .trigger-menu 一致（scoped 隔离，需在此重复声明，
+     否则静态定位挤占文档流把输入框顶起，floating-ui 的 top/left 也不生效） */
+  position: fixed;
+  z-index: var(--z-float);
+  width: 300px;
+  /* 高度上限声明为变量：useMenuPosition 的 size 中间件据此收缩（贴边不溢出视口），
+     var 作 fallback 保证未命中收缩时也维持原设计高度 */
+  --trigger-layer-max: 320px;
+  max-height: var(--trigger-layer-max);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 6px 0 4px;
+  background: var(--el-bg-color-overlay);
+  border: 1px solid var(--el-border-color-light);
+  border-radius: 10px;
+  box-shadow: var(--el-box-shadow-light);
+}
+.resource-tree-panel__header {
+  padding: 2px 12px 6px;
+  font-size: 11px;
+  color: var(--el-text-color-secondary);
+  border-bottom: 1px solid var(--el-border-color-lighter);
+}
+.resource-tree-panel__tree {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  padding: 4px 6px;
+}
+.resource-tree-panel__tip {
+  padding: 4px 12px 2px;
+  font-size: 10px;
+  color: var(--el-text-color-placeholder);
+  border-top: 1px solid var(--el-border-color-lighter);
 }
 </style>

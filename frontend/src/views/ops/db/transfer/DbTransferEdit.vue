@@ -19,9 +19,8 @@
             <template #srcDbId="{ form }">
                 <db-select-tree
                     v-model:db-id="form.srcDbId"
-                    v-model:inst-name="form.srcInstName"
+                    v-model:code="form.srcDbCode"
                     v-model:db-name="form.srcDbName"
-                    v-model:tag-path="form.srcTagPath"
                     v-model:db-type="form.srcDbType"
                     @select-db="onSelectSrcDb"
                 />
@@ -57,11 +56,9 @@
             <template #targetDbId="{ form }">
                 <db-select-tree
                     v-model:db-id="form.targetDbId"
-                    v-model:inst-name="form.targetInstName"
+                    v-model:code="form.targetDbCode"
                     v-model:db-name="form.targetDbName"
-                    v-model:tag-path="form.targetTagPath"
                     v-model:db-type="form.targetDbType"
-                    @select-db="onSelectTargetDb"
                 />
             </template>
 
@@ -100,7 +97,7 @@ import { dbApi } from '@/views/ops/db/api';
 import DbSelectTree from '@/views/ops/db/widgets/DbSelectTree.vue';
 import { getDbDialect, getDbDialectMap } from '@/views/ops/db/dialect';
 import { dbTransferApi } from '@/views/ops/db/transfer/api';
-import type { DbTransferTaskListVO, Db, DbNodeParams } from '@/views/ops/db/types';
+import type { DbTransferTaskListVO, DbNodeParams } from '@/views/ops/db/types';
 import { useI18n } from 'vue-i18n';
 
 const { t } = useI18n();
@@ -235,15 +232,13 @@ type DbTransferForm = {
     targetFileDbType?: string;
     fileSaveDays?: number;
     srcDbId?: number;
+    srcDbCode?: string;
     srcDbName?: string;
     srcDbType?: string;
-    srcInstName?: string;
-    srcTagPath?: string;
     srcTableNames?: string;
     targetDbId?: number;
-    targetInstName?: string;
+    targetDbCode?: string;
     targetDbName?: string;
-    targetTagPath?: string;
     targetDbType?: string;
     strategy: number;
     /** 迁移并发度（1~16），0/空表示用后端默认值4 */
@@ -328,28 +323,11 @@ const onOpened = openedWith(async (form) => {
         return;
     }
 
-    const { srcDbId, targetDbId } = form;
+    const { srcDbId } = form;
 
-    //  初始化src数据源
-    if (srcDbId) {
-        // 通过tagPath查询实例列表
-        const dbInfoRes = await dbApi.dbs.request({ id: srcDbId });
-        const db = dbInfoRes.list[0] as Db & { databases?: string[] };
-        // 初始化实例
-        db.databases = db.database?.split(' ').sort() || [];
-
-        if (srcDbId && form.srcDbName) {
-            await loadDbTables(srcDbId, form.srcDbName);
-        }
-    }
-
-    //  初始化target数据源
-    if (targetDbId) {
-        // 通过tagPath查询实例列表
-        const dbInfoRes = await dbApi.dbs.request({ id: targetDbId });
-        const db = dbInfoRes.list[0] as Db & { databases?: string[] };
-        // 初始化实例
-        db.databases = db.database?.split(' ').sort() || [];
+    // 资源选择器负责编辑态路径回填；这里只加载迁移范围实际使用的源表清单。
+    if (srcDbId && form.srcDbName) {
+        await loadDbTables(srcDbId, form.srcDbName);
     }
 
     // 初始化勾选迁移表
@@ -367,10 +345,6 @@ const onSelectSrcDb = async (params: DbNodeParams) => {
     //  初始化数据源
     params.databases = params.dbs; // 数据源里需要这个值
     await loadDbTables(params.id, params.db);
-};
-
-const onSelectTargetDb = async (_params: DbNodeParams) => {
-    // Target db selected
 };
 
 /** 读取源表树的勾选结果（树未挂载时为空） */
@@ -428,6 +402,11 @@ const srcTreeRef = ref();
 // confirmApi 提交动作：把树勾选结果写回 checkedKeys（“至少选一张表”已由 checkedKeys 字段的 validate 声明）
 const btnOk = async () => {
     const reqForm = { ...requireForm() };
+    // code 与库方言由保存服务从资源真源派生，表单状态只用于选择器展示。
+    delete reqForm.srcDbCode;
+    delete reqForm.targetDbCode;
+    delete reqForm.srcDbType;
+    delete reqForm.targetDbType;
 
     const checkedKeys = getCheckedKeys();
     if (checkedKeys.length > 0) {
@@ -438,4 +417,6 @@ const btnOk = async () => {
     emit('val-change', reqForm);
 };
 </script>
-<style lang="scss"></style>
+<style>
+
+</style>

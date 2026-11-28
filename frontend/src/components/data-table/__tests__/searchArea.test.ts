@@ -27,6 +27,15 @@ function cssBlock(selector: string): string {
     return block[0];
 }
 
+function dataTableCssBlock(selector: string): string {
+    const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const block = dataTable.match(new RegExp(`${escaped}\\s*\\{[\\s\\S]*?\\}`));
+    if (!block) {
+        throw new Error(`未找到 ${selector} 规则块（改名或删除必须同步本守卫）`);
+    }
+    return block[0];
+}
+
 describe('搜索区的重置可达性', () => {
     /** 取工具条里那个重置按钮的开标签（属性顺序无关：按语义拼断言，不让重排属性变成误报） */
     function toolbarResetTag(): string {
@@ -51,10 +60,48 @@ describe('搜索区的重置可达性', () => {
     });
 });
 
+describe('简易搜索条触发器的 ghost 按钮语汇', () => {
+    it('字段选择器是按钮语义：不套输入框边框、无默认底色', () => {
+        const block = dataTableCssBlock('.simple-search-field');
+        expect(block, 'dropdown 触发器应按按钮而非输入建模，套输入边框会与右侧输入框语义混淆').not.toMatch(/border:\s*1px/);
+        expect(block).not.toMatch(/background-color:\s*var/);
+    });
+
+    it('宽度贴合内容，不用固定最小宽度在短字段名后拖出空白', () => {
+        const block = dataTableCssBlock('.simple-search-field');
+        expect(block).not.toMatch(/min-width/);
+    });
+
+    it('字重 500 + 紧凑小箭头，文字与箭头紧挨不拆两端', () => {
+        const block = dataTableCssBlock('.simple-search-field');
+        expect(block).toMatch(/font-weight:\s*500/);
+        expect(block).toMatch(/gap:\s*4px/);
+        expect(block, 'space-between 会把文字与箭头拆到两端，中间空出一条空白带').not.toMatch(/justify-content:\s*space-between/);
+    });
+
+    it('hover/展开只叠浅底，不得把字段名染成主色（蓝色标签会抢过表格里的操作链接）', () => {
+        const block = dataTableCssBlock('.simple-search-field.is-open');
+        expect(block).toMatch(/background-color:\s*var\(--el-fill-color-light\)/);
+        expect(block).not.toMatch(/color:\s*var\(--el-color-primary/);
+    });
+
+    it('单项静态 label 是纯标签：无内边距、无 hover 底', () => {
+        const block = dataTableCssBlock('.simple-search-field.is-static');
+        expect(block).toMatch(/padding:\s*0/);
+        const hover = dataTableCssBlock('.simple-search-field.is-static:hover');
+        expect(hover).toMatch(/background:\s*none/);
+    });
+
+    it('树选择器顶对齐，消除 select 基线对齐多出的约 1.4px 高度', () => {
+        const block = dataTableCssBlock('.simple-search-bar :deep(.el-select)');
+        expect(block).toMatch(/vertical-align:\s*top/);
+    });
+});
+
 describe('搜索表单 label 冒号的排版', () => {
     it('冒号仍由伪元素统一追加（模板不硬编码冒号），但不再带左边距', () => {
         const block = cssBlock('.el-form-item__label::after');
-        expect(block).toContain("content: ':'");
+        expect(block).toMatch(/content:\s*['"]:['"]/);
         expect(block, '冒号前的额外间距会把它推离文字，读成「名称 :」').not.toMatch(/margin-left|padding-left/);
     });
 

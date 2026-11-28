@@ -22,12 +22,16 @@
                 </span>
             </template>
             <template #srcDb="{ data }">
-                <el-tooltip :content="`${data.srcTagPath} > ${data.srcInstName} > ${data.srcDbName}`">
+                <div class="flex min-w-0 flex-col gap-[4px]">
+                    <div v-if="data.srcDbCode" class="min-w-0 truncate">
+                        <tag-code-path :code="data.srcDbCode" @loaded="onPathLoaded(srcDbColumn, $event)" />
+                    </div>
+                    <span v-else class="block truncate">{{ data.srcDbName }}</span>
                     <span class="block truncate">
-                        <SvgIcon :name="getDbDialect(data.srcDbType).getInfo().icon" :size="18" />
+                        <SvgIcon v-if="data.srcDbType" :name="getDbDialect(data.srcDbType).getInfo().icon" :size="16" />
                         {{ data.srcDbName }}
                     </span>
-                </el-tooltip>
+                </div>
             </template>
             <template #targetDb="{ data }">
                 <!-- 迁移到文件没有目标库，该列展示生成 SQL 所用的方言 -->
@@ -37,12 +41,16 @@
                         {{ fileTargetDialectName(data.targetFileDbType) }}
                     </span>
                 </el-tooltip>
-                <el-tooltip v-else :content="`${data.targetTagPath} > ${data.targetInstName} > ${data.targetDbName}`">
+                <div v-else class="flex min-w-0 flex-col gap-[4px]">
+                    <div v-if="data.targetDbCode" class="min-w-0 truncate">
+                        <tag-code-path :code="data.targetDbCode" @loaded="onPathLoaded(targetDbColumn, $event)" />
+                    </div>
+                    <span v-else class="block truncate">{{ data.targetDbName }}</span>
                     <span class="block truncate">
-                        <SvgIcon :name="getDbDialect(data.targetDbType).getInfo().icon" :size="18" />
+                        <SvgIcon :name="getDbDialect(data.targetDbType).getInfo().icon" :size="16" />
                         {{ data.targetDbName }}
                     </span>
-                </el-tooltip>
+                </div>
             </template>
             <!-- 迁移范围：全部表 / N 张表（悬停看表名清单）/ 未设置，用普通文本而非 tag，避免被当成状态标签 -->
             <template #checkedKeys="{ data }">
@@ -89,6 +97,7 @@ import { TableColumn } from '@/components/data-table';
 import DataTable from '@/components/data-table/DataTable.vue';
 import { SearchItem } from '@/components/data-table/SearchForm';
 import { Msg, useI18nConfirm, useI18nDeleteConfirm } from '@/hooks/useI18n';
+import { sleep } from '@/common/utils/loading';
 import { getDbDialect } from '@/views/ops/db/dialect';
 import { dbTransferApi } from '@/views/ops/db/transfer/api';
 import {
@@ -101,6 +110,7 @@ import {
 import { defineAsyncComponent, onMounted, reactive, ref, toRefs, useTemplateRef } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { DbTransferTaskListVO } from '../types';
+import TagCodePath from '../../component/TagCodePath.vue';
 
 const DbTransferEdit = defineAsyncComponent(() => import('./DbTransferEdit.vue'));
 const DbTransferFile = defineAsyncComponent(() => import('./DbTransferFile.vue'));
@@ -139,19 +149,33 @@ const optionalColumns = [
 ];
 optionalColumns.forEach((column) => (column.show = 0));
 
-const columns = ref([
-    // 任务名是主识别信息，参与列宽自适应（含插槽内标记占位），过长由溢出 tooltip 兼底
-    TableColumn.new('taskName', 'db.taskName').isSlot(),
-    TableColumn.new('mode', 'db.transferMode').typeTag(DbTransferModeEnum).alignCenter(),
-    // 以下三列插槽内已自带 el-tooltip，需关掉列的溢出提示（否则叠成两个气泡）；
-    // 省略号不跟该开关走，改由插槽内的 block truncate 自己保证单行
-    TableColumn.new('srcDb', 'db.srcDb').isSlot().noShowOverflowTooltip().setSlotText((row: DbTransferTaskListVO) => row.srcDbName ?? ''),
+const srcDbColumn = reactive(
+    TableColumn.new('srcDb', 'db.srcDb')
+        .isSlot()
+        .noShowOverflowTooltip()
+        .setSlotText((row: DbTransferTaskListVO) => row.srcDbName ?? '')
+        .setAutoWidthLimit(600)
+        .setFlexible()
+);
+const targetDbColumn = reactive(
     TableColumn.new('targetDb', 'db.transferTarget')
         .isSlot()
         .noShowOverflowTooltip()
         .setSlotText((row: DbTransferTaskListVO) =>
             row.mode === DbTransferModeEnum.File.value ? fileTargetDialectName(row.targetFileDbType) : (row.targetDbName ?? '')
-        ),
+        )
+        .setAutoWidthLimit(600)
+        .setFlexible()
+);
+const onPathLoaded = (column: TableColumn, width: number) => column.refineMinWidthByDom(width);
+
+const columns = ref([
+    // 任务名是主识别信息，参与列宽自适应（含插槽内标记占位），过长由溢出 tooltip 兼底
+    TableColumn.new('taskName', 'db.taskName').isSlot(),
+    TableColumn.new('mode', 'db.transferMode').typeTag(DbTransferModeEnum).alignCenter(),
+    // 资源路径按稳定 dbCode 实时展示；库名作为第二行，文件模式仍展示目标方言。
+    srcDbColumn,
+    targetDbColumn,
     TableColumn.new('checkedKeys', 'db.transferScope').alignCenter().isSlot().setMinWidth(100).noShowOverflowTooltip(),
     // 未启用定时时该列展示“手动”，不留空白占位符，避免被当成数据缺失
     TableColumn.new('cron', 'db.cronEnabled')
@@ -187,38 +211,41 @@ const fileTargetTip = (data: DbTransferTaskListVO) => {
 
 // 该用户拥有的的操作列按钮权限
 const actionBtns = hasPerms([perms.save, perms.del, perms.status, perms.log, perms.run, perms.stop, perms.verify, perms.files]);
-const actionColumn = TableColumn.new('action', 'common.operation').fixedRight().alignCenter().setActions<DbTransferTaskListVO>([
-    { key: 'edit', label: 'common.edit', type: 'primary', perm: perms.save, onClick: (row) => edit(row) },
-    { key: 'log', label: 'db.log', type: 'warning', perm: perms.log, onClick: (row) => onOpenLog(row) },
-    {
-        key: 'stop',
-        label: 'db.stop',
-        type: 'danger',
-        perm: perms.stop,
-        group: 'runState',
-        show: (row) => row.runningState === DbTransferRunningStateEnum.Running.value,
-        onClick: (row) => stop(row.id),
-    },
-    {
-        key: 'run',
-        label: 'db.run',
-        type: 'success',
-        perm: perms.run,
-        group: 'runState',
-        show: (row) => row.runningState !== DbTransferRunningStateEnum.Running.value && row.status === 1,
-        onClick: (row) => onReRun(row),
-    },
-    {
-        key: 'verify',
-        label: 'db.verify',
-        type: 'info',
-        perm: perms.verify,
-        group: 'mode',
-        show: (row) => row.mode === 1 && row.runningState !== DbTransferRunningStateEnum.Running.value,
-        onClick: (row) => onVerify(row),
-    },
-    { key: 'files', label: 'db.file', type: 'success', perm: perms.files, group: 'mode', show: (row) => row.mode === 2, onClick: (row) => openFiles(row) },
-]);
+const actionColumn = TableColumn.new('action', 'common.operation')
+    .fixedRight()
+    .alignCenter()
+    .setActions<DbTransferTaskListVO>([
+        { key: 'edit', label: 'common.edit', type: 'primary', perm: perms.save, onClick: (row) => edit(row) },
+        { key: 'log', label: 'db.log', type: 'warning', perm: perms.log, onClick: (row) => onOpenLog(row) },
+        {
+            key: 'stop',
+            label: 'db.stop',
+            type: 'danger',
+            perm: perms.stop,
+            group: 'runState',
+            show: (row) => row.runningState === DbTransferRunningStateEnum.Running.value,
+            onClick: (row) => stop(row.id),
+        },
+        {
+            key: 'run',
+            label: 'db.run',
+            type: 'success',
+            perm: perms.run,
+            group: 'runState',
+            show: (row) => row.runningState !== DbTransferRunningStateEnum.Running.value && row.status === 1,
+            onClick: (row) => onReRun(row),
+        },
+        {
+            key: 'verify',
+            label: 'db.verify',
+            type: 'info',
+            perm: perms.verify,
+            group: 'mode',
+            show: (row) => row.mode === 1 && row.runningState !== DbTransferRunningStateEnum.Running.value,
+            onClick: (row) => onVerify(row),
+        },
+        { key: 'files', label: 'db.file', type: 'success', perm: perms.files, group: 'mode', show: (row) => row.mode === 2, onClick: (row) => openFiles(row) },
+    ]);
 const dataTableRef = useTemplateRef<InstanceType<typeof DataTable>>('dataTableRef');
 
 const state = reactive({
@@ -285,7 +312,20 @@ const stop = async (id: number) => {
     }
     await dbTransferApi.stopDbTransferTask.request({ taskId: id });
     Msg.operateSuccess();
-    search();
+
+    // 停止状态由执行协程异步收尾，单次刷新可能仍读到运行中；持续刷新到当前行确实进入停止态。
+    for (let attempt = 0; attempt < 30; attempt++) {
+        const table = dataTableRef.value;
+        if (!table) {
+            return;
+        }
+        await table.search();
+        const row = table.getData().find((item) => item.id === id) as DbTransferTaskListVO | undefined;
+        if (row?.runningState === DbTransferRunningStateEnum.Stop.value) {
+            return;
+        }
+        await sleep(500);
+    }
 };
 
 const onOpenLog = (data: DbTransferTaskListVO, running = false) => {
@@ -357,4 +397,4 @@ const del = async () => {
     }
 };
 </script>
-<style lang="scss"></style>
+<style></style>

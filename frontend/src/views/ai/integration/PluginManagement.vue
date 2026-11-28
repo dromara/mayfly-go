@@ -212,19 +212,17 @@ const remove = async (item: PluginInstance) => {
 };
 </script>
 
-<style lang="scss" scoped>
+<style scoped>
 .component-container {
-    display: flex;
-    flex-direction: column;
-    height: 100%;
-    overflow: hidden;
-
-    .zip-input {
-        display: none;
-    }
-
-    :deep(.plugin-grid) {
-        padding-bottom: 4px;
-    }
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow: hidden;
+}
+.component-container .zip-input {
+  display: none;
+}
+.component-container :deep(.plugin-grid) {
+  padding-bottom: 4px;
 }
 </style>

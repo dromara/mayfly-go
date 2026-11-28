@@ -6,6 +6,7 @@ import (
 
 	"mayfly-go/internal/ai/imsg"
 	"mayfly-go/internal/ai/tools"
+	"mayfly-go/internal/db/application/sqlexec"
 	"mayfly-go/pkg/i18n"
 
 	"github.com/cloudwego/eino/components/tool"
@@ -49,6 +50,9 @@ func GetQueryTableDDL() (tool.InvokableTool, error) {
 				return nil, err
 			}
 
+			if err := sqlexec.GetTableAclApp().AssertTablesAllowed(ctx, uint64(param.DbId), param.TableNames); err != nil {
+				return nil, tools.NewToolError(err, tools.RecoverNone)
+			}
 			ddls := make(map[string]string, len(param.TableNames))
 			md := conn.Metadata()
 			for _, tableName := range param.TableNames {

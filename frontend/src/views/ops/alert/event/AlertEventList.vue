@@ -230,62 +230,62 @@ const onDelete = async (row: AlertEventVO) => {
 };
 </script>
 
-<style lang="scss" scoped>
+<style scoped>
 .alert-event-page {
-    display: flex;
-    flex-direction: column;
-    height: 100%;
-    min-width: 0;
-    overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-width: 0;
+  overflow: hidden;
 }
 
 .stat-cards {
-    flex-shrink: 0;
+  flex-shrink: 0;
 }
 
 .table-container {
-    flex: 1;
-    min-height: 0;
-    min-width: 0;
-    overflow: hidden;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
 }
 
 .stat-card {
-    background: #fff;
-    border-radius: 8px;
-    padding: 20px 16px;
-    text-align: center;
-    box-shadow: 0 2px 12px 0 rgba(0, 0, 0, 0.06);
-    transition: all 0.3s;
-
-    &:hover {
-        box-shadow: 0 4px 16px 0 rgba(0, 0, 0, 0.1);
-        transform: translateY(-2px);
-    }
-
-    .stat-value {
-        font-size: 32px;
-        font-weight: 700;
-        line-height: 1.2;
-    }
-
-    .stat-label {
-        font-size: 13px;
-        color: #909399;
-        margin-top: 6px;
-    }
+  background: #fff;
+  border-radius: 8px;
+  padding: 20px 16px;
+  text-align: center;
+  box-shadow: 0 2px 12px 0 rgba(0, 0, 0, 0.06);
+  transition: all 0.3s;
+}
+.stat-card:hover {
+  box-shadow: 0 4px 16px 0 rgba(0, 0, 0, 0.1);
+  transform: translateY(-2px);
+}
+.stat-card .stat-value {
+  font-size: 32px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+.stat-card .stat-label {
+  font-size: 13px;
+  color: #909399;
+  margin-top: 6px;
 }
 
 .firing .stat-value {
-    color: #f56c6c;
+  color: #f56c6c;
 }
+
 .acknowledged .stat-value {
-    color: #e6a23c;
+  color: #e6a23c;
 }
+
 .recovered .stat-value {
-    color: #67c23a;
+  color: #67c23a;
 }
+
 .closed .stat-value {
-    color: #909399;
+  color: #909399;
 }
 </style>

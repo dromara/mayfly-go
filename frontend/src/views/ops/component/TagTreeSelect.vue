@@ -93,4 +93,6 @@ onMounted(async () => {
     state.tags = await tagApi.getTagTrees.request({ type: props.tagType });
 });
 </script>
-<style lang="scss"></style>
+<style>
+
+</style>

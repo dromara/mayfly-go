@@ -132,33 +132,33 @@ const viewBrokerConfig = async (broker: KafkaBroker) => {
 };
 </script>
 
-<style lang="scss" scoped>
+<style scoped>
 .broker-config-drawer :deep(.el-drawer__body) {
-    padding: 8px;
-    overflow: hidden;
+  padding: 8px;
+  overflow: hidden;
 }
 
 .drawer-body {
-    display: flex;
-    flex-direction: column;
-    height: 100%;
-    gap: 8px;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  gap: 8px;
 }
 
 .drawer-body .el-table {
-    flex: 1;
-    min-height: 0;
+  flex: 1;
+  min-height: 0;
 }
 
 .kafka-node-manage :deep(.el-table) {
-    flex: 1;
-    min-height: 0;
+  flex: 1;
+  min-height: 0;
 }
 
 .toolbar {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    flex-shrink: 0;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-shrink: 0;
 }
 </style>

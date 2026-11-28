@@ -1,11 +1,17 @@
 <template>
-    <el-drawer v-model="visible" :append-to-body="true" :title="$t('agentops.runDetailTitle')" size="70%">
+    <el-drawer
+        v-model="visible"
+        :append-to-body="true"
+        :title="$t('agentops.runDetailTitle')"
+        size="70%"
+        body-class="flex min-h-0 flex-1 flex-col overflow-hidden!"
+    >
         <!-- 运行详情抽屉（RunList 页与任务执行历史弹窗共用）：按 id 拉取全量字段。
              两个页签：概览（列表页裁掉的大字段）/ 执行轨迹（只读回放本次运行的对话）。
              轨迹留在「发现它的面上」而不是跳聊天页：查看一次运维运行不该顺带获得改它的能力。
              append-to-body 必须开：本抽屉现在会从另一个抽屉内部被打开（工单业务信息里的关联运行链接），
              留在父抽屉 body 里会被父容器的 overflow/背板层级影响而裁切或遮住 -->
-        <el-tabs v-if="run" v-model="activeTab" class="agentops-run-detail">
+        <el-tabs v-if="run" v-model="activeTab" class="agentops-run-detail flex min-h-0 flex-1 flex-col">
             <el-tab-pane :label="$t('agentops.runTabOverview')" name="overview">
                 <el-descriptions :column="2" border v-loading="loading" label-width="120">
                     <el-descriptions-item :label="$t('agentops.runNo')">{{ run.runNo }}</el-descriptions-item>
@@ -25,16 +31,16 @@
                     <!-- 结论是模型产出的 Markdown（标题/表格/代码块），必须渲染后展示；
                          输入与任务指令是给模型的原文、错误是诊断文本，保持 <pre> 精确呈现 -->
                     <el-descriptions-item :label="$t('agentops.summary')" :span="2">
-                        <MarkdownView class="agentops-run-md" :content="run.summary" />
+                        <MarkdownView class="agentops-run-md block max-h-[320px] overflow-auto" :content="run.summary" />
                     </el-descriptions-item>
                     <el-descriptions-item v-if="run.input" :label="$t('agentops.input')" :span="2">
-                        <pre class="agentops-run-pre">{{ run.input }}</pre>
+                        <pre class="agentops-run-pre m-0 max-h-[240px] overflow-auto whitespace-pre-wrap break-words text-[12px] leading-[19.2px] [font-family:var(--el-font-family-mono)]">{{ run.input }}</pre>
                     </el-descriptions-item>
                     <el-descriptions-item v-if="run.instruction" :label="$t('agentops.instruction')" :span="2">
-                        <pre class="agentops-run-pre">{{ run.instruction }}</pre>
+                        <pre class="agentops-run-pre m-0 max-h-[240px] overflow-auto whitespace-pre-wrap break-words text-[12px] leading-[19.2px] [font-family:var(--el-font-family-mono)]">{{ run.instruction }}</pre>
                     </el-descriptions-item>
                     <el-descriptions-item v-if="run.err" :label="$t('agentops.err')" :span="2">
-                        <pre class="agentops-run-pre agentops-run-pre--err">{{ run.err }}</pre>
+                        <pre class="agentops-run-pre m-0 max-h-[240px] overflow-auto whitespace-pre-wrap break-words text-[12px] leading-[19.2px] text-[var(--el-color-danger)] [font-family:var(--el-font-family-mono)]">{{ run.err }}</pre>
                     </el-descriptions-item>
                 </el-descriptions>
             </el-tab-pane>
@@ -42,15 +48,15 @@
             <!-- 无痕运行（conversationId=0）没有可回放的会话，不给该页签；
                  lazy 保证只在切到该页签时才拉消息 -->
             <el-tab-pane v-if="run.conversationId" :label="$t('agentops.runTabTranscript')" name="transcript" lazy>
-                <div class="agentops-run-detail__transcript">
+                <div class="agentops-run-detail__transcript flex h-full min-h-0 flex-col overflow-hidden rounded-[6px] border border-[var(--el-border-color-lighter)]">
                     <RunTranscript :conversation-id="run.conversationId" />
                 </div>
             </el-tab-pane>
         </el-tabs>
 
         <template #footer>
-            <div v-if="run" class="agentops-run-detail__footer">
-                <span class="agentops-run-detail__footer-tip">{{ $t('agentops.forkTip') }}</span>
+            <div v-if="run" class="agentops-run-detail__footer flex items-center justify-end gap-[12px]">
+                <span class="agentops-run-detail__footer-tip text-[12px] text-[var(--el-text-color-secondary)]">{{ $t('agentops.forkTip') }}</span>
                 <el-button type="primary" plain @click="forkToChat">{{ $t('agentops.forkToChat') }}</el-button>
             </div>
         </template>
@@ -150,56 +156,17 @@ const forkToChat = () => {
 };
 </script>
 
-<style lang="scss" scoped>
-.agentops-run-detail {
-    :deep(.el-tabs__content) {
-        overflow: visible;
-    }
+<style scoped>
+.agentops-run-detail :deep(.el-tabs__content) {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+.agentops-run-detail :deep(.el-tab-pane) {
+  height: 100%;
+  min-height: 0;
+  overflow: auto;
 }
 
-.agentops-run-detail__transcript {
-    display: flex;
-    flex-direction: column;
-    /* 抽屉为满高，减去头部/页签栏/底部操作条的固定预算，给轨迹一个确定高度的滚动视口
-       （消息列表引擎必须有界高度，否则滚动与「上翻加载更早」都失效） */
-    height: calc(100vh - 210px);
-    min-height: 320px;
-    border: 1px solid var(--el-border-color-lighter);
-    border-radius: 6px;
-    overflow: hidden;
-}
-
-.agentops-run-detail__footer {
-    display: flex;
-    align-items: center;
-    justify-content: flex-end;
-    gap: 12px;
-}
-
-.agentops-run-detail__footer-tip {
-    font-size: 12px;
-    color: var(--el-text-color-secondary);
-}
-
-/* Markdown 结论容器：只负责限高与滚动，排版由 MarkdownView 提供 */
-.agentops-run-md {
-    display: block;
-    max-height: 320px;
-    overflow: auto;
-}
-
-.agentops-run-pre {
-    margin: 0;
-    max-height: 240px;
-    overflow: auto;
-    white-space: pre-wrap;
-    word-break: break-word;
-    font-family: var(--el-font-family-mono, monospace);
-    font-size: 12px;
-    line-height: 1.6;
-}
-
-.agentops-run-pre--err {
-    color: var(--el-color-danger);
-}
+/* 抽屉 body 是唯一高度真源；轨迹占满页签内容区，内部消息列表负责滚动。 */
 </style>

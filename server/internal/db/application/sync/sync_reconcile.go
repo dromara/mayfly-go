@@ -74,12 +74,18 @@ func (app *DataSyncAppImpl) reconcileDeletes(ctx context.Context, sec *syncExecC
 	}
 	conn, task := sec.targetConn, sec.task
 	gen := conn.GetDialect().GetSQLGenerator()
-	statements := gen.GenBatchDelete(task.TargetTableName, sec.targetTableMeta.UniqueColumns, sec.reconcileKeys, sec.targetTableMeta)
+	var statements []string
 	if len(sec.reconcileKeys) == 0 {
 		if conn.Info.Type == "clickhouse" {
 			return fmt.Errorf("empty-source delete reconciliation is not supported for clickhouse")
 		}
 		statements = []string{"DELETE FROM " + quoteTargetTableRef(conn, task.TargetTableName)}
+	} else {
+		var err error
+		statements, err = gen.GenBatchDelete(task.TargetTableName, sec.targetTableMeta.UniqueColumns, sec.reconcileKeys, sec.targetTableMeta)
+		if err != nil {
+			return fmt.Errorf("generate delete reconciliation for table %q: %w", task.TargetTableName, err)
+		}
 	}
 	if len(statements) != 1 {
 		return fmt.Errorf("delete reconciliation requires one complete retention predicate, got %d statements", len(statements))

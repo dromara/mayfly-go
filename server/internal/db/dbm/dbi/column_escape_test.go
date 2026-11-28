@@ -142,10 +142,12 @@ func TestComplexValuesMultiStmtSplit(t *testing.T) {
 // 二进制值：hex形态输出X'...'字面量，非hex文本退化为字符串转义
 func TestSQLValueBytes(t *testing.T) {
 	raw := []byte{0x00, 0x01, 0xff, 'a'}
-	// 小写hex（迁移链路ValuerBytes实际产物）
-	assert.Equal(t, "X'0001ff61'", SQLValueBytes(encodeHexLower(raw)))
+	// 小写hex（迁移链路ValuerBytes 实际产物，以 BinaryHex 承载二进制语义）
+	assert.Equal(t, "X'0001ff61'", SQLValueBytes(BinaryHex(encodeHexLower(raw))))
 	// 大写hex同样识别为二进制字面量，输出保持原形态
-	assert.Equal(t, "X'0001FF61'", SQLValueBytes(strings.ToUpper(encodeHexLower(raw))))
+	assert.Equal(t, "X'0001FF61'", SQLValueBytes(BinaryHex(strings.ToUpper(encodeHexLower(raw)))))
+	// 普通字符串即使外形是 hex 也按字面字节写入：外形是巧合，不得把内容静默折半
+	assert.Equal(t, "X'3030303166663631'", SQLValueBytes(encodeHexLower(raw)))
 	// 非hex形态退化为字符串转义
 	// 非 hex 文本按字面字节写入（与 BindValueBytes 及各方言覆写统一），不再是字符串字面量
 	assert.Equal(t, "X'6e6f742d686578'", SQLValueBytes("not-hex"))

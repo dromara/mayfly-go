@@ -212,39 +212,33 @@ const onSelectChange = (value: unknown) => {
 };
 </script>
 
-<style lang="scss" scoped>
+<style scoped>
 .policy-value-editor {
-    display: inline-flex;
-    min-width: 0;
-
-    .value-row {
-        display: flex;
-        align-items: center;
-        gap: 4px;
-        min-width: 0;
-    }
-
-    .value-cell {
-        width: 170px;
-        min-width: 0;
-
-        :deep(.el-select),
-        :deep(.el-input),
-        :deep(.el-input-number) {
-            width: 100%;
-        }
-    }
-
-    .editor-hint {
-        // 范围提示是 .value-cell 的兄弟节点，写在 .value-cell 里会编译成后代选择器而永不命中
-        font-size: 12px;
-        color: var(--el-text-color-secondary);
-        white-space: nowrap;
-    }
-
-    .range-sep {
-        color: var(--el-text-color-secondary);
-        font-size: 12px;
-    }
+  display: inline-flex;
+  min-width: 0;
+}
+.policy-value-editor .value-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.policy-value-editor .value-cell {
+  width: 170px;
+  min-width: 0;
+}
+.policy-value-editor .value-cell :deep(.el-select),
+.policy-value-editor .value-cell :deep(.el-input),
+.policy-value-editor .value-cell :deep(.el-input-number) {
+  width: 100%;
+}
+.policy-value-editor .editor-hint {
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+  white-space: nowrap;
+}
+.policy-value-editor .range-sep {
+  color: var(--el-text-color-secondary);
+  font-size: 12px;
 }
 </style>

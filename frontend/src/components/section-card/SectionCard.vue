@@ -33,76 +33,75 @@ defineProps<{
 }>();
 </script>
 
-<style scoped lang="scss">
+<style scoped>
 .section-card {
-    --el-card-border-radius: 16px;
-    height: 100%;
-
-    :deep(.el-card__body) {
-        display: flex;
-        flex-direction: column;
-        height: 100%;
-        padding: 0;
-    }
+  --el-card-border-radius: 16px;
+  height: 100%;
+}
+.section-card :deep(.el-card__body) {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding: 0;
 }
 
 .section-card__head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    padding: 14px 18px;
-    border-bottom: 1px solid var(--el-border-color-extra-light);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--el-border-color-extra-light);
 }
 
 .section-card__title {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    min-width: 0;
-    font-size: 14px;
-    font-weight: 600;
-    color: var(--el-text-color-primary);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--el-text-color-primary);
 }
 
 .section-card__text {
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .section-card__icon {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 24px;
-    height: 24px;
-    border-radius: 8px;
-    color: var(--el-color-primary);
-    background: color-mix(in srgb, var(--el-color-primary) 12%, transparent);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 8px;
+  color: var(--el-color-primary);
+  background: color-mix(in srgb, var(--el-color-primary) 12%, transparent);
 }
 
 .section-card__count {
-    flex-shrink: 0;
-    padding: 0 7px;
-    font-size: 12px;
-    font-weight: 600;
-    line-height: 18px;
-    font-variant-numeric: tabular-nums;
-    border-radius: 999px;
-    color: var(--el-color-primary);
-    background: color-mix(in srgb, var(--el-color-primary) 12%, transparent);
+  flex-shrink: 0;
+  padding: 0 7px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 18px;
+  font-variant-numeric: tabular-nums;
+  border-radius: 999px;
+  color: var(--el-color-primary);
+  background: color-mix(in srgb, var(--el-color-primary) 12%, transparent);
 }
 
 .section-card__actions {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
 }
 
 .section-card__body {
-    flex: 1;
-    min-height: 0;
+  flex: 1;
+  min-height: 0;
 }
 </style>

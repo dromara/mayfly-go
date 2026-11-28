@@ -12,8 +12,16 @@ const THEME_COLOR_KEYS = ['primary', 'success', 'info', 'warning', 'danger'] as 
 // 背景色键：消费方读的是 --bg-* 自定义属性
 const THEME_BG_KEYS = ['menuBar', 'menuBarColor', 'topBar', 'columnsMenuBar', 'topBarColor', 'columnsMenuBarColor'] as const;
 
-// 玻璃态下被覆盖的文字墨色变量：亮/暗两分支对它们的处理不对称，切换时必须能单独清除
-const GLASS_TEXT_KEYS = ['--el-text-color-primary', '--el-text-color-regular', '--el-text-color-secondary', '--el-text-color-placeholder'];
+// 亮色默认值只用于识别「未定制」；默认壳层不写 inline，交给 :root / html.dark 按主题派生。
+// 非默认色仍作为用户显式定制写入，切换明暗时保持不变。
+const DEFAULT_THEME_BG: Record<(typeof THEME_BG_KEYS)[number], string> = {
+    topBar: '#ffffff',
+    menuBar: '#ffffff',
+    columnsMenuBar: '#545c64',
+    topBarColor: '#606266',
+    menuBarColor: '#606266',
+    columnsMenuBarColor: '#e6e6e6',
+};
 
 // 系统默认logo图标，对应于@/assets/image/logo.svg
 const logoIcon =
@@ -35,31 +43,31 @@ export const useThemeConfig = defineStore('themeConfig', {
 
             /* 全局主题
             ------------------------------- */
-            // 默认 primary 颜色，请注意：需要同时修改 `/@/theme/common/var.scss` 对应的值
+            // 默认 primary 颜色，请注意：需要同时修改 theme/index.css 的 token 段
             primary: '#409eff',
-            // 默认 success 颜色，请注意：需要同时修改 `/@/theme/common/var.scss` 对应的值
+            // 默认 success 颜色，请注意：需要同时修改 theme/index.css 的 token 段
             success: '#67c23a',
-            // 默认 info 颜色，请注意：需要同时修改 `/@/theme/common/var.scss` 对应的值
+            // 默认 info 颜色，请注意：需要同时修改 theme/index.css 的 token 段
             info: '#909399',
-            // 默认 warning 颜色，请注意：需要同时修改 `/@/theme/common/var.scss` 对应的值
+            // 默认 warning 颜色，请注意：需要同时修改 theme/index.css 的 token 段
             warning: '#e6a23c',
-            // 默认 danger 颜色，请注意：需要同时修改 `/@/theme/common/var.scss` 对应的值
+            // 默认 danger 颜色，请注意：需要同时修改 theme/index.css 的 token 段
             danger: '#f56c6c',
 
             /* 菜单 / 顶栏
             ------------------------------- */
-            // 默认顶栏导航背景颜色，请注意：需要同时修改 `/@/theme/common/var.scss` 对应的值
-            topBar: '#ffffff',
-            // 默认菜单导航背景颜色，请注意：需要同时修改 `/@/theme/common/var.scss` 对应的值
-            menuBar: '#FFFFFF',
-            // 默认分栏菜单背景颜色，请注意：需要同时修改 `/@/theme/common/var.scss` 对应的值
-            columnsMenuBar: '#545c64',
-            // 默认顶栏导航字体颜色，请注意：需要同时修改 `/@/theme/common/var.scss` 对应的值
-            topBarColor: '#606266',
-            // 默认菜单导航字体颜色，请注意：需要同时修改 `/@/theme/common/var.scss` 对应的值
-            menuBarColor: '#606266',
-            // 默认分栏菜单字体颜色，请注意：需要同时修改 `/@/theme/common/var.scss` 对应的值
-            columnsMenuBarColor: '#e6e6e6',
+            // 默认顶栏导航背景颜色，请注意：需要同时修改 theme/index.css 的 token 段
+            topBar: DEFAULT_THEME_BG.topBar,
+            // 默认菜单导航背景颜色，请注意：需要同时修改 theme/index.css 的 token 段
+            menuBar: DEFAULT_THEME_BG.menuBar,
+            // 默认分栏菜单背景颜色，请注意：需要同时修改 theme/index.css 的 token 段
+            columnsMenuBar: DEFAULT_THEME_BG.columnsMenuBar,
+            // 默认顶栏导航字体颜色，请注意：需要同时修改 theme/index.css 的 token 段
+            topBarColor: DEFAULT_THEME_BG.topBarColor,
+            // 默认菜单导航字体颜色，请注意：需要同时修改 theme/index.css 的 token 段
+            menuBarColor: DEFAULT_THEME_BG.menuBarColor,
+            // 默认分栏菜单字体颜色，请注意：需要同时修改 theme/index.css 的 token 段
+            columnsMenuBarColor: DEFAULT_THEME_BG.columnsMenuBarColor,
             // 是否开启顶栏背景颜色渐变
             isTopBarColorGradual: false,
             // 是否开启菜单背景颜色渐变
@@ -197,15 +205,13 @@ export const useThemeConfig = defineStore('themeConfig', {
                 // 写下的 --el-text-color-* / --el-bg-color* 带进另一种明暗模式，导致暗色底 + 亮色字而看似空白；
                 // 变量一律由 themeConfig 派生，此处顺带清除历史快照并释放配额
                 removeLocal('themeConfigStyle');
-                this.applyCustomThemeVars();
 
                 // 恢复液态玻璃态模式
                 if (this.themeConfig.isGlassMode) {
                     document.body.classList.add('glass-mode');
-                    this._applyGlassVariables();
                 }
 
-                // 恢复背景图（玻璃态壁纸图层钉死清晰全不透明, 见 backdrop.scss; 不再恢复 blur/opacity 滑杆值）
+                // 恢复背景图（玻璃态壁纸图层钉死清晰全不透明, 见 theme/index.css 的 backdrop 段; 不再恢复 blur/opacity 滑杆值）
                 if (this.themeConfig.bgImage) {
                     applyBackdropImageVar(this.themeConfig.bgImage);
                 }
@@ -216,6 +222,11 @@ export const useThemeConfig = defineStore('themeConfig', {
                     document.documentElement.setAttribute('data-wallpaper', wallpaper);
                 }
             }
+
+            // 无论有没有缓存都执行一次：静态 CSS 负责首屏兜底，store 在这里建立运行时真源。
+            // 放在缓存分支外，清空 localStorage 或新用户首次打开时 --bg-* / --el-color-* 才不会缺席。
+            // applyCustomThemeVars 内部已按 isGlassMode 重算磨砂状态，不再单独调用材质变量派生。
+            this.applyCustomThemeVars();
 
             getServerConf().then((res) => {
                 if (!this.themeConfig.i18nSelected) {
@@ -303,13 +314,17 @@ export const useThemeConfig = defineStore('themeConfig', {
             }
             for (const key of THEME_BG_KEYS) {
                 const value = this.themeConfig[key];
-                if (value) {
-                    el.style.setProperty(`--bg-${key}`, value);
+                const name = `--bg-${key}`;
+                if (!value || value.toLowerCase() === DEFAULT_THEME_BG[key].toLowerCase()) {
+                    // inline normal 值会压过 html.dark；默认色必须回落到静态主题，而非固化亮色。
+                    el.style.removeProperty(name);
+                } else {
+                    el.style.setProperty(name, value);
                 }
             }
             // 玻璃模式会覆盖同名 --bg-*，必须在其之后重算，以保持「自定义底色 → 玻璃半透明」的既有层叠次序
             if (this.themeConfig.isGlassMode) {
-                this._applyGlassVariables();
+                this._applyGlassFrostVariables();
             }
         },
         // 切换液态玻璃态模式
@@ -317,117 +332,31 @@ export const useThemeConfig = defineStore('themeConfig', {
             this.themeConfig.isGlassMode = enabled;
             if (enabled) {
                 document.body.classList.add('glass-mode');
-                this._applyGlassVariables();
+                this._applyGlassFrostVariables();
             } else {
                 document.body.classList.remove('glass-mode');
-                this._removeGlassVariables();
+                this._removeGlassFrostVariables();
             }
         },
-        // 玻璃模式：覆盖 CSS 变量为半透明值（解决 scoped 样式优先级问题）
-        // 亮/暗模式使用不同基底色：暗模式必须用深色半透明面板，否则白面板会盖住暗背景并与浅色文字冲突
-        _applyGlassVariables() {
+        // 玻璃模式：只写用户状态（磨砂像素与不透明度），材质颜色全部由 theme/index.css 的 token 段提供
+        _applyGlassFrostVariables() {
             const el = document.documentElement;
-            const set = (k: string, v: string) => el.style.setProperty(k, v);
-
-            // 磨砂程度滑杆(glassFrost, 0-40px): 驱动 .app-backdrop__frost 全局纱层 ——
-            // 整屏统一糊壁纸(资源树等"裸铺"页同样生效), 面板在纱之上、文字永远锐利;
-            // 不覆盖 chrome/panel/content 档 fx(那会造成纱+面板双重叠糊)。0 档移除变量回零成本
             const frost = Number(this.themeConfig.glassFrost) || 0;
             if (frost > 0) {
-                set('--glass-frost-fx', `blur(${frost}px) saturate(1.5)`);
-                // 白纱随 blur 提浓(糊而不灰: blur 抹掉细节后需底色维持明度); 暗态用深纱
-                const veil = Math.min(0.18 + frost * 0.008, 0.5);
-                set('--glass-frost-veil', this.themeConfig.isDark ? `rgba(30, 32, 48, ${veil.toFixed(2)})` : `rgba(255, 255, 255, ${veil.toFixed(2)})`);
+                el.style.setProperty('--glass-frost-fx', `blur(${frost}px) saturate(1.5)`);
+                el.style.setProperty('--glass-frost-alpha', String(Math.min(0.18 + frost * 0.008, 0.5)));
             } else {
-                ['--glass-frost-fx', '--glass-frost-veil'].forEach((v) => el.style.removeProperty(v));
+                this._removeGlassFrostVariables();
             }
-
-            if (this.themeConfig.isDark) {
-                // 暗色玻璃：深灰蓝半透明面板 + 浅色高光（Element 暗模式文字为浅色，配深面板才可读）
-                // 清透实验档同步降底(0.6→0.46), 浮层 0.72; 回退参考亮色块注释
-                set('--bg-main-color', 'rgba(30, 32, 48, 0.46)');
-                set('--bg-color', 'rgba(30, 32, 48, 0.46)');
-                set('--bg-menuBar', 'rgba(30, 32, 48, 0.46)');
-                set('--bg-topBar', 'rgba(30, 32, 48, 0.46)');
-                set('--el-bg-color', 'rgba(30, 32, 48, 0.46)');
-                set('--el-bg-color-page', 'transparent');
-                set('--el-bg-color-overlay', 'rgba(40, 44, 60, 0.72)');
-                set('--el-fill-color-blank', 'rgba(255, 255, 255, 0.05)');
-                set('--el-fill-color-light', 'rgba(255, 255, 255, 0.09)');
-                set('--el-fill-color', 'rgba(255, 255, 255, 0.11)');
-                set('--el-fill-color-lighter', 'rgba(255, 255, 255, 0.06)');
-                set('--el-fill-color-extra-light', 'rgba(255, 255, 255, 0.03)');
-                set('--el-table-bg-color', 'transparent');
-                set('--el-table-tr-bg-color', 'rgba(30, 32, 48, 0.25)');
-                set('--el-table-header-bg-color', 'rgba(30, 32, 48, 0.18)');
-                set('--el-table-row-hover-bg-color', 'rgba(255, 255, 255, 0.06)');
-                // 暗色玻璃不覆盖文字墨色（沿用 EP 暗模式自带的浅色字），但必须显式清除亮色分支曾写入的墨色：
-                // 否则「亮玻璃 → 暗玻璃」（玻璃常开、仅切明暗）时深墨会残留在暗底上，文字看似空白
-                GLASS_TEXT_KEYS.forEach((v) => el.style.removeProperty(v));
-                return;
-            }
-
-            // 亮色玻璃：清透实验档(与 tokens.scss --glass-alpha-* 单一对齐)
-            // 面板白底大幅下调(0.48→0.26)、铬层 0.3→0.22 —— 让清晰壁纸细节主导画面(资源树观感)，
-            // 浮层仍保 0.72 可读底;文字墨色随之更重要(壁纸直透后对比依赖墨色加深)。
-            // 回重磨砂档: 恢复 menuBar/topBar 0.3 / bg 0.48 / overlay 0.76 / tr 0.08 / header 0.24 / hover 0.2
-            set('--bg-main-color', 'transparent');
-            set('--bg-color', 'transparent');
-            set('--bg-menuBar', 'rgba(255, 255, 255, 0.22)');
-            set('--bg-topBar', 'rgba(255, 255, 255, 0.22)');
-            set('--el-bg-color', 'rgba(255, 255, 255, 0.26)');
-            set('--el-bg-color-page', 'transparent');
-            set('--el-bg-color-overlay', 'rgba(255, 255, 255, 0.72)');
-            set('--el-fill-color-blank', 'rgba(255, 255, 255, 0.22)');
-            set('--el-fill-color-light', 'rgba(255, 255, 255, 0.14)');
-            set('--el-fill-color', 'rgba(255, 255, 255, 0.1)');
-            set('--el-fill-color-lighter', 'rgba(255, 255, 255, 0.07)');
-            set('--el-fill-color-extra-light', 'rgba(255, 255, 255, 0.04)');
-            set('--el-table-bg-color', 'transparent');
-            set('--el-table-tr-bg-color', 'rgba(255, 255, 255, 0.04)');
-            set('--el-table-header-bg-color', 'rgba(255, 255, 255, 0.14)');
-            set('--el-table-row-hover-bg-color', 'rgba(255, 255, 255, 0.12)');
-            // 文本墨色: EP 默认 secondary #909399 / placeholder #a8abb2 在浅色玻璃上仅 ~2.8:1,
-            // 达不到 4.5:1 → 观感"发灰不清晰"。玻璃态统一加深到 slate 档。
-            // primary/regular 同样下压: 面板白底清透(0.22~0.26)、壁纸直透鲜艳, 正文/导航是主要
-            // 承载文字, 默认 #303133/#606266 在亮壁纸上对比不足; 加深墨色换可读(不动 alpha/磨砂,
-            // 保住用户定调的通透鲜艳观感)。
-            set('--el-text-color-primary', '#1f2937');
-            set('--el-text-color-regular', '#374151');
-            set('--el-text-color-secondary', '#64748b');
-            set('--el-text-color-placeholder', '#6b7280');
         },
-        // 移除玻璃模式变量（恢复原值）
-        _removeGlassVariables() {
+        // 关闭玻璃或磨砂归零时，只清理动态状态；静态材质变量由 body.glass-mode 的选择器自然失效
+        _removeGlassFrostVariables() {
             const el = document.documentElement;
-            const vars = [
-                '--bg-main-color',
-                '--bg-color',
-                '--bg-menuBar',
-                '--bg-topBar',
-                '--el-bg-color',
-                '--el-bg-color-page',
-                '--el-bg-color-overlay',
-                '--el-fill-color-blank',
-                '--el-fill-color-light',
-                '--el-fill-color',
-                '--el-fill-color-lighter',
-                '--el-fill-color-extra-light',
-                '--el-table-bg-color',
-                '--el-table-tr-bg-color',
-                '--el-table-header-bg-color',
-                '--el-table-row-hover-bg-color',
-                '--el-text-color-secondary',
-                '--el-text-color-placeholder',
-                '--el-text-color-primary',
-                '--el-text-color-regular',
-                '--glass-frost-fx',
-                '--glass-frost-veil',
-            ];
-            vars.forEach((v) => el.style.removeProperty(v));
+            el.style.removeProperty('--glass-frost-fx');
+            el.style.removeProperty('--glass-frost-alpha');
         },
         // 设置玻璃壁纸：切换 <html data-wallpaper> 属性（'none' 移除属性，回退默认动态光斑）
-        // 内置预设的渐变由 wallpaper.scss 依据该属性选择器应用；'custom' 走 --backdrop-image 图层
+        // 内置预设的渐变由 theme/index.css 的 wallpaper 段依据该属性选择器应用；'custom' 走 --backdrop-image 图层
         setGlassWallpaper(id: string) {
             this.themeConfig.glassWallpaper = id;
             const root = document.documentElement;
@@ -440,7 +369,7 @@ export const useThemeConfig = defineStore('themeConfig', {
         // 设置磨砂程度(0-40 blur px, 0=纹理清晰默认档): 立即重算 fx 档位变量
         setGlassFrost(level: number) {
             this.themeConfig.glassFrost = level;
-            this._applyGlassVariables();
+            this._applyGlassFrostVariables();
         },
         // 设置背景图
         setBgImage(url: string) {

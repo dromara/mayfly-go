@@ -1,7 +1,7 @@
 <template>
     <template v-if="fabVisible">
         <!-- 悬浮球：默认位于系统通知球上方错位摆放，可拖拽 + 位置记忆；需 ai:chat 权限码 -->
-        <div v-auth="'ai:chat'" class="ai-fab fixed z-[2000]" :style="{ bottom: position.bottom + 'px', right: position.right + 'px' }">
+        <div v-auth="'ai:chat'" class="ai-fab fixed z-[var(--z-fullscreen)]" :style="{ bottom: position.bottom + 'px', right: position.right + 'px' }">
             <button
                 type="button"
                 class="ai-fab__button"

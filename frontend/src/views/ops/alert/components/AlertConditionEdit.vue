@@ -123,19 +123,16 @@ const removeItem = (index: number) => {
 };
 </script>
 
-<style lang="scss" scoped>
-.alert-condition-edit {
-    .condition-item {
-        display: flex;
-        gap: 8px;
-        margin-bottom: 8px;
-        align-items: center;
-    }
-
-    .edit-tip {
-        font-size: 12px;
-        color: var(--el-text-color-secondary);
-        margin-bottom: 8px;
-    }
+<style scoped>
+.alert-condition-edit .condition-item {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 8px;
+  align-items: center;
+}
+.alert-condition-edit .edit-tip {
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+  margin-bottom: 8px;
 }
 </style>

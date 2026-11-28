@@ -1,5 +1,5 @@
 <template>
-    <ARow :gutter="16">
+    <ARow :gutter="16" :class="{ 'is-fill-row': items.some((item) => item.fill) }">
         <AutoFormFieldCol v-for="item in items" :key="item.prop ?? item.label ?? ''" :item="item" :form="form" :default-span="defaultSpan" :readonly="readonly">
             <template v-for="(_, name) in $slots" :key="name" #[name]="slotProps">
                 <slot :name="name" v-bind="slotProps ?? {}" />

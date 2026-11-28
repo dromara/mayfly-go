@@ -72,6 +72,20 @@ func IsNumericCategory(ct TypeCategory) bool {
 	}
 }
 
+// IsBinaryCategory 类型类别是否为二进制类（blob/varbinary/bytea 等）。
+//
+// 二进制列的中间值是 hex 文本（dbi.BinaryHex），文本路径与参数路径都必须按 hex 还原；
+// 判定口径散落时容易只覆盖 TCBlob 而漏掉 TCBinary（pg 的 bytea 属于后者），
+// 表现为跨方言回滚/迁移时二进制列被渲染成普通字符串。
+func IsBinaryCategory(ct TypeCategory) bool {
+	switch ct {
+	case TCBinary, TCVarbinary, TCMediumblob, TCBlob, TCLongblob:
+		return true
+	default:
+		return false
+	}
+}
+
 // allTypeCategories 所有已定义的 TypeCategory（TCUnknown 除外），供完备性测试与诊断枚举使用。
 // TypeCategory 是稠密 iota 枚举，静态遍历 TCUnknown+1..TCMoney 即为全集。
 var allTypeCategories = func() []TypeCategory {

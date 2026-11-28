@@ -264,6 +264,12 @@ describe('TableColumn.refineMinWidthByDom', () => {
         expect(col.minWidth).toBe(500);
     });
 
+    it('可按列提高自动计宽上限', () => {
+        const col = TableColumn.new('scope', 'db.maskTagScope').setAutoWidthLimit(600);
+        col.refineMinWidthByDom(1000);
+        expect(col.minWidth).toBe(600);
+    });
+
     it('隐藏态量到 0 不写脏值', () => {
         const col = TableColumn.new('srcDb', 'db.srcDb');
         col.minWidth = 100;
@@ -298,6 +304,12 @@ describe('TableColumn.autoCalculateMinWidth', () => {
         // 性能短路：超长文本不得进入逐字符量宽
         const longTextCalls = vi.mocked(getTextWidth).mock.calls.filter(([str]) => str.length > 200);
         expect(longTextCalls).toHaveLength(0);
+    });
+
+    it('自动估算使用列自定义上限', () => {
+        const col = TableColumn.new('scope', 'db.maskTagScope').setAutoWidthLimit(600);
+        col.autoCalculateMinWidth([{ scope: 'x'.repeat(100) }]);
+        expect(col.minWidth).toBe(600);
     });
 
     it('空数据不写列宽', () => {

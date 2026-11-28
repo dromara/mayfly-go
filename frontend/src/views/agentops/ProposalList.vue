@@ -219,26 +219,26 @@ const search = () => {
 };
 </script>
 
-<style lang="scss" scoped>
+<style scoped>
 /* Markdown 文本（理由/执行结果/校验结论）：限高滚动，排版交给 MarkdownView */
 .agentops-proposal-md {
-    display: block;
-    max-height: 320px;
-    overflow: auto;
+  display: block;
+  max-height: 320px;
+  overflow: auto;
 }
 
 .agentops-proposal-pre {
-    margin: 0;
-    max-height: 240px;
-    overflow: auto;
-    white-space: pre-wrap;
-    word-break: break-word;
-    font-family: var(--el-font-family-mono, monospace);
-    font-size: 12px;
-    line-height: 1.6;
+  margin: 0;
+  max-height: 240px;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: var(--el-font-family-mono, monospace);
+  font-size: 12px;
+  line-height: 1.6;
 }
 
 .agentops-proposal-pre--err {
-    color: var(--el-color-danger);
+  color: var(--el-color-danger);
 }
 </style>

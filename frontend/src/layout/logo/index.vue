@@ -32,58 +32,49 @@ const onThemeConfigChange = () => {
 };
 </script>
 
-<style scoped lang="scss">
+<style scoped>
 .layout-logo {
-    width: 220px;
-    height: 50px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    box-shadow: rgb(0 21 41 / 2%) 0px 1px 4px;
-    color: var(--el-color-primary);
-    font-size: 16px;
-    cursor: pointer;
-    animation: logoAnimation 0.3s ease-in-out;
-
-    &:hover {
-        span {
-            color: var(--el-color-primary-light-2);
-        }
-    }
-
-    &-medium-img {
-        width: 24px;
-        height: 24px;
-        margin-right: 8px;
-    }
-
-    .logo-title {
-        font-weight: 600;
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        max-width: calc(100% - 32px);
-    }
+  width: 220px;
+  height: 50px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: rgba(0, 21, 41, 0.02) 0px 1px 4px;
+  color: var(--el-color-primary);
+  font-size: 16px;
+  cursor: pointer;
+  animation: logoAnimation 0.3s ease-in-out;
+}
+.layout-logo:hover span {
+  color: var(--el-color-primary-light-2);
+}
+.layout-logo-medium-img {
+  width: 24px;
+  height: 24px;
+  margin-right: 8px;
+}
+.layout-logo .logo-title {
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: calc(100% - 32px);
 }
 
 .layout-logo-size {
-    width: 100%;
-    height: 50px;
-    display: flex;
-    cursor: pointer;
-    animation: logoAnimation 0.3s ease-in-out;
-    justify-content: center;
-    align-items: center;
-
-    &-img {
-        width: 24px;
-        height: 24px;
-    }
-
-    &:hover {
-        img {
-            animation: logoAnimation 0.3s ease-in-out;
-        }
-    }
+  width: 100%;
+  height: 50px;
+  display: flex;
+  cursor: pointer;
+  animation: logoAnimation 0.3s ease-in-out;
+  justify-content: center;
+  align-items: center;
+}
+.layout-logo-size-img {
+  width: 24px;
+  height: 24px;
+}
+.layout-logo-size:hover img {
+  animation: logoAnimation 0.3s ease-in-out;
 }
 </style>

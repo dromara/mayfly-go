@@ -88,6 +88,31 @@ func TestTypeEngineFallbackIsDeterministic(t *testing.T) {
 	}
 }
 
+// TestTypeEngineFallbackUsesTargetCategoryRule 全局降级必须经目标方言规则归一。
+//
+// 直接按 fallback 类别取注册类型会绕过目标规则：MSSQL 可能落到首个 varchar 类型，
+// ClickHouse 则因 String 归 TCVarchar、fallback 归 TCText 而直接解析失败。
+func TestTypeEngineFallbackUsesTargetCategoryRule(t *testing.T) {
+	longText := NewDbDataType("target_longtext", DTString).WithCategory(TCLongtext)
+	dt := DbType("test-fallback-rule")
+	RegisterTypeEngine(dt, func(b *TypeEngineBuilder) {
+		b.RegisterTypes(
+			NewDbDataType("varchar", DTString).WithCategory(TCVarchar),
+			longText,
+		)
+		b.RegisterRule(TCText, func(col *Column) *DbDataType {
+			col.CharMaxLength = 0
+			return longText
+		})
+	})
+
+	col := &Column{CharMaxLength: 128}
+	got, err := GetTypeEngine(dt).ResolveTarget(TCArray, col)
+	require.NoError(t, err)
+	assert.Same(t, longText, got)
+	assert.Zero(t, col.CharMaxLength, "fallback 类别的目标规则副作用必须生效")
+}
+
 // TestTypeEngineRegisterTypesKeepsOrderSnapshot 注册顺序快照与注册表的一致性守卫
 //
 // 同名类型重复注册时注册表以先注册者为准，顺序快照也必须同步跳过，否则按类别取"先注册者"

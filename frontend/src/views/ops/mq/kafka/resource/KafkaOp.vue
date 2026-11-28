@@ -1,6 +1,6 @@
 <template>
     <div class="kafka-op h-full">
-        <el-tabs v-model="activeTab" class="h-full" @tab-click="handleTabClick" v-loading="loading">
+        <el-tabs v-model="activeTab" class="h-full flex flex-col" @tab-click="handleTabClick" v-loading="loading">
             <el-tab-pane :label="$t('mq.kafka.nodeManage')" name="node">
                 <node-manage v-show="activeTab === 'node'" :kafka-id="kafkaId" />
             </el-tab-pane>
@@ -121,19 +121,14 @@ defineExpose({
 });
 </script>
 
-<style lang="scss" scoped>
-.kafka-op {
-    :deep(.el-tabs) {
-        height: 100%;
-
-        .el-tabs__content {
-            height: calc(100% - 55px);
-            overflow: visible;
-        }
-
-        .el-tab-pane {
-            height: 100%;
-        }
-    }
+<style scoped>
+.kafka-op :deep(.el-tabs__content) {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+.kafka-op :deep(.el-tab-pane) {
+  height: 100%;
+  min-height: 0;
 }
 </style>

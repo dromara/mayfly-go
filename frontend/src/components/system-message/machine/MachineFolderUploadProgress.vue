@@ -18,11 +18,11 @@
             </span>
             <span class="text-xs text-gray-500 dark:text-gray-400 mr-2">
                 {{ progress.uploadedFiles }}/{{ progress.totalFiles }}
-                <span class="ml-1">({{ formatSize(progress.uploadedSize) }}/{{ formatSize(progress.totalSize) }})</span>
+                <span class="ml-1">({{ formatByteSize(progress.uploadedSize) }}/{{ formatByteSize(progress.totalSize) }})</span>
             </span>
-            <!-- 取消按钮 -->
+            <!-- 取消按钮：仅上传中可取消，终态后按钮必须失效 -->
             <el-button
-                v-if="progress.status === '' || progress.status === 'uploading'"
+                v-if="progress.status === 'uploading'"
                 type="danger"
                 size="small"
                 text
@@ -65,10 +65,10 @@
                     <span v-if="file.status === 'uploading'" class="shrink-0 flex items-center gap-1.5">
                         <!-- 文件大小 -->
                         <span class="text-[10px] text-gray-500 dark:text-gray-400">
-                            {{ formatSize(file.currentSize) }} / {{ formatSize(file.totalSize) }}
+                            {{ formatByteSize(file.currentSize) }} / {{ formatByteSize(file.totalSize) }}
                         </span>
-                        <!-- 传输速率 -->
-                        <span v-if="file.speed" class="text-[10px] text-primary font-semibold"> {{ file.speed }}/s </span>
+                        <!-- 传输速率（speed 已含 /s 后缀，模板不再重复拼接） -->
+                        <span v-if="file.speed" class="text-[10px] text-primary font-semibold"> {{ file.speed }} </span>
                         <!-- 进度百分比 -->
                         <span class="text-[10px] text-primary font-semibold"> {{ file.progress }}% </span>
                     </span>
@@ -90,32 +90,13 @@
 <script lang="ts" setup>
 import TagCodePath from '@/views/ops/component/TagCodePath.vue';
 import { ref, computed } from 'vue';
+import { formatByteSize } from '@/common/utils/format';
+import type { FolderUploadProgress } from './machine-folder-upload-progress';
 
 const cancelLoading = ref(false);
 
-interface FileProgress {
-    path: string;
-    status: '' | 'uploading' | 'complete' | 'error';
-    currentSize: number;
-    totalSize: number;
-    progress: number;
-    speed?: string;
-}
-
-interface FolderProgress {
-    authCertName: string;
-    path: string;
-    folderName: string;
-    uploadedFiles: number;
-    totalFiles: number;
-    uploadedSize: number;
-    totalSize: number;
-    status: '' | 'uploading' | 'complete' | 'error';
-    files?: Map<string, FileProgress>;
-}
-
 interface Props {
-    progress: FolderProgress;
+    progress: FolderUploadProgress;
     onCancel?: () => void;
 }
 
@@ -130,15 +111,6 @@ const fileList = computed(() => {
     }
     return Array.from(props.progress.files.values());
 });
-
-// 格式化文件大小
-const formatSize = (bytes: number): string => {
-    if (!bytes || bytes === 0) return '0 B';
-    const k = 1024;
-    const sizes = ['B', 'KB', 'MB', 'GB'];
-    const i = Math.floor(Math.log(bytes) / Math.log(k));
-    return (bytes / Math.pow(k, i)).toFixed(1) + ' ' + sizes[i];
-};
 
 // 处理取消上传
 const handleCancel = () => {

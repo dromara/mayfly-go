@@ -169,9 +169,8 @@ func (d *DbSession) LockWaits(rc *req.Ctx) {
 // @router /api/dbs/:dbId/metrics [get]
 func (d *DbSession) Metrics(rc *req.Ctx) {
 	dbId := getDbId(rc)
-	dbEntity, err := d.dbApp.GetById(dbId)
-	biz.ErrIsNil(err)
-	biz.IsTrue(dbEntity != nil && dbEntity.InstanceId > 0, "db instance not found")
+	dbEntity := assertDbResourceAccess(rc, d.dbApp, d.tagApp, dbId)
+	biz.IsTrue(dbEntity.InstanceId > 0, "db instance not found")
 	series, err := application.GetDbMetricApp().Series(rc.MetaCtx, dbEntity.InstanceId, rc.Query("metric"), cast.ToInt(rc.Query("minutes")))
 	biz.ErrIsNil(err)
 	rc.ResData = series

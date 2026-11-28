@@ -116,8 +116,8 @@ const search = () => {
 defineExpose({ search });
 </script>
 
-<style lang="scss" scoped>
+<style scoped>
 .run-history-dialog__body {
-    height: 60vh;
+  height: 60vh;
 }
 </style>

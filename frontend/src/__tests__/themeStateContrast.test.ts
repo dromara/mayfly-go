@@ -11,54 +11,24 @@ import { join } from 'node:path';
  * 两类都是「只在一套主题/一个变体下成立」的覆盖，故按作用域各守一条。
  */
 describe('主题作用域与动效降级', () => {
-    const css = readFileSync(join(process.cwd(), 'src/theme/element.scss'), 'utf8');
-
-    /** 取某个选择器块的字符区间（按花括号配对，块内可含嵌套） */
-    function scopes(pattern: RegExp): [number, number][] {
-        const ranges: [number, number][] = [];
-        const scanner = new RegExp(pattern.source, pattern.flags.includes('g') ? pattern.flags : pattern.flags + 'g');
-        for (let m = scanner.exec(css); m; m = scanner.exec(css)) {
-            let depth = 0;
-            for (let i = m.index + m[0].length - 1; i < css.length; i++) {
-                if (css[i] === '{') depth++;
-                else if (css[i] === '}' && --depth === 0) {
-                    ranges.push([m.index, i + 1]);
-                    break;
-                }
-            }
-        }
-        return ranges;
-    }
-
-    const lightScopes = () => scopes(/html:not\(\.dark\)\s*\{/g);
-    const darkScopes = () => scopes(/html\.dark\s*\{/g);
-    const inRange = ([start, end]: [number, number], pos: number) => pos >= start && pos <= end;
-    /** 亮色专用作用域判据 */
-    const inLightScope = (pos: number) => lightScopes().some((range) => inRange(range, pos));
-    /** 任一主题作用域判据：EP 变量覆盖不允许裸挂在全局 */
-    const inAnyThemeScope = (pos: number) => [...lightScopes(), ...darkScopes()].some((range) => inRange(range, pos));
+    const css = readFileSync(join(process.cwd(), 'src/theme/index.css'), 'utf8');
 
     it('压暗的标签文字色限定主题作用域，且亮色分支排除 dark 变体', () => {
-        expect(lightScopes().length, '需要 html:not(.dark) 作用域').toBeGreaterThan(0);
-
-        const declared = [...css.matchAll(/--el-tag-text-color:/g)];
-        expect(declared.length, '至少应有标签文字色覆盖').toBeGreaterThan(0);
-        for (const match of declared) {
-            expect(inAnyThemeScope(match.index), '标签文字色未限定主题作用域，会把一套主题的值带到另一套').toBe(true);
+        const ruleCss = css.replace(/\/\*[\s\S]*?\*\//g, '');
+        const rules = [...ruleCss.matchAll(/([^{}]+)\{[^{}]*--el-tag-text-color:[^{}]*\}/g)];
+        expect(rules.length, '至少应有标签文字色覆盖').toBeGreaterThan(0);
+        for (const match of rules) {
+            const selector = match[1].trim();
+            expect(selector, '标签文字色未限定主题作用域，会把一套主题的值带到另一套').toMatch(/^(?:html:not\(\.dark\)|html\.dark)/);
+            // 实底 dark 变体允许在亮色主题下用深字压深底；普通浅色标签必须排除 dark 变体
+            if (selector.startsWith('html:not(.dark)') && !selector.includes('.el-tag--dark')) {
+                expect(selector, `「${selector}」未排除 dark 标签，白字会被压成深字压深底`).toContain(':not(.el-tag--dark)');
+            }
         }
 
-        // 亮色分支里每条改文字色的规则都必须排除 dark 变体：实心底上 EP 用的是白字
-        for (const match of css.matchAll(/([^{}]+)\{[^{}]*--el-tag-text-color:/g)) {
-            // 用匹配位置而不是「选择器文本首次出现的位置」：同名选择器在亮暗两块里都出现时，
-            // indexOf 会把暗色那条规则查到亮色块上，反过来把有意为之的暗色规则误判成外溢
-            if (!inLightScope(match.index)) continue;
-            const name = match[1].trim().split('\n').pop();
-            expect(match[1], `「${name}」未排除 dark 标签，白字会被压成深字压深底`).toContain(':not(.el-tag--dark)');
-        }
-
-        const links = [...css.matchAll(/--el-button-text-color:\s*#2b68ad/g)];
+        const links = [...ruleCss.matchAll(/([^{}]+)\{[^{}]*--el-button-text-color:\s*var\(--app-color-primary-strong\)[^{}]*\}/g)];
         expect(links.length).toBeGreaterThan(0);
-        for (const match of links) expect(inLightScope(match.index), '链接按钮文字色必须留在亮色作用域').toBe(true);
+        for (const match of links) expect(match[1].trim(), '链接按钮文字色必须留在亮色作用域').toMatch(/^html:not\(\.dark\)/);
     });
 
     it('可读语义色阶明暗成对，且状态线索处不再用中阶语义色或单侧色条', () => {

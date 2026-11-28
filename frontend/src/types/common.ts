@@ -18,6 +18,20 @@ export interface BaseModel extends CreateModel {
     modifier: string;
 }
 
+/** 连接实际协商出的加密状态；available=false 表示读不到，不等于未加密。 */
+export interface ConnTLSStatus {
+    available: boolean;
+    encrypted: boolean;
+    version?: string;
+    cipher?: string;
+}
+
+/** 数据库、Redis、Mongo 等连接测试的统一返回形状。 */
+export interface ConnTestResult {
+    tls?: ConnTLSStatus;
+    tlsNote?: string;
+}
+
 // ==================== 分页相关 ====================
 
 /** 分页请求参数 (对应后端 model.PageParam) */
@@ -41,6 +55,8 @@ export interface Msg {
     msg: string;
     recipientId?: number;
     createTime: string;
+    creatorId?: number;
+    creator?: string;
     extra?: Record<string, any>;
     [key: string]: unknown;
 }
@@ -91,7 +107,11 @@ export interface ResourceAuthCert {
     remark?: string;
     extra?: Record<string, unknown>;
     createTime?: string;
+    creatorId?: number;
     creator?: string;
+    updateTime?: string;
+    modifierId?: number;
+    modifier?: string;
 }
 
 // ==================== 通用工具类型 ====================

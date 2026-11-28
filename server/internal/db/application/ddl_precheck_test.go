@@ -5,6 +5,8 @@ package application
 
 import (
 	"testing"
+
+	"mayfly-go/internal/db/dbm/dbi"
 )
 
 func precheckOne(sql string, stats map[string]*DdlTableStat) []DdlFinding {
@@ -132,13 +134,20 @@ func TestSplitTopLevelSql(t *testing.T) {
 		{"未闭合引号保守整段", "ALTER TABLE t SET c='x; DROP TABLE t_b", 1},
 	}
 	for _, c := range cases {
-		if got := splitTopLevelSql(c.script); len(got) != c.want {
-			t.Fatalf("%s: got %d statements (%v), want %d", c.name, len(got), got, c.want)
+		got, err := splitSQLStatements(dbi.GetDialect("mysql"), c.script)
+		if c.name == "未闭合引号保守整段" {
+			if err == nil {
+				t.Fatalf("%s: unclosed quote must fail, got %v", c.name, got)
+			}
+			continue
+		}
+		if err != nil || len(got) != c.want {
+			t.Fatalf("%s: got %d statements (%v), err=%v, want %d", c.name, len(got), got, err, c.want)
 		}
 	}
 	// 切分结果里引号拼写必须原样保留（切分不得改动语句内容）
-	got := splitTopLevelSql("UPDATE t SET c='a;b';")
-	if len(got) != 1 || got[0] != "UPDATE t SET c='a;b'" {
-		t.Fatalf("statement text must be preserved, got %v", got)
+	got, err := splitSQLStatements(dbi.GetDialect("mysql"), "UPDATE t SET c='a;b';")
+	if err != nil || len(got) != 1 || got[0] != "UPDATE t SET c='a;b'" {
+		t.Fatalf("statement text must be preserved, got %v, err=%v", got, err)
 	}
 }

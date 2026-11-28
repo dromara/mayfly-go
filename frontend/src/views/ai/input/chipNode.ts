@@ -13,7 +13,7 @@ import { chipIcon, FALLBACK_CHIP_COLOR, getChipType } from './chipRegistry';
 // 副作用导入：芯片的行高固定（防药丸随 1.6 行框下坠）、图标 mask、选中轮廓等
 // CSS 规则都在此文件；漏接此 import 时 renderHTML 内联样式仍在（芯片看着像个药丸），
 // 但行高/图标 mask/轮廓全部缺失，芯片与文本错位（实测踩过）
-import './chipStyles.scss';
+import './chipStyles.css';
 
 export interface ChipNodeAttrs {
     type: string;
@@ -97,7 +97,7 @@ export const ChipNode = Node.create({
                 class: 'chat-chip',
                 contentEditable: 'false',
                 // 内联只留「随注册表变化」的三项配色；几何（圆角/内距/字号/行高/flex）全部交回 .chat-chip。
-                // 此前两处各写一份完整清单，而内联优先级恒高——chipStyles.scss 里除 line-height
+                // 此前两处各写一份完整清单，而内联优先级恒高——chipStyles.css 里除 line-height
                 // 外全是永不生效的死规则（改 padding/字号界面不动，改行高才动，极易误判）
                 style: `background:${color.bg};color:${color.text};border-color:${color.border};`,
             }),

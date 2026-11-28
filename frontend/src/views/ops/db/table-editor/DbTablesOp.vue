@@ -544,11 +544,9 @@ const onSubmitSql = async (row: { tableName: string }) => {
     await getTables();
 };
 </script>
-<style lang="scss">
-.db-table {
-    > .el-table {
-        flex: 1;
-        min-height: 0;
-    }
+<style>
+.db-table > .el-table {
+  flex: 1;
+  min-height: 0;
 }
 </style>

@@ -167,8 +167,8 @@ const sendMessage = async () => {
 };
 </script>
 
-<style lang="scss" scoped>
+<style scoped>
 .kafka-produce-message {
-    overflow: auto;
+  overflow: auto;
 }
 </style>

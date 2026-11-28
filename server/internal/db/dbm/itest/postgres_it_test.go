@@ -11,11 +11,11 @@ import (
 	"fmt"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"mayfly-go/internal/db/dbm"
 	"mayfly-go/internal/db/dbm/dbi"
 	_ "mayfly-go/internal/db/dbm/dialect/postgres" // 注册postgres方言
 )
@@ -92,6 +92,13 @@ func TestITPgSearchTables(t *testing.T) {
 	require.Empty(t, emptyPage)
 }
 
+func TestITPgLockWaitsMetadata(t *testing.T) {
+	conn := pgConn(t)
+	defer conn.Close()
+	_, err := conn.Metadata().LockWaits(itCtx())
+	require.NoError(t, err, "PostgreSQL 高版本锁等待查询应可执行")
+}
+
 // TestITPgSequenceNodeDDL 回归：序列此前 ObjectDDL 返回 unsupported metadata object kind，现应重建 CREATE SEQUENCE。
 func TestITPgSequenceNodeDDL(t *testing.T) {
 	conn := pgConn(t)
@@ -113,6 +120,10 @@ func TestITPgSequenceNodeDDL(t *testing.T) {
 	assert.Contains(t, ddl, "CACHE 7")
 	assert.Contains(t, up, "CYCLE")
 
+	// 生成的定义 DDL 必须能在真实 PostgreSQL 上执行，并通过随后的元数据回读验证语义。
+	mustExec(t, conn, "DROP SEQUENCE IF EXISTS "+seq)
+	mustExec(t, conn, ddl)
+
 	// 序列仍可被列举（ListObjects 与 ObjectDDL 双路径一致），且定义属性随列表返回（供前端属性面板）
 	nodes, err := md.ListObjects(itCtx(), "", dbi.KindSequence)
 	require.NoError(t, err)
@@ -127,6 +138,104 @@ func TestITPgSequenceNodeDDL(t *testing.T) {
 	assert.Equal(t, "5", seqNode.Attrs["incrementBy"])
 	assert.Equal(t, "7", seqNode.Attrs["cacheSize"])
 	assert.Equal(t, "true", seqNode.Attrs["isCycle"])
+}
+
+// TestITPgSequenceDDLPermissionSemantics 验证 information_schema 隐藏无权限序列时，
+// DDL 不会把“对象存在但不可见”误报为 not found。
+func TestITPgSequenceDDLPermissionSemantics(t *testing.T) {
+	admin := pgConn(t)
+	defer admin.Close()
+
+	const role = "it_pg_perm_role"
+	const sequence = "it_pg_perm_seq"
+	mustExec(t, admin, "DROP SEQUENCE IF EXISTS "+sequence)
+	mustExec(t, admin, "DROP ROLE IF EXISTS "+role)
+	defer func() {
+		mustExec(t, admin, "DROP SEQUENCE IF EXISTS "+sequence)
+		mustExec(t, admin, "REASSIGN OWNED BY "+role+" TO postgres")
+		mustExec(t, admin, "DROP OWNED BY "+role)
+		mustExec(t, admin, "DROP ROLE IF EXISTS "+role)
+	}()
+
+	database := admin.Info.Database
+	mustExec(t, admin, "CREATE ROLE "+role+" LOGIN PASSWORD 'it_pg_perm_pass'")
+	mustExec(t, admin, "GRANT CONNECT ON DATABASE "+database+" TO "+role)
+	mustExec(t, admin, "GRANT USAGE ON SCHEMA public TO "+role)
+	mustExec(t, admin, "CREATE SEQUENCE "+sequence)
+	mustExec(t, admin, "REVOKE ALL ON SEQUENCE "+sequence+" FROM PUBLIC, "+role)
+
+	roleConn, err := dbm.Conn(itCtx(), &dbi.DbInfo{
+		Type: "postgres", Host: "127.0.0.1", Port: 5432,
+		Username: role, Password: "it_pg_perm_pass", Database: database,
+	})
+	require.NoError(t, err)
+	defer roleConn.Close()
+
+	objects, err := roleConn.Metadata().ListObjects(itCtx(), "public", dbi.KindSequence)
+	require.NoError(t, err)
+	for _, object := range objects {
+		assert.NotEqual(t, sequence, object.Name, "无权限序列不应出现在 information_schema 枚举中")
+	}
+
+	_, existenceRows, err := roleConn.Query(`SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relname = 'it_pg_perm_seq' AND c.relkind IN ('S','L','z','Z')) AS "exists"`)
+	require.NoError(t, err)
+	require.Len(t, existenceRows, 1)
+	assert.Equal(t, "true", fmt.Sprint(existenceRows[0]["exists"]), "pg_class 应能确认无权限序列真实存在")
+
+	ddl, err := roleConn.Metadata().ObjectDDL(itCtx(), "public", dbi.KindSequence, sequence)
+	require.Error(t, err)
+	assert.Empty(t, ddl)
+	assert.Contains(t, err.Error(), "cache metadata cannot be read", "对象存在但不可见时不能误报 not found")
+	assert.NotContains(t, err.Error(), "not found")
+
+	mustExec(t, admin, "GRANT USAGE ON SEQUENCE "+sequence+" TO "+role)
+	caps, err := roleConn.Metadata().SequenceCapabilities(itCtx())
+	require.NoError(t, err)
+	assert.False(t, caps.CurrentValue, "仅 USAGE 的序列不得声明 current value 可读")
+}
+
+// TestITPgColumnLevelPermissionMetadata 验证列级 SELECT 权限不会拖挂基础列信息，也不会返回残缺主键。
+func TestITPgColumnLevelPermissionMetadata(t *testing.T) {
+	admin := pgConn(t)
+	defer admin.Close()
+
+	const role = "it_pg_col_perm_role"
+	const table = "it_pg_col_perm"
+	mustExec(t, admin, "DROP TABLE IF EXISTS "+table)
+	mustExec(t, admin, "DROP ROLE IF EXISTS "+role)
+	defer func() {
+		mustExec(t, admin, "DROP TABLE IF EXISTS "+table)
+		mustExec(t, admin, "REASSIGN OWNED BY "+role+" TO postgres")
+		mustExec(t, admin, "DROP OWNED BY "+role)
+		mustExec(t, admin, "DROP ROLE IF EXISTS "+role)
+	}()
+
+	database := admin.Info.Database
+	mustExec(t, admin, "CREATE ROLE "+role+" LOGIN PASSWORD 'it_pg_col_perm_pass'")
+	mustExec(t, admin, "GRANT CONNECT ON DATABASE "+database+" TO "+role)
+	mustExec(t, admin, "GRANT USAGE ON SCHEMA public TO "+role)
+	mustExec(t, admin, "CREATE TABLE "+table+" (a int, b int, PRIMARY KEY (a,b))")
+	mustExec(t, admin, "GRANT SELECT (a) ON "+table+" TO "+role)
+
+	roleConn, err := dbm.Conn(itCtx(), &dbi.DbInfo{
+		Type: "postgres", Host: "127.0.0.1", Port: 5432,
+		Username: role, Password: "it_pg_col_perm_pass", Database: database,
+	})
+	require.NoError(t, err)
+	defer roleConn.Close()
+
+	columns, err := roleConn.Metadata().GetColumns(table)
+	require.NoError(t, err, "隐藏主键列不得导致整个列元数据查询失败")
+	require.Len(t, columns, 1)
+	assert.Equal(t, "a", columns[0].ColumnName)
+	assert.True(t, columns[0].IsPrimaryKey)
+	assert.Equal(t, 1, columns[0].PrimaryKeyOrdinal)
+
+	keys, err := roleConn.Metadata().GetKeys(itCtx(), "public", table)
+	require.NoError(t, err)
+	for _, key := range keys {
+		assert.NotEqual(t, dbi.KeyTypePrimary, key.Type, "不得向调用方返回缺列的残缺主键")
+	}
 }
 
 // TestITPgViewIntrospection pg 视图内省：ListObjects(view) 命中 + ObjectDDL(view) 经 pg_get_viewdef 取回定义
@@ -161,6 +270,139 @@ func TestITPgViewIntrospection(t *testing.T) {
 	require.NoError(t, err, "pg 视图 ObjectDDL 应成功")
 	// pg_get_viewdef 返回视图的 SELECT 体，应引用基表
 	assert.Contains(t, strings.ToLower(ddl), strings.ToLower(base))
+}
+
+// TestITPgAdvancedIndexRebindsTargetTable 验证高级索引原文回放只重绑目标表/schema，不会建到源表。
+func TestITPgAdvancedIndexRebindsTargetTable(t *testing.T) {
+	conn := pgConn(t)
+	defer conn.Close()
+
+	const sourceSchema = "public"
+	const sourceTable = "it_pg_idx_source"
+	const targetSchema = "it_pg_idx_target"
+	const targetTable = "it_pg_idx_target_table"
+	mustExec(t, conn, "DROP TABLE IF EXISTS "+sourceTable)
+	mustExec(t, conn, "DROP SCHEMA IF EXISTS "+targetSchema+" CASCADE")
+	defer func() {
+		_, _ = conn.Exec("DROP TABLE IF EXISTS " + sourceTable)
+		_, _ = conn.Exec("DROP SCHEMA IF EXISTS " + targetSchema + " CASCADE")
+	}()
+	mustExec(t, conn, "CREATE TABLE "+sourceTable+" (id int, note text)")
+	mustExec(t, conn, "CREATE INDEX it_pg_idx_expr_rebind ON "+sourceTable+" ((lower(note))) WHERE note IS NOT NULL")
+	mustExec(t, conn, "CREATE SCHEMA "+targetSchema)
+	mustExec(t, conn, "CREATE TABLE "+targetSchema+"."+targetTable+" (id int, note text)")
+
+	indexes, err := conn.Metadata().GetTableIndex(sourceTable)
+	require.NoError(t, err)
+	require.Len(t, indexes, 1)
+
+	targetInfo := *conn.Info
+	targetInfo.Schema = targetSchema
+	targetConn, err := dbm.Conn(itCtx(), &targetInfo)
+	require.NoError(t, err)
+	defer targetConn.Close()
+	ddls, err := targetConn.GetDialect().GetSQLGenerator().GenIndexDDL(dbi.Table{TableName: targetTable}, indexes)
+	require.NoError(t, err)
+	for _, ddl := range ddls {
+		mustExec(t, targetConn, ddl)
+	}
+
+	_, rows, err := targetConn.Query("SELECT indexdef FROM pg_indexes WHERE schemaname = $1 AND tablename = $2 AND indexname = $3",
+		targetSchema, targetTable, "it_pg_idx_expr_rebind")
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	definition := fmt.Sprint(rows[0]["indexdef"])
+	assert.Contains(t, definition, targetSchema+"."+targetTable)
+	assert.Contains(t, definition, "lower(note)")
+	assert.NotContains(t, definition, sourceSchema+"."+sourceTable)
+}
+
+func TestITPgNullsNotDistinctIndexMetadata(t *testing.T) {
+	conn := pgConn(t)
+	defer conn.Close()
+	const table = "it_pg_idx_nulls_not_distinct"
+	mustExec(t, conn, "DROP TABLE IF EXISTS "+table)
+	defer func() { _, _ = conn.Exec("DROP TABLE IF EXISTS " + table) }()
+	mustExec(t, conn, "CREATE TABLE "+table+" (id int, note text)")
+	mustExec(t, conn, "CREATE UNIQUE INDEX it_pg_idx_nd ON "+table+" (id) NULLS NOT DISTINCT")
+
+	indexes, err := conn.Metadata().GetTableIndex(table)
+	require.NoError(t, err)
+	require.Len(t, indexes, 1)
+	assert.True(t, indexes[0].RequiresDefinition)
+	assert.Contains(t, indexes[0].Definition, "NULLS NOT DISTINCT")
+	ddls, err := conn.GetDialect().GetSQLGenerator().GenIndexDDL(dbi.Table{TableName: table}, indexes)
+	require.NoError(t, err)
+	for _, ddl := range ddls {
+		mustExec(t, conn, ddl)
+	}
+}
+
+// TestITPgIndexDefinitionRoundtrip 验证访问方法、表达式、INCLUDE 与 partial 条件都能通过完整定义回放。
+func TestITPgIndexDefinitionRoundtrip(t *testing.T) {
+	conn := pgConn(t)
+	defer conn.Close()
+	md := conn.Metadata()
+
+	const table = "it_pg_index_definition"
+	mustExec(t, conn, "DROP TABLE IF EXISTS "+table)
+	defer func() { _, _ = conn.Exec("DROP TABLE IF EXISTS " + table) }()
+	mustExec(t, conn, `CREATE TABLE `+table+` (id int, "id 主键;号" int, doc jsonb, note text)`)
+	mustExec(t, conn, "CREATE INDEX it_pg_idx_gin ON "+table+" USING gin (doc jsonb_path_ops)")
+	mustExec(t, conn, "CREATE INDEX it_pg_idx_expr ON "+table+" ((lower(note))) WHERE note IS NOT NULL")
+	mustExec(t, conn, "CREATE INDEX it_pg_idx_include ON "+table+" (id) INCLUDE (note) WHERE id > 0")
+	mustExec(t, conn, `CREATE INDEX "idx;名 --x" ON `+table+` ("id 主键;号")`)
+
+	indexes, err := md.GetTableIndex(table)
+	require.NoError(t, err)
+	require.Len(t, indexes, 4)
+	definitions := make(map[string]string, len(indexes))
+	columns := make(map[string]string, len(indexes))
+	for _, index := range indexes {
+		definitions[index.IndexName] = index.Definition
+		columns[index.IndexName] = index.ColumnName
+	}
+	assert.Contains(t, definitions["it_pg_idx_gin"], "USING gin")
+	assert.Contains(t, definitions["it_pg_idx_expr"], "lower(note)")
+	assert.Contains(t, definitions["it_pg_idx_expr"], "WHERE (note IS NOT NULL)")
+	assert.Contains(t, definitions["it_pg_idx_include"], "INCLUDE (note)")
+	assert.Contains(t, definitions["it_pg_idx_include"], "WHERE (id > 0)")
+	// 普通列必须剥离SQL标识符引号，跨方言才能再次按裸列名安全引用；表达式键则必须保留表达式本身。
+	assert.Equal(t, "id 主键;号", columns["idx;名 --x"])
+	assert.Equal(t, "doc", columns["it_pg_idx_gin"])
+	assert.Equal(t, "lower(note)", columns["it_pg_idx_expr"])
+	assert.Equal(t, "id", columns["it_pg_idx_include"], "INCLUDE 列不得混入索引键列集合")
+	for _, index := range indexes {
+		switch index.IndexName {
+		case "it_pg_idx_include":
+			require.Len(t, index.Columns, 2)
+			assert.Equal(t, "id", index.Columns[0].Name)
+			assert.Equal(t, "note", index.Columns[1].Name)
+			assert.True(t, index.Columns[1].Include)
+			assert.True(t, index.RequiresDefinition)
+		case "it_pg_idx_expr":
+			require.Len(t, index.Columns, 1)
+			assert.Equal(t, "lower(note)", index.Columns[0].Expression)
+			assert.True(t, index.RequiresDefinition)
+		case "it_pg_idx_gin":
+			assert.True(t, index.RequiresDefinition)
+		case "idx;名 --x":
+			assert.False(t, index.RequiresDefinition, "普通 btree 索引应可跨方言结构化重建")
+		}
+	}
+
+	ddls, err := conn.GetDialect().GetSQLGenerator().GenIndexDDL(dbi.Table{TableName: table}, indexes)
+	require.NoError(t, err)
+	for _, ddl := range ddls {
+		mustExec(t, conn, ddl)
+	}
+
+	reread, err := md.GetTableIndex(table)
+	require.NoError(t, err)
+	require.Len(t, reread, 4)
+	for _, index := range reread {
+		assert.Equal(t, definitions[index.IndexName], index.Definition, "索引完整定义回放后必须保持一致")
+	}
 }
 
 // DDL生成→真实执行→元数据回读→再用回读元数据二次建表（元数据↔DDL双向闭环）
@@ -280,11 +522,12 @@ func TestITPgEscapeDataRoundtrip(t *testing.T) {
 	require.Len(t, columns, 6)
 
 	// 期望数据：单引号/反斜杠/双引号/分号/换行tab/中文/emoji/NULL/空串/二进制(hex形态)
+	// 二进制列必须显式声明为 dbi.BinaryHex：普通字符串即使外形是 hex 也按文本写入
 	expectRows := []map[string]any{
 		{
 			"id": 1, "v_varchar": "it's", "v_text": "line1\nline2\tend",
 			"v_dec": "123.45", "v_ts": "2026-01-02 03:04:05",
-			"v_bytea": hexEncode([]byte("bin data")),
+			"v_bytea": dbi.BinaryHex(hexEncode([]byte("bin data"))),
 		},
 		{
 			"id": 2, "v_varchar": `a\b;c`, "v_text": `say "hi"`,
@@ -293,7 +536,7 @@ func TestITPgEscapeDataRoundtrip(t *testing.T) {
 		{
 			"id": 3, "v_varchar": "中文'单引'🙂", "v_text": "",
 			"v_dec": "0.01", "v_ts": "2026-12-31 23:59:59",
-			"v_bytea": hexEncode([]byte("blob'quote\\slash")),
+			"v_bytea": dbi.BinaryHex(hexEncode([]byte("blob'quote\\slash"))),
 		},
 	}
 
@@ -360,7 +603,9 @@ func TestITPgCopyTable(t *testing.T) {
 	mustExec(t, conn, fmt.Sprintf("INSERT INTO %s (val) VALUES ('a'), ('b'), ('中文🙂')", quote(table)))
 
 	require.NoError(t, conn.GetDialect().CopyTable(&dbi.DbCopyTable{TableName: table, CopyData: true}))
-	time.Sleep(2 * time.Second) // 数据为异步复制
+	// 复制必须同步完成：建表与数据写入都在调用内完成，失败直接回错（曾放在协程里被静默吞掉）
+	require.Error(t, conn.GetDialect().CopyTable(&dbi.DbCopyTable{TableName: "it_pg_missing_src", CopyData: true}),
+		"源表不存在时必须同步返回错误，不得假报成功")
 
 	tables, err := conn.Metadata().GetTables()
 	require.NoError(t, err)

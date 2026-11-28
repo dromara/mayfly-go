@@ -208,10 +208,8 @@ defineExpose({
 });
 </script>
 
-<style lang="scss">
-.es-index-detail {
-    .el-drawer__body {
-        padding-top: 0;
-    }
+<style>
+.es-index-detail .el-drawer__body {
+  padding-top: 0;
 }
 </style>

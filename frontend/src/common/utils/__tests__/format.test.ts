@@ -50,6 +50,19 @@ describe('formatByteSize', () => {
     it('自定义小数位', () => {
         expect(formatByteSize(1555, 1)).toBe('1.5KB');
     });
+
+    // 回归锁：上传进度在首条事件到达前没有有效读数（undefined），
+    // 或后端推送了未知长度（-1）时，绝不能渲染成 NaN
+    it('非法值不得渲染成 NaN', () => {
+        expect(formatByteSize(Number.NaN)).toBe('-');
+        expect(formatByteSize(Infinity)).toBe('-');
+        expect(formatByteSize(-1)).toBe('-');
+        expect(formatByteSize(undefined as unknown as number)).toBe('-');
+    });
+
+    it('不足 1 字节仍按 B 展示', () => {
+        expect(formatByteSize(0.5)).toBe('0.5B');
+    });
 });
 
 describe('formatDocSize', () => {

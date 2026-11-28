@@ -19,6 +19,8 @@ type transferCheckpoint struct {
 	PlannedTables []string `json:"plannedTables"`
 	// DoneTables 已完成迁移的表清单
 	DoneTables []string `json:"doneTables"`
+	// ConfigFingerprint 任务配置指纹（影响迁移结果的关键配置摘要）
+	ConfigFingerprint string `json:"configFingerprint"`
 	// StartedAt 本次迁移链启动时间
 	StartedAt time.Time `json:"startedAt"`
 }
@@ -67,9 +69,10 @@ func (s *gormCheckpointStore) Load(taskId uint64) (*transferCheckpoint, error) {
 		startedAt = *entityCp.CreateTime
 	}
 	return &transferCheckpoint{
-		PlannedTables: planned,
-		DoneTables:    done,
-		StartedAt:     startedAt,
+		PlannedTables:     planned,
+		DoneTables:        done,
+		ConfigFingerprint: entityCp.ConfigFingerprint,
+		StartedAt:         startedAt,
 	}, nil
 }
 
@@ -122,14 +125,16 @@ func (s *gormCheckpointStore) saveLocked(taskId uint64, cp *transferCheckpoint) 
 	}
 	if existing == nil {
 		entityCp := &dbentity.DbTransferCheckpoint{
-			TaskId:        taskId,
-			PlannedTables: planned,
-			DoneTables:    done,
+			TaskId:            taskId,
+			PlannedTables:     planned,
+			DoneTables:        done,
+			ConfigFingerprint: cp.ConfigFingerprint,
 		}
 		return s.repo.Insert(context.Background(), entityCp)
 	}
 	existing.PlannedTables = planned
 	existing.DoneTables = done
+	existing.ConfigFingerprint = cp.ConfigFingerprint
 	now := time.Now()
 	existing.UpdateTime = &now
 	return s.repo.UpdateById(context.Background(), existing)
@@ -165,21 +170,26 @@ func unmarshalStringSlice(s string) ([]string, error) {
 
 // initCheckpoint 初始化或加载断点检查点。
 // 返回有效检查点与是否为断点续传：
-//   - 无存量检查点：新建（快照本次计划表清单），非续传
-//   - 有存量检查点且计划表清单与本次一致：续传（跳过已完成表）
-//   - 有存量检查点但计划表清单不一致（任务配置变更）：作废重建，非续传
-func initCheckpoint(store checkpointStore, taskId uint64, plannedTables []string) (*transferCheckpoint, bool, error) {
+//   - 无存量检查点：新建（快照本次计划表清单与配置指纹），非续传
+//   - 有存量检查点且计划表清单与配置指纹均与本次一致：续传（跳过已完成表）
+//   - 有存量检查点但计划表清单或配置指纹不一致（任务配置变更）：作废重建，非续传
+//
+// 配置指纹必须参与判定：表清单一致并不代表配置一致。
+// 改了名称大小写规则、目标库或删除重建策略后沿用旧检查点，
+// 会把「按旧规则已迁完」的表当成完成而跳过，新规则下这些表从未真正写入。
+func initCheckpoint(store checkpointStore, taskId uint64, plannedTables []string, fingerprint string) (*transferCheckpoint, bool, error) {
 	existing, err := store.Load(taskId)
 	if err != nil {
 		return nil, false, err
 	}
-	if existing != nil && equalStringSlice(existing.PlannedTables, plannedTables) {
+	if existing != nil && equalStringSlice(existing.PlannedTables, plannedTables) && existing.ConfigFingerprint == fingerprint {
 		return existing, true, nil
 	}
 	cp := &transferCheckpoint{
-		PlannedTables: plannedTables,
-		DoneTables:    []string{},
-		StartedAt:     time.Now(),
+		PlannedTables:     plannedTables,
+		DoneTables:        []string{},
+		ConfigFingerprint: fingerprint,
+		StartedAt:         time.Now(),
 	}
 	if err := store.Save(taskId, cp); err != nil {
 		return nil, false, err

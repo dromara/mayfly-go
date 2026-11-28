@@ -17,6 +17,7 @@ import (
 	"mayfly-go/internal/db/imsg"
 	msgdto "mayfly-go/internal/msg/application/dto"
 	"mayfly-go/internal/pkg/event"
+	"mayfly-go/pkg/base"
 	"mayfly-go/pkg/contextx"
 	"mayfly-go/pkg/errorx"
 	"mayfly-go/pkg/global"
@@ -24,6 +25,7 @@ import (
 	"mayfly-go/pkg/i18n"
 	"mayfly-go/pkg/ioc"
 	"mayfly-go/pkg/logx"
+	"mayfly-go/pkg/model"
 	"mayfly-go/pkg/taskx"
 
 	"github.com/spf13/cast"
@@ -128,42 +130,61 @@ func (s *SchemaBaselineAppImpl) Save(ctx context.Context, dbId uint64, dbName st
 	if err != nil {
 		return nil, errorx.NewBiz("database not found")
 	}
+	existing, err := s.existingByTable(ctx, dbId, dbName)
+	if err != nil {
+		return nil, err
+	}
 
 	now := time.Now()
-	existing := s.existingByTable(ctx, dbId, dbName)
-	for _, snapshot := range snapshots {
-		summary := SummarizeTable(snapshot)
-		table := strings.ToLower(snapshot.Name)
-		row, found := existing[table]
-		if !found {
-			row = &entity.DbSchemaBaseline{DbId: dbId, Db: dbName, Table: table}
-			row.CreateTime = &now
-			if account := contextx.GetLoginAccount(ctx); account != nil {
-				row.CreatorId = cast.ToUint64(account.Id)
+	scopeAll := len(tables) == 0
+	if err := base.Tx(ctx, func(txCtx context.Context) error {
+		for _, snapshot := range snapshots {
+			summary := SummarizeTable(snapshot)
+			table := strings.ToLower(snapshot.Name)
+			row, found := existing[table]
+			if !found {
+				row = &entity.DbSchemaBaseline{DbId: dbId, Db: dbName, Table: table}
+				row.CreateTime = &now
+				if account := contextx.GetLoginAccount(txCtx); account != nil {
+					row.CreatorId = cast.ToUint64(account.Id)
+				}
+			}
+			row.InstanceId = db.InstanceId
+			row.ScopeAll = scopeAll
+			row.Fingerprint = summary.Fingerprint
+			row.ColumnCount = summary.ColumnCount
+			row.PrimaryKeys = summary.PrimaryKeys
+			row.IndexCount = summary.IndexCount
+			// 刷新基线即「以当前结构为准」，旧的漂移状态必须清掉：留着就会一边显示已刷新、一边还在报漂移
+			row.Drifted = false
+			row.DriftDetail = ""
+			row.CheckedAt = &now
+			if err := s.baselineRepo.Save(txCtx, row); err != nil {
+				return err
+			}
+			// ScopeAll 带 default:true：GORM 新增时会省略零值 false（并回填库默认值到实体），
+			// 按实体更新也只写非零字段——「只选了若干张表」会被静默存成「整库基线」，
+			// 此后库内任何新增表都会误报漂移。必须按主键以 map 显式写入该列（零值也写）。
+			// 判断用局部变量 scopeAll：Create 命中 default 标签后会把 row.ScopeAll 回填成 true，
+			// 此时再看实体字段已经看不到用户的真实选择。
+			// 条件用 id 而非 table：table 是 SQL 保留字，裸写会在 sqlite/部分方言上语法报错。
+			if !scopeAll {
+				if _, err := s.baselineRepo.UpdateByCond(txCtx, map[string]any{"scope_all": false},
+					model.NewCond().Eq("id", row.Id)); err != nil {
+					return err
+				}
+			}
+			delete(existing, table)
+		}
+		for _, stale := range existing {
+			if err := s.baselineRepo.DeleteById(txCtx, stale.Id); err != nil {
+				return err
 			}
 		}
-		row.InstanceId = db.InstanceId
-		row.Fingerprint = summary.Fingerprint
-		row.ColumnCount = summary.ColumnCount
-		row.PrimaryKeys = summary.PrimaryKeys
-		row.IndexCount = summary.IndexCount
-		// 刷新基线即「以当前结构为准」，旧的漂移状态必须清掉：留着就会一边显示已刷新、一边还在报漂移
-		row.Drifted = false
-		row.DriftDetail = ""
-		row.CheckedAt = &now
-		if err = s.baselineRepo.Save(ctx, row); err != nil {
-			return nil, err
-		}
-		delete(existing, table)
+		return nil
+	}); err != nil {
+		return nil, err
 	}
-
-	// 基线里有、这次快照里没有的表：说明它已被删除，留在表里会让下次比对把「表不存在」误当成新变化
-	for _, stale := range existing {
-		if err = s.baselineRepo.DeleteById(ctx, stale.Id); err != nil {
-			return nil, err
-		}
-	}
-
 	return &BaselineSaveResult{Tables: len(snapshots), Note: note}, nil
 }
 
@@ -181,7 +202,15 @@ func (s *SchemaBaselineAppImpl) Check(ctx context.Context, dbId uint64, dbName s
 		return nil, errorx.NewBizI(ctx, imsg.ErrSchemaBaselineEmpty)
 	}
 
-	snapshots, note, err := s.schemaDiff.Snapshot(ctx, dbId, dbName, nil)
+	scopeAll := baselines[0].ScopeAll
+	var scope []string
+	if !scopeAll {
+		scope = make([]string, 0, len(baselines))
+		for _, baseline := range baselines {
+			scope = append(scope, baseline.Table)
+		}
+	}
+	snapshots, note, err := s.schemaDiff.Snapshot(ctx, dbId, dbName, scope)
 	if err != nil {
 		return nil, err
 	}
@@ -214,6 +243,14 @@ func (s *SchemaBaselineAppImpl) Check(ctx context.Context, dbId uint64, dbName s
 		baseline.CheckedAt = &now
 		if err = s.baselineRepo.Save(ctx, baseline); err != nil {
 			return nil, err
+		}
+		// 按实体更新只写非零字段：结构已恢复到基线时 Drifted=false、DriftDetail="" 会被跳过，
+		// 行上会永久留着上一轮的「漂移中」标记（CheckedAt 却是新的）。必须显式清零。
+		if !drifted {
+			if _, err = s.baselineRepo.UpdateByCond(ctx, map[string]any{"drifted": false, "drift_detail": ""},
+				model.NewCond().Eq("id", baseline.Id)); err != nil {
+				return nil, err
+			}
 		}
 		delete(byTable, table)
 		if drifted {
@@ -277,7 +314,10 @@ func (s *SchemaBaselineAppImpl) CheckAll(ctx context.Context) {
 			continue
 		}
 		seen[idKey] = true
-		if _, driftErr := s.Check(ctx, key.DbId, key.Db, true); driftErr != nil {
+		// 巡检必须按基线创建者的身份重建登录上下文：Snapshot 的角色 ACL 对无身份请求
+		// 会按「证明不了有权」拒绝，Background 会让带角色规则的库每轮巡检都静默失败。
+		checkCtx := contextx.WithLoginAccount(ctx, &model.LoginAccount{Id: key.CreatorId, Username: key.Creator})
+		if _, driftErr := s.Check(checkCtx, key.DbId, key.Db, true); driftErr != nil {
 			// 单个库连不上/权限变化不该拖垮整轮巡检，但必须留下日志：静默跳过等于这一轮没跑
 			logx.WarnfContext(ctx, "schema drift cron: failed to check db [%d/%s]: %s", key.DbId, key.Db, driftErr.Error())
 		}
@@ -299,17 +339,16 @@ func (s *SchemaBaselineAppImpl) notifyDrift(ctx context.Context, dbId uint64, db
 }
 
 // existingByTable 取该库现有基线行，按表名索引；读取失败时返回空表（当作全新建立）
-func (s *SchemaBaselineAppImpl) existingByTable(ctx context.Context, dbId uint64, dbName string) map[string]*entity.DbSchemaBaseline {
+func (s *SchemaBaselineAppImpl) existingByTable(ctx context.Context, dbId uint64, dbName string) (map[string]*entity.DbSchemaBaseline, error) {
 	rows, err := s.baselineRepo.ListByDb(dbId, dbName)
 	if err != nil {
-		logx.WarnfContext(ctx, "schema baseline: failed to read existing rows of [%d/%s]: %s", dbId, dbName, err.Error())
-		return map[string]*entity.DbSchemaBaseline{}
+		return nil, err
 	}
 	indexed := make(map[string]*entity.DbSchemaBaseline, len(rows))
 	for _, row := range rows {
 		indexed[row.Table] = row
 	}
-	return indexed
+	return indexed, nil
 }
 
 // renderDriftChanges 把变化种类渲染成人读明细

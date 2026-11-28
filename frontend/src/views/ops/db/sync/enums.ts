@@ -21,12 +21,14 @@ export const DbDataSyncRecentStateEnum = {
     NotRun: EnumValue.of(0, 'db.notRun').setTagType('info'),
     Success: EnumValue.of(1, 'common.success').setTagType('success'),
     Fail: EnumValue.of(-1, 'common.fail').setTagType('danger'),
+    Stop: EnumValue.of(3, 'db.stop').setTagType('warning'),
 };
 
 export const DbDataSyncLogStatusEnum = {
     Success: EnumValue.of(1, 'common.success').setTagType('success'),
     Running: EnumValue.of(2, 'db.running').setTagType('primary'),
     Fail: EnumValue.of(-1, 'common.fail').setTagType('danger'),
+    Stop: EnumValue.of(3, 'db.stop').setTagType('warning'),
 };
 
 export const DbDataSyncRunningStateEnum = {

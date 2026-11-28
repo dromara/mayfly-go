@@ -6,8 +6,6 @@ import (
 	"mayfly-go/internal/db/dbm/sqlparser"
 	"mayfly-go/internal/db/dbm/sqlparser/pgsql"
 	"mayfly-go/internal/db/dbm/sqlparser/tokenizer"
-	"mayfly-go/pkg/gox"
-	"mayfly-go/pkg/logx"
 	"time"
 
 	"mayfly-go/pkg/errorx"
@@ -33,13 +31,10 @@ func (pd *PgsqlDialect) CopyTable(copy *dbi.DbCopyTable) error {
 		return err
 	}
 
-	// 复制数据（异步执行，执行失败仅记录日志）
 	if copy.CopyData {
-		gox.Go(func() {
-			if _, err := pd.di.Exec(fmt.Sprintf("insert into %s select * from %s", quote(newTableName), quote(tableName))); err != nil {
-				logx.Errorf("postgres copy table [%s] data failed: %s", tableName, err.Error())
-			}
-		})
+		if _, err := pd.di.Exec(fmt.Sprintf("insert into %s select * from %s", quote(newTableName), quote(tableName))); err != nil {
+			return err
+		}
 	}
 
 	// 查询旧表的自增字段名 重新设置新表的序列序列器

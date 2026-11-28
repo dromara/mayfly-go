@@ -24,15 +24,33 @@ func (app *DataSyncAppImpl) endRunning(taskEntity *entity.DataSyncTask, log *ent
 	if log.Status == entity.DataSyncTaskStateRunning {
 		log.Status = entity.DataSyncTaskStateFail
 	}
+	stopped, stopErr := app.runGuard.IsStopRequested(taskEntity.Id, log.RunId)
+	if stopErr != nil {
+		logx.ErrorfContext(context.Background(), "failed to confirm sync task [%d] stop state: %s", taskEntity.Id, stopErr.Error())
+		if log.Status != entity.DataSyncTaskStateFail {
+			log.Status = entity.DataSyncTaskStateFail
+			log.ErrText = fmt.Sprintf("cannot confirm run stop state: %s", stopErr.Error())
+		}
+	}
+	if stopped {
+		log.Status = entity.DataSyncTaskStateStop
+	}
 	// 任务级状态（RecentState/UpdFieldVal/RunningState）只在仍是本次锁持有者时写：
 	// 锁 TTL 自然过期后被新实例接管的场景下，旧收尾不得覆盖新执行的 RunningState=Running；
 	// 旧收尾也不能推水位（新实例自己会写一份 UpdFieldVal）。
-	if app.runGuard.IsCurrentRun(taskEntity.Id, log.RunId) {
+	current, currentErr := app.runGuard.IsCurrentRun(taskEntity.Id, log.RunId)
+	if currentErr != nil {
+		logx.ErrorfContext(context.Background(), "failed to confirm sync task [%d] ownership: %s", taskEntity.Id, currentErr.Error())
+	}
+	if current && currentErr == nil && stopErr == nil {
 		task := new(entity.DataSyncTask)
 		task.Id = taskEntity.Id
 		task.RecentState = log.Status
 		task.UpdFieldVal = taskEntity.UpdFieldVal
 		task.RunningState = entity.DataSyncTaskRunStateReady
+		if stopped {
+			task.RunningState = entity.DataSyncTaskRunStateStop
+		}
 		if err := app.UpdateById(context.Background(), task); err != nil {
 			logx.ErrorfContext(context.Background(), "failed to update sync task [%d] state after execution: %s", taskEntity.Id, err.Error())
 		}
@@ -55,7 +73,7 @@ func (app *DataSyncAppImpl) endRunning(taskEntity *entity.DataSyncTask, log *ent
 	//
 	// 只在本次执行仍是锁持有者时通知：被新实例接管的旧收尾属于「已被取代的那一轮」，
 	// 为它发通知会把同一任务的失败刷屏，且真实结论应由接管方的收尾给出
-	if log.Status == entity.DataSyncTaskStateFail && app.runGuard.IsCurrentRun(taskEntity.Id, log.RunId) && taskEntity.CreatorId != 0 {
+	if log.Status == entity.DataSyncTaskStateFail && current && currentErr == nil && stopErr == nil && taskEntity.CreatorId != 0 {
 		app.notifyTaskRunFail(taskEntity, log)
 	}
 
@@ -64,9 +82,10 @@ func (app *DataSyncAppImpl) endRunning(taskEntity *entity.DataSyncTask, log *ent
 	app.delRunningSyncLog(log.Id)
 	// 仅当本次 runId 仍是锁的当前持有者时才释放，避免锁 TTL 自然过期后被新实例接管时旧收尾误删新锁
 	app.runGuard.ReleaseWithRunId(taskEntity.Id, log.RunId)
-	// 收敛停止标记：RequestStop 若来自本实例已通过 Release 走通，若来自他实例则标记由这里清。
-	// 即使这里失败，标记本身 5min TTL 会自愈，不会永久影响下一轮 Acquire。
-	app.runGuard.ClearStopRequest(taskEntity.Id)
+	// owner 化清理：即使 current 在释放前发生变化，也只可能删掉本 run 的标记，不会误删新 run。
+	if err := app.runGuard.ClearStopRequest(taskEntity.Id, log.RunId); err != nil {
+		logx.ErrorfContext(context.Background(), "failed to clear sync task [%d] stop marker: %s", taskEntity.Id, err.Error())
+	}
 }
 
 func (app *DataSyncAppImpl) saveLog(log *entity.DataSyncLog) {
@@ -92,9 +111,15 @@ func (app *DataSyncAppImpl) ResetStaleRunningSyncLogs(ctx context.Context) error
 		return fmt.Errorf("list running sync logs: %w", err)
 	}
 	for _, log := range runningLogs {
-		if log.RunId != "" && app.runGuard.IsCurrentRun(log.TaskId, log.RunId) {
-			// 日志属于当前锁持有者，仍在活跃执行，不收尾
-			continue
+		if log.RunId != "" {
+			current, err := app.runGuard.IsCurrentRun(log.TaskId, log.RunId)
+			if err != nil {
+				return fmt.Errorf("cannot confirm sync log [%d] run ownership: %w", log.Id, err)
+			}
+			if current {
+				// 日志属于当前锁持有者，仍在活跃执行，不收尾
+				continue
+			}
 		}
 		upd := &entity.DataSyncLog{}
 		upd.Id = log.Id

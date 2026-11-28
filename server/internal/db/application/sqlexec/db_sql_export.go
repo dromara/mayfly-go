@@ -100,9 +100,13 @@ func exportQuery(ctx context.Context, app *DbSQLExecAppImpl, conn *dbi.DbConn, r
 		return err
 	}
 
-	// 列级权限：导出产物不允许静默缺列，显式列按列判，星号要求整表可读
+	// 与交互执行共用同一份 ACL 作用域（含视图展开与不可解析判定），
+	// 不能重新从 sqlTriggerFacts 取未展开清单，否则视图里的受保护列会进入产物。
 	if app.tableAcl != nil {
-		tables, _ := sqlTriggerFacts(sql, stmt)[dbFieldTargetTables].([]string)
+		tables, resolvable := app.aclScopeFor(ctx, conn, sql, stmt)
+		if err := app.tableAcl.AssertStatementAllowed(ctx, conn.Info.Id, tables, resolvable, statementColumnRefs(stmt)); err != nil {
+			return err
+		}
 		if err := app.tableAcl.AssertExportAllowed(ctx, conn.Info.Id, tables, stmt); err != nil {
 			return err
 		}

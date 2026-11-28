@@ -63,26 +63,23 @@ const confirm = () => {
 defineExpose({ confirm });
 </script>
 
-<style lang="scss" scoped>
+<style scoped>
 .edge-condition {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-
-    .condition-label {
-        font-size: 13px;
-        color: var(--el-text-color-regular);
-    }
-
-    .condition-tip {
-        font-size: 12px;
-        color: var(--el-text-color-secondary);
-        line-height: 18px;
-    }
-
-    .condition-issues {
-        font-size: 12px;
-        color: var(--el-color-danger);
-    }
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.edge-condition .condition-label {
+  font-size: 13px;
+  color: var(--el-text-color-regular);
+}
+.edge-condition .condition-tip {
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+  line-height: 18px;
+}
+.edge-condition .condition-issues {
+  font-size: 12px;
+  color: var(--el-color-danger);
 }
 </style>

@@ -20,12 +20,34 @@ func TestRequestStopWorksWithoutRedis(t *testing.T) {
 
 	const taskId uint64 = 97999
 	guard := &RunGuard[uint64]{}
+	runId, ok := guard.AcquireWithRunId(taskId)
+	require.True(t, ok)
 
-	guard.RequestStop(taskId)
-	require.True(t, guard.IsStopRequested(taskId), "无 Redis 时停止必须仍然生效（本地标记）")
+	require.NoError(t, guard.RequestStop(taskId))
+	stopped, err := guard.IsStopRequested(taskId, runId)
+	require.NoError(t, err)
+	require.True(t, stopped, "无 Redis 时停止必须仍然生效（本地标记）")
 
-	guard.ClearStopRequest(taskId)
-	require.False(t, guard.IsStopRequested(taskId), "清理后本地标记也必须消失")
+	require.NoError(t, guard.ClearStopRequest(taskId, runId))
+	stopped, err = guard.IsStopRequested(taskId, runId)
+	require.NoError(t, err)
+	require.False(t, stopped, "清理后本地标记也必须消失")
+	guard.ReleaseWithRunId(taskId, runId)
+}
+
+func TestAcquireClearsStaleLocalStopAtomically(t *testing.T) {
+	prev := rediscli.GetCli()
+	rediscli.SetCli(nil)
+	t.Cleanup(func() { rediscli.SetCli(prev) })
+
+	const taskId uint64 = 97997
+	guard := &RunGuard[uint64]{stopped: map[uint64]string{taskId: "old-run"}}
+	runId, ok := guard.AcquireWithRunId(taskId)
+	require.True(t, ok)
+	stopped, err := guard.IsStopRequested(taskId, runId)
+	require.NoError(t, err)
+	require.False(t, stopped, "新一轮获取必须清除旧 run 的本地停止标记")
+	guard.ReleaseWithRunId(taskId, runId)
 }
 
 // TestRequestStopKeepsLockWithoutRedis 停止不释放互斥（与 P0 修复一致）。
@@ -39,9 +61,13 @@ func TestRequestStopKeepsLockWithoutRedis(t *testing.T) {
 	runId, ok := guard.AcquireWithRunId(taskId)
 	require.True(t, ok)
 
-	guard.RequestStop(taskId)
-	require.True(t, guard.IsCurrentRun(taskId, runId), "停止不得顺手放锁（否则新旧执行并发写同一表）")
-	require.True(t, guard.IsStopRequested(taskId))
+	require.NoError(t, guard.RequestStop(taskId))
+	current, err := guard.IsCurrentRun(taskId, runId)
+	require.NoError(t, err)
+	require.True(t, current, "停止不得顺手放锁（否则新旧执行并发写同一表）")
+	stopped, err := guard.IsStopRequested(taskId, runId)
+	require.NoError(t, err)
+	require.True(t, stopped)
 
 	guard.ReleaseWithRunId(taskId, runId)
 }
