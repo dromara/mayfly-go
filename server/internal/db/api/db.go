@@ -50,7 +50,7 @@ func (d *Db) ReqConfs() *req.Confs {
 		// 获取数据库列表
 		req.NewGet("", d.Dbs),
 
-		req.NewPost("", d.Save).Log(req.NewLogSaveI(imsg.LogDbSave)),
+		req.NewPost("", d.Save).Log(req.NewLogSaveI(imsg.LogDbSave)).RequiredPermissionCode("db:save"),
 
 		req.NewDelete(":dbId", d.DeleteDb).Log(req.NewLogSaveI(imsg.LogDbDelete)).RequiredPermissionCode("db:save"),
 
@@ -104,7 +104,8 @@ func (d *Db) ReqConfs() *req.Confs {
 		// 敏感列扫描：读的是列元信息而非数据，与其余元数据读取同档
 		req.NewGet(":dbId/sensitive-columns", d.ScanSensitiveColumns),
 
-		req.NewPost(":dbId/copy-table", d.CopyTable),
+		// 复制表是 DDL/写库操作，与 SQL 编辑器/数据导入同一能力档，不得绕过功能码与触发策略
+		req.NewPost(":dbId/copy-table", d.CopyTable).Log(req.NewLogSaveI(imsg.LogDbCopyTable)).RequiredPermissionCode("db:sqlscript:run"),
 	}
 
 	return req.NewConfs("/dbs", reqs[:]...)
@@ -667,6 +668,7 @@ func (d *Db) Capabilities(rc *req.Ctx) {
 
 func (d *Db) CopyTable(rc *req.Ctx) {
 	form, copy := rc.BindJsonAndCopyTo[form.DbCopyTableForm, dbi.DbCopyTable]()
+	rc.ReqParam = form
 
 	conn, err := d.dbApp.GetDbConn(rc.MetaCtx, form.Id, form.Db)
 	biz.ErrIsNilAppendErr(err, "copy table error: %s")
@@ -678,6 +680,25 @@ func (d *Db) CopyTable(rc *req.Ctx) {
 		biz.ErrIsNil(tableAcl.AssertTablesAllowed(rc.MetaCtx, form.Id, []string{copy.TableName}))
 		// 复制的是整行：表上存在无权列时同样会绕过列保护
 		biz.ErrIsNil(tableAcl.AssertWholeTableAllowed(rc.MetaCtx, form.Id, []string{copy.TableName}))
+	}
+
+	// 复制表与 SQL 编辑器/数据导入共用同一权限码，必须共用同一套触发策略判定（与 import-data 同口径）：
+	// 带数据复制是 INSERT...SELECT 写库，只复制结构也是 DDL，均不得绕过审批闸门。
+	// 代表语句保留策略判定所需的事实（语句类型 + 源表）；新表名与执行侧同源（dbi.CopyTableNewName），
+	// 时间戳后缀不影响结论。判定必须在执行之前，被拒时不建表不写行
+	newTable := dbi.CopyTableNewName(copy.TableName)
+	quote := conn.GetDialect().Quoter().QuoteIdent
+	probes := []string{fmt.Sprintf("create table %s (id int)", quote(newTable))}
+	if copy.CopyData {
+		probes = append(probes, fmt.Sprintf("insert into %s select * from %s", quote(newTable), quote(copy.TableName)))
+	}
+	notices, checkErr := d.dbSQLExecApp.CheckSqlsWithoutTicket(rc.MetaCtx, conn, probes)
+	biz.ErrIsNil(checkErr)
+	for _, notice := range notices {
+		if notice != "" {
+			// 复制通道没有能回显提醒的界面：落日志，避免「仅提醒」级别静默消失（与 dump 同口径）
+			logx.WarnfContext(rc.MetaCtx, "db copy-table policy notice: %s", notice)
+		}
 	}
 
 	err = conn.GetDialect().CopyTable(copy)

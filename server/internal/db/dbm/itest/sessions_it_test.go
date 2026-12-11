@@ -140,7 +140,15 @@ func TestITSessionListAndCancel(t *testing.T) {
 }
 
 // TestITSessionListExcludesSelf 内省列表不得包含发起内省自身的会话：
-// mysql/pg 都在 SQL 里排除了当前连接，这里用「列表里没有含内省语句特征的会话」来钉住
+// mysql/pg 都在 SQL 里排除了当前连接，这里用「列表里没有含内省语句特征的会话」来钉住。
+//
+// 断言范围必须收窄到「本库 + 非空闲」的会话，否则两类合法可见行会造成偶发误报（真库全套件实测）：
+//  1. pg 对空闲连接保留最后一条语句文本：共享连接池里先前测试跑过内省的物理连接，
+//     其残留语句会出现在本次列表里——它不是「本次内省自身」；
+//  2. 其他管理员/告警采集正在内省别的库时，其活动会话同样合法可见。
+//
+// 排除条件若回归，本次内省自身会以「本库 + active」出现，收窄后断言依然有牙。
+// oracle 的 SessionInfo.Db 为空（v$session 不给出库名），库名过滤只对有值的行生效。
 func TestITSessionListExcludesSelf(t *testing.T) {
 	for _, node := range sessionNodes() {
 		node := node
@@ -151,10 +159,23 @@ func TestITSessionListExcludesSelf(t *testing.T) {
 			sessions, err := conn.Metadata().ListSessions(context.Background())
 			require.NoError(t, err)
 			for _, s := range sessions {
+				if s.Db != "" && s.Db != conn.Info.Database {
+					continue
+				}
+				if isIdleSessionState(s.State) {
+					continue
+				}
 				assert.NotContains(t, s.Query, node.selfMatch, "会话列表不应包含本次内省自身")
 			}
 		})
 	}
+}
+
+// isIdleSessionState 各方言的空闲态取值：mysql 空闲连接 state 为空且 info 为 NULL（不会命中特征文本），
+// pg 为 idle / idle in transaction*，mssql 为 sleeping，oracle 为 INACTIVE
+func isIdleSessionState(state string) bool {
+	s := strings.ToLower(strings.TrimSpace(state))
+	return s == "sleep" || s == "sleeping" || s == "inactive" || strings.HasPrefix(s, "idle")
 }
 
 // TestITSessionElapsedNeverNegative 「已执行时长」对操作者永远是一个非负的读数。

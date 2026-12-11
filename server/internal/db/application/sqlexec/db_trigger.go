@@ -514,16 +514,19 @@ func (d *DbSQLExecAppImpl) assertTableAcl(ctx context.Context, sqlExecParam *sql
 //   - 条件子查询（WHERE ... IN (SELECT ... FROM t_secret)）完全不进清单；
 //   - 解析失败时 Stmt 为 nil，清单为空。
 //
-// 这些形态一律返回 resolvable=false，由 ACL 层决定「有规则就拒绝」。
+// 这些形态一律返回 resolvable=false。ACL 层对不可判定的处置是「放行执行 + 出口按列名
+// 兜底遮盖被保护列」（见 AssertStatementAllowed）：清单里看得见的部分照常判，
+// 盲区不再整条拒绝。
 //
 // OTHER 类（SHOW / EXPLAIN / CALL）要再分一层：
 //   - EXPLAIN：内层语句才是真正的表引用来源，按内层语句的作用域判定；
-//     带 ANALYZE 时会**真正执行**内层语句，一律按不可判定拒绝。
+//     带 ANALYZE 时会**真正执行**内层语句，作用域同样取内层——按不可判定处理反而会在
+//     「不可判定即放行」的策略下退化成不判表的盲区。
 //   - DESC/DESCRIBE 与 SHOW CREATE TABLE：会读取指定表的元数据，
 //     提取表名交给表级 ACL 判定（受保护表被拒），不能按「无表清单」整体放行。
 //   - 其余只读形态（SHOW TABLES、SET 等）：不碰业务表，按无表清单放行。
-//   - CALL/EXECUTE 的过程体里访问哪些表在客户端无法判定——配了规则的库上按不可判定拒绝，
-//     否则存储过程就是一条稳定绕过保护名单的通道（此前正因如此被整体放行）。
+//   - CALL/EXECUTE 的过程体里访问哪些表在客户端无法判定——按不可判定处理：
+//     表级拦不住过程体（出口遮盖只兜列值），这是已知边界而不是意外。
 func aclTableScope(sql string, stmt sqlstmt.Stmt, parser sqlparser.SQLParser) (tables []string, resolvable bool) {
 	if stmt == nil {
 		return nil, false
@@ -554,20 +557,20 @@ func aclTableScope(sql string, stmt sqlstmt.Stmt, parser sqlparser.SQLParser) (t
 		// MERGE 的 USING 源、ON 条件与 WHEN 子句未完整建模，只看到 INTO 目标不足以放行。
 		return tables, false
 	case sqlstmt.KindDdl:
-		// CTAS/CREATE VIEW/过程/触发器等 DDL 的定义体可能读写未列出的表；
-		// 配置了 ACL 的库必须按不可解析拒绝，不能用目标表清单冒充完整依赖。
+		// CTAS/CREATE VIEW/过程/触发器等 DDL 的定义体可能读写未列出的表：标成不可判定
+		// （目标表在清单里仍照判），不能用目标表清单冒充完整依赖。代价是 CTAS 会把
+		// 盲区表的数据复制进新表——复制是写语句的固有形态，出口遮盖拦不住，属已知边界
 		return tables, false
 	case sqlstmt.KindWith:
 		// CTE：内层真实表不一定出现在清单里
 		return tables, false
 	}
-	// EXPLAIN：内层语句才是真正的表引用来源。
-	// 纯 EXPLAIN 只出计划（只读），但 EXPLAIN ANALYZE 会**真正执行**内层语句，
-	// 其 StmtKind 也是 KindOther，若按只读放行，`EXPLAIN ANALYZE DELETE FROM t` 就是一条绕过通道。
-	if explain, ok := stmt.(*sqlstmt.ExplainStmt); ok {
-		if explain.Analyze {
-			return nil, false
-		}
+	// EXPLAIN：内层语句才是真正的表引用来源。纯 EXPLAIN 只出计划（只读），
+	// EXPLAIN ANALYZE 则会**真正执行**内层语句（StmtKind 同为 KindOther）——
+	// 两种形态的作用域都取内层：内层引用保护表照样被表级 ACL 挡住。
+	// 早前 ANALYZE 按「一律不可判定」处理，在「不可判定即放行」的策略下反而退化成
+	// 不判表的盲区（`EXPLAIN ANALYZE DELETE FROM t_secret` 会直接放行）。
+	if _, ok := stmt.(*sqlstmt.ExplainStmt); ok {
 		inner := explainInnerSQL(sql)
 		if inner == "" || parser == nil {
 			return nil, false
@@ -726,8 +729,12 @@ func (d *DbSQLExecAppImpl) viewNames(ctx context.Context, conn *dbi.DbConn) (map
 // 两处各自从 sqlTriggerFacts 取清单，会出现「判定时展开了视图、裁剪时没展开」的偏差，
 // 表现为视图里的被保护列被原样返回。
 func (d *DbSQLExecAppImpl) aclScopeFor(ctx context.Context, conn *dbi.DbConn, sql string, stmt sqlstmt.Stmt) ([]string, bool) {
+	// nil 防护必须在解引用之前：conn.GetDialect() 先于判空执行时，这层防护就是死代码
+	if conn == nil || conn.Info == nil {
+		return nil, false
+	}
 	tables, resolvable := aclTableScope(sql, stmt, conn.GetDialect().GetSQLParser())
-	if d.tableAcl == nil || conn == nil || conn.Info == nil {
+	if d.tableAcl == nil {
 		return tables, resolvable
 	}
 	// 视图是解析盲区：语句里只有视图名。只有该库配了规则才付「列视图 + 取定义」的代价
@@ -747,7 +754,7 @@ func (d *DbSQLExecAppImpl) aclScopeFor(ctx context.Context, conn *dbi.DbConn, sq
 //   - 方言列不出视图（ErrUnsupportedKind 等）：保持原清单，视为可解析——不能因为平台读不到视图
 //     元数据就把该库所有查询挡死；
 //   - 目标表是视图且能取到定义：把定义里的表并进清单一起判定；
-//   - 是视图但取不到定义/提取不出表：不可解析，由 ACL 层按「有规则即拒绝」处理。
+//   - 是视图但取不到定义/提取不出表：不可解析，由 ACL 层走「盲区放行 + 出口按列名遮盖」。
 func (d *DbSQLExecAppImpl) expandAclViews(ctx context.Context, conn *dbi.DbConn, tables []string) ([]string, bool) {
 	if len(tables) == 0 {
 		return tables, true
@@ -762,10 +769,13 @@ func (d *DbSQLExecAppImpl) expandAclViews(ctx context.Context, conn *dbi.DbConn,
 	for _, table := range tables {
 		seen[aclTableKey(table)] = true
 	}
+	// 已成功展开的视图不再重复取定义：菱形依赖（多个视图引用同一个下层视图）
+	// 会让同一条 ObjectDDL 按路径数重复往返，深依赖链下是指数级放大
+	expandedViews := make(map[string]bool)
 	var expand func(string, map[string]bool) bool
 	expand = func(table string, stack map[string]bool) bool {
 		key := aclTableKey(table)
-		if !viewNames[key] {
+		if !viewNames[key] || expandedViews[key] {
 			return true
 		}
 		if stack[key] {
@@ -790,6 +800,7 @@ func (d *DbSQLExecAppImpl) expandAclViews(ctx context.Context, conn *dbi.DbConn,
 				return false
 			}
 		}
+		expandedViews[key] = true
 		return true
 	}
 	for _, table := range tables {
@@ -920,6 +931,32 @@ func dbBlockSpeech(requireWarnAck bool) flowapp.BlockSpeech {
 // 放行的只是这次工具调用，不等于管理员策略要求的工单审批，两者不能互相顶替
 func (d *DbSQLExecAppImpl) CheckSqlsWithoutTicket(ctx context.Context, conn *dbi.DbConn, sqls []string) ([]string, error) {
 	return d.checkSqlsWithoutTicket(ctx, conn, conn.Info.CodePath, conn.GetDialect(), sqls)
+}
+
+// AssertSqlsTableAcl 只过表级/列级权限，不过触发策略：语句清单逐条解析，任一条命中保护名单即拒绝。
+//
+// 与 checkSqlsWithoutTicket 共用同一个 assertTableAcl（表清单与可信度同一份事实），不另判一套；
+// 差别在于本入口不执行语句：取执行计划不会改动数据（各方言只用 EXPLAIN 的不执行形态），
+// 因此「需审批 / 禁止执行」这类关于执行的结论在这里不成立。未配保护名单时整批不付解析开销；
+// 表引用不可解析（派生表/条件子查询/解析失败）与执行侧同口径：盲区放行 + 出口按列名遮盖，
+// 清单里看得见的保护表/无权列照常拒（本入口没有结果出口，只有判定）
+func (d *DbSQLExecAppImpl) AssertSqlsTableAcl(ctx context.Context, conn *dbi.DbConn, sqls []string) error {
+	aclEnabled, err := d.tableAclEnabled(ctx, conn)
+	if err != nil {
+		// 读不到规则不等于没配规则：不能当成「无保护名单」放行
+		return err
+	}
+	if !aclEnabled {
+		return nil
+	}
+	sp := conn.GetDialect().GetSQLParser()
+	for _, sql := range sqls {
+		stmt, _ := sp.Parse(sql)
+		if err := d.assertTableAcl(ctx, &sqlExecParam{DbConn: conn, SQL: sql, Stmt: stmt}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // PolicyBlockKind 把闸门返回的错误归类成「展示型结论」，供不执行语句的消费方使用。

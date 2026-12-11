@@ -25,7 +25,7 @@
                 <div v-else-if="seg.type === 'notice'" class="assistant-message__notice" :class="`assistant-message__notice--${seg.part.kind}`">
                     <CircleStopIcon v-if="seg.part.kind === 'stopped'" class="assistant-message__notice-icon" />
                     <CircleAlertIcon v-else class="assistant-message__notice-icon" />
-                    <span>{{ seg.part.text }}</span>
+                    <span>{{ seg.part.textKey ? t(seg.part.textKey) : seg.part.text }}</span>
                 </div>
             </template>
         </template>
@@ -47,6 +47,7 @@
  */
 import { CircleAlertIcon, CircleStopIcon } from '@lucide/vue';
 import { computed } from 'vue';
+import { useI18n } from 'vue-i18n';
 import type { InterruptEvent, MessagePart } from '../protocol/types';
 import type { InterruptActionEvent } from '../interrupt/types';
 import { MarkdownView } from '@/components/markdown';
@@ -65,6 +66,9 @@ const props = defineProps<{
 defineEmits<{
     (e: 'interrupt-action', action: InterruptActionEvent): void;
 }>();
+
+// notice 文案：携带 i18n 键时渲染期现取（切语言即重译），无键才回退写入时的动态文案
+const { t } = useI18n();
 
 // ==================== Parts 分组逻辑（messageSegments 纯函数） ====================
 
@@ -92,7 +96,8 @@ const renderSegments = computed((): RenderSegment[] => {
     gap: 6px;
     padding: 4px 0;
     font-size: 12px;
-    color: var(--el-text-color-secondary);
+    /* 「已停止生成」是状态结论而不是辅助提示，secondary 在浅底只 3.08:1 */
+    color: var(--app-text-meta);
 }
 
 .assistant-message__notice--error {

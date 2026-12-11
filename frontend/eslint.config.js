@@ -10,7 +10,6 @@ export default [
             'node_modules',
             'lib',
             '*.md',
-            '*.scss',
             '*.woff',
             '*.ttf',
             '.vscode',

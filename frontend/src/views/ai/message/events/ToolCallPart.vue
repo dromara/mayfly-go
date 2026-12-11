@@ -8,7 +8,7 @@
                 <!-- 终态状态圆点（StatusDot：执行中/中断由图标脉冲表达） -->
                 <span v-if="statusDotClass" class="tool-call-part__dot" :class="statusDotClass" />
                 <!-- 待决策中断：warning 徽章；已决策中断：决议色小徽章（对齐 ResumeStatusBadge） -->
-                <span v-if="pendingInterrupt" class="tool-call-part__badge bg-warning/10 text-warning border-warning/20">
+                <span v-if="pendingInterrupt" class="tool-call-part__badge bg-warning/10 text-warning-readable border-warning/20">
                     {{ pendingBadgeLabel }}
                 </span>
                 <span v-else-if="decidedBadge" class="tool-call-part__badge" :class="decidedBadge.class">
@@ -237,8 +237,8 @@ const durationText = computed(() => {
 
 .tool-call-part__duration {
     flex-shrink: 0;
-    font-size: 10px;
-    color: var(--el-text-color-placeholder);
+    font-size: 11px;
+    color: var(--app-text-meta);
     font-variant-numeric: tabular-nums;
 }
 
@@ -253,9 +253,10 @@ const durationText = computed(() => {
 }
 
 .tool-call-part__label {
-    font-size: 10px;
+    /* 10px 低于可读下限且 placeholder 灰在白底只 2.30:1；提到 11px + 可读元信息档 */
+    font-size: 11px;
     font-weight: 500;
-    color: var(--el-text-color-placeholder);
+    color: var(--app-text-meta);
 }
 
 /* 执行目的：淡底高亮行（非等宽字体，与代码参数面板区分） */

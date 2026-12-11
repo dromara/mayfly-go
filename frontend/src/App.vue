@@ -13,9 +13,9 @@
             :content="themeConfig.watermarkText"
             class="h-full!"
         >
-            <router-view />
+            <RouterView />
         </el-watermark>
-        <router-view v-if="!themeConfig.isWatermark" />
+        <RouterView v-if="!themeConfig.isWatermark" />
 
         <Setings />
 
@@ -30,6 +30,11 @@
 <script setup vapor lang="ts" name="app">
 import { onMounted, nextTick, watch, computed, defineAsyncComponent } from 'vue';
 import { useRoute } from 'vue-router';
+// vue-router 5.5.2 起，install() 会在 app.vapor 为真时跳过 RouterView/RouterLink 的全局注册，
+// vapor 应用必须显式导入，否则小写 <router-view> 解析不到组件、整页只剩水印层空白。
+// 这里用主入口的 vdom 版而非 vue-router/experimental/vapor：后者在路由切换时会重建整棵子树，
+// 导致 layout 被反复重新挂载（整页像重新刷新、logo 图标重新加载），并把路由过渡一并打断。
+import { RouterView } from 'vue-router';
 import { storeToRefs } from 'pinia';
 import { useThemeConfig } from '@/store/themeConfig';
 import { useIntervalFn } from '@vueuse/core';

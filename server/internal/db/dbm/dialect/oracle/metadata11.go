@@ -3,10 +3,6 @@ package oracle
 import (
 	"fmt"
 	"mayfly-go/internal/db/dbm/dbi"
-	"mayfly-go/pkg/utils/collx"
-	"strings"
-
-	"github.com/spf13/cast"
 )
 
 const (
@@ -17,12 +13,10 @@ type OracleMetadata11 struct {
 	OracleMetadata
 }
 
-// 获取列元信息, 如列名等
+// GetColumns 11g 专用列内省：与 12c+ 唯一差异是不读 IDENTITY_COLUMN（11g 无该列，引用即 ORA-00904），
+// owner 谓词与行映射均复用 OracleMetadata，避免两段实现漂移。
 func (od *OracleMetadata11) GetColumns(tableNames ...string) ([]dbi.Column, error) {
-	dialect := od.di.GetDialect()
-	tableName := strings.Join(collx.ArrayMap[string, string](tableNames, func(val string) string {
-		return fmt.Sprintf("'%s'", dbi.QuoteEscape(dialect.Quoter().Trim(val)))
-	}), ",")
+	tableName := splitTableNames(od.di, tableNames)
 
 	// 如果表数量超过了1000，需要分批查询
 	if len(tableNames) > 1000 {
@@ -32,8 +26,7 @@ func (od *OracleMetadata11) GetColumns(tableNames ...string) ([]dbi.Column, erro
 			if end > len(tableNames) {
 				end = len(tableNames)
 			}
-			tables := tableNames[i:end]
-			cols, err := od.GetColumns(tables...)
+			cols, err := od.GetColumns(tableNames[i:end]...)
 			if err != nil {
 				return nil, err
 			}
@@ -42,31 +35,9 @@ func (od *OracleMetadata11) GetColumns(tableNames ...string) ([]dbi.Column, erro
 		return columns, nil
 	}
 
-	_, res, err := od.di.Query(fmt.Sprintf(metaSQL.Get(ORACLE11_COLUMN_MA_KEY), tableName))
+	_, res, err := od.di.Query(fmt.Sprintf(metaSQL.Get(ORACLE11_COLUMN_MA_KEY), od.ownerExpr(), tableName))
 	if err != nil {
 		return nil, err
 	}
-
-	columns := make([]dbi.Column, 0)
-	for _, re := range res {
-		column := dbi.Column{
-			TableName:     cast.ToString(re["TABLE_NAME"]),
-			ColumnName:    cast.ToString(re["COLUMN_NAME"]),
-			DataType:      cast.ToString(re["DATA_TYPE"]),
-			CharMaxLength: cast.ToInt(re["CHAR_MAX_LENGTH"]),
-			ColumnComment: cast.ToString(re["COLUMN_COMMENT"]),
-			Nullable:      cast.ToString(re["NULLABLE"]) == "YES",
-			IsPrimaryKey:  cast.ToInt(re["IS_PRIMARY_KEY"]) == 1,
-			AutoIncrement: cast.ToInt(re["IS_IDENTITY"]) == 1,
-			ColumnDefault: cast.ToString(re["COLUMN_DEFAULT"]),
-			NumPrecision:  cast.ToInt(re["NUM_PRECISION"]),
-			NumScale:      cast.ToInt(re["NUM_SCALE"]),
-		}
-
-		od.di.GetDbDataType(column.DataType).FixColumn(&column)
-		// Oracle的DATA_DEFAULT对字面量默认值恒带引号，不带引号的函数/运算形态即表达式默认值
-		dbi.MarkExprDefault(&column)
-		columns = append(columns, column)
-	}
-	return columns, nil
+	return od.oracleColumns(res), nil
 }

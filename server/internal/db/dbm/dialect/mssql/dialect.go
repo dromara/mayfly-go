@@ -8,7 +8,6 @@ import (
 	"mayfly-go/internal/db/dbm/sqlparser/tokenizer"
 	"mayfly-go/pkg/logx"
 	"strings"
-	"time"
 )
 
 var (
@@ -40,7 +39,7 @@ func (md *MssqlDialect) CopyTable(copy *dbi.DbCopyTable) error {
 	schema := md.di.Schema
 
 	// 生成新表名,为老表明+_copy_时间戳
-	newTableName := copy.TableName + "_copy_" + time.Now().Format("20060102150405")
+	newTableName := dbi.CopyTableNewName(copy.TableName)
 
 	// 复制建表语句
 	ddl, err := md.CopyTableDDL(copy.TableName, newTableName)

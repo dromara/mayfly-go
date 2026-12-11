@@ -2,6 +2,10 @@
     <div class="tag-tree-check w-full!" :class="{ 'tag-tree-check--fill': props.fill, 'flex h-full min-h-0 flex-col': props.fill }">
         <el-input v-model="filterTag" @input="onFilterValChanged" clearable :placeholder="$t('tag.keywordFilterPlaceholder')" size="small" />
         <div class="tag-tree-box mt-0.5 overflow-y-auto border border-[var(--el-border-color)] bg-white/22" :class="heightClass" :style="boxStyle">
+            <!-- inline-block 使树在内容宽于容器时可以横向溢出（min-w-full 保证至少撑满），但它同时让树进入盒子的行内格式化上下文：
+                 默认的 baseline 对齐下，树顶部位置 = 行盒基线 - 树自身基线，而树的基线取自「最后一行」；
+                 展开/折叠会改变最后一行，基线随之跳变，整棵树就会在容器里上下抖一下（实测折叠 +2px / 展开 0px）。
+                 align-top 把树顶钉在行盒顶部，位置与行数无关，抖动从根上消失 -->
             <el-tree
                 v-bind="$attrs"
                 ref="tagTreeRef"
@@ -13,7 +17,7 @@
                 show-checkbox
                 check-strictly
                 :node-key="$props.nodeKey"
-                class="inline-block min-w-full bg-transparent!"
+                class="inline-block min-w-full align-top bg-transparent!"
                 :props="
                     {
                         label: 'codePath',

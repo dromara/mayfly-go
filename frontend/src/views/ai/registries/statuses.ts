@@ -157,11 +157,14 @@ export function normalizeResumeStatus(resumeType: string): string {
  * 导致轨迹里一条从未被批准的审批显示成「已处理」。
  */
 export const RESUME_STATUS_BADGES: Readonly<Record<string, { class: string; labelKey: string }>> = {
-    [InterruptResumeStatus.Approved]: { class: 'bg-success/10 text-success border-success/20', labelKey: 'ai.chat.resumeStatus.approved' },
-    [InterruptResumeStatus.Resolved]: { class: 'bg-success/10 text-success border-success/20', labelKey: 'ai.chat.resumeStatus.approved' },
-    [InterruptResumeStatus.ParamsCompleted]: { class: 'bg-success/10 text-success border-success/20', labelKey: 'ai.chat.resumeStatus.paramsCompleted' },
-    [InterruptResumeStatus.Answered]: { class: 'bg-success/10 text-success border-success/20', labelKey: 'ai.chat.resumeStatus.answered' },
-    [InterruptResumeStatus.Rejected]: { class: 'bg-destructive/10 text-destructive border-destructive/20', labelKey: 'ai.chat.resumeStatus.rejected' },
+    [InterruptResumeStatus.Approved]: { class: 'bg-success/10 text-success-readable border-success/20', labelKey: 'ai.chat.resumeStatus.approved' },
+    [InterruptResumeStatus.Resolved]: { class: 'bg-success/10 text-success-readable border-success/20', labelKey: 'ai.chat.resumeStatus.approved' },
+    [InterruptResumeStatus.ParamsCompleted]: {
+        class: 'bg-success/10 text-success-readable border-success/20',
+        labelKey: 'ai.chat.resumeStatus.paramsCompleted',
+    },
+    [InterruptResumeStatus.Answered]: { class: 'bg-success/10 text-success-readable border-success/20', labelKey: 'ai.chat.resumeStatus.answered' },
+    [InterruptResumeStatus.Rejected]: { class: 'bg-destructive/10 text-destructive-readable border-destructive/20', labelKey: 'ai.chat.resumeStatus.rejected' },
     [InterruptResumeStatus.Skipped]: { class: 'bg-muted text-muted-foreground border-border', labelKey: 'ai.chat.resumeStatus.skipped' },
 };
 

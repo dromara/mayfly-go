@@ -27,7 +27,7 @@
                     <div class="db-param-input__detail-name">{{ dbValue.instanceName }} - {{ dbValue.dbName }}</div>
                     <div class="db-param-input__detail-meta">{{ t('ai.interrupt.paramCompletion.dbType') }}: {{ dbValue.dbType }}</div>
                 </div>
-                <SvgIcon v-if="isConfirmed" name="check" class="text-success" :size="20" />
+                <SvgIcon v-if="isConfirmed" name="check" class="text-success-readable" :size="20" />
             </div>
         </div>
     </div>

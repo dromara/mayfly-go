@@ -47,20 +47,15 @@ type TableAcl interface {
 	// ListByDb 某库的全部规则（界面展示）
 	ListByDb(dbId uint64) ([]*entity.DbTableAcl, error)
 
-	// SaveAcl 保存一条规则：同一库同一张表只允许一条（按表名忽略大小写去重）
+	// SaveAcl 保存一条规则：同一库同一张表只允许一条（按归一表名 aclTableKey 去重，与判定同口径）
 	SaveAcl(ctx context.Context, acl *entity.DbTableAcl) error
 
 	// DeleteAcl 删除规则并立即失效快照
 	DeleteAcl(ctx context.Context, id uint64) error
 
-	// ListColumns 某库的列级规则（界面展示）
-	ListColumns(dbId uint64) ([]*entity.DbColumnAcl, error)
-
-	// SaveColumn 保存列级规则（同一库同一张表同一列只保留一条）
-	SaveColumn(ctx context.Context, acl *entity.DbColumnAcl) error
-
-	// DeleteColumn 删除列级规则
-	DeleteColumn(ctx context.Context, id uint64) error
+	// ColumnAclAdmin 列级规则的管理面（列级配置入口只依赖这个窄接口，
+	// 从编译期杜绝误用嵌入的表级 base.App GetById——那正是查错表缺陷的成因）
+	ColumnAclAdmin
 
 	// AssertColumnsAllowed 语句里显式引用了无权列即拒绝（别名、函数包裹都拦得住）
 	AssertColumnsAllowed(ctx context.Context, dbId uint64, tables []string, refs []ColumnRef) error
@@ -95,9 +90,11 @@ type TableAcl interface {
 	// AssertStatementAllowed 语句级入口：在表判定之外多一个「表引用是否可信」的维度。
 	//
 	// resolvable=false 表示这条语句的真实表引用无法静态确定（解析失败、派生表、
-	// INSERT…SELECT、条件子查询）。此时只要该库配了规则就拒绝执行——
-	// **空表清单不能等于放行**：那正是 `SELECT * FROM (SELECT * FROM t_secret) x`
-	// 绕过保护的那条路。
+	// INSERT…SELECT、条件子查询、过程体）。此时**放行执行**：产品决策是「解析不出来
+	// 就默认允许」，否则 Oracle 的 PL/SQL 块、CTE、表函数等日常形态会把整库查询挡死。
+	// 但判定不放空——清单里看得见的表/列照常判，盲区里的被保护列由出口侧
+	// maskRowByDeniedNames 按列名兜底遮盖。代价说清楚：表级保护对盲区只剩防误触，
+	// 刻意构造的 `SELECT * FROM (SELECT * FROM t_secret) x` 不再被这条拦住。
 	AssertStatementAllowed(ctx context.Context, dbId uint64, tables []string, resolvable bool, refs []ColumnRef) error
 }
 
@@ -271,7 +268,7 @@ func (a *tableAclAppImpl) snapshot(ctx context.Context, dbId uint64) (*tableAclS
 		if snap.columns[tableKey] == nil {
 			snap.columns[tableKey] = make(map[string][]uint64)
 		}
-		snap.columns[tableKey][columnKey] = append(snap.columns[tableKey][columnKey], rule.RoleIds...)
+		mergeAclRoles(snap.columns[tableKey], columnKey, rule.RoleIds)
 	}
 	for _, rule := range rules {
 		name := aclTableKey(rule.Table)
@@ -280,10 +277,10 @@ func (a *tableAclAppImpl) snapshot(ctx context.Context, dbId uint64) (*tableAclS
 		}
 		// 同一张表配了多条（历史数据/并发写入）时合并角色：任一规则命中即生效
 		if rule.Effect == entity.DbTableAclEffectAllow {
-			snap.allows[name] = append(snap.allows[name], rule.RoleIds...)
+			mergeAclRoles(snap.allows, name, rule.RoleIds)
 			continue
 		}
-		snap.rules[name] = append(snap.rules[name], rule.RoleIds...)
+		mergeAclRoles(snap.rules, name, rule.RoleIds)
 	}
 
 	a.mu.Lock()
@@ -295,6 +292,23 @@ func (a *tableAclAppImpl) snapshot(ctx context.Context, dbId uint64) (*tableAclS
 	a.expires[dbId] = time.Now().Add(aclSnapshotTtl)
 	a.mu.Unlock()
 	return snap, nil
+}
+
+// mergeAclRoles 合并同一 key 上多条规则的角色清单。
+//
+// 空 RoleIds 的语义是「对所有账号生效」，直接 append 会把它稀释成另一条的角色清单：
+// 「全员禁止」+「仅角色 999 禁止」合并后只剩 999，等于把全员规则悄悄摘掉（权限放大）。
+// 因此任一来源为空即整体为空（全员），否则取并集——deny 侧这是最严口径，
+// allow 侧这是最宽口径，两者都与「任一规则命中即生效」的既有语义一致。
+func mergeAclRoles(dst map[string][]uint64, key string, roleIds []uint64) {
+	if cur, ok := dst[key]; ok && len(cur) == 0 {
+		return // 已是「全员」，后续任何角色清单都不得收窄它
+	}
+	if len(roleIds) == 0 {
+		dst[key] = nil
+		return
+	}
+	dst[key] = append(dst[key], roleIds...)
 }
 
 // invalidate 立即失效某库的快照（保存/删除后调用，避免本实例上还要等 TTL）
@@ -403,7 +417,9 @@ func (a *tableAclAppImpl) SaveAcl(ctx context.Context, acl *entity.DbTableAcl) e
 		return err
 	}
 	for _, rule := range rules {
-		if !strings.EqualFold(rule.Table, acl.Table) {
+		// 去重口径必须与判定一致（aclTableKey）：判定把 public.t_order 与 t_order 视为同一张表，
+		// 按原始文本 EqualFold 去重会让带 schema 前缀的写法再插一行，同 key 多条正是合并稀释的入口
+		if aclTableKey(rule.Table) != aclTableKey(acl.Table) {
 			continue
 		}
 		// 已存在则更新角色与备注，而不是再插一行：同一张表两条规则会让「谁生效」
@@ -471,23 +487,29 @@ func (a *tableAclAppImpl) VisibleTables(ctx context.Context, dbId uint64, tables
 //
 // 为什么必须在语句级而不是各入口自己判：绕过面恰恰藏在解析结果里——
 // 派生表在 AST 里只是一个名为 "(SELECT ...)" 的表引用，INSERT…SELECT 只有写入目标，
-// 条件子查询根本不在表清单里。各入口拿到的 tables 看起来「合法且为空」，直接放行就是漏洞。
+// 条件子查询根本不在表清单里。各入口拿到的 tables 看起来「合法且为空」。
+//
+// 表引用不可静态确定（resolvable=false）时不再整条拒绝：产品决策是「解析不出来就默认
+// 允许执行」，否则 Oracle 的 PL/SQL 块、CTE、表函数等日常形态会把整库查询挡死。
+// 判定也不放空：清单里看得见的部分照常判（`DROP TABLE t_secret`、
+// `SELECT * FROM t_secret WHERE id IN (...)` 这类直白访问仍被拦），只是不追究藏在盲区里
+// 的表——刻意构造的子查询表级拦不住，由出口侧 maskRowByDeniedNames 按列名遮盖被保护列
+// 的值来兜住机密性。
 func (a *tableAclAppImpl) AssertStatementAllowed(ctx context.Context, dbId uint64, tables []string, resolvable bool, refs []ColumnRef) error {
 	if dbId == 0 {
 		return nil
 	}
-	if !resolvable {
-		snap, err := a.snapshot(ctx, dbId)
-		if err != nil {
-			// 规则读不出来时不能当成「没有规则」：那正是权限被摘掉的路径
-			return err
-		}
-		// 只在真的配了规则时才拒绝：没配规则的库保持既有行为，
-		// 否则解析失败会把整库查询挡死，而不是挡住越权
-		if snap.hasTableRules() || len(snap.columns) > 0 {
-			return errorx.NewBizI(ctx, imsg.ErrAclUnresolvable)
-		}
-		return nil
+	// 规则快照必须先读到：读不出来不能当成「没有规则」（那正是权限被摘掉的路径）。
+	// 空表清单/空引用的语句也要过这一关——AssertTablesAllowed 对空清单直接早退、
+	// 不触达快照，靠它兜不住「规则读失败」这一档
+	snap, err := a.snapshot(ctx, dbId)
+	if err != nil {
+		return err
+	}
+	if !resolvable && !snap.empty() {
+		// 留审计线索：排查「被保护列的值为什么出现在结果里」时，这行日志说明当时走的是
+		// 不可判定通道（盲区放行 + 出口遮盖），而不是判定被绕过
+		logx.WarnfContext(ctx, "table acl: table references cannot be statically determined; allowing with name-based column masking (dbId=%d)", dbId)
 	}
 	if err := a.AssertTablesAllowed(ctx, dbId, tables); err != nil {
 		return err

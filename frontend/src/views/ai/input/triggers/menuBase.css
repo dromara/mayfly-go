@@ -1,0 +1,51 @@
+/*
+ * AI 触发浮层基线（列表菜单 TriggerMenu 与资源引用面板 ResourceTreePanel 共用）
+ *
+ * 为什么是全局类而不是各自 scoped：两个浮层是同一个 affordance（输入框触发的候选层），
+ * 材质、层级、圆角、高度上限口径必须一致。此前两边各写一份同款声明，已经出现两处漂移：
+ * 1. 面板的高度上限 320px 与菜单 280px 无差异来源（面板要多放头/尾两行，见其 scoped 注释）；
+ * 2. 入场/退场规则写在 TriggerMenu 的 scoped 块里，面板的作用域 id 与它不同 → 基线条目只能靠
+ *    再 copy 一份维持，改一边就忘一边。动效本身另有一坑：浮层自套 Transition 而父层用 v-if
+ *    控制挂载，两端都不会执行（已把 Transition 上提到 TriggerOverlays，见 triggerLayer 守卫）。
+ *
+ * 组件自己的 scoped 规则仍可覆盖任意一条（scoped 带属性选择器，特异性天然更高），
+ * 所以尺寸、内边距这类确有差异的值留在各组件里声明，不在此兜死。
+ */
+.trigger-menu {
+  position: fixed;
+  z-index: var(--z-float);
+  /* 高度上限声明为变量：useMenuPosition 的 size 中间件据此收缩（贴边不溢出视口）。
+     默认给列表菜单的档位，需要更高内容的消费方在自己元素上覆写该变量即可 */
+  --trigger-layer-max: 280px;
+  max-height: var(--trigger-layer-max);
+  background: var(--el-bg-color-overlay);
+  border: 1px solid var(--el-border-color-light);
+  border-radius: 10px;
+  box-shadow: var(--el-box-shadow-light);
+}
+
+/* 入场/退场：轻微上移淡入（指数 ease-out） */
+.trigger-menu-enter-active {
+  transition:
+    opacity 0.15s ease-out,
+    transform 0.15s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.trigger-menu-leave-active {
+  transition:
+    opacity 0.1s ease-out,
+    transform 0.1s ease-out;
+}
+
+.trigger-menu-enter-from,
+.trigger-menu-leave-to {
+  opacity: 0;
+  transform: translateY(-4px) scale(0.98);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .trigger-menu-enter-active,
+  .trigger-menu-leave-active {
+    transition-duration: 0.01ms;
+  }
+}

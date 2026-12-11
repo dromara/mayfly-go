@@ -6,7 +6,6 @@ import (
 	"mayfly-go/internal/db/dbm/sqlparser"
 	"mayfly-go/internal/db/dbm/sqlparser/pgsql"
 	"mayfly-go/internal/db/dbm/sqlparser/tokenizer"
-	"time"
 
 	"mayfly-go/pkg/errorx"
 
@@ -25,7 +24,7 @@ func (pd *PgsqlDialect) CopyTable(copy *dbi.DbCopyTable) error {
 	quote := pd.Quoter().QuoteIdent
 	tableName := copy.TableName
 	// 生成新表名,为老表明+_copy_时间戳
-	newTableName := tableName + "_copy_" + time.Now().Format("20060102150405")
+	newTableName := dbi.CopyTableNewName(tableName)
 	// 执行根据旧表创建新表
 	if _, err := pd.di.Exec(fmt.Sprintf("create table %s (like %s)", quote(newTableName), quote(tableName))); err != nil {
 		return err

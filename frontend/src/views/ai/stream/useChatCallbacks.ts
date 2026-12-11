@@ -56,8 +56,9 @@ export function useChatCallbacks(convId: MaybeRef<number>) {
             // 以 i18n 气泡形式落库，再叠一条会把「我拒了这条命令」显示成「我中断了整轮生成」
             if (status === TurnStatus.Stopped) {
                 // 文案键取自 registries/noticeKinds（与历史重建路径同一张登记表）：两边各写一遍字面量
-                // 会在下次改文案时只改一处，同一个「停止」在刷新前后长出不同说法
-                writeTurnNotice(unref(convId), turnId, 'stopped', t(TURN_NOTICE_TEXT_KEY.stopped));
+                // 会在下次改文案时只改一处，同一个「停止」在刷新前后长出不同说法。
+                // 键随 part 携带，渲染期现取才能随切语言重译
+                writeTurnNotice(unref(convId), turnId, 'stopped', t(TURN_NOTICE_TEXT_KEY.stopped), TURN_NOTICE_TEXT_KEY.stopped);
             }
         },
 

@@ -92,6 +92,98 @@ export interface MachineTermOp {
     endTime?: string;
 }
 
+/** 终端会话内的一条命令记录 (对应 mcm.ExecutedCmd) */
+export interface MachineTermOpExecCmd {
+    /** 执行的命令 */
+    cmd: string;
+    /** 执行时间戳（秒） */
+    time: number;
+    /** 是否被拦截（true 表示命令未执行） */
+    blocked?: boolean;
+    /** 拦截原因 */
+    reason?: string;
+}
+
+export interface MachineServiceInfo {
+    name: string;
+    load: string;
+    active: string;
+    sub: string;
+    unitFileState: string;
+    description: string;
+}
+
+export interface MachineProbe {
+    id: number;
+    machineId: number;
+    name: string;
+    type: number;
+    target: string;
+    port: number;
+    intervalSeconds: number;
+    timeoutSeconds: number;
+    enabled: number;
+    status: number;
+    lastLatencyMs: number;
+    lastError: string;
+    lastCheckTime?: string;
+    nextCheckTime?: string;
+    notifyTmplCode?: string;
+}
+
+export interface MachineProbeCheck {
+    id: number;
+    probeId: number;
+    success: boolean;
+    latencyMs: number;
+    error: string;
+    checkTime: string;
+}
+
+export interface MachineProbeForm {
+    id?: number;
+    machineId: number;
+    name: string;
+    type: number;
+    target: string;
+    port?: number;
+    intervalSeconds?: number;
+    timeoutSeconds?: number;
+    enabled?: number;
+    notifyTmplCode?: string;
+}
+
+export interface MachineProbeType {
+    value: number;
+    labelKey: string;
+}
+
+export interface MachineExecTask {
+    id: number;
+    machineId: number;
+    authCertName: string;
+    name: string;
+    cmd: string;
+    status: number;
+    timeoutSeconds: number;
+    retryTimes: number;
+    attempt: number;
+    runId: string;
+    result: string;
+    error: string;
+    startTime?: string;
+    endTime?: string;
+}
+
+export interface MachineExecTaskForm {
+    machineId: number;
+    authCertName: string;
+    name: string;
+    cmd: string;
+    timeoutSeconds?: number;
+    retryTimes?: number;
+}
+
 /** 机器命令配置实体 (对应 entity.MachineCmdConf) */
 export interface MachineCmdConf {
     id: number;

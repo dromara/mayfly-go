@@ -162,6 +162,8 @@ export default {
         config: {
             configTitle: '布局配置',
             terminalTheme: '终端主题',
+            terminalCharset: '终端字符集',
+            terminalCharsetTip: '新建终端或重连后生效；也可在终端右键菜单中为当前窗格切换。',
             theme: '主题',
             custom: '自定义',
             fontColor: '字体颜色',
@@ -359,6 +361,8 @@ export default {
             minimize: '最小化',
             fullScreenTitle: '全屏|退出全屏',
             close: '关闭',
+            charset: '字符集',
+            charsetChangeConfirm: '切换字符集需要重新连接当前终端，确认继续？',
 
             serachPlaceholder: '请输入查找内容,回车搜索',
             regexMatch: '正则匹配',

@@ -53,6 +53,15 @@
                         </el-select>
                     </div>
                 </div>
+                <div class="layout-breadcrumb-seting-bar-flex mt-2!">
+                    <div class="layout-breadcrumb-seting-bar-flex-label">{{ $t('layout.config.terminalCharset') }}</div>
+                    <div class="layout-breadcrumb-seting-bar-flex-value">
+                        <el-select v-model="themeConfig.terminalCharset" size="small" style="width: 140px">
+                            <el-option v-for="option in TerminalCharsetOptions" :key="option.value" :label="option.label" :value="option.value" />
+                        </el-select>
+                    </div>
+                </div>
+                <div class="mb-3 mt-1 text-xs text-[var(--el-text-color-secondary)]">{{ $t('layout.config.terminalCharsetTip') }}</div>
 
                 <el-divider content-position="left">{{ $t('layout.config.editorSetting') }}</el-divider>
                 <div class="layout-breadcrumb-seting-bar-flex">
@@ -493,6 +502,7 @@ import { storeToRefs } from 'pinia';
 import { nextTick, onMounted, ref, watch } from 'vue';
 
 import themes from '@/components/terminal/themes';
+import { TerminalCharsetOptions } from '@/components/terminal/common';
 import { useWallpaperUpload } from './useWallpaperUpload';
 import { useWindowSize } from '@vueuse/core';
 

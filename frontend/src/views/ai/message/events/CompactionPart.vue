@@ -43,7 +43,8 @@ const compressed = computed(() => formatTokenCount(props.compressedTokens));
     gap: 6px;
     padding: 4px 0;
     font-size: 12px;
-    color: var(--el-text-color-placeholder);
+    /* 这一段的标题与计数都是正文元信息，placeholder 灰在白底只 2.30:1 */
+    color: var(--app-text-meta);
 }
 
 .compaction-part__divider {
@@ -64,7 +65,7 @@ const compressed = computed(() => formatTokenCount(props.compressedTokens));
 }
 
 .compaction-part__title {
-    color: var(--el-text-color-secondary);
+    color: var(--app-text-meta);
     flex-shrink: 0;
 }
 

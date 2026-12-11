@@ -3,7 +3,12 @@ import config from '@/common/config';
 import { joinClientParams } from '@/common/request';
 import { templateResolve } from '@/common/utils/string';
 import type { PageParam, PageResult } from '@/types/common';
-import { createUploadFileNotification, finishUploadFileNotification, registerUploadFileAborter, updateUploadFileProgress } from '@/components/system-message/machine/machine-file-upload-progress';
+import {
+    createUploadFileNotification,
+    finishUploadFileNotification,
+    registerUploadFileAborter,
+    updateUploadFileProgress,
+} from '@/components/system-message/machine/machine-file-upload-progress';
 import {
     createUploadFolderNotification,
     markFolderFileFinished,
@@ -18,6 +23,8 @@ import type {
     MachineCmdConfVO,
     MachineCronJobExec,
     MachineCronJobVO,
+    MachineExecTask,
+    MachineExecTaskForm,
     MachineFileInfo,
     MachineFileVO,
     MachineGroupInfo,
@@ -25,7 +32,12 @@ import type {
     MachineHostKeyVO,
     MachineListParam,
     MachineMetric,
+    MachineProbe,
+    MachineProbeCheck,
+    MachineProbeForm,
+    MachineProbeType,
     MachineScriptVO,
+    MachineServiceInfo,
     MachineStats,
     MachineUserInfo,
     MachineTermOp,
@@ -52,7 +64,7 @@ export const machineApi = {
     changeStatus: Api.newPut<void>('/machines/{id}/{status}'),
     // 删除机器
     del: Api.newDelete<void>('/machines/{id}'),
-    scripts: Api.newGet<MachineScriptVO[]>('/machines/{machineId}/scripts'),
+    scripts: Api.newGet<PageResult<MachineScriptVO>>('/machines/{machineId}/scripts'),
     // 无脚本时后端返回 nil slice（序列化为 null），故可为空
     scriptCategorys: Api.newGet<string[] | null>('/machines/scripts/categorys'),
     runScript: Api.newGet<string>('/machines/scripts/{scriptId}/{acName}/run'),
@@ -140,6 +152,31 @@ export const metricApi = {
 export const diskApi = {
     // 分析指定机器某路径下的目录占用（深度受限、超时兜底）
     analyze: Api.newPost<DiskAnalysisResult, { machineId: number; path: string; depth: number }>('/machines/{machineId}/disk-analyze'),
+};
+
+export const serviceApi = {
+    list: Api.newGet<MachineServiceInfo[], { id: number }>('/machines/{id}/services'),
+    action: Api.newPost<MachineServiceInfo, { id: number; serviceName: string; action: string }>('/machines/{id}/services/{serviceName}/{action}'),
+};
+
+export const probeApi = {
+    types: Api.newGet<MachineProbeType[]>('/machine-probes/types'),
+    list: Api.newGet<PageResult<MachineProbe>, { machineId: number; pageNum?: number; pageSize?: number; name?: string }>('/machine-probes'),
+    save: Api.newPost<void, MachineProbeForm>('/machine-probes'),
+    delete: Api.newDelete<void, { ids: string }>('/machine-probes/{ids}'),
+    run: Api.newPost<MachineProbeCheck, { id: number }>('/machine-probes/{id}/run'),
+    checks: Api.newGet<PageResult<MachineProbeCheck>, { id: number; pageNum?: number; pageSize?: number }>('/machine-probes/{id}/checks'),
+};
+
+export const execTaskApi = {
+    list: Api.newGet<PageResult<MachineExecTask>, { machineId: number; pageNum?: number; pageSize?: number; name?: string; status?: number }>(
+        '/machine-exec-tasks'
+    ),
+    detail: Api.newGet<MachineExecTask, { id: number }>('/machine-exec-tasks/{id}'),
+    create: Api.newPost<MachineExecTask, MachineExecTaskForm>('/machine-exec-tasks'),
+    delete: Api.newDelete<void, { id: number }>('/machine-exec-tasks/{id}'),
+    cancel: Api.newPost<void, { id: number }>('/machine-exec-tasks/{id}/cancel'),
+    retry: Api.newPost<MachineExecTask, { id: number }>('/machine-exec-tasks/{id}/retry'),
 };
 
 /**

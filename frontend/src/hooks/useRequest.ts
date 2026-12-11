@@ -65,7 +65,16 @@ interface EsReq {
     esProxyReq?: boolean;
 }
 
-export interface RequestOptions extends RequestInit, EsReq {}
+export interface RequestOptions extends RequestInit, EsReq {
+    /**
+     * 失败不弹全局 toast：「尽力而为」的后台取数用它，失败原因由调用方就地呈现
+     *
+     * 典型代价：提单表单的执行计划快照会随输入防抖重发，一旦库不可达就会叠出一串红色提示，
+     * 把一次面板降级说成一场故障（用户看到的「一直提示」多出于此）。
+     * 只关掉统一提示：拒绝、错误码、error 状态都照常带回，调用方仍需自行处理失败
+     */
+    silentError?: boolean;
+}
 
 export function useApiFetch<T, P = unknown>(api: Api, params?: P, reqOptions?: RequestOptions) {
     const currentParam = ref(params);
@@ -184,6 +193,15 @@ let refreshingToken = false;
 let queue: (() => void)[] = [];
 
 async function execCustomFetch(uaf: UseFetchReturn<unknown>, reqOptions?: RequestOptions) {
+    /**
+     * 失败是否统一弹提示：silentError 的请求由调用方就地呈现原因，
+     * 判据只在这一处定，下面三个失败分支共用，避免新增分支时漏掉一道
+     */
+    const notify = (key: string) => {
+        if (!reqOptions?.silentError) {
+            Msg.error(key);
+        }
+    };
     try {
         await uaf.execute(true);
     } catch (e: unknown) {
@@ -196,23 +214,23 @@ async function execCustomFetch(uaf: UseFetchReturn<unknown>, reqOptions?: Reques
 
             const respStatus = uaf.response.value?.status;
             if (respStatus == 404) {
-                Msg.error('common.urlNotFoundError');
+                notify('common.urlNotFoundError');
                 return rejectPromise;
             }
             if (respStatus == 500) {
-                Msg.error('common.serverError');
+                notify('common.serverError');
                 return rejectPromise;
             }
 
             console.error(e);
-            Msg.error('common.networkError');
+            notify('common.networkError');
             return rejectPromise;
         }
     }
 
     const result = uaf.data.value as (Result & { error: unknown; status: number }) | undefined;
     if (!result) {
-        Msg.error('common.requestFailedError');
+        notify('common.requestFailedError');
         // 统一抛出 Error：业务失败时调用方 catch 到的是响应体对象，其 `String(err)` 分支对无原型对象会抛
         // TypeError（面板直接崩），抛 Error 则各调用点的 `instanceof Error ? err.message` 能正常取到文案
         return Promise.reject(new Error('common.requestFailedError'));
@@ -290,9 +308,10 @@ async function execCustomFetch(uaf: UseFetchReturn<unknown>, reqOptions?: Reques
         // 再叠一条红色报错会让人以为操作失败，而实际上操作只是还没执行。
         // EXEC_JUST_FINISHED_CODE 不弹 toast：「刚刚结束」是事实而非失败，
         // 结果区的状态迁移本身就是反馈，红色报错只会让人以为取消落空。
+        // silentError 的请求同理：失败由调用方就地呈现（如计划面板的降级说明）。
         // errMsg 照旧带出去，确认框正文用的就是它
         if (resultCode != WARN_ACK_CODE && resultCode != EXEC_JUST_FINISHED_CODE) {
-            Msg.error(result.msg);
+            notify(result.msg);
         }
         errMsg = result.msg;
         // 业务失败不会进入 fetch 自身的 error 通道，此处手动置位，保证 isError/error 与请求失败一致

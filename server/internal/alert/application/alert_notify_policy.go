@@ -8,6 +8,8 @@ import (
 	"mayfly-go/internal/alert/imsg"
 	labelapp "mayfly-go/internal/label/application"
 	labelentity "mayfly-go/internal/label/domain/entity"
+	msgapp "mayfly-go/internal/msg/application"
+	msgentity "mayfly-go/internal/msg/domain/entity"
 	"mayfly-go/pkg/base"
 	"mayfly-go/pkg/errorx"
 	"mayfly-go/pkg/model"
@@ -36,6 +38,7 @@ type alertNotifyPolicyAppImpl struct {
 	base.AppImpl[*entity.AlertNotifyPolicy, repository.AlertNotifyPolicy]
 
 	labelBindingApp labelapp.LabelBinding `inject:"T"`
+	msgChannelApp   msgapp.MsgChannel     `inject:"T"`
 }
 
 var _ AlertNotifyPolicy = (*alertNotifyPolicyAppImpl)(nil)
@@ -139,7 +142,72 @@ func (a *alertNotifyPolicyAppImpl) ListEnabledWithLabels(ctx context.Context) ([
 }
 
 func (a *alertNotifyPolicyAppImpl) GetChannelDistribution(ctx context.Context) (map[string]int64, error) {
-	return a.GetRepo().GetChannelDistribution(ctx)
+	policies, err := a.GetRepo().ListEnabled()
+	if err != nil {
+		return nil, err
+	}
+	channelIds := collectChannelIds(policies)
+	if len(channelIds) == 0 {
+		return map[string]int64{}, nil
+	}
+	// 只取名称列。渠道被删除后查不出来，该渠道因此不计入分布（与旧 INNER JOIN 同义）
+	channels, err := a.msgChannelApp.GetByIds(channelIds, "name")
+	if err != nil {
+		return nil, err
+	}
+	return channelDistribution(policies, channels), nil
+}
+
+// collectChannelIds 汇总各策略引用的渠道 id（去重，避免向 GetByIds 传重复值）
+func collectChannelIds(policies []*entity.AlertNotifyPolicy) []uint64 {
+	seen := make(map[uint64]struct{})
+	ids := make([]uint64, 0, len(policies))
+	for _, policy := range policies {
+		for _, channelId := range policy.ChannelIds {
+			if _, ok := seen[channelId]; ok {
+				continue
+			}
+			seen[channelId] = struct{}{}
+			ids = append(ids, channelId)
+		}
+	}
+	return ids
+}
+
+// channelDistribution 聚合出「渠道名 -> 引用它的启用策略数」。
+//
+// 为什么在 Go 侧算而不是 SQL JOIN：渠道与策略的关系存在 t_alert_notify_policy.channel_ids
+// （JSON 列表）里，从来没有中间表。此处曾 JOIN 一张从未建过的 t_alert_notify_policy_channel，
+// 于是每次打开告警概览 MySQL 都报「Table doesn't exist」刷进日志，而调用方把错误吞掉，
+// 界面上只剩一个空标题的区块。改在内存聚合还顺带绕开了 JSON 函数的方言差异
+// （原生 SQL 只能取 MySQL/PG/SQLite 的交集，JSON 展开不在交集内）。
+//
+// policies 须是启用且未删除的策略；channels 是按 id 加载好的渠道，顺序无关。
+func channelDistribution(policies []*entity.AlertNotifyPolicy, channels []*msgentity.MsgChannel) map[string]int64 {
+	nameOf := make(map[uint64]string, len(channels))
+	for _, channel := range channels {
+		nameOf[channel.Id] = channel.Name
+	}
+	// 口径是「渠道名 → 引用它的启用策略数」，按「策略 × 渠道名」去重计数：
+	// 同一条策略引用了两个同名渠道时只算它覆盖了这个渠道名一次——渠道名没有唯一约束、
+	// 重名真实存在，若先按渠道 id 累加再按名合并，这样的策略会被重复计数
+	dist := make(map[string]int64, len(channels))
+	for _, policy := range policies {
+		seen := make(map[string]struct{}, len(policy.ChannelIds))
+		for _, channelId := range policy.ChannelIds {
+			name, ok := nameOf[channelId]
+			if !ok {
+				// 渠道已删除（查不出来）不计入，与旧 INNER JOIN 同义
+				continue
+			}
+			if _, dup := seen[name]; dup {
+				continue
+			}
+			seen[name] = struct{}{}
+			dist[name]++
+		}
+	}
+	return dist
 }
 
 // validateAlertNotifyPolicy 通知策略保存校验

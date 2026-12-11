@@ -43,6 +43,7 @@
 
 <script lang="ts" setup>
 import { computed, watch, ref, useTemplateRef, type PropType } from 'vue';
+import type { FormInstance } from 'element-plus';
 import { useI18n } from 'vue-i18n';
 import { cloneNodeProperties } from './nodeProps';
 import DrawerHeader from '@/components/drawer-header/DrawerHeader.vue';
@@ -80,7 +81,9 @@ const props = defineProps({
     },
 });
 
-const propSettingFormRef = useTemplateRef('propSettingFormRef');
+// el-form 实例类型显式标注：不标注时 useTemplateRef 的默认泛型是 unknown，
+// 拿不到 validate，校验原语的入参类型（要求 value 上有 validate）就接不上
+const propSettingFormRef = useTemplateRef<FormInstance>('propSettingFormRef');
 const formItemsRef = useTemplateRef<{ confirm?: () => void } | null>('formItemsRef');
 
 /** 节点属性抽屉的标题：由画布组件调用，调用方通常不传，缺省也要能自解释 */

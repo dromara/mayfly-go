@@ -8,7 +8,6 @@ import (
 	"mayfly-go/internal/db/dbm/sqlparser/tokenizer"
 	"mayfly-go/pkg/utils/stringx"
 	"strings"
-	"time"
 )
 
 var _ dbi.Dialect = (*DMDialect)(nil)
@@ -27,7 +26,7 @@ func (dd *DMDialect) CopyTable(copy *dbi.DbCopyTable) error {
 		return err
 	}
 	// 生成新表名,为老表明+_copy_时间戳
-	newTableName := tableName + "_copy_" + time.Now().Format("20060102150405")
+	newTableName := dbi.CopyTableNewName(tableName)
 
 	// 替换新表名
 	ddl = strings.ReplaceAll(ddl, fmt.Sprintf("\"%s\"", strings.ToUpper(tableName)), fmt.Sprintf("\"%s\"", strings.ToUpper(newTableName)))

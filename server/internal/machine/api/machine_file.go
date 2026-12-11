@@ -1,8 +1,8 @@
 package api
 
 import (
+	"context"
 	"fmt"
-	"github.com/spf13/cast"
 	"io"
 	"io/fs"
 	"mayfly-go/internal/machine/api/form"
@@ -17,6 +17,7 @@ import (
 	"mayfly-go/internal/pkg/event"
 	"mayfly-go/pkg/biz"
 	"mayfly-go/pkg/contextx"
+	"mayfly-go/pkg/errorx"
 	"mayfly-go/pkg/global"
 	"mayfly-go/pkg/logx"
 	"mayfly-go/pkg/model"
@@ -29,35 +30,39 @@ import (
 	"strings"
 	"time"
 
+	"github.com/spf13/cast"
+
 	"github.com/pkg/sftp"
 )
 
 type MachineFile struct {
-	machineFileApp application.MachineFile `inject:"T"`
+	machineFileApp application.MachineFile   `inject:"T"`
+	machineApp     application.Machine       `inject:"T"`
+	machineAccess  application.MachineAccess `inject:"T"`
 }
 
 func (mf *MachineFile) ReqConfs() *req.Confs {
 	reqs := [...]*req.Conf{
 		// 获取指定机器文件列表
-		req.NewGet(":machineId/files", mf.MachineFiles),
+		req.NewGet(":machineId/files", mf.MachineFiles).RequiredPermissionCode("machine:file"),
 
 		req.NewPost(":machineId/files", mf.SaveMachineFiles).Log(req.NewLogSaveI(imsg.LogMachineFileConfSave)).RequiredPermissionCode("machine:file:add"),
 
 		req.NewDelete(":machineId/files/:fileId", mf.DeleteFile).Log(req.NewLogSaveI(imsg.LogMachineFileConfDelete)).RequiredPermissionCode("machine:file:del"),
 
-		req.NewGet(":machineId/files/:fileId/read", mf.ReadFileContent).Log(req.NewLogSaveI(imsg.LogMachineFileRead)),
+		req.NewGet(":machineId/files/:fileId/read", mf.ReadFileContent).Log(req.NewLogSaveI(imsg.LogMachineFileRead)).RequiredPermissionCode("machine:file"),
 
-		req.NewGet(":machineId/files/:fileId/download", mf.DownloadFile).NoRes().Log(req.NewLogSaveI(imsg.LogMachineFileDownload)),
+		req.NewGet(":machineId/files/:fileId/download", mf.DownloadFile).NoRes().Log(req.NewLogSaveI(imsg.LogMachineFileDownload)).RequiredPermissionCode("machine:file"),
 
-		req.NewGet(":machineId/files/:fileId/read-dir", mf.GetDirEntry),
+		req.NewGet(":machineId/files/:fileId/read-dir", mf.GetDirEntry).RequiredPermissionCode("machine:file"),
 
-		req.NewGet(":machineId/files/:fileId/dir-size", mf.GetDirSize),
+		req.NewGet(":machineId/files/:fileId/dir-size", mf.GetDirSize).RequiredPermissionCode("machine:file"),
 
-		req.NewGet(":machineId/files/:fileId/file-stat", mf.GetFileStat),
+		req.NewGet(":machineId/files/:fileId/file-stat", mf.GetFileStat).RequiredPermissionCode("machine:file"),
 
 		req.NewPost(":machineId/files/:fileId/write", mf.WriteFileContent).Log(req.NewLogSaveI(imsg.LogMachineFileModify)).RequiredPermissionCode("machine:file:write"),
 
-		req.NewPost(":machineId/files/:fileId/create-file", mf.CreateFile).Log(req.NewLogSaveI(imsg.LogMachineFileCreate)),
+		req.NewPost(":machineId/files/:fileId/create-file", mf.CreateFile).Log(req.NewLogSaveI(imsg.LogMachineFileCreate)).RequiredPermissionCode("machine:file:write"),
 
 		req.NewPost(":machineId/files/:fileId/upload", mf.UploadFile).Log(req.NewLogSaveI(imsg.LogMachineFileUpload)).RequiredPermissionCode("machine:file:upload"),
 
@@ -163,26 +168,52 @@ func buildUploadProgressEvent(
 
 func (m *MachineFile) MachineFiles(rc *req.Ctx) {
 	condition := &entity.MachineFile{MachineId: GetMachineId(rc)}
+	biz.ErrIsNil(m.machineAccess.CheckById(rc.MetaCtx, condition.MachineId))
 	res, err := m.machineFileApp.GetPageList(condition, rc.GetPageParam())
 	biz.ErrIsNil(err)
 	rc.ResData = model.PageResultConv[*entity.MachineFile, *vo.MachineFileVO](res)
 }
 
 func (m *MachineFile) SaveMachineFiles(rc *req.Ctx) {
-	fileForm, entity := rc.BindJsonAndCopyTo[form.MachineFileForm, entity.MachineFile]()
+	fileForm, machineFile := rc.BindJsonAndCopyTo[form.MachineFileForm, entity.MachineFile]()
 
 	rc.ReqParam = fileForm
-	biz.ErrIsNil(m.machineFileApp.Save(rc.MetaCtx, entity))
+	if machineFile.Id != 0 {
+		old := &entity.MachineFile{Id: machineFile.Id}
+		biz.ErrIsNil(m.machineFileApp.GetMachineFile(old), "file configuration not found")
+		biz.ErrIsNil(m.machineAccess.CheckById(rc.MetaCtx, old.MachineId))
+		biz.IsTrue(old.MachineId == machineFile.MachineId, "file configuration machine cannot be changed")
+	}
+	biz.ErrIsNil(m.machineAccess.CheckById(rc.MetaCtx, machineFile.MachineId))
+	biz.ErrIsNil(m.machineFileApp.Save(rc.MetaCtx, machineFile))
 }
 
 func (m *MachineFile) DeleteFile(rc *req.Ctx) {
+	fileEntity := &entity.MachineFile{Id: GetMachineFileId(rc)}
+	biz.ErrIsNil(m.machineFileApp.GetMachineFile(fileEntity))
+	biz.ErrIsNil(m.machineAccess.CheckById(rc.MetaCtx, fileEntity.MachineId))
 	biz.ErrIsNil(m.machineFileApp.DeleteById(rc.MetaCtx, GetMachineFileId(rc)))
 }
 
 /***      sftp相关操作      */
 
+func (m *MachineFile) authorizeFileOp(ctx context.Context, machineId uint64, opForm *dto.MachineFileOp) error {
+	if err := m.machineAccess.CheckByAc(ctx, opForm.AuthCertName); err != nil {
+		return err
+	}
+	machine, err := m.machineApp.ToMachineInfoByAc(opForm.AuthCertName)
+	if err != nil {
+		return err
+	}
+	if machine.Id != machineId {
+		return errorx.NewBiz("the authorization credential does not belong to the target machine")
+	}
+	return nil
+}
+
 func (m *MachineFile) CreateFile(rc *req.Ctx) {
 	opForm := rc.BindJson[form.CreateFileForm]()
+	biz.ErrIsNil(m.authorizeFileOp(rc.MetaCtx, GetMachineId(rc), opForm.MachineFileOp))
 	path := opForm.Path
 
 	attrs := collx.Kvs("path", path)
@@ -202,6 +233,7 @@ func (m *MachineFile) CreateFile(rc *req.Ctx) {
 
 func (m *MachineFile) ReadFileContent(rc *req.Ctx) {
 	opForm := rc.BindQuery[dto.MachineFileOp]()
+	biz.ErrIsNil(m.authorizeFileOp(rc.MetaCtx, GetMachineId(rc), opForm))
 	readPath := opForm.Path
 	ctx := rc.MetaCtx
 
@@ -234,6 +266,7 @@ func (m *MachineFile) ReadFileContent(rc *req.Ctx) {
 
 func (m *MachineFile) DownloadFile(rc *req.Ctx) {
 	opForm := rc.BindQuery[dto.MachineFileOp]()
+	biz.ErrIsNil(m.authorizeFileOp(rc.MetaCtx, GetMachineId(rc), opForm))
 
 	readPath := opForm.Path
 
@@ -262,6 +295,7 @@ func (m *MachineFile) DownloadFile(rc *req.Ctx) {
 
 func (m *MachineFile) GetDirEntry(rc *req.Ctx) {
 	opForm := rc.BindQuery[dto.MachineFileOp]()
+	biz.ErrIsNil(m.authorizeFileOp(rc.MetaCtx, GetMachineId(rc), opForm))
 	readPath := opForm.Path
 	rc.ReqParam = fmt.Sprintf("path: %s", readPath)
 
@@ -301,6 +335,7 @@ func (m *MachineFile) GetDirEntry(rc *req.Ctx) {
 
 func (m *MachineFile) GetDirSize(rc *req.Ctx) {
 	opForm := rc.BindQuery[dto.MachineFileOp]()
+	biz.ErrIsNil(m.authorizeFileOp(rc.MetaCtx, GetMachineId(rc), opForm))
 
 	size, err := m.machineFileApp.GetDirSize(rc.MetaCtx, opForm)
 	biz.ErrIsNil(err)
@@ -309,6 +344,7 @@ func (m *MachineFile) GetDirSize(rc *req.Ctx) {
 
 func (m *MachineFile) GetFileStat(rc *req.Ctx) {
 	opForm := rc.BindQuery[dto.MachineFileOp]()
+	biz.ErrIsNil(m.authorizeFileOp(rc.MetaCtx, GetMachineId(rc), opForm))
 	res, err := m.machineFileApp.FileStat(rc.MetaCtx, opForm)
 	biz.ErrIsNil(err, res)
 	rc.ResData = res
@@ -316,6 +352,7 @@ func (m *MachineFile) GetFileStat(rc *req.Ctx) {
 
 func (m *MachineFile) WriteFileContent(rc *req.Ctx) {
 	opForm := rc.BindJson[form.WriteFileContentForm]()
+	biz.ErrIsNil(m.authorizeFileOp(rc.MetaCtx, GetMachineId(rc), opForm.MachineFileOp))
 	path := opForm.Path
 
 	mi, err := m.machineFileApp.WriteFileContent(rc.MetaCtx, opForm.MachineFileOp, []byte(opForm.Content))
@@ -326,6 +363,7 @@ func (m *MachineFile) WriteFileContent(rc *req.Ctx) {
 func (m *MachineFile) UploadFile(rc *req.Ctx) {
 	// 从查询参数读取配置
 	opForm := rc.BindQuery[dto.MachineFileOp]()
+	biz.ErrIsNil(m.authorizeFileOp(rc.MetaCtx, GetMachineId(rc), opForm))
 	path := opForm.Path
 	authCertName := opForm.AuthCertName
 	uploadId := rc.Query("uploadId")                       // 前端传递的 uploadId
@@ -428,6 +466,7 @@ func (m *MachineFile) UploadFile(rc *req.Ctx) {
 
 func (m *MachineFile) RemoveFile(rc *req.Ctx) {
 	opForm := rc.BindJson[form.RemoveFileForm]()
+	biz.ErrIsNil(m.authorizeFileOp(rc.MetaCtx, GetMachineId(rc), opForm.MachineFileOp))
 
 	mi, err := m.machineFileApp.RemoveFile(rc.MetaCtx, opForm.MachineFileOp, opForm.Paths...)
 	rc.ReqParam = collx.Kvs("machine", mi, "path", opForm)
@@ -436,6 +475,7 @@ func (m *MachineFile) RemoveFile(rc *req.Ctx) {
 
 func (m *MachineFile) CopyFile(rc *req.Ctx) {
 	opForm := rc.BindJson[form.CopyFileForm]()
+	biz.ErrIsNil(m.authorizeFileOp(rc.MetaCtx, GetMachineId(rc), opForm.MachineFileOp))
 	mi, err := m.machineFileApp.Copy(rc.MetaCtx, opForm.MachineFileOp, opForm.ToPath, opForm.Paths...)
 	biz.ErrIsNilAppendErr(err, "file copy error: %s")
 	rc.ReqParam = collx.Kvs("machine", mi, "cp", opForm)
@@ -443,6 +483,7 @@ func (m *MachineFile) CopyFile(rc *req.Ctx) {
 
 func (m *MachineFile) MvFile(rc *req.Ctx) {
 	opForm := rc.BindJson[form.CopyFileForm]()
+	biz.ErrIsNil(m.authorizeFileOp(rc.MetaCtx, GetMachineId(rc), opForm.MachineFileOp))
 	mi, err := m.machineFileApp.Mv(rc.MetaCtx, opForm.MachineFileOp, opForm.ToPath, opForm.Paths...)
 	rc.ReqParam = collx.Kvs("machine", mi, "mv", opForm)
 	biz.ErrIsNilAppendErr(err, "file move error: %s")
@@ -450,6 +491,7 @@ func (m *MachineFile) MvFile(rc *req.Ctx) {
 
 func (m *MachineFile) Rename(rc *req.Ctx) {
 	renameForm := rc.BindJson[form.RenameForm]()
+	biz.ErrIsNil(m.authorizeFileOp(rc.MetaCtx, GetMachineId(rc), renameForm.MachineFileOp))
 	mi, err := m.machineFileApp.Rename(rc.MetaCtx, renameForm.MachineFileOp, renameForm.Newname)
 	rc.ReqParam = collx.Kvs("machine", mi, "rename", renameForm)
 	biz.ErrIsNilAppendErr(err, "file rename error: %s")

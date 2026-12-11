@@ -36,7 +36,7 @@
                         {{ t('ai.interrupt.paramCompletion.authCert') }}: {{ machineValue.authCertName }} ({{ machineValue.username || '-' }})
                     </div>
                 </div>
-                <SvgIcon v-if="isConfirmed" class="text-success" name="check" />
+                <SvgIcon v-if="isConfirmed" class="text-success-readable" name="check" />
             </div>
         </div>
     </div>

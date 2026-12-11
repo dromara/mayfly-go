@@ -7,7 +7,7 @@
             :destroy-on-close="true"
             width="55%"
         >
-            <data-table ref="dataTableRef" :page-api="roleApi.roleAccounts" :search-items="searchItems" v-model:query-form="query" :columns="columns" lazy>
+            <data-table ref="dataTableRef" :page-api="roleApi.roleAccounts" :search-items="searchItems" v-model:query-form="query" :columns="columns" lazy :card="false">
                 <template #tableHeader>
                     <el-button v-auth="perms.saveAccountRole" type="primary" icon="plus" @click="onShowAddAccount()">{{ $t('common.add') }}</el-button>
                 </template>

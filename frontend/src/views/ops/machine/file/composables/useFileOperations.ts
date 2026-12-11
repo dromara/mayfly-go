@@ -98,6 +98,10 @@ export function useFileOperations(options: UseFileOperationsOptions) {
             newname: options.nowPath() + PATH_SEP + row.name,
             protocol: options.protocol(),
         });
+        // 刷新是异步的，成功后先把当前行路径同步到新名称；否则刷新完成前若立即删除/下载，
+        // 行名称已是新名但 path 仍是旧路径，会把后续操作指向错误文件。
+        const separatorIndex = row.path.lastIndexOf(PATH_SEP);
+        row.path = row.path.slice(0, separatorIndex + 1) + row.name;
         Msg.success('machine.renameSuccess');
         options.refresh();
     };

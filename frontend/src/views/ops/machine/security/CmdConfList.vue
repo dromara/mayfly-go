@@ -9,6 +9,9 @@
                     {{ cmd }}
                 </el-tag>
             </template>
+            <template #status="{ data }">
+                <el-tag :type="data.status == 1 ? 'success' : 'info'">{{ $t(data.status == 1 ? 'common.enable' : 'common.disable') }}</el-tag>
+            </template>
             <template #codePaths="{ data }">
                 <TagCodePath :path="data.tags" />
             </template>
@@ -56,11 +59,7 @@
 
             <!-- 关联机器 -->
             <template #codePaths="{ form }">
-                <tag-tree-check
-                    fill
-                    :tag-type="`${TagResourceTypeEnum.Machine.value}/${TagResourceTypeEnum.AuthCert.value}`"
-                    v-model="form.codePaths"
-                />
+                <tag-tree-check fill :tag-type="`${TagResourceTypeEnum.Machine.value}/${TagResourceTypeEnum.AuthCert.value}`" v-model="form.codePaths" />
             </template>
 
             <template #footer>
@@ -93,6 +92,7 @@ import type { ResourceTag } from '@/types/common';
 /** 表单声明（AutoFormItem[]；命令标签输入与关联机器走 custom 插槽） */
 const items: AutoFormItem[] = [
     { prop: 'name', label: 'common.name', required: true },
+    { prop: 'status', label: 'common.status', type: 'switch', defaultValue: 1, props: { activeValue: 1, inactiveValue: -1 } },
     { prop: 'cmds', label: 'machine.filterCmds', type: 'custom', rules: [Rules.requiredInput('machine.cmd')] },
     { prop: 'remark', label: 'common.remark', type: 'textarea', rows: 2 },
     { prop: 'codePaths', label: 'machine.relateMachine', type: 'custom', fill: true },
@@ -106,6 +106,7 @@ const DefaultForm: MachineCmdConfForm = {
     name: '',
     codePaths: [],
     cmds: [],
+    status: 1,
     remark: '',
 };
 
@@ -121,6 +122,7 @@ const { cmdConfs, dialogVisible } = toRefs(state);
 // 声明式列：cmds/codePaths 走插槽；操作列由 setActions 统一渲染（新建按钮移到工具栏，DataTable 不支持列头内放按钮）
 const columns = [
     TableColumn.new('name', 'common.name'),
+    TableColumn.new('status', 'common.status').isSlot('status'),
     TableColumn.new('cmds', 'machine.filterCmds').isSlot('cmds'),
     TableColumn.new('codePaths', 'machine.relateMachine').isSlot('codePaths'),
     TableColumn.new('remark', 'common.remark'),

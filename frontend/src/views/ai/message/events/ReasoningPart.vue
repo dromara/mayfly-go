@@ -53,12 +53,13 @@ const titleText = computed(() => {
     gap: 4px;
     padding: 2px 6px;
     font-size: 12px;
-    color: var(--el-text-color-placeholder);
+    /* 思考中状态行是用户要读的内容，placeholder 灰在白底只 2.30:1 */
+    color: var(--app-text-meta);
 }
 
 .reasoning-part__label {
     font-size: 12px;
-    color: var(--el-text-color-placeholder);
+    color: var(--app-text-meta);
 }
 
 .reasoning-part__icon {

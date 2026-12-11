@@ -117,11 +117,16 @@ const SCHEMA: PolicySchema = {
     ],
 };
 
-// 宿主表单里的策略对象是响应式的（AutoForm 的 form），测试同样以 reactive 承载，
-// 否则「就地改草稿后界面是否跟进」这条真实链路测不到
-function mountEditor(policy: TriggerPolicy = reactive(createPolicy()), schema: PolicySchema | null = SCHEMA, disabled = false) {
+/**
+ * 宿主表单里的策略对象是响应式的（AutoForm 的 form），这里统一收口成 reactive，不靠调用点自觉：
+ * 组件写草稿走 `policy.customs = [...policy.customs, created]` 的整组替换，传普通对象时数据改了
+ * 但组件不会重渲染——「打开开关后条件树是否出现」这类按 DOM 定位的断言就只会红在找不到元素上
+ * （本文件曾因此在两个用例上长期失败：一个报错，另一个靠只断言数据而静默放过）。
+ * reactive 对已代理对象幂等，断言仍可直接读调用方手里那份原始对象（代理与它共享底层数据）。
+ */
+function mountEditor(policy: TriggerPolicy = createPolicy(), schema: PolicySchema | null = SCHEMA, disabled = false) {
     return mount(ProcdefPolicyEditor, {
-        props: { policy, schema, disabled },
+        props: { policy: reactive(policy), schema, disabled },
         global: { plugins: [i18n, ElementPlus] },
     });
 }
@@ -238,11 +243,14 @@ describe('自定义条件页签', () => {
         await customSwitch!.vm.$emit('update:modelValue', true);
         await wrapper.vm.$nextTick();
         expect(policy.customs?.[0]).toMatchObject({ bizType: BIZ, severity: SEVERITY_REQUIRED });
+        // 数据对不算过：草稿对象必须是响应式的，否则组件不重渲染，界面停在「开关没开」的状态
+        expect(wrapper.findAll('.custom-body'), '开启开关后条件编辑区必须渲染出来').toHaveLength(1);
 
         const removeSwitch = wrapper.findAllComponents({ name: 'ElSwitch' }).at(-1);
         await removeSwitch!.vm.$emit('update:modelValue', false);
         await wrapper.vm.$nextTick();
         expect(policy.customs).toHaveLength(0);
+        expect(wrapper.findAll('.custom-body'), '关闭开关后条件编辑区必须收起').toHaveLength(0);
     });
 
     it('开启开关即带一行条件，点添加落在草稿节点上且组件不另存副本', async () => {

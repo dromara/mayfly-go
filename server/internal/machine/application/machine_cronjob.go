@@ -414,7 +414,12 @@ func (m *machineCronJobAppImpl) runOnce(ctx context.Context, mid uint64, script 
 	if err != nil {
 		return "", err, true
 	}
+	notice, err := CheckMachineCmd(ctx, cli.Info.CodePath, script)
+	if err != nil {
+		return "", err, false
+	}
 	out, runErr := cli.RunWithTimeout(timeout, script)
+	out = withMachineCmdNotice(notice, out)
 	if runErr != nil {
 		return out, runErr, errors.Is(runErr, mcm.ErrRunTimeout)
 	}

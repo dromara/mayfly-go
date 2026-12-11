@@ -164,6 +164,8 @@ export default {
         config: {
             configTitle: 'Layout configuration',
             terminalTheme: 'Terminal Themes',
+            terminalCharset: 'Terminal Charset',
+            terminalCharsetTip: 'Applies to new terminals or after reconnecting. You can also switch the current pane from the terminal context menu.',
             theme: 'Theme',
             custom: 'Custom',
             fontColor: 'Font Color',
@@ -350,6 +352,8 @@ export default {
             minimize: 'Minimize',
             fullScreenTitle: 'Full screen | Exits from full screen',
             close: 'Close',
+            charset: 'Charset',
+            charsetChangeConfirm: 'Changing the charset requires reconnecting the current terminal. Continue?',
 
             serachPlaceholder: 'Please enter the search content, press enter search',
             regexMatch: 'Regex Match',

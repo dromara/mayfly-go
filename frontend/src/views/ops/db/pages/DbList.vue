@@ -31,6 +31,7 @@
                 lazy
                 show-selection
                 v-model:selection-data="state.selectionData"
+                :card="false"
             >
                 <template #tableHeader>
                     <el-button v-auth="perms.saveDb" type="primary" circle icon="Plus" @click="editDb(null)"> </el-button>

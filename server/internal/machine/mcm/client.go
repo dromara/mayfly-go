@@ -1,6 +1,7 @@
 package mcm
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"mayfly-go/pkg/errorx"
@@ -134,6 +135,55 @@ func (c *Cli) RunWithTimeout(timeout time.Duration, shell string) (string, error
 		return string(buf), runErr
 	}
 	return string(buf), nil
+}
+
+// RunWithContext 在上下文取消或超时时关闭底层 SSH 客户端，覆盖会话创建与命令执行全过程。
+// 调用方应使用独立连接，避免取消影响共享连接池中的其它会话。
+func (c *Cli) RunWithContext(ctx context.Context, timeout time.Duration, shell string) (string, error) {
+	type runResult struct {
+		output string
+		err    error
+	}
+	done := make(chan runResult, 1)
+	go func() {
+		session, err := c.GetSession()
+		if err != nil {
+			done <- runResult{err: err}
+			return
+		}
+		defer session.Close()
+		output, runErr := session.CombinedOutput(strings.ReplaceAll(shell, "\r\n", "\n"))
+		done <- runResult{output: string(output), err: runErr}
+	}()
+
+	var timeoutC <-chan time.Time
+	var timer *time.Timer
+	if timeout > 0 {
+		timer = time.NewTimer(timeout)
+		defer timer.Stop()
+		timeoutC = timer.C
+	}
+
+	select {
+	case result := <-done:
+		return result.output, result.err
+	case <-ctx.Done():
+		_ = c.sshClient.Close()
+		select {
+		case result := <-done:
+			return result.output, ctx.Err()
+		case <-time.After(2 * time.Second):
+			return "", ctx.Err()
+		}
+	case <-timeoutC:
+		_ = c.sshClient.Close()
+		select {
+		case result := <-done:
+			return result.output, ErrRunTimeout
+		case <-time.After(2 * time.Second):
+			return "", ErrRunTimeout
+		}
+	}
 }
 
 // GetAllStats 获取机器的所有状态信息。

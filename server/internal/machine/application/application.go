@@ -7,6 +7,8 @@ import (
 
 func InitIoc() {
 	ioc.Register(new(machineAppImpl))
+	ioc.Register(new(machineAccessAppImpl))
+	ioc.Register(new(machineOpsGuardImpl))
 	ioc.Register(new(machineFileAppImpl))
 	ioc.Register(new(machineScriptAppImpl))
 	ioc.Register(new(machineCronJobAppImpl))
@@ -17,6 +19,9 @@ func InitIoc() {
 	ioc.Register(new(machineMetricAppImpl))
 	ioc.Register(new(machineDiskAppImpl))
 	ioc.Register(new(machineBatchFileAppImpl))
+	ioc.Register(new(machineServiceImpl))
+	ioc.Register(new(machineProbeAppImpl))
+	ioc.Register(new(machineExecTaskAppImpl))
 }
 
 func Init() {
@@ -24,6 +29,8 @@ func Init() {
 		GetMachineCronJobApp().InitCronJob()
 
 		GetMachineApp().TimerUpdateStats()
+		initMachineProbeScheduler()
+		initMachineExecTaskScheduler()
 
 		GetMachineTermOpApp().TimerDeleteTermOp()
 
@@ -33,6 +40,10 @@ func Init() {
 
 func GetMachineApp() Machine {
 	return ioc.Get[Machine]()
+}
+
+func GetMachineAccessApp() MachineAccess {
+	return ioc.Get[MachineAccess]()
 }
 
 func GetMachineFileApp() MachineFile {
@@ -73,4 +84,16 @@ func GetMachineDiskApp() MachineDisk {
 
 func GetMachineBatchFileApp() MachineBatchFile {
 	return ioc.Get[MachineBatchFile]()
+}
+
+func GetMachineServiceApp() MachineService {
+	return ioc.Get[MachineService]()
+}
+
+func GetMachineProbeApp() MachineProbe {
+	return ioc.Get[MachineProbe]()
+}
+
+func GetMachineExecTaskApp() MachineExecTask {
+	return ioc.Get[MachineExecTask]()
 }

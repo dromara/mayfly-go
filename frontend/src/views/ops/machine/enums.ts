@@ -15,6 +15,39 @@ export const MachineProxyTypeEnum = {
     Socks5: EnumValue.of('socks5', 'machine.proxyTypeSocks5'),
 };
 
+// 探测内置类型；后端类型注册表仍负责下发可扩展类型清单，这里只描述内置类型的表单行为。
+export const MachineProbeTypeEnum = {
+    Tcp: EnumValue.of(1, 'machine.probeTypeTcp'),
+    Http: EnumValue.of(2, 'machine.probeTypeHttp'),
+    Tls: EnumValue.of(3, 'machine.probeTypeTls'),
+};
+
+export const MachineProbeStatusEnum = {
+    Unknown: EnumValue.of(-1, 'machine.probeStatusUnknown').tagTypeInfo(),
+    Up: EnumValue.of(1, 'machine.probeStatusUp').tagTypeSuccess(),
+    Down: EnumValue.of(0, 'machine.probeStatusDown').tagTypeDanger(),
+};
+
+export const MachineExecTaskStatusEnum = {
+    Canceled: EnumValue.of(0, 'machine.taskStatusCanceled').tagTypeInfo(),
+    Pending: EnumValue.of(1, 'machine.taskStatusPending').tagTypeWarning(),
+    Running: EnumValue.of(2, 'machine.taskStatusRunning').setTagType('primary'),
+    Success: EnumValue.of(3, 'machine.taskStatusSuccess').tagTypeSuccess(),
+    Failed: EnumValue.of(-1, 'machine.taskStatusFailed').tagTypeDanger(),
+};
+
+/** 切换探测类型时使用协议默认端口；HTTP 端口由完整 URL 承载。 */
+export const getProbeDefaultPort = (type: unknown): number | undefined => {
+    switch (Number(type)) {
+        case MachineProbeTypeEnum.Tcp.value:
+            return 22;
+        case MachineProbeTypeEnum.Tls.value:
+            return 443;
+        default:
+            return undefined;
+    }
+};
+
 /**
  * 取协议对应的默认端口（端口属协议知识，与协议枚举同源维护，不得在各视图重复硬编码）
  *

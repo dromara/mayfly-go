@@ -14,8 +14,10 @@
                     </div>
                 </div>
                 <el-scrollbar>
+                    <!-- inline-block 使树可横向溢出滚动条，但默认 baseline 对齐会让树顶位置跟着「最后一行」的基线跳：
+                         展开/折叠改变最后一行，整棵树就上下抖一下；align-top 把树顶钉在行盒顶部，与行数无关 -->
                     <el-tree
-                        class="inline-block min-w-full"
+                        class="inline-block min-w-full align-top"
                         ref="resourceTreeRef"
                         :indent="24"
                         node-key="id"

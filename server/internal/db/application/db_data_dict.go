@@ -15,7 +15,7 @@ import (
 
 	"mayfly-go/internal/db/application/sqlexec"
 	"mayfly-go/internal/db/dbm/dbi"
-	"mayfly-go/pkg/biz"
+	"mayfly-go/pkg/errorx"
 	"mayfly-go/pkg/ioc"
 )
 
@@ -124,7 +124,9 @@ func (a *dataDictAppImpl) Build(ctx context.Context, dbId uint64, dbName string,
 			Name: table.TableName, Comment: table.TableComment, Rows: table.TableRows, Bytes: table.DataLength,
 		})
 	}
-	biz.IsTrue(len(dict.Tables) > 0, "no table matched")
+	if len(dict.Tables) == 0 {
+		return nil, errorx.NewBiz("no table matched")
+	}
 
 	// 列：一次批量取（逐表取在大库上是 N 次往返）
 	columns, err := reader.GetColumns(tableNames...)

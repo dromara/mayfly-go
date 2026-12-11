@@ -49,6 +49,8 @@ const (
 	ErrRecoveryUnsupported
 	ErrAccountsUnsupported
 	ErrAclUnresolvable
+	// 已废弃：ACL 表引用不可静态解析时的语义改为「盲区放行 + 出口按列名遮盖」，代码不再引用；
+	// 保留占位冻结 iota 编号——历史操作日志按消息 id 渲染，中段删除会使后续全部 id 漂移
 	ErrAccountsUnreadable
 	ErrExportTicketNotFound
 	ErrExportTicketMismatch
@@ -236,4 +238,7 @@ const (
 	ErrAiTermLimitExceeded
 	ErrAiTermNotFound
 	ErrSqlDraftNoTableSource
+
+	// 复制表：DDL/写库操作的审计留痕。新增 id 一律追加在末尾，不得插入中间重编号历史日志
+	LogDbCopyTable
 )

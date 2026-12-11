@@ -215,10 +215,13 @@ export interface NoticePart {
     id: string;
     kind: 'stopped' | 'error';
     text: string;
+    // 文案 i18n 键（可选）：有键时渲染期 t() 现取，切语言即重译；
+    // 无键（如流式错误的动态文案）才回退 text。写入时缓存的译文不随语言变化
+    textKey?: string;
 }
 
 // 落库的 `notice_kind` → 文案键与展示归类属展示语义，登记表在 registries/noticeKinds.ts
-// （协议层只定线格式字段，不承载文案键）
+// （线格式字段不承载文案键；NoticePart.textKey 是客户端渲染层的可选携带，不进协议）
 
 /** 消息有序片段（MessagePart） */
 export type MessagePart = { type: 'text'; id: string; text: string } | ReasoningPart | ToolCallPart | CompactionPart | NoticePart;

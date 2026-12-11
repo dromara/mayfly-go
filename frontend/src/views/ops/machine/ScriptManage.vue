@@ -19,6 +19,7 @@
                 :columns="columns"
                 :show-selection="true"
                 v-model:selection-data="selectionData"
+                :card="false"
             >
                 <template #tableHeader>
                     <el-button v-auth="'machine:script:save'" type="primary" @click="editScript(null)" icon="plus" plain>{{ $t('common.create') }}</el-button>

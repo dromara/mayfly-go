@@ -109,6 +109,26 @@ func v1125() []*gormigrate.Migration {
 			},
 			Rollback: migrationx.NoopRollback,
 		},
+		{
+			// 历史命令规则状态字段从未正确绑定，0 代表未启用表单但规则一直生效；迁移为启用态保留既有治理。
+			ID: "v1.12.5-machine-cmd-conf-status-backfill",
+			Migrate: func(tx *gorm.DB) error {
+				return tx.Exec("UPDATE t_machine_cmd_conf SET status = 1 WHERE status = 0").Error
+			},
+			Rollback: migrationx.NoopRollback,
+		},
+		{
+			// 机器服务管理权限：与现有机器菜单授权角色保持同步，已记账条目不修改。
+			ID: "v1.12.5-machine-service-manage-resource",
+			Migrate: func(tx *gorm.DB) error {
+				resource := migrationx.Resource(1795923684, 3, "12sSjal1/lskeiql1/SvcMng01/", 2, "menu.machineServiceManage", "machine:service:manage", 150000000, "null")
+				if err := migrationx.InsertResource(tx, resource); err != nil {
+					return err
+				}
+				return migrationx.GrantResourceToParentRoles(tx, 3, resource.Id)
+			},
+			Rollback: migrationx.NoopRollback,
+		},
 	}
 }
 

@@ -74,6 +74,22 @@ type DbSQLExec interface {
 	// CheckSqlsWithoutTicket 判定「拿不到工单通道」的入口（AI Agent、数据导入）能否执行这批 SQL，返回与入参等长的提醒数组
 	CheckSqlsWithoutTicket(ctx context.Context, conn *dbi.DbConn, sqls []string) ([]string, error)
 
+	// AssertSqlsTableAcl 只判「这批语句引用的表能不能碰」（表级/列级权限），不判触发策略。
+	//
+	// 给不执行语句的只读分析入口用（取执行计划）：触发策略判的是「这条语句要不要人批才能跑」，
+	// 而看计划不跑语句；把审批结论套到分析入口会出现「正在提交工单却被提示去提交工单」的自相矛盾，
+	// 且恰好让需要审批的语句拿不到预估影响快照——那正是审批人最需要看计划的时候。
+	// 权限（这张表能不能碰）与治理（要不要人批）是两件事，本入口只保留前者
+	AssertSqlsTableAcl(ctx context.Context, conn *dbi.DbConn, sqls []string) error
+
+	// InteractiveRowsAcl 结果集出口的列级处置计划（交互语义）：可见表的无权列裁掉、
+	// 表引用不可静态确定的语句按列名遮盖盲区列。
+	//
+	// 「语句能跑」不等于「拿到的列都能给」：任何把查询行交给前端或 Agent 的出口都必须
+	// 经它处理后再交付，漏接不报错、只泄露（AI DbQueryData 曾漏接，同一条语句在编辑器
+	// 被遮、在对话里明文）
+	InteractiveRowsAcl(ctx context.Context, conn *dbi.DbConn, sql string, stmt sqlstmt.Stmt) (*RowsAcl, error)
+
 	// ExecApproved 回放「工单审批通过后」的 SQL，不再过触发策略。
 	//
 	// 单独一个入口而不是给 Exec 加布尔开关：布尔的零值是「不查」，以后新增调用点忘了置位
@@ -1031,20 +1047,16 @@ func (d *DbSQLExecAppImpl) doQuery(ctx context.Context, sqlExecParam *sqlExecPar
 		return nil, err
 	}
 
-	// 列级权限的结果集兜底：`SELECT *` 会把无权列一并取回，这里在交给前端之前裁掉。
-	// 显式写出无权列的语句在 checkSQLTrigger 已被拒绝，走到这里只剩星号那一种形态
-	if d.tableAcl != nil && dbConn != nil && dbConn.Info != nil {
-		// 与断言同一份作用域（含视图展开）：否则查询视图时这里的表清单里只有视图名，
-		// 被保护列不会被裁掉
-		tables, resolvable := d.aclScopeFor(ctx, dbConn, sql, sqlExecParam.Stmt)
-		if !resolvable {
-			return nil, errorx.NewBizI(ctx, imsg.ErrAclUnresolvable)
-		}
-		trimmed, rows, trimErr := d.tableAcl.TrimDeniedColumns(ctx, dbConn.Info.Id, tables, cols, res)
-		if trimErr != nil {
-			return nil, trimErr
-		}
-		cols, res = trimmed, rows
+	// 列级权限的结果集兜底：`SELECT *` 会把无权列一并取回，这里在交给前端之前裁掉；
+	// 表引用不可静态确定的语句再按列名遮盖盲区列。判定与应用收敛在 RowsAcl（单一真源），
+	// 与查询导出、AI DbQueryData 共用——新增结果出口拿计划 Apply 一次即可
+	rowsAcl, aclErr := d.InteractiveRowsAcl(ctx, dbConn, sql, sqlExecParam.Stmt)
+	if aclErr != nil {
+		return nil, aclErr
+	}
+	cols, res, aclErr = rowsAcl.Apply(ctx, cols, res)
+	if aclErr != nil {
+		return nil, aclErr
 	}
 
 	return &dto.DbSQLExecRes{

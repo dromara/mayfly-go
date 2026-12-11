@@ -43,6 +43,10 @@ var En = map[i18n.MsgId]string{
 	LogMachineSecurityCmdDelete: "Machine - Security - Delete command configuration",
 	TerminalCmdDisable:          "this command has been disabled",
 
+	TerminalCmdBlocked:      "the command was blocked: {{.cmd}}",
+	TerminalCmdUnconfirmed:  "unable to confirm the command content, execution was blocked (retry it; contact the administrator if it keeps happening)",
+	TerminalCmdBatchDropped: "a later command in the same input batch was blocked; this command was dropped with the batch and not executed",
+
 	TriggerReasonCmdBlacklisted: "it matches the administrator command blacklist",
 	TriggerReasonCmdUnsafe:      "the command contains redirection or command substitution",
 
@@ -67,4 +71,12 @@ var En = map[i18n.MsgId]string{
 	BatchDispatchTotalTimeout:     "batch dispatch timed out overall: the file was not dispatched to this machine",
 	BatchDispatchOnlySsh:          "only ssh machines support batch file dispatch",
 	BatchDispatchOpenSourceFailed: "failed to read the source file: {{.reason}}",
+	LogMachineServiceAction:       "Machine - Service action",
+	LogMachineProbeSave:           "Machine - Save probe",
+	LogMachineProbeDelete:         "Machine - Delete probe",
+	LogMachineProbeRun:            "Machine - Run probe",
+	LogMachineExecTaskCreate:      "Machine - Create exec task",
+	LogMachineExecTaskDelete:      "Machine - Delete exec task",
+	LogMachineExecTaskCancel:      "Machine - Cancel exec task",
+	LogMachineExecTaskRetry:       "Machine - Retry exec task",
 }

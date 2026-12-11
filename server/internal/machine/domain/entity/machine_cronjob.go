@@ -23,6 +23,8 @@ type MachineCronJob struct {
 	RetryTimes     int8   `json:"retryTimes" gorm:"comment:失败重试次数(仅连接/超时重试)"`       // 失败重试次数
 	NotifyType     int8   `json:"notifyType" gorm:"comment:结果通知 0不通知 1仅失败 2总是"`     // 通知方式
 	NotifyTmplCode string `json:"notifyTmplCode" gorm:"size:64;comment:通知消息模板code"` // 绑定的消息模板编码（渠道由模板关联）
+
+	Ids []uint64 `json:"-" gorm:"-"` // 查询时按账号可访问标签收敛，不参与持久化
 }
 
 // MachineCronJobExec 机器任务执行记录

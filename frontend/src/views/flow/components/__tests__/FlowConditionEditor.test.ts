@@ -15,7 +15,7 @@ import { createI18n } from 'vue-i18n';
 import FlowConditionEditor from '@/views/flow/components/FlowConditionEditor.vue';
 import zhFlow from '@/i18n/zh-cn/flow';
 import zhCommon from '@/i18n/zh-cn/common';
-import type { PolicyScenario } from '@/components/policy-builder';
+import type { PolicyScenario, RuleNode } from '@/components/policy-builder';
 
 vi.mock('@/i18n', () => ({ i18n: { global: { t: (key: string) => key } } }));
 
@@ -81,7 +81,9 @@ describe('流程内条件编辑器', () => {
 
         const emitted = wrapper.emitted('update:modelValue');
         expect(emitted).toBeTruthy();
-        const applied = emitted![0][0] as Record<string, unknown>;
+        // emitted 的元素类型由组件的 defineModel<RuleNode | null> 推导，直接用 RuleNode 接收，
+        // 不再断言成 Record<string, unknown>（那会把 RuleNode 的具名字段结构抹掉）
+        const applied = emitted![0][0] as RuleNode;
         expect(applied.value).toBe(1);
         expect(applied).not.toBe(scenario.conditionPresets![0].ruleNode);
 

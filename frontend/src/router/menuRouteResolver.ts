@@ -31,8 +31,9 @@ export type MenuRouteProblem = {
  * 归一化整棵菜单路由（就地修改）。
  *
  * 后端菜单只声明 routeName，组件由前端各模块的 route.ts 注册表提供，两边靠字符串对齐、
- * 没有任何编译期约束：菜单改名/下线后父级 redirect 会悬空（机器列表菜单已下线，父级仍写着
- * `machine/list`，解析成 `/machine/machine/list`），新增菜单忘了注册组件会得到一条
+ * 没有任何编译期约束：子菜单改名/下线后父级 redirect 会悬空（相对写法 `machine/list` 会解析成
+ * `/machine/machine/list`；该条种子数据已由 v1.12.6 迁移清掉，但菜单可由管理员在界面上改错，
+ * 兜底不能撤），新增菜单忘了注册组件会得到一条
  * `component: undefined` 的路由。两种情况的界面表现都是**一片空白**——没有报错、没有 404，
  * 用户只当功能没做，排查时也没有任何线索。这里统一兜底并把问题显式报出来。
  *
@@ -63,7 +64,7 @@ function normalizeMenuRoute(route: MenuRoute, knownPaths: Set<string>, problems:
     const landing = firstRenderableDescendant(route);
     if (landing) {
         // 分组节点本身没有页面，必须有个能落地的去处：配置的 redirect 若指向已改名/已下线的
-        // 子菜单就会落空（机器列表菜单已下线，父级仍写着 machine/list），此时改用第一个能渲染的后代
+        // 子菜单就会落空，此时改用第一个能渲染的后代
         const configured = route.redirect ? toAbsolutePath(route.path, route.redirect) : '';
         if (configured && knownPaths.has(configured)) {
             return;
@@ -101,7 +102,7 @@ function normalizeMenuRoute(route: MenuRoute, knownPaths: Set<string>, problems:
 
 /**
  * 把脱节项一次性报给开发者：菜单与路由对不上时界面只是空白，没有任何线索，
- * 不报出来就永远没人发现（机器列表菜单下线后父级跳转悬空就是这么存在了很久的）
+ * 不报出来就永远没人发现（/machine 分组指向已下线菜单就是这么存在了很久的）
  *
  * @returns 已格式化的告警行，便于测试与调用方复用
  */
@@ -139,8 +140,8 @@ function findRenderable(route: MenuRoute, onlyVisible: boolean): MenuRoute | und
 }
 
 /**
- * 菜单里的 redirect 两种写法都有（`/sys/resources` 与 `machine/list`），
- * 后者按 vue-router 的规则相对父路径解析，不归一化就没法判断它是否真的存在
+ * 菜单里的 redirect 两种写法都有（绝对路径如 `/sys/resources`，相对路径按父路径拼接），
+ * 后者不归一化就没法判断它是否真的存在
  */
 function toAbsolutePath(base: string, target: string): string {
     if (target.startsWith('/')) {

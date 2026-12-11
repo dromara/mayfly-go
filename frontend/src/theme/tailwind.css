@@ -32,6 +32,13 @@
     --color-destructive: var(--destructive);
     --color-success: var(--el-color-success);
     --color-warning: var(--el-color-warning);
+    /* 语义色的「可读文字档」：EP 中阶色当文字只有 2.25~2.90:1（徽章/链接/状态字不达 AA），
+       但作为淡底/描边又该保留原色观感，所以不动 --color-success 本体，只新增一档专供文字。
+       明暗两档在 theme/index.css 里已配（暗色要变亮而非变深） */
+    --color-success-readable: var(--app-color-success-readable);
+    --color-warning-readable: var(--app-color-warning-readable);
+    --color-destructive-readable: var(--app-color-danger-readable);
+    --color-primary-readable: var(--app-color-primary-readable);
     --color-accent-foreground: var(--accent-foreground);
     --color-accent: var(--accent);
     --color-muted-foreground: var(--muted-foreground);
@@ -50,6 +57,19 @@
     --radius-md: calc(var(--radius) - 2px);
     --radius-lg: var(--radius);
     --radius-xl: calc(var(--radius) + 4px);
+
+    /*
+     * 辅助字号锚定到 px：根字号是 14px（theme/index.css 的 html/body/#app 段），
+     * rem 型 utility 会跟着整体缩水 12.5%，实测 text-xs=10.5px、text-sm=12.25px。
+     * 这两档承载的是数据列与说明文字（全站 181 处），10.5px 低于可读下限；
+     * 行高同批给出 px 值，否则 rem 行高会被同一根字号再缩一次。
+     * 标题档（base/lg/xl/3xl）故意不动：它们跟随 14px 根字号收敛是预期形态，
+     * 改成 Tailwind 原值会把登录页等 hero 字号一并抬大。
+     */
+    --text-xs: 12px;
+    --text-xs--line-height: 16px;
+    --text-sm: 14px;
+    --text-sm--line-height: 20px;
 }
 
 :root {
@@ -65,7 +85,10 @@
     --secondary: var(--el-fill-color);
     --secondary-foreground: var(--el-text-color-primary);
     --muted: var(--el-fill-color-light);
-    --muted-foreground: var(--el-text-color-secondary);
+    /* 元信息文字走可读档而非 --el-text-color-secondary（3.08:1）：本变量是全站 46 处
+       text-muted-foreground 的唯一真源，它们几乎都用在 11–12px 的时间/计数/辅助标签上，
+       按原值全部不达 AA；明暗两档已在 theme/index.css 的 --app-text-meta 成对定义 */
+    --muted-foreground: var(--app-text-meta);
     --accent: var(--el-fill-color-light);
     --accent-foreground: var(--el-text-color-primary);
     --destructive: var(--el-color-danger);

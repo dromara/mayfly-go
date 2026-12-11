@@ -19,7 +19,6 @@ import (
 	"mayfly-go/internal/db/dbm/sqlparser"
 	"mayfly-go/internal/db/dbm/sqlparser/sqlstmt"
 	"mayfly-go/internal/db/imsg"
-	"mayfly-go/pkg/biz"
 	"mayfly-go/pkg/errorx"
 	"mayfly-go/pkg/ioc"
 	"mayfly-go/pkg/logx"
@@ -235,7 +234,9 @@ func firstTable(tables []string) string {
 
 // Precheck 读表规模后给出预检结论
 func (a *ddlPrecheckAppImpl) Precheck(ctx context.Context, dbId uint64, dbName string, script string) (*DdlPrecheckResult, error) {
-	biz.IsTrue(strings.TrimSpace(script) != "", "no sql to precheck")
+	if strings.TrimSpace(script) == "" {
+		return nil, errorx.NewBiz("no sql to precheck")
+	}
 	conn, err := a.dbApp.GetDbConn(ctx, dbId, dbName)
 	if err != nil {
 		return nil, err
@@ -245,7 +246,9 @@ func (a *ddlPrecheckAppImpl) Precheck(ctx context.Context, dbId uint64, dbName s
 	if err != nil {
 		return nil, err
 	}
-	biz.IsTrue(len(sqls) > 0, "no sql to precheck")
+	if len(sqls) == 0 {
+		return nil, errorx.NewBiz("no sql to precheck")
+	}
 
 	statements := make([]DdlStatement, 0, len(sqls))
 	tableNames := make([]string, 0, len(sqls))

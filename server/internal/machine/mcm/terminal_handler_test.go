@@ -10,74 +10,82 @@ import (
 
 func TestExtractCmdAfterPrompt(t *testing.T) {
 	tests := []struct {
-		name  string
-		input string
-		want  string
+		name    string
+		input   string
+		want    string
+		wantHit bool
 	}{
 		// 基本提示符
-		{"root prompt", "root@host:~# ls -la", "ls -la"},
-		{"dollar prompt", "user@host:~$ ls -la", "ls -la"},
-		{"simple hash", "host# ls", "ls"},
-		{"simple dollar", "$ ls", "ls"},
-		{"simple gt", "> ls", "ls"},
+		{"root prompt", "root@host:~# ls -la", "ls -la", true},
+		{"dollar prompt", "user@host:~$ ls -la", "ls -la", true},
+		{"simple hash", "host# ls", "ls", true},
+		{"simple dollar", "$ ls", "ls", true},
+		{"simple gt", "> ls", "ls", true},
 
 		// 动态 PS1（含时间戳）—— 核心修复场景
 		{
 			"timestamp in PS1",
 			"root@iZ2zeg7yvz4arzq052ys6qZ:~# 2026-09-10 10:13:49 ls",
 			"2026-09-10 10:13:49 ls",
+			true,
 		},
 		{
 			"PS1 with embedded time",
 			"[10:13:49] root@host:~# whoami",
 			"whoami",
+			true,
 		},
 
 		// 空命令
-		{"empty cmd hash", "root@host:~# ", ""},
-		{"empty cmd dollar", "user@host:~$ ", ""},
-		{"empty cmd only", "root@host:~#", ""},
+		{"empty cmd hash", "root@host:~# ", "", true},
+		{"empty cmd dollar", "user@host:~$ ", "", true},
+		{"empty cmd only", "root@host:~#", "", true},
 
 		// 复杂路径
-		{"deep path", "root@host:/usr/local/bin# ls", "ls"},
-		{"home tilde", "user@host:~/projects/go# make build", "make build"},
+		{"deep path", "root@host:/usr/local/bin# ls", "ls", true},
+		{"home tilde", "user@host:~/projects/go# make build", "make build", true},
 
 		// 多行内容
 		{
 			"multiline with prev output",
 			"file1.txt\nroot@host:~# cat file.txt",
 			"cat file.txt",
+			true,
 		},
 
-		// 无提示符
-		{"no prompt", "just some text", "just some text"},
-		{"random text", "hello world", "hello world"},
+		// 无提示符：不再降级为整行原文。
+		// 整行原文可能是上一条命令的输出或远端 banner，拿它当命令判定会误伤
+		{"no prompt", "just some text", "", false},
+		{"zsh default prompt", "% ls -la", "", false},
+		{"command output line", "total 48", "", false},
 
 		// 命令含特殊字符
-		{"pipe", "root@host:~# cat /etc/passwd | grep root", "cat /etc/passwd | grep root"},
-		{"redirect", "root@host:~# echo hello > file.txt", "echo hello > file.txt"},
-		{"semicolon", "root@host:~# cd /tmp && ls -la", "cd /tmp && ls -la"},
-		{"dollar in cmd", "root@host:~# echo $HOME", "echo $HOME"},
-		{"hash in cmd arg", "root@host:~# echo 'hello # world'", "echo 'hello # world'"},
+		{"pipe", "root@host:~# cat /etc/passwd | grep root", "cat /etc/passwd | grep root", true},
+		{"redirect", "root@host:~# echo hello > file.txt", "echo hello > file.txt", true},
+		{"semicolon", "root@host:~# cd /tmp && ls -la", "cd /tmp && ls -la", true},
+		{"dollar in cmd", "root@host:~# echo $HOME", "echo $HOME", true},
+		{"hash in cmd arg", "root@host:~# echo 'hello # world'", "echo 'hello # world'", true},
 
 		// 前后空白
-		{"leading spaces", "  root@host:~# ls  ", "ls"},
-		{"trailing newline", "root@host:~# ls\n", "ls"},
+		{"leading spaces", "  root@host:~# ls  ", "ls", true},
+		{"trailing newline", "root@host:~# ls\n", "ls", true},
 
 		// 不同用户名
-		{"admin user", "admin@server:~# systemctl status nginx", "systemctl status nginx"},
-		{"ubuntu user", "ubuntu@ip-172-31-0-1:~$ docker ps", "docker ps"},
+		{"admin user", "admin@server:~# systemctl status nginx", "systemctl status nginx", true},
+		{"ubuntu user", "ubuntu@ip-172-31-0-1:~$ docker ps", "docker ps", true},
 
 		// 长主机名（用户实际场景）
 		{
 			"long hostname",
 			"root@iZ2zeg7yvz4arzq052ys6qZ:~# ls -la",
 			"ls -la",
+			true,
 		},
 		{
 			"long hostname with path",
 			"root@iZ2zeg7yvz4arzq052ys6qZ:/var/log# tail -f syslog",
 			"tail -f syslog",
+			true,
 		},
 
 		// PS2 风格提示符
@@ -85,74 +93,96 @@ func TestExtractCmdAfterPrompt(t *testing.T) {
 			"continuation prompt",
 			"> echo hello",
 			"echo hello",
+			true,
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := extractCmdAfterPrompt(tt.input)
+			got, hit := extractCmdAfterPrompt(tt.input)
 			if got != tt.want {
 				t.Errorf("extractCmdAfterPrompt() = %q, want %q", got, tt.want)
+			}
+			if hit != tt.wantHit {
+				t.Errorf("extractCmdAfterPrompt() hit = %v, want %v", hit, tt.wantHit)
 			}
 		})
 	}
 }
 
-// ==================== Parser.GetCmd() 测试（含 ANSI 终端模拟） ====================
+// ==================== Parser.PromptCmd() 测试（含 ANSI 终端模拟） ====================
 
-func TestParserGetCmd(t *testing.T) {
+func TestParserPromptCmd(t *testing.T) {
 	tests := []struct {
 		name       string
 		outputData string // 模拟终端输出
 		want       string
+		wantHit    bool
 	}{
 		{
 			name:       "simple prompt with command",
 			outputData: "root@host:~# ls -la",
 			want:       "ls -la",
+			wantHit:    true,
 		},
 		{
 			name:       "dollar prompt",
 			outputData: "user@host:~$ whoami",
 			want:       "whoami",
+			wantHit:    true,
 		},
 		{
 			name:       "prompt with colored ANSI",
 			outputData: "\033[01;32mroot@host\033[0m:\033[01;34m~\033[0m# ls",
 			want:       "ls",
+			wantHit:    true,
 		},
 		{
 			name:       "multiline output last line has command",
 			outputData: "total 48\r\n-rw-r--r-- 1 root root 1234 Jan 1 00:00 file.txt\r\nroot@host:~# cat file.txt",
 			want:       "cat file.txt",
+			wantHit:    true,
 		},
 		{
 			name:       "empty command after prompt",
 			outputData: "root@host:~# ",
 			want:       "",
+			wantHit:    true,
 		},
 		{
 			name:       "long hostname with command",
 			outputData: "root@iZ2zeg7yvz4arzq052ys6qZ:~# docker ps -a",
 			want:       "docker ps -a",
+			wantHit:    true,
 		},
 		{
 			name:       "deep path prompt",
 			outputData: "root@server:/var/log/nginx# tail -f error.log",
 			want:       "tail -f error.log",
+			wantHit:    true,
 		},
 		{
 			name:       "output with CRLF line endings",
 			outputData: "line1\r\nline2\r\nroot@host:~# pwd",
 			want:       "pwd",
+			wantHit:    true,
+		},
+		{
+			name:       "command output line is not a command",
+			outputData: "total 48\r\nfile1.txt",
+			want:       "",
+			wantHit:    false,
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			p := NewParser(120, 40)
 			p.OutputData = []byte(tt.outputData)
-			got := p.GetCmd()
+			got, hit := p.PromptCmd()
 			if got != tt.want {
-				t.Errorf("GetCmd() = %q, want %q", got, tt.want)
+				t.Errorf("PromptCmd() = %q, want %q", got, tt.want)
+			}
+			if hit != tt.wantHit {
+				t.Errorf("PromptCmd() hit = %v, want %v", hit, tt.wantHit)
 			}
 		})
 	}
@@ -181,7 +211,7 @@ func TestParserConcurrentAccess(t *testing.T) {
 	go func() {
 		defer wg.Done()
 		for i := 0; i < 500; i++ {
-			_ = p.GetCmd()
+			_, _ = p.PromptCmd()
 		}
 		close(done)
 	}()
@@ -226,10 +256,7 @@ func TestPreWriteHandle_BasicCommand(t *testing.T) {
 		t.Fatalf("expected 0 commands, got %d", len(handler.ExecutedCmds))
 	}
 
-	// 输入回车 CR，同时终端已回显 "ls"
-	// 重置 ANSI 终端状态后设置新的输出（模拟生产环境中 OutputData 增量累积的行为）
-	handler.Parser.Output.Listener.Reset()
-	handler.Parser.OutputData = []byte("root@host:~# ls")
+	// 输入回车 CR：此时命令已经完整，应当被判定并记录
 	_, err = handler.PreWriteHandle([]byte{CR})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -243,6 +270,9 @@ func TestPreWriteHandle_BasicCommand(t *testing.T) {
 	if handler.ExecutedCmds[0].Time == 0 {
 		t.Error("expected non-zero timestamp")
 	}
+	if handler.ExecutedCmds[0].Blocked {
+		t.Error("a normal command must not be recorded as blocked")
+	}
 }
 
 func TestPreWriteHandle_EmptyCommand(t *testing.T) {
@@ -250,9 +280,6 @@ func TestPreWriteHandle_EmptyCommand(t *testing.T) {
 		Parser: NewParser(120, 40),
 	}
 	// 终端只有提示符，用户直接按回车
-	handler.Parser.OutputData = []byte("root@host:~# ")
-	handler.Parser.AppendInputData([]byte{CR})
-	handler.Parser.Output.Listener.Reset()
 	handler.Parser.OutputData = []byte("root@host:~# ")
 
 	_, err := handler.PreWriteHandle([]byte{CR})
@@ -277,19 +304,26 @@ func TestPreWriteHandle_CmdFilter(t *testing.T) {
 		},
 	}
 	handler.Parser.OutputData = []byte("root@host:~# ")
-	handler.Parser.AppendInputData([]byte("rm -rf /"))
-	handler.Parser.Output.Listener.Reset()
-	handler.Parser.OutputData = []byte("root@host:~# rm -rf /")
 
-	_, err := handler.PreWriteHandle([]byte{CR})
+	_, err := handler.PreWriteHandle([]byte("rm -rf /\r"))
 	if err == nil {
 		t.Fatal("expected error for dangerous command")
 	}
 	if !strings.Contains(err.Error(), "blocked") {
 		t.Errorf("expected 'blocked' in error, got: %v", err)
 	}
-	if len(handler.ExecutedCmds) != 0 {
-		t.Fatalf("filtered command should not be recorded, got %d", len(handler.ExecutedCmds))
+	// 被拦截的命令必须留痕：事后审计要看得到「谁试图执行了什么、被哪条规则拦下」
+	if len(handler.ExecutedCmds) != 1 {
+		t.Fatalf("blocked command should be recorded, got %d", len(handler.ExecutedCmds))
+	}
+	if handler.ExecutedCmds[0].Cmd != "rm -rf /" {
+		t.Errorf("recorded command = %q, want %q", handler.ExecutedCmds[0].Cmd, "rm -rf /")
+	}
+	if !handler.ExecutedCmds[0].Blocked {
+		t.Error("recorded command should be marked as blocked")
+	}
+	if handler.ExecutedCmds[0].Reason == "" {
+		t.Error("blocked command should carry the reason")
 	}
 }
 
@@ -310,11 +344,8 @@ func TestPreWriteHandle_FilterNoticeReachesTerminal(t *testing.T) {
 		},
 	}
 	handler.Parser.OutputData = []byte("root@host:~# ")
-	handler.Parser.AppendInputData([]byte("rm -i /tmp/a"))
-	handler.Parser.Output.Listener.Reset()
-	handler.Parser.OutputData = []byte("root@host:~# rm -i /tmp/a")
 
-	notice, err := handler.PreWriteHandle([]byte{CR})
+	notice, err := handler.PreWriteHandle([]byte("rm -i /tmp/a\r"))
 	if err != nil {
 		t.Fatalf("提示不该阻断命令执行: %v", err)
 	}
@@ -328,10 +359,7 @@ func TestPreWriteHandle_FilterNoticeReachesTerminal(t *testing.T) {
 	// 没有命中提醒时不能凭空多出一行提示
 	quiet := &TerminalHandler{Parser: NewParser(120, 40), Filters: []CmdFilterFunc{func(string) (string, error) { return "", nil }}}
 	quiet.Parser.OutputData = []byte("root@host:~# ")
-	quiet.Parser.AppendInputData([]byte("ls"))
-	quiet.Parser.Output.Listener.Reset()
-	quiet.Parser.OutputData = []byte("root@host:~# ls")
-	notice, err = quiet.PreWriteHandle([]byte{CR})
+	notice, err = quiet.PreWriteHandle([]byte("ls\r"))
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -353,11 +381,8 @@ func TestPreWriteHandle_CmdFilterAllowsSafeCommand(t *testing.T) {
 		},
 	}
 	handler.Parser.OutputData = []byte("root@host:~# ")
-	handler.Parser.AppendInputData([]byte("ls -la"))
-	handler.Parser.Output.Listener.Reset()
-	handler.Parser.OutputData = []byte("root@host:~# ls -la")
 
-	_, err := handler.PreWriteHandle([]byte{CR})
+	_, err := handler.PreWriteHandle([]byte("ls -la\r"))
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -376,26 +401,15 @@ func TestPreWriteHandle_MultipleCommands(t *testing.T) {
 
 	// 第一个命令
 	handler.Parser.OutputData = []byte("root@host:~# ")
-	handler.Parser.AppendInputData([]byte("ls"))
-	handler.Parser.Output.Listener.Reset()
-	handler.Parser.OutputData = []byte("root@host:~# ls")
-	_, _ = handler.PreWriteHandle([]byte{CR})
+	_, _ = handler.PreWriteHandle([]byte("ls\r"))
 
 	// 第二个命令
-	handler.Parser.Output.Listener.Reset()
 	handler.Parser.OutputData = []byte("root@host:~# ")
-	handler.Parser.AppendInputData([]byte("pwd"))
-	handler.Parser.Output.Listener.Reset()
-	handler.Parser.OutputData = []byte("root@host:~# pwd")
-	_, _ = handler.PreWriteHandle([]byte{CR})
+	_, _ = handler.PreWriteHandle([]byte("pwd\r"))
 
 	// 第三个命令
-	handler.Parser.Output.Listener.Reset()
 	handler.Parser.OutputData = []byte("root@host:~# ")
-	handler.Parser.AppendInputData([]byte("whoami"))
-	handler.Parser.Output.Listener.Reset()
-	handler.Parser.OutputData = []byte("root@host:~# whoami")
-	_, _ = handler.PreWriteHandle([]byte{CR})
+	_, _ = handler.PreWriteHandle([]byte("whoami\r"))
 
 	if len(handler.ExecutedCmds) != 3 {
 		t.Fatalf("expected 3 commands, got %d", len(handler.ExecutedCmds))
@@ -416,10 +430,10 @@ func TestPreWriteHandle_DynamicPS1WithTimestamp(t *testing.T) {
 
 	// 初始提示符（时间戳 T1）
 	handler.Parser.OutputData = []byte("root@host:~# ")
-	handler.Parser.AppendInputData([]byte{'l'})
+	_, _ = handler.PreWriteHandle([]byte{'l'})
+	_, _ = handler.PreWriteHandle([]byte{'s'})
 
 	// 终端输出更新，时间戳变为 T2（不同于 T1）
-	handler.Parser.Output.Listener.Reset()
 	handler.Parser.OutputData = []byte("2026-09-10 10:13:49\r\nroot@host:~# ls")
 
 	_, err := handler.PreWriteHandle([]byte{CR})
@@ -446,11 +460,8 @@ func TestPreWriteHandle_LongHostnameNoPromptLeak(t *testing.T) {
 		Parser: NewParser(120, 40),
 	}
 	handler.Parser.OutputData = []byte("root@iZ2zeg7yvz4arzq052ys6qZ:~# ")
-	handler.Parser.AppendInputData([]byte("docker ps"))
-	handler.Parser.Output.Listener.Reset()
-	handler.Parser.OutputData = []byte("root@iZ2zeg7yvz4arzq052ys6qZ:~# docker ps")
 
-	_, err := handler.PreWriteHandle([]byte{CR})
+	_, err := handler.PreWriteHandle([]byte("docker ps\r"))
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -466,24 +477,42 @@ func TestPreWriteHandle_LongHostnameNoPromptLeak(t *testing.T) {
 	}
 }
 
-// ==================== Parser.Reset 测试 ====================
+// ==================== Parser.ResetInput / TrimFedOutput 测试 ====================
 
-func TestParserReset(t *testing.T) {
+func TestParserResetInput(t *testing.T) {
 	p := NewParser(120, 40)
 	p.InputData = []byte("test input")
 	p.OutputData = []byte("test output")
 	p.Ps1 = "root@host:~# "
 
-	p.Reset()
+	p.ResetInput()
 
 	if len(p.InputData) != 0 {
 		t.Error("InputData should be nil after reset")
 	}
-	if len(p.OutputData) != 0 {
-		t.Error("OutputData should be nil after reset")
+	if len(p.OutputData) == 0 {
+		t.Error("ResetInput must not drop the output that has not been rendered yet")
 	}
 	if p.Ps1 != "root@host:~# " {
 		t.Errorf("Ps1 should be preserved after reset, got %q", p.Ps1)
+	}
+}
+
+func TestParserTrimFedOutput(t *testing.T) {
+	p := NewParser(120, 40)
+	p.OutputData = []byte("root@host:~# ")
+	// 先渲染一次：已喂给模拟器的字节可以被丢弃
+	p.GetOutput()
+	p.OutputData = append(p.OutputData, []byte("ls")...)
+
+	p.TrimFedOutput()
+
+	if len(p.OutputData) != len("ls") {
+		t.Errorf("TrimFedOutput should only drop the rendered part, got %q", p.OutputData)
+	}
+	// 未渲染的尾部必须还在：回显可能还没到，丢了它命令就提取不出来
+	if cmd, ok := p.PromptCmd(); !ok || cmd != "ls" {
+		t.Errorf("pending echo should still be renderable, got %q (hit=%v)", cmd, ok)
 	}
 }
 
@@ -569,30 +598,88 @@ func TestParseMsg_InvalidFormat(t *testing.T) {
 	}
 }
 
-// ==================== Vim 状态测试 ====================
+// ==================== 全屏程序（vim/less/top…）状态测试 ====================
 
-func TestParserState_VimEnterExit(t *testing.T) {
+func TestParserState_AltScreenEnterExit(t *testing.T) {
 	p := NewParser(120, 40)
 
-	// 隐藏光标（进入编辑模式且非新屏幕）
-	result := p.State([]byte("\x1b[?25l"))
+	// 进入备用屏幕（全屏程序启动，vim/less 实测均会发该序列）
+	result := p.State([]byte("\x1b[?1049h"))
 	if !result {
-		t.Error("hide cursor should set vimState to true")
+		t.Error("\\x1b[?1049h should enter editor mode")
+	}
+	if !p.EditorMode() {
+		t.Error("EditorMode should be true after entering alt screen")
 	}
 
-	// 显示光标（退出编辑模式）
-	result = p.State([]byte("\x1b[?25h"))
+	// 切回主屏幕（全屏程序退出）
+	result = p.State([]byte("\x1b[?1049l"))
 	if result {
-		t.Error("show cursor should set vimState to false")
+		t.Error("\\x1b[?1049l should exit editor mode")
+	}
+	if p.EditorMode() {
+		t.Error("EditorMode should be false after leaving alt screen")
 	}
 }
 
-func TestParserState_AlternateScreenEntersVim(t *testing.T) {
+// 隐藏光标不是全屏程序的可靠信号：普通交互程序也会隐藏光标，
+// 误判成全屏会让该会话的命令不再经过拦截（治理静默失效）
+func TestParserState_HideCursorIsNotEditorMode(t *testing.T) {
 	p := NewParser(120, 40)
-	// \x1b[?1049h 匹配 enterMarks 但不匹配 screenMarks，vimState 被设为 true
-	result := p.State([]byte("\x1b[?1049h"))
-	if !result {
-		t.Error("\\x1b[?1049h should enter vim state")
+	if p.State([]byte("\x1b[?25l")) {
+		t.Error("hide cursor must not be treated as editor mode")
+	}
+	if p.EditorMode() {
+		t.Error("EditorMode should stay false after hide cursor")
+	}
+}
+
+// 全屏程序（vim/less/top…）里的输入属于程序而不是 shell：
+// 不判定、不拦截、不进命令记录；退出全屏程序后 shell 命令恢复正常判定
+func TestTerminalHandler_FullScreenProgramInputNotJudged(t *testing.T) {
+	var judged []string
+	h := &TerminalHandler{
+		Parser: NewParser(120, 40),
+		Filters: []CmdFilterFunc{func(cmd string) (string, error) {
+			judged = append(judged, cmd)
+			if strings.Contains(cmd, "rm -rf") {
+				return "", &filterError{msg: "blacklisted"}
+			}
+			return "", nil
+		}},
+	}
+	h.Parser.AppendOutData([]byte("root@host:~# "))
+
+	// 用户执行 vim：远端切到备用屏幕（实测 vim/less 均会发 ?1049h）
+	h.HandleRead([]byte("\x1b[?1049h\x1b[2J\x1b[1;1H"))
+
+	// 在 vim 里编辑文件，输入了一行含危险命令的脚本文本
+	notice, err := h.PreWriteHandle([]byte("rm -rf /tmp/x\r"))
+	if err != nil {
+		t.Fatalf("editor input must not be blocked, got err: %v", err)
+	}
+	if notice != "" {
+		t.Errorf("editor input must not produce notice, got %q", notice)
+	}
+	if len(judged) != 0 {
+		t.Errorf("editor input must not be judged, got %v", judged)
+	}
+	if len(h.ExecutedCmds) != 0 {
+		t.Errorf("editor input must not be recorded, got %d records", len(h.ExecutedCmds))
+	}
+
+	// 退出 vim：远端切回主屏幕
+	h.HandleRead([]byte("\x1b[?1049l"))
+
+	// 回到 shell 后的命令恢复判定与记录
+	if _, err := h.PreWriteHandle([]byte("ls -la\r")); err != nil {
+		t.Fatalf("shell command after editor should not error: %v", err)
+	}
+	if len(judged) != 1 || judged[0] != "ls -la" {
+		t.Errorf("shell command after editor should be judged, got %v", judged)
+	}
+	if len(h.ExecutedCmds) != 1 || h.ExecutedCmds[0].Cmd != "ls -la" {
+		t.Errorf("shell command after editor should be recorded, got %+v", h.ExecutedCmds)
 	}
 }
 

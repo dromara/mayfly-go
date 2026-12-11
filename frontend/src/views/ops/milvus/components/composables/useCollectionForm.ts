@@ -651,8 +651,14 @@ export function useCollectionForm(options: UseCollectionFormOptions) {
      */
     const initForm = (target: AutoFormData) => {
         resetForm();
+        // resetForm 写入的默认值（name/description/shardsNum/consistency_level/fields）
+        const defaults = { ...form.value };
         // 接管 AutoFormDrawer 内部表单为唯一数据源（强类型断言，后续 Object.assign 会回填完整结构）
         form.value = target as typeof form.value;
+        // 接管的对象只含表单声明里的字段，不含本模块自有的 fields 集合：
+        // 不补齐的话，新增模式初始化默认字段时 handleAddField 访问 form.value.fields 会直接抛错，
+        // 抽屉停在关闭态（TypeError: Cannot read properties of undefined）
+        Object.assign(form.value, defaults);
         const editData = getEditData();
 
         if (getMode() === 'edit' && editData) {

@@ -394,3 +394,80 @@ import { useCollectionFormInject } from '../composables/useCollectionForm';
 
 const ctx = useCollectionFormInject();
 </script>
+
+<style scoped>
+/* 字段属性与索引配置面板：样式随标记归位到本组件（原先写在父组件 scoped 块里，子组件内的标记取不到，样式整体失效） */
+
+/* 动态索引列表样式 */
+
+.dynamic-index-list {
+  display: flex;
+  gap: 16px;
+}
+
+.index-list-tabs {
+  flex-direction: column;
+  gap: 4px;
+  max-height: 400px;
+  overflow-y: auto;
+}
+
+.index-list-tab {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px;
+  border-radius: 4px;
+  cursor: pointer;
+  transition: all 0.2s;
+  background: var(--el-fill-color-lighter);
+  font-size: 13px;
+  margin-top: 8px;
+}
+
+.index-list-tab:hover {
+  background: var(--el-fill-color);
+}
+
+.index-list-tab.active {
+  background: var(--el-color-primary-light-9);
+  border: 1px solid var(--el-color-primary-light-5);
+  color: var(--el-color-primary);
+}
+
+.index-list-tab .delete-icon {
+  opacity: 0;
+  transition: opacity 0.2s;
+  cursor: pointer;
+  color: var(--el-color-danger);
+}
+
+.index-list-tab:hover .delete-icon {
+  opacity: 1;
+}
+
+.index-empty {
+  padding: 20px 0;
+}
+
+/* 表单提示 */
+
+.form-tip {
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+  line-height: 1.5;
+  margin-top: 4px;
+}
+
+.schema-right {
+  flex: 1;
+  border: 1px solid var(--el-border-color);
+  border-radius: 4px;
+  padding: 16px;
+  overflow-y: auto;
+}
+
+.index-config {
+  padding: 8px 0;
+}
+</style>

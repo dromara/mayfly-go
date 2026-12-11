@@ -14,6 +14,7 @@
                 :tool-button="false"
                 :columns="columns"
                 size="small"
+                :card="false"
             >
                 <template #durationMs="{ data }">
                     <span :class="{ 'text-red-500': data.durationMs > 30000 }">{{ data.durationMs ? formatDurationMs(data.durationMs) : '-' }}</span>

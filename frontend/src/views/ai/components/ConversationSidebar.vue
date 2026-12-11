@@ -4,7 +4,7 @@
         <CardContent class="p-3 relative flex flex-col h-full min-w-0 gap-3">
             <!-- 标题栏 + 新建按钮（AgentSidebar） -->
             <div class="shrink-0 flex items-center justify-between">
-                <h3 class="text-sm font-semibold flex items-center gap-1.5 text-foreground/80">
+                <h3 class="text-sm font-semibold flex items-center gap-1.5 text-foreground">
                     <MessageSquareIcon class="size-3.5" />
                     {{ t('ai.assistant.sessions') }}
                 </h3>
@@ -31,7 +31,7 @@
                     v-for="item in filteredItems"
                     :key="item.key"
                     class="group flex items-center gap-1.5 px-2.5 py-2 rounded-lg text-sm cursor-pointer min-w-0 transition-colors mb-0.5"
-                    :class="item.key === active ? 'bg-primary/10 text-primary font-medium' : 'hover:bg-accent'"
+                    :class="item.key === active ? 'bg-primary/10 text-primary-readable font-medium' : 'hover:bg-accent'"
                     @click="$emit('change', item)"
                     @dblclick.stop="startEdit(item)"
                 >
@@ -41,7 +41,7 @@
                         <span class="absolute size-2 rounded-full bg-primary opacity-60 animate-ping motion-reduce:animate-none" aria-hidden="true"></span>
                         <span class="relative size-2 rounded-full bg-primary"></span>
                     </span>
-                    <MessageSquareIcon v-else class="size-3.5 shrink-0" :class="item.key === active ? 'text-primary' : 'text-muted-foreground'" />
+                    <MessageSquareIcon v-else class="size-3.5 shrink-0" :class="item.key === active ? 'text-primary-readable' : 'text-muted-foreground'" />
                     <!-- 双击行内重命名（Enter/blur 提交，Esc 取消） -->
                     <input
                         v-if="editingKey === item.key"

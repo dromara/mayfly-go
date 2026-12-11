@@ -34,6 +34,7 @@ var Zh_CN = map[i18n.MsgId]string{
 	ErrExportTicketInvalid:       "工单里没有记录有效的导出范围（库与表清单），不能作为下载凭据",
 	ErrExportTicketScopeMismatch: "本次下载的库或表与工单批准的范围不一致",
 
+	// 已废弃：仅供历史审计日志渲染，消息 id 必须冻结（见 imsg.go 占位说明）
 	ErrAclUnresolvable:      "该库启用了表/列访问控制，而这条语句的表引用无法静态确定（派生表、子查询或解析失败），已拒绝执行",
 	ErrAccountsUnreadable:   "读不到该实例的账号信息（多为账号缺少只读权限）：{{.reason}}",
 	ErrAccountsUnsupported:  "该实例无法盘点账号：{{.reason}}",
@@ -218,4 +219,5 @@ var Zh_CN = map[i18n.MsgId]string{
 	ErrAiTermLimitExceeded:           "单个库的业务词典最多 {{.max}} 条，请精简后重试",
 	ErrAiTermNotFound:                "业务词典条目不存在",
 	ErrSqlDraftNoTableSource:         "语句没有引用任何表，无法核对它是否回答了这个问题；若这就是你要的常量或函数结果，可忽略",
+	LogDbCopyTable:                   "DB-复制表",
 }

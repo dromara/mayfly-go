@@ -114,10 +114,22 @@ describe('粘贴', () => {
 describe('重命名', () => {
     it('按当前目录拼出源与目标路径，不再用 parseInt 转换 id', async () => {
         const { api } = build('/srv');
+        const target = row('new', '/srv/old');
 
-        await api.fileRename(row('new', '/srv/new'), 'old');
+        await api.fileRename(target, 'old');
 
         expect(endpoints.renameFile.request).toHaveBeenCalledWith(expect.objectContaining({ machineId: 1, fileId: 7, path: '/srv/old', newname: '/srv/new' }));
+        expect(target.path).toBe('/srv/new');
+    });
+
+    it('重命名失败时保持旧路径，避免后续操作指向不存在的新文件', async () => {
+        const { api } = build('/srv');
+        const target = row('new', '/srv/old');
+        endpoints.renameFile.request.mockRejectedValueOnce(new Error('rename failed'));
+
+        await expect(api.fileRename(target, 'old')).rejects.toThrow('rename failed');
+
+        expect(target.path).toBe('/srv/old');
     });
 
     it('新名称为空时不发请求', async () => {

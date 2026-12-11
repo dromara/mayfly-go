@@ -136,10 +136,11 @@ func TestIsWhitelistCommand(t *testing.T) {
 		{"less shell逃逸", "less +!'rm -rf /' /etc/hostname", false},
 		{"dpkg查询需审批", "dpkg -l", false},
 
-		// ===== 引号内不安全模式（保守检测） =====
+		// ===== 引号内模式（与 mcm 共享分析器同一语义） =====
 		{"双引号内$()", `echo "$(whoami)"`, false},
-		{"单引号内$()", `echo '$(whoami)'`, false},
+		{"单引号内$()为字面量", `echo '$(whoami)'`, true}, // 单引号内一切字面量，$( 不执行，echo 在白名单
 		{"双引号内反引号", "echo \"`whoami`\"", false},
+		{"ANSI-C引用参数混淆", `cat $'\x2fetc\x2fpasswd'`, false}, // 运行期才解码，静态参数判定不可信
 	}
 
 	for _, tt := range tests {

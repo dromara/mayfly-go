@@ -1,11 +1,11 @@
 <template>
-    <router-view v-slot="{ Component }">
+    <RouterView v-slot="{ Component }">
         <transition appear :name="themeConfig.animation" mode="out-in">
             <keep-alive :include="getKeepAliveNames">
                 <component :is="Component" :key="state.refreshRouterViewKey" v-show="!isIframePage" />
             </keep-alive>
         </transition>
-    </router-view>
+    </RouterView>
 
     <transition :name="themeConfig.animation" mode="out-in">
         <Iframes class="w-full" v-show="isIframePage" :refreshKey="state.iframeRefreshKey" :name="themeConfig.animation" :list="state.iframes" />
@@ -14,7 +14,11 @@
 
 <script lang="ts" setup name="layoutParentView">
 import { computed, watch, reactive, onBeforeMount, onMounted, nextTick, defineAsyncComponent } from 'vue';
-import { useRoute, useRouter } from 'vue-router';
+// vue-router 5.5.2 起，install() 会在 app.vapor 为真时跳过 RouterView/RouterLink 的全局注册，
+// vapor 应用必须显式导入。本组件是普通 SFC（非 vapor），要用主入口的 vdom 版 RouterView：
+// 它支持 v-slot="{ Component }" 作用域插槽（下方靠 slot 取 Component）；
+// 而 experimental/vapor 版的 slot 载荷是 vapor Block 而非 vnode，<transition> 无法消费它。
+import { useRoute, useRouter, RouterView } from 'vue-router';
 import { storeToRefs } from 'pinia';
 import { useThemeConfig } from '@/store/themeConfig';
 import { useKeepALiveNames } from '@/store/keepAliveNames';

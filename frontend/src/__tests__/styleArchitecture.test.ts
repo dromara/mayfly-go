@@ -23,11 +23,11 @@ vi.mock('@/common/sysconfig', () => ({
 const SRC = join(process.cwd(), 'src');
 const read = (path: string) => readFileSync(join(SRC, path), 'utf8');
 
-function sourceFiles(dir: string): string[] {
+function sourceFiles(dir: string, pattern = /\.(vue|css|scss)$/): string[] {
     return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
         const full = join(dir, entry.name);
-        if (entry.isDirectory()) return sourceFiles(full);
-        return /\.(vue|css|scss)$/.test(entry.name) ? [full] : [];
+        if (entry.isDirectory()) return sourceFiles(full, pattern);
+        return pattern.test(entry.name) ? [full] : [];
     });
 }
 
@@ -105,6 +105,16 @@ describe('样式源码不变量', () => {
         expect(htmlOrderIndex, 'HTML 必须提供全局 layer 锚点').toBeGreaterThanOrEqual(0);
         expect(firstLinkIndex, 'HTML 应包含 favicon 或注入的 stylesheet 链接').toBeGreaterThanOrEqual(0);
         expect(htmlOrderIndex, 'HTML layer 锚点必须早于所有注入链接').toBeLessThan(firstLinkIndex);
+    });
+
+    it('辅助字号必须锚定 px：根字号 14px 会把 rem 型 utility 整体缩水 12.5%', () => {
+        const theme = read('theme/tailwind.css');
+        // 真机实测：未锚定前 text-xs 渲染 10.5px、text-sm 渲染 12.25px（数据列与说明文字低于可读下限）
+        expect(theme).toMatch(/--text-xs:\s*12px\s*;/);
+        expect(theme).toMatch(/--text-sm:\s*14px\s*;/);
+        // 行高同批锚定，否则 rem 行高会被同一根字号再缩一次
+        expect(theme).toMatch(/--text-xs--line-height:\s*16px\s*;/);
+        expect(theme).toMatch(/--text-sm--line-height:\s*20px\s*;/);
     });
 
     it('本轮布局与间距原语优先使用 Tailwind 原子类', () => {
@@ -284,5 +294,75 @@ describe('样式源码不变量', () => {
         for (const token of ['--z-float', '--z-fullscreen', '--z-floating-panel', '--z-window', '--z-modal-backdrop', '--z-toast', '--z-tooltip']) {
             expect(consumers, `${token} 没有消费者`).toContain(`var(${token})`);
         }
+    });
+
+    it('inline-block 撑满写法必须顶部对齐，否则树展开/折叠会抖动', () => {
+        // inline-block 元素进入父容器的行内格式化上下文后，默认 baseline 对齐把「自身最后一行的基线」
+        // 当成顶部定位依据；树展开/折叠会改变最后一行，基线随之跳变，整棵树就在容器里上下抖一下
+        // （实测折叠 +2px / 展开 0px）。因此凡是 inline-block + min-w-full 的撑满写法，必须显式 align-top。
+        const offenders = files
+            .filter((file) => file.endsWith('.vue'))
+            .filter((file) => {
+                const source = stripComments(readFileSync(file, 'utf8'));
+                return [...source.matchAll(/class="([^"]*)"/g)].some(
+                    (m) => m[1].includes('inline-block') && m[1].includes('min-w-full') && !m[1].includes('align-top')
+                );
+            });
+        expect(offenders, `inline-block 撑满但未顶部对齐: ${offenders.join(', ')}`).toEqual([]);
+    });
+});
+
+describe('可读色阶与元信息档', () => {
+    const theme = stripComments(read('theme/index.css'));
+    const files = sourceFiles(SRC);
+
+    /** 按选择器收集块体（matchAll 而非 indexOf：同名选择器在亮/暗两段都会出现，取首个会误判） */
+    const declares = (token: string, selector: string) =>
+        [...theme.matchAll(new RegExp(`${selector.replace('.', '\\.')}\\s*\\{([\\s\\S]*?)\\n\\}`, 'g'))].some((m) => m[1].includes(`${token}:`));
+
+    it('每个可读档 token 必须明暗成对定义，否则另一套主题沿用不适配的取值', () => {
+        for (const token of ['--app-text-meta', '--app-color-primary-readable', '--app-color-success-readable', '--app-color-warning-readable', '--app-color-danger-readable']) {
+            expect(declares(token, ':root'), `${token} 缺亮色档`).toBe(true);
+            expect(declares(token, 'html.dark'), `${token} 缺暗色档`).toBe(true);
+        }
+    });
+
+    it('shadcn 的 muted 文字真源指向可读档（EP secondary 在浅底只 3.08:1，全站 46 处 text-muted-foreground 跟着不达 AA）', () => {
+        const tailwind = stripComments(read('theme/tailwind.css'));
+        expect(tailwind).toMatch(/--muted-foreground:\s*var\(--app-text-meta\)/);
+        expect(tailwind).toMatch(/--color-muted-foreground:\s*var\(--muted-foreground\)/);
+    });
+
+    it('语义色的可读文字档必须真的被消费，否则只是死 token', () => {
+        const tailwind = stripComments(read('theme/tailwind.css'));
+        for (const pair of [
+            ['--color-success-readable', '--app-color-success-readable'],
+            ['--color-warning-readable', '--app-color-warning-readable'],
+            ['--color-destructive-readable', '--app-color-danger-readable'],
+            ['--color-primary-readable', '--app-color-primary-readable'],
+        ]) {
+            expect(tailwind, `Tailwind 缺少 ${pair[0]} 档位`).toContain(`${pair[0]}: var(${pair[1]})`);
+        }
+        // 消费品包括 .ts 注册表（徽章类名表就在 statuses.ts），只扫 .vue/.css 会误判成死 token
+        const aiSources = sourceFiles(join(SRC, 'views/ai'), /\.(vue|ts|css)$/)
+            .map((file) => readFileSync(file, 'utf8'))
+            .join('\n');
+        for (const utility of ['text-success-readable', 'text-warning-readable', 'text-destructive-readable', 'text-primary-readable']) {
+            expect(aiSources, `${utility} 没有消费者`).toContain(utility);
+        }
+    });
+
+    it('主色当文字用的表面不再直接取 --el-color-primary（白底 2.78:1）', () => {
+        const offenders = [
+            'components/markdown/MarkdownView.vue',
+            'layout/logo/index.vue',
+            'layout/navBars/tagsView/tagsView.vue',
+            'views/ai/input/chipTypes.ts',
+        ].filter((path) => {
+            const source = stripComments(read(path)).replace(/<!--[\s\S]*?-->/g, '');
+            // 只判「文字色」本身：background-color / border-color 取主色是合法的实底与描边
+            return /(?:^|[\s{;])color:\s*var\(--el-color-primary[,)]/.test(source) || source.includes("text: 'var(--el-color-primary)'");
+        });
+        expect(offenders, `以下文件仍把主色直接当文字色: ${offenders.join(', ')}`).toEqual([]);
     });
 });

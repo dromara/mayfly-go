@@ -22,7 +22,7 @@
                     <el-button size="small" :loading="plansLoading" @click="capturePlans">{{ $t('flow.refreshImpact') }}</el-button>
                     <span class="text-[12px] text-[var(--el-text-color-secondary)]">{{ $t('flow.impactSnapshotTip') }}</span>
                 </div>
-                <SqlPlanList :plans="bizForm.plans ?? []" :loading="plansLoading" :empty-text="$t('flow.impactEmpty')" />
+                <SqlPlanList :plans="bizForm.plans ?? []" :loading="plansLoading" :error="plansError" :empty-text="$t('flow.impactEmpty')" />
             </div>
         </template>
     </auto-form>
@@ -56,12 +56,13 @@ const monacoEditorRef = useTemplateRef<MonacoEditorExpose>('monacoEditorRef');
 let editorUri: string | undefined;
 
 // 取数收敛到 useSqlExplain（接口调用/并发序号守卫/失败降级都在那一处），本表单只把结果写进快照
-const { loading: plansLoading, fetchPlans } = useSqlExplain();
+const { loading: plansLoading, error: plansError, fetchPlans } = useSqlExplain();
 
 /**
  * 抓取当前 SQL 的逐条执行计划快照并写入 bizForm.plans。
  *
- * 只读、best-effort：无库/无 SQL/方言不支持/库不可达时 fetchPlans 返回空列表，面板自然显示空态，不阻断提单。
+ * 只读、best-effort：无库/无 SQL/方言不支持/库不可达时 fetchPlans 返回空列表并把原因交给
+ * SqlPlanList 就地显示（不叠全局提示：它会随输入防抖重发，同一原因会弹成一片）。
  * 提交人本就持有该库的运行权限（否则也不会提这条 SQL），故在提交表单里拉计划是安全的。
  */
 const capturePlans = async () => {

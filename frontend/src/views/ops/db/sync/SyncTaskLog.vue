@@ -41,7 +41,7 @@
                 </el-row>
             </div>
 
-            <data-table ref="logTableRef" :page-api="dbSyncApi.datasyncLogs" v-model:query-form="query" :tool-button="false" :columns="columns" size="small">
+            <data-table ref="logTableRef" :page-api="dbSyncApi.datasyncLogs" v-model:query-form="query" :tool-button="false" :columns="columns" size="small" :card="false">
                 <!-- 指标列自定义渲染 -->
                 <template #durationMs="{ data }">
                     <span :class="{ 'text-red-500': data.durationMs > 30000 }">{{ data.durationMs ? `${data.durationMs} ms` : '-' }}</span>

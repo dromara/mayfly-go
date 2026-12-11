@@ -193,6 +193,21 @@ func (p *procdefAppImpl) DeleteProcdef(ctx context.Context, defId uint64) error 
 			return err
 		}
 		return p.DeleteById(ctx, defId)
+	}, func(ctx context.Context) error {
+		// 级联摘掉两类绑定，与 DeleteCmdConf / DeleteAlertRule 同口径，缺一即悬空：
+		// 1. 资源分组绑定（t_tag_tree_relate）：留着它，GetProcdefByCodePath 会拿悬空 id
+		//    取定义行、被软删过滤挡出 record not found，fail-closed 把该标签路径下所有
+		//    SQL/Redis/机器执行整体拒掉（「查不到策略」绝不能当「无策略」放行）；
+		// 2. 待办通知模板绑定（t_msg_tmpl_biz）：定义 id 会被新定义复用，孤儿绑定会让
+		//    新定义串到旧模板上。
+		// 两步与主删除在同一事务：若先提交删除再补清绑定，中间失败就复现悬空。
+		if err := p.tagTreeRelateApp.DeleteByCond(ctx, &tagentity.TagTreeRelate{
+			RelateType: tagentity.TagRelateTypeFlowDef,
+			RelateId:   defId,
+		}); err != nil {
+			return err
+		}
+		return p.msgTmplBizApp.DeleteByBiz(ctx, FlowTaskNotifyBizKey, defId)
 	})
 }
 

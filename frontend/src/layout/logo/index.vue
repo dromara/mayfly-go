@@ -3,8 +3,7 @@
         <img :src="themeConfig.logoIcon" class="layout-logo-medium-img" />
         <span class="logo-title">
             {{ `${themeConfig.globalTitle}` }}
-            <sub
-                ><span style="font-size: 10px; color: goldenrod">{{ ` ${themeConfig.version}` }}</span></sub
+            <sub><span class="logo-version">{{ ` ${themeConfig.version}` }}</span></sub
             >
         </span>
     </div>
@@ -40,13 +39,15 @@ const onThemeConfigChange = () => {
   align-items: center;
   justify-content: center;
   box-shadow: rgba(0, 21, 41, 0.02) 0px 1px 4px;
-  color: var(--el-color-primary);
+  /* 主色作为文字使用：#409eff 在白底只有 2.78:1，走可读档（浅蓝底上 4.72:1） */
+  color: var(--app-color-primary-readable);
   font-size: 16px;
   cursor: pointer;
   animation: logoAnimation 0.3s ease-in-out;
 }
 .layout-logo:hover span {
-  color: var(--el-color-primary-light-2);
+  /* hover 不能往浅走（light-2 会把对比度再拉低一档），取更深的激活档 */
+  color: var(--app-color-primary-active);
 }
 .layout-logo-medium-img {
   width: 24px;
@@ -59,6 +60,12 @@ const onThemeConfigChange = () => {
   overflow: hidden;
   text-overflow: ellipsis;
   max-width: calc(100% - 32px);
+}
+
+/* 版本号角标：原先是内联 style + 硬编码 goldenrod（白底 2.24:1，且绕开 token 体系） */
+.logo-version {
+  font-size: 11px;
+  color: var(--app-color-warning-readable);
 }
 
 .layout-logo-size {

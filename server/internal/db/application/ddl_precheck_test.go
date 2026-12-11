@@ -4,6 +4,7 @@ package application
 // 这里只测纯函数——读表规模那段是一条 SQL，动它就得连库，不适合放在单测里。
 
 import (
+	"context"
 	"testing"
 
 	"mayfly-go/internal/db/dbm/dbi"
@@ -149,5 +150,17 @@ func TestSplitTopLevelSql(t *testing.T) {
 	got, err := splitSQLStatements(dbi.GetDialect("mysql"), "UPDATE t SET c='a;b';")
 	if err != nil || len(got) != 1 || got[0] != "UPDATE t SET c='a;b'" {
 		t.Fatalf("statement text must be preserved, got %v, err=%v", got, err)
+	}
+}
+
+// 空脚本必须返回 error 而不是 biz.IsTrue 的 panic：应用层禁用断言族（AGENTS 分层规范），
+// 校验在取连接之前，零值依赖即可验证
+func TestPrecheckEmptyScriptReturnsErrorNotPanic(t *testing.T) {
+	app := &ddlPrecheckAppImpl{}
+	for _, script := range []string{"", "   ", "\n\t"} {
+		_, err := app.Precheck(context.Background(), 1, "d", script)
+		if err == nil {
+			t.Fatalf("empty script %q must return error", script)
+		}
 	}
 }

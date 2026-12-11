@@ -45,8 +45,10 @@ func (d *dbAppImpl) Explain(ctx context.Context, dbId uint64, dbName string, sql
 	if err != nil {
 		return nil, err
 	}
-	// EXPLAIN 也会读取优化器统计与受保护表结构，必须与执行入口共用 ACL/策略判定。
-	if _, err := d.dbSQLExecApp.CheckSqlsWithoutTicket(ctx, conn, statements); err != nil {
+	// 只读分析只过「这张表能不能碰」（表级/列级权限），不过触发策略：EXPLAIN 不执行语句，
+	// 而「需审批 / 禁止执行」判的是执行。复用执行闸门会把提单链路自己堵死：被策略要求审批的
+	// SQL 在「发起流程」表单里取不到计划，还会弹出「请提交工单审批」——而用户正在提交的就是这张工单
+	if err := d.dbSQLExecApp.AssertSqlsTableAcl(ctx, conn, statements); err != nil {
 		return nil, err
 	}
 	dialect := conn.GetDialect()

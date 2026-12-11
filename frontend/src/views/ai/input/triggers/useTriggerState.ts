@@ -12,12 +12,14 @@ import type { ChipNodeAttrs } from '../chipNode';
 import type { SkillItem } from '../types';
 import { buildTriggerTokenRegex, findTriggerDef, getTriggerChars } from './registry';
 import { useMenuPosition } from './useMenuPosition';
-import type { TriggerMenuItem, TriggerPanelSelectPayload, TriggerSelection } from './types';
+import type { TriggerMenuItem, TriggerPanelHandle, TriggerPanelSelectPayload, TriggerSelection } from './types';
 
 export interface UseTriggerStateOptions {
     getEditor: () => EditorLike | null;
     /** 浮层根 DOM（列表菜单 expose menuRef / 面板组件 expose panelRef） */
     getMenuEl: () => HTMLElement | null | undefined;
+    /** 面板模式浮层的键盘句柄（列表模式返回 null；面板未实现键盘方法时也返回 null） */
+    getPanelHandle?: () => TriggerPanelHandle | null | undefined;
     /** 菜单打开且无匹配项时按 Enter/Tab 放行发送，避免吞键导致无法提交 */
     onSubmit: () => void;
     /** 可用技能列表（传入 buildItems 上下文） */
@@ -29,7 +31,7 @@ export interface UseTriggerStateOptions {
 const triggerScanWindow = 50;
 
 export function useTriggerState(options: UseTriggerStateOptions) {
-    const { getEditor, getMenuEl, onSubmit } = options;
+    const { getEditor, getMenuEl, getPanelHandle, onSubmit } = options;
 
     const visible = ref(false);
     const char = ref('');
@@ -206,19 +208,52 @@ export function useTriggerState(options: UseTriggerStateOptions) {
 
     /** 菜单打开时的键盘拦截（返回 true 表示已消费，IME 安全） */
     const handleKeydown = (event: KeyboardEvent): boolean => {
-        // 面板模式：无键盘选中项，Escape 关闭、Enter/Tab 关闭并放行发送，其余输入继续过滤
+        // 输入法组合期不抢键：此时 ArrowUp/Down 属于 IME 候选词选择、Enter 属于确认成词，
+        // 而组合期的 keydown 照常抛到编辑器（keyCode 229 是部分浏览器 isComposing 为 false 时的兜底）。
+        // 不拦这一条，中文输入法下打「机器」会在候选词窗口里把菜单选中项跳走
+        if (event.isComposing || event.keyCode === 229) {
+            return false;
+        }
+        // 面板模式（如资源树）：候选行由面板自己管（只有容器知道引擎实际渲染哪几行），
+        // 这里只做转发；面板无可选行时不消费，按键回到编辑器（否则是死键）
         if (isPanelMode.value) {
+            const panel = getPanelHandle?.() ?? null;
             switch (event.key) {
                 case 'Escape':
                     event.preventDefault();
                     dismiss();
                     return true;
-                case 'Enter':
-                case 'Tab':
+                case 'ArrowDown':
+                case 'ArrowUp': {
+                    if (!panel?.moveCurrent) {
+                        return false;
+                    }
+                    if (!panel.moveCurrent(event.key === 'ArrowDown' ? 1 : -1)) {
+                        return false;
+                    }
+                    event.preventDefault();
+                    return true;
+                }
+                case 'Enter': {
+                    // 游标已落下（用户真的用键盘选过）才等价于鼠标点行；
+                    // 否则保持原语义：关闭面板并放行发送——用户常把 `@本地库/xx 帮我…` 当正文直接发
+                    if (panel?.confirmCurrent?.()) {
+                        event.preventDefault();
+                        return true;
+                    }
                     event.preventDefault();
                     close();
                     onSubmit();
                     return true;
+                }
+                case 'Tab':
+                    // 与列表模式同义：Tab = 补全当前项。没有游标时不拦，让焦点照常往后走
+                    //（旧行为是 Tab 也直接发送消息，一个没人会从菜单里预期的副作用）
+                    if (panel?.confirmCurrent?.()) {
+                        event.preventDefault();
+                        return true;
+                    }
+                    return false;
                 default:
                     return false;
             }

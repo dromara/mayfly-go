@@ -46,6 +46,8 @@ export default {
             resourceTriggerPlaceholder: '引用资源',
             resourceTreeTitle: '选择要引用的资源',
             resourceTreeEmpty: '暂无可引用资源',
+            resourceTreeNoMatch: '已展开的资源里没有匹配项',
+            resourceTreeNoMatchHint: '展开分组可加载其下资源，或清空查询词',
             resourceTreeTip: '机器需选到授权凭证，数据库需选到具体库',
             send: '发送',
             stop: '停止',

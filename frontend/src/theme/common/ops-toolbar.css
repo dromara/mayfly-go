@@ -91,3 +91,11 @@
     font-size: 12px;
     white-space: nowrap;
 }
+
+/* 弹层内长表格的确定高度容器：DataTable 根节点的 h-full 只有在这里才能解析，
+ * 否则表格按内容撑高，最终把 el-dialog 顶出视口并把滚动条带到页面边缘。 */
+.ops-dialog-table {
+    height: 72vh;
+    max-height: 720px;
+    min-height: 320px;
+}

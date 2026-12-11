@@ -13,6 +13,7 @@ import (
 	"mayfly-go/pkg/contextx"
 	"mayfly-go/pkg/errorx"
 	"mayfly-go/pkg/gox"
+	"mayfly-go/pkg/i18n"
 	"mayfly-go/pkg/logx"
 	"mayfly-go/pkg/model"
 	"mayfly-go/pkg/taskx"
@@ -28,7 +29,7 @@ type MachineTermOp interface {
 	base.App[*entity.MachineTermOp]
 
 	// 终端连接操作
-	TermConn(ctx context.Context, cli *mcm.Cli, wsConn *websocket.Conn, rows, cols int) error
+	TermConn(ctx context.Context, cli *mcm.Cli, wsConn *websocket.Conn, rows, cols int, charset string) error
 
 	GetPageList(condition *entity.MachineTermOp, pageParam model.PageParam, orderBy ...string) (*model.PageResult[*entity.MachineTermOp], error)
 
@@ -44,10 +45,9 @@ type machineTermOpAppImpl struct {
 
 var _ MachineTermOp = (*machineTermOpAppImpl)(nil)
 
-func (m *machineTermOpAppImpl) TermConn(ctx context.Context, cli *mcm.Cli, wsConn *websocket.Conn, rows, cols int) error {
+func (m *machineTermOpAppImpl) TermConn(ctx context.Context, cli *mcm.Cli, wsConn *websocket.Conn, rows, cols int, charset string) error {
 	var recorder *mcm.Recorder
 	var termOpRecord *entity.MachineTermOp
-	var err error
 
 	// 开启终端操作记录
 	if cli.Info.EnableRecorder == 1 {
@@ -64,7 +64,10 @@ func (m *machineTermOpAppImpl) TermConn(ctx context.Context, cli *mcm.Cli, wsCon
 		termOpRecord.Username = cli.Info.Username
 
 		// 录像回放在前端由 AsciinemaPlayer 直接按文件地址取流（无法附带 Authorization 头），故保持 public
-		fileKey, wc, closeFunc, err := m.fileApp.NewWriter(ctx, "", fmt.Sprintf("mto_%d_%s.cast", termOpRecord.MachineId, timex.TimeNo()), fileentity.FileAccessModePublic)
+		// 文件记录先登记（而非等写入结束再登记）：录像写入可能持续很久，
+		// 进程中途被杀时物理文件仍「有主」，清理任务能按记录回收它；
+		// 否则它成了无主孤儿 —— 没人能下载，也永远不会被回收
+		fileKey, wc, closeFunc, err := m.fileApp.NewWriterWithRecord(ctx, fmt.Sprintf("mto_%d_%s.cast", termOpRecord.MachineId, timex.TimeNo()), fileentity.FileAccessModePublic)
 		if err != nil {
 			return errorx.NewBizf("failed to create a terminal playback log file: %v", err)
 		}
@@ -72,6 +75,13 @@ func (m *machineTermOpAppImpl) TermConn(ctx context.Context, cli *mcm.Cli, wsCon
 
 		termOpRecord.FileKey = fileKey
 		recorder = mcm.NewRecorder(wc)
+
+		// 先落库再开会话：进程异常退出时，操作记录行仍在（否则整个会话的审计痕迹全丢）
+		// 落库失败时把错误留给 closeFunc：它会连带删掉已创建的物理文件与文件记录，
+		// 不留下无主孤儿
+		if err = m.Insert(ctx, termOpRecord); err != nil {
+			return errorx.NewBizf("failed to create the terminal operation record: %v", err)
+		}
 	}
 
 	createTsParam := &mcm.CreateTerminalSessionParam{
@@ -80,8 +90,12 @@ func (m *machineTermOpAppImpl) TermConn(ctx context.Context, cli *mcm.Cli, wsCon
 		WsConn:    wsConn,
 		Rows:      rows,
 		Cols:      cols,
+		Charset:   charset,
 		Recorder:  recorder,
 		LogCmd:    cli.Info.EnableRecorder == 1,
+		// 提示文案的语言在会话建立时从请求上下文取一次：
+		// 会话比请求活得久，不能把请求上下文直接带进会话里
+		Lang: i18n.GetLangFromCtx(ctx),
 	}
 
 	// 终端会话内逐条命令走与 API、AI Agent 同一个前置校验：
@@ -91,6 +105,20 @@ func (m *machineTermOpAppImpl) TermConn(ctx context.Context, cli *mcm.Cli, wsCon
 		return CheckMachineCmd(ctx, cli.Info.CodePath, cmd)
 	}}
 
+	// 命令记录增量落库：命令一执行就更新，进程被杀也不丢已执行的命令。
+	// 更新的是全量快照，且由会话内的单一 goroutine 串行落库，顺序天然正确
+	createTsParam.OnCmdRecorded = func(cmds []*mcm.ExecutedCmd) {
+		if termOpRecord == nil {
+			return
+		}
+		// 用副本更新：termOpRecord 还会被会话结束路径写入，原地改会与它产生数据竞争
+		rec := *termOpRecord
+		rec.ExecCmds = jsonx.ToStr(cmds)
+		if updateErr := m.UpdateById(ctx, &rec); updateErr != nil {
+			logx.Warnf("failed to update the terminal operation record: %s", updateErr.Error())
+		}
+	}
+
 	mts, err := mcm.NewTerminalSession(createTsParam)
 	if err != nil {
 		return err
@@ -99,13 +127,18 @@ func (m *machineTermOpAppImpl) TermConn(ctx context.Context, cli *mcm.Cli, wsCon
 	mts.Start()
 	defer mts.Stop()
 
-	if termOpRecord != nil {
+	if termOpRecord == nil {
+		return nil
+	}
+
+	// 排空增量落库后再做最终落库：最终记录是全量快照，
+	// 若与增量写并发，先前的旧快照会覆盖它，命令记录就少了最后几条
+	return mts.CloseCmdRecordSink(func() error {
 		now := time.Now()
 		termOpRecord.EndTime = &now
 		termOpRecord.ExecCmds = jsonx.ToStr(mts.GetExecCmds())
-		return m.Insert(ctx, termOpRecord)
-	}
-	return nil
+		return m.UpdateById(ctx, termOpRecord)
+	})
 }
 
 func (m *machineTermOpAppImpl) GetPageList(condition *entity.MachineTermOp, pageParam model.PageParam, orderBy ...string) (*model.PageResult[*entity.MachineTermOp], error) {

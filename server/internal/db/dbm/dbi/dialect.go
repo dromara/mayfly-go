@@ -2,6 +2,7 @@ package dbi
 
 import (
 	"mayfly-go/internal/db/dbm/sqlparser"
+	"time"
 )
 
 const (
@@ -18,6 +19,13 @@ type DbCopyTable struct {
 	Db        string `json:"db" `
 	TableName string `json:"tableName"`
 	CopyData  bool   `json:"copyData"` // 是否复制数据
+}
+
+// CopyTableNewName 复制表的新表名约定（源表名+_copy_时间戳）。
+// 方言执行与 API 侧策略探针共用本函数，避免命名约定出现第二份实现；
+// 时间戳后缀不影响策略结论（判定事实是语句类型与源表）
+func CopyTableNewName(srcTable string) string {
+	return srcTable + "_copy_" + time.Now().Format("20060102150405")
 }
 
 // SQLDialect SQL 文本层方言契约：标识符引用、解析/切割器、导出辅助等纯语法相关能力。

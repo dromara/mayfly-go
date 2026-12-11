@@ -11,9 +11,12 @@
             :close-on-click-modal="false"
             :destroy-on-close="true"
             width="1000"
-            @open="getTermOps()"
         >
-            <data-table ref="dataTableRef" :page-api="machineApi.termOpRecs" :lazy="true" height="100%" v-model:query-form="query" :columns="columns">
+            <!-- 取数时机由表格挂载驱动（destroy-on-close 保证每次打开都重建表格）：
+                 不能挂 el-dialog 的 @open —— 该事件只在 modelValue 发生变化时派发，
+                 资源树右键走 overlay 打开是「以可见态直接挂载」，EP dialog 走 onMounted 分支不 emit open，
+                 于是请求永不发出、表格停在「假空」隐藏态，弹窗只剩一个空壳 -->
+            <data-table :page-api="machineApi.termOpRecs" height="100%" v-model:query-form="query" :columns="columns" :card="false">
                 <template #fileKey="{ data }">
                     <FileInfo :fileKey="data.fileKey" show-file-size />
                 </template>
@@ -37,12 +40,22 @@
             </Transition>
         </Teleport>
 
-        <!-- 执行命令记录弹窗 -->
-        <el-dialog :title="$t('machine.execCmdRecord')" v-model="execCmdsDialogVisible" :destroy-on-close="true" width="500">
+        <!-- 命令记录弹窗 -->
+        <el-dialog :title="$t('machine.execCmdRecord')" v-model="execCmdsDialogVisible" :destroy-on-close="true" width="760">
             <el-empty v-if="state.execCmds.length === 0" :description="$t('machine.noCmdRecord')" />
             <el-table v-else :data="state.execCmds" max-height="480" stripe size="small">
-                <el-table-column prop="cmd" :label="$t('machine.cmd')" show-overflow-tooltip min-width="150px"> </el-table-column>
-                <el-table-column prop="time" :label="$t('machine.execTime')" min-width="80" show-overflow-tooltip>
+                <el-table-column prop="cmd" :label="$t('machine.cmd')" show-overflow-tooltip min-width="160px"> </el-table-column>
+                <el-table-column :label="$t('machine.cmdStatus')" width="90px" align="center">
+                    <template #default="scope">
+                        <el-tag :type="scope.row.blocked ? 'danger' : 'success'" size="small">
+                            {{ scope.row.blocked ? $t('machine.cmdBlocked') : $t('machine.cmdExecuted') }}
+                        </el-tag>
+                    </template>
+                </el-table-column>
+                <el-table-column prop="reason" :label="$t('machine.cmdBlockReason')" show-overflow-tooltip min-width="200px">
+                    <template #default="scope">{{ scope.row.reason }}</template>
+                </el-table-column>
+                <el-table-column prop="time" :label="$t('machine.execTime')" min-width="130px" show-overflow-tooltip>
                     <template #default="scope">
                         {{ formatDate(new Date(scope.row.time * 1000).toString()) }}
                     </template>
@@ -63,7 +76,7 @@ import { TableColumn } from '@/components/data-table';
 import { formatDate } from '@/common/utils/format';
 import { getFileUrl } from '@/common/request';
 import FileInfo from '@/components/file/FileInfo.vue';
-import type { MachineTermOp } from './types';
+import type { MachineTermOp, MachineTermOpExecCmd } from './types';
 
 const props = defineProps({
     machineId: { type: Number },
@@ -89,9 +102,7 @@ const columns = [
 ];
 
 const playerRef = ref<HTMLElement | null>(null);
-const dataTableRef = ref<InstanceType<typeof DataTable> | null>(null);
 const state = reactive({
-    title: '',
     query: {
         pageNum: 1,
         pageSize: 10,
@@ -99,28 +110,25 @@ const state = reactive({
     },
     playerVisible: false,
     execCmdsDialogVisible: false,
-    execCmds: [],
+    execCmds: [] as MachineTermOpExecCmd[],
 });
 
 const { query, playerVisible, execCmdsDialogVisible } = toRefs(state);
 
+// 机器上下文只用于查询条件：弹窗标题直接取 props.title，不再复制一份 state.title
 watch(
     [visible, () => props.machineId],
-    async ([newVisible, newMachineId]) => {
+    ([newVisible, newMachineId]) => {
         if (newVisible) {
             state.query.machineId = newMachineId || 0;
-            state.title = props.title || '';
         }
     },
     { immediate: true }
 );
 
-const getTermOps = async () => {
-    dataTableRef.value?.search();
-};
-
 const showExecCmds = (data: MachineTermOp) => {
-    state.execCmds = data.execCmds ? JSON.parse(data.execCmds) : [];
+    // 历史记录的 JSON 里没有 blocked/reason 字段，缺省按已执行处理
+    state.execCmds = data.execCmds ? (JSON.parse(data.execCmds) as MachineTermOpExecCmd[]) : [];
     state.execCmdsDialogVisible = true;
 };
 
@@ -135,8 +143,9 @@ const playRec = async (rec: MachineTermOp & { playRecLoding?: boolean }) => {
         }
 
         rec.playRecLoding = true;
-        // 关闭列表 dialog，打开全屏播放器
-        visible.value = false;
+        // 播放器是盖在列表弹窗之上的全屏层（z-index 用 --z-window=9999，高于 el-dialog 的动态层级），
+        // 这里绝不能再把 visible 置 false：资源树右键走 overlay 打开时，visible 变 false 会连带卸载
+        // 整个组件，Teleport 里的播放器随实例一起消失，表现为「点回放毫无反应」
         state.playerVisible = true;
 
         // 等待 Teleport + Transition 完成 DOM 插入
@@ -165,8 +174,7 @@ const closePlayer = () => {
         player = null;
     }
     state.playerVisible = false;
-    // 重新打开列表 dialog
-    visible.value = true;
+    // 列表弹窗全程未关闭（关掉它会卸载组件），收起播放器即回到列表，无需再开一次弹窗
 };
 
 /**

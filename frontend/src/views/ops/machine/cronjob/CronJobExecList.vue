@@ -19,6 +19,7 @@
                 v-model:query-form="params"
                 :data="state.data.list"
                 :columns="columns"
+                :card="false"
             >
                 <template #machineCode="{ data }">
                     <MachineDetail :code="data.machineCode" />

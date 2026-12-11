@@ -85,4 +85,21 @@ const (
 	BatchDispatchTotalTimeout
 	BatchDispatchOnlySsh
 	BatchDispatchOpenSourceFailed
+	LogMachineServiceAction
+
+	// 机器探测
+	LogMachineProbeSave
+	LogMachineProbeDelete
+	LogMachineProbeRun
+
+	// 机器执行任务
+	LogMachineExecTaskCreate
+	LogMachineExecTaskDelete
+	LogMachineExecTaskCancel
+	LogMachineExecTaskRetry
+
+	// 终端命令拦截提示
+	TerminalCmdBlocked
+	TerminalCmdUnconfirmed
+	TerminalCmdBatchDropped
 )

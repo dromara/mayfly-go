@@ -21,8 +21,10 @@
                     </div>
                 </div>
                 <el-scrollbar class="tag-tree-data">
+                    <!-- inline-block 使树可横向溢出滚动条，但默认 baseline 对齐会让树顶跟着「最后一行」的基线跳：
+                         展开/折叠改变最后一行，整棵树就上下抖一下；align-top 把树顶钉在行盒顶部 -->
                     <el-tree
-                        class="min-w-full inline-block"
+                        class="min-w-full inline-block align-top"
                         ref="tagTreeRef"
                         node-key="id"
                         highlight-current

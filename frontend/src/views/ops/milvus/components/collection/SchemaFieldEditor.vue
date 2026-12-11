@@ -165,3 +165,203 @@ import { useCollectionFormInject } from '../composables/useCollectionForm';
 
 const ctx = useCollectionFormInject();
 </script>
+
+<style scoped>
+/* Schema 字段列表与字段类型选择器：样式随标记归位到本组件（原先写在父组件 scoped 块里，子组件内的标记取不到，样式整体失效） */
+
+.schema-left {
+  flex: 0 0 400px;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--el-border-color);
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.schema-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--el-border-color);
+  background: var(--el-fill-color-light);
+}
+
+.schema-title {
+  font-weight: 600;
+  font-size: 14px;
+}
+
+.field-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 8px;
+}
+
+.field-item {
+  display: flex;
+  align-items: center;
+  padding: 6px;
+  margin-bottom: 8px;
+  border-radius: 4px;
+  cursor: pointer;
+  transition: all 0.2s;
+  background: var(--el-fill-color-lighter);
+}
+
+.field-item:hover {
+  background: var(--el-fill-color);
+}
+
+.field-item.active {
+  background: var(--el-color-primary-light-9);
+  border: 1px solid var(--el-color-primary-light-5);
+}
+
+.field-icon {
+  margin-right: 12px;
+  font-size: 18px;
+  color: var(--el-text-color-regular);
+}
+
+.field-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.field-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.field-name-text {
+  font-weight: 500;
+  font-size: 14px;
+}
+
+.field-type {
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+}
+
+.field-actions {
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+
+.field-item:hover .field-actions {
+  opacity: 1;
+}
+
+/* 只读字段样式 */
+
+.field-item.readonly {
+  cursor: default;
+  opacity: 0.75;
+}
+
+.field-item.readonly:hover {
+  background: var(--el-fill-color-lighter);
+}
+
+/* 动态字段样式 */
+
+.field-item.dynamic-field {
+  background: var(--el-color-warning-light-9);
+  border: 1px dashed var(--el-color-warning-light-5);
+}
+
+.field-item.dynamic-field:hover {
+  background: var(--el-color-warning-light-8);
+}
+
+.field-item.dynamic-field.active {
+  background: var(--el-color-warning-light-9);
+  border: 1px solid var(--el-color-warning-light-5);
+}
+
+/* 字段索引标签 */
+
+.field-index-tag {
+  margin: 0 8px;
+  flex-shrink: 0;
+}
+
+/* 字段类型选择器样式 */
+
+.field-type-popover {
+  padding: 0 !important;
+}
+
+.field-type-selector {
+  display: flex;
+  min-height: 300px;
+  max-height: 400px;
+}
+
+.category-list {
+  width: 140px;
+  border-right: 1px solid var(--el-border-color-light);
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+}
+
+.type-list {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.category-list-header,
+.type-list-header {
+  padding: 12px 16px;
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+  background: var(--el-fill-color-light);
+  border-bottom: 1px solid var(--el-border-color-light);
+  font-weight: 500;
+}
+
+.category-list-body,
+.type-list-body {
+  flex: 1;
+  overflow-y: auto;
+}
+
+.category-item,
+.type-item {
+  padding: 10px 16px;
+  cursor: pointer;
+  transition: all 0.2s;
+  font-size: 14px;
+  color: var(--el-text-color-regular);
+}
+
+.category-item:hover,
+.type-item:hover {
+  background: var(--el-fill-color);
+}
+
+.category-item.active {
+  background: var(--el-color-primary-light-9);
+  color: var(--el-color-primary);
+  font-weight: 500;
+}
+
+.type-item {
+  border-bottom: 1px solid var(--el-border-color-lighter);
+}
+
+.type-item:last-child {
+  border-bottom: none;
+}
+
+.type-item:hover {
+  background: var(--el-color-primary-light-9);
+  color: var(--el-color-primary);
+}
+</style>

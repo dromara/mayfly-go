@@ -1,7 +1,6 @@
 package mcm
 
 import (
-	"bufio"
 	"io"
 
 	"golang.org/x/crypto/ssh"
@@ -11,7 +10,7 @@ type Terminal struct {
 	SshSession *ssh.Session
 
 	StdinPipe    io.WriteCloser
-	StdoutReader *bufio.Reader
+	StdoutReader io.Reader
 }
 
 // 新建机器ssh终端
@@ -25,7 +24,7 @@ func NewTerminal(cli *Cli) (*Terminal, error) {
 	if err != nil {
 		return nil, err
 	}
-	stdoutReader := bufio.NewReader(stdoutPipe)
+	stdoutReader := io.Reader(stdoutPipe)
 
 	stdinPipe, err := sshSession.StdinPipe()
 	if err != nil {
@@ -45,8 +44,12 @@ func (t *Terminal) Write(p []byte) (int, error) {
 	return t.StdinPipe.Write(p)
 }
 
-func (t *Terminal) ReadRune() (rune, int, error) {
-	return t.StdoutReader.ReadRune()
+func (t *Terminal) Read(p []byte) (int, error) {
+	return t.StdoutReader.Read(p)
+}
+
+func (t *Terminal) SetEnv(name, value string) error {
+	return t.SshSession.Setenv(name, value)
 }
 
 func (t *Terminal) Close() error {

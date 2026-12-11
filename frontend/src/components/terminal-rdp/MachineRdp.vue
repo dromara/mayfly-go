@@ -4,7 +4,14 @@
             <div ref="displayRef" class="display" tabindex="0" />
             <div class="btn-box">
                 <SvgIcon name="DocumentCopy" @click="openPaste" :size="20" class="pointer-icon mr-2" :title="$t('components.terminal-rdp.clipboard')" />
-                <SvgIcon name="FolderOpened" @click="openFilesystem" :size="20" class="pointer-icon mr-2" :title="$t('components.terminal-rdp.fileManager')" />
+                <SvgIcon
+                    v-if="props.protocol === MachineProtocolEnum.Rdp.value"
+                    name="FolderOpened"
+                    @click="openFilesystem"
+                    :size="20"
+                    class="pointer-icon mr-2"
+                    :title="$t('components.terminal-rdp.fileManager')"
+                />
                 <SvgIcon
                     name="FullScreen"
                     @click="state.fullscreen ? closeFullScreen() : openFullScreen()"
@@ -479,7 +486,7 @@ const onsubmitClipboard = (val: string) => {
 };
 
 const openFilesystem = async () => {
-    state.filesystemDialog.protocol = 2;
+    state.filesystemDialog.protocol = props.protocol;
     state.filesystemDialog.machineId = props.machineId;
     state.filesystemDialog.authCertName = props.authCert;
     state.filesystemDialog.fileId = props.machineId;
@@ -560,25 +567,25 @@ defineExpose(exposes);
 
 <style scoped>
 .viewport {
-  position: relative;
-  width: 1024px;
-  min-height: 710px;
-  z-index: 1;
+    position: relative;
+    width: 1024px;
+    min-height: 710px;
+    z-index: 1;
 }
 
 .display {
-  overflow: hidden;
-  width: 100%;
-  height: 100%;
+    overflow: hidden;
+    width: 100%;
+    height: 100%;
 }
 
 .btn-box {
-  position: absolute;
-  top: 20px;
-  right: 30px;
-  padding: 5px 0 5px 10px;
-  background: rgba(221, 221, 221, 0.2901960784);
-  color: #fff;
-  border-radius: 3px;
+    position: absolute;
+    top: 20px;
+    right: 30px;
+    padding: 5px 0 5px 10px;
+    background: rgba(221, 221, 221, 0.2901960784);
+    color: #fff;
+    border-radius: 3px;
 }
 </style>

@@ -6,9 +6,63 @@ import (
 	dbentity "mayfly-go/internal/db/domain/entity"
 
 	"github.com/glebarez/sqlite"
+	"github.com/go-gormigrate/gormigrate/v2"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 )
+
+func TestV1125MachineOpsMigrations(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{DisableAutomaticPing: true})
+	require.NoError(t, err)
+	require.NoError(t, db.Exec(`CREATE TABLE t_machine_cmd_conf (id integer PRIMARY KEY, status integer)`).Error)
+	require.NoError(t, db.Exec(`INSERT INTO t_machine_cmd_conf (id, status) VALUES (1, 0), (2, 1), (3, -1)`).Error)
+
+	statusMigration := v1125Migration(t, "v1.12.5-machine-cmd-conf-status-backfill")
+	require.NoError(t, statusMigration.Migrate(db))
+	require.NoError(t, statusMigration.Migrate(db))
+	var statuses []int
+	require.NoError(t, db.Raw(`SELECT status FROM t_machine_cmd_conf ORDER BY id`).Scan(&statuses).Error)
+	require.Equal(t, []int{1, 1, -1}, statuses, "历史 0 态补为启用，显式禁用不得被覆盖")
+
+	require.NoError(t, db.Exec(`CREATE TABLE t_sys_resource (
+		id integer PRIMARY KEY, pid integer, ui_path text, type integer, status integer, name text, code text, weight integer, meta text,
+		creator_id integer, creator text, modifier_id integer, modifier text, create_time datetime, update_time datetime, is_deleted integer, delete_time datetime
+	)`).Error)
+	require.NoError(t, db.Exec(`CREATE TABLE t_sys_role_resource (
+		id integer PRIMARY KEY AUTOINCREMENT, role_id integer, resource_id integer, creator_id integer, creator text, create_time datetime, is_deleted integer, delete_time datetime
+	)`).Error)
+	require.NoError(t, db.Exec(`INSERT INTO t_sys_resource (id, pid, code, is_deleted) VALUES (3, 0, 'machine', 0)`).Error)
+	require.NoError(t, db.Exec(`INSERT INTO t_sys_role_resource (role_id, resource_id, creator_id, creator, create_time, is_deleted) VALUES (1, 3, 1, 'admin', CURRENT_TIMESTAMP, 0)`).Error)
+
+	resourceMigration := v1125Migration(t, "v1.12.5-machine-service-manage-resource")
+	require.NoError(t, resourceMigration.Migrate(db))
+	require.NoError(t, resourceMigration.Migrate(db))
+	var resource struct {
+		Pid  int64
+		Code string
+		Typ  int8
+		Name string
+	}
+	require.NoError(t, db.Raw(`SELECT pid, code, type AS typ, name FROM t_sys_resource WHERE id = 1795923684`).Scan(&resource).Error)
+	require.Equal(t, int64(3), resource.Pid)
+	require.Equal(t, "machine:service:manage", resource.Code)
+	require.Equal(t, int8(2), resource.Typ)
+	require.Equal(t, "menu.machineServiceManage", resource.Name)
+	var grantCount int64
+	require.NoError(t, db.Raw(`SELECT COUNT(*) FROM t_sys_role_resource WHERE role_id = 1 AND resource_id = 1795923684 AND is_deleted = 0`).Scan(&grantCount).Error)
+	require.Equal(t, int64(1), grantCount, "已有机器菜单角色必须同步获得服务管理权限，且重跑不得重复授权")
+}
+
+func v1125Migration(t *testing.T, id string) *gormigrate.Migration {
+	t.Helper()
+	for _, migration := range v1125() {
+		if migration.ID == id {
+			return migration
+		}
+	}
+	t.Fatalf("迁移不存在: %s", id)
+	return nil
+}
 
 func TestBackfillDbTaskResourceCodes(t *testing.T) {
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{DisableAutomaticPing: true})

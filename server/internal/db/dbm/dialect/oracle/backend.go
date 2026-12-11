@@ -148,6 +148,11 @@ func (om *Backend) GetSQLDb(ctx context.Context, d *dbi.DbInfo) (*sql.DB, error)
 		return nil, err
 	}
 	if schema != "" {
+		// 切当前模式的目的只剩一个：让用户在未加 schema 前缀的 SQL（含建表等 DDL）落到该 owner 上。
+		// go-ora 无连接串级入口，只能在池建立时对**当时挑中的那一条**物理连接执行；池内后续新建/重连的连接
+		// 不会带这个设置（ConnMaxLifetime/ConnMaxIdleTime 到期、断线重连、并发新建均如此），且 database/sql
+		// 静默换血、上层无从感知。因此**元数据内省一律不得依赖会话状态**，owner 必须由 ownerExpr 显式下推
+		// （见 metadata.go），否则表清单会随连接漂移而整体变空。
 		_, err := conn.Exec(fmt.Sprintf("ALTER SESSION SET CURRENT_SCHEMA=%s", schema))
 		if err != nil {
 			return nil, err

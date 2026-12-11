@@ -16,6 +16,7 @@ import (
 func TestITMysqlReconcileTextKeys(t *testing.T) {
 	c := mysqlConn(t)
 	defer c.Close()
+	mustExec(t, c, "DROP TABLE IF EXISTS it_reconcile_text")
 	mustExec(t, c, "CREATE TABLE it_reconcile_text (id VARCHAR(128) PRIMARY KEY) DEFAULT CHARSET utf8mb4")
 	keys := []string{"a\\b", "quote'key", "中文😀", "", "null\x00byte", "line\nbreak"}
 	retained := make([][]any, 0, len(keys))
@@ -25,7 +26,8 @@ func TestITMysqlReconcileTextKeys(t *testing.T) {
 		retained = append(retained, []any{key})
 	}
 	mustExec(t, c, "INSERT INTO it_reconcile_text VALUES ('remove-me')")
-	sqls := c.GetDialect().GetSQLGenerator().GenBatchDelete("it_reconcile_text", []string{"id"}, retained, nil)
+	sqls, err := c.GetDialect().GetSQLGenerator().GenBatchDelete("it_reconcile_text", []string{"id"}, retained, nil)
+	require.NoError(t, err)
 	require.Len(t, sqls, 1)
 	affected, err := c.Exec(sqls[0])
 	require.NoError(t, err)

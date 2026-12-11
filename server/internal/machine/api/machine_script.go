@@ -1,11 +1,11 @@
 package api
 
 import (
+	"context"
 	"mayfly-go/internal/machine/api/form"
 	"mayfly-go/internal/machine/api/vo"
 	"mayfly-go/internal/machine/application"
 	"mayfly-go/internal/machine/domain/entity"
-	tagapp "mayfly-go/internal/tag/application"
 	"mayfly-go/pkg/biz"
 	"mayfly-go/pkg/model"
 	"mayfly-go/pkg/req"
@@ -13,6 +13,7 @@ import (
 	"mayfly-go/pkg/utils/jsonx"
 	"mayfly-go/pkg/utils/stringx"
 	"strings"
+	"time"
 
 	"github.com/spf13/cast"
 )
@@ -20,13 +21,13 @@ import (
 type MachineScript struct {
 	machineScriptApp application.MachineScript `inject:"T"`
 	machineApp       application.Machine       `inject:"T"`
-	tagApp           tagapp.TagTreeChecker     `inject:"T"`
+	machineAccess    application.MachineAccess `inject:"T"`
 }
 
 func (ms *MachineScript) ReqConfs() *req.Confs {
 	reqs := [...]*req.Conf{
 		// 获取指定机器脚本列表
-		req.NewGet(":machineId/scripts", ms.MachineScripts),
+		req.NewGet(":machineId/scripts", ms.MachineScripts).RequiredPermissionCode("machine:script"),
 
 		req.NewGet("/scripts/categorys", ms.MachineScriptCategorys),
 
@@ -40,8 +41,16 @@ func (ms *MachineScript) ReqConfs() *req.Confs {
 	return req.NewConfs("machines", reqs[:]...)
 }
 
+func (m *MachineScript) checkScriptMachineAccess(ctx context.Context, machineId uint64) error {
+	if machineId == application.Common_Script_Machine_Id {
+		return nil
+	}
+	return m.machineAccess.CheckById(ctx, machineId)
+}
+
 func (m *MachineScript) MachineScripts(rc *req.Ctx) {
 	condition := &entity.MachineScript{MachineId: GetMachineId(rc), Category: rc.Query("category")}
+	biz.ErrIsNil(m.checkScriptMachineAccess(rc.MetaCtx, condition.MachineId))
 	res, err := m.machineScriptApp.GetPageList(condition, rc.GetPageParam())
 	biz.ErrIsNil(err)
 	rc.ResData = model.PageResultConv[*entity.MachineScript, *vo.MachineScriptVO](res)
@@ -57,6 +66,13 @@ func (m *MachineScript) SaveMachineScript(rc *req.Ctx) {
 	form, machineScript := rc.BindJsonAndCopyTo[form.MachineScriptForm, entity.MachineScript]()
 
 	rc.ReqParam = form
+	biz.ErrIsNil(m.checkScriptMachineAccess(rc.MetaCtx, machineScript.MachineId))
+	if machineScript.Id != 0 {
+		oldScript, err := m.machineScriptApp.GetById(machineScript.Id)
+		biz.ErrIsNil(err, "script not found")
+		biz.ErrIsNil(m.checkScriptMachineAccess(rc.MetaCtx, oldScript.MachineId))
+		biz.IsTrue(oldScript.MachineId == machineScript.MachineId, "script machine cannot be changed")
+	}
 	biz.ErrIsNil(m.machineScriptApp.Save(rc.MetaCtx, machineScript))
 }
 
@@ -66,7 +82,12 @@ func (m *MachineScript) DeleteMachineScript(rc *req.Ctx) {
 	ids := strings.Split(idsStr, ",")
 
 	for _, v := range ids {
-		m.machineScriptApp.Delete(rc.MetaCtx, cast.ToUint64(v))
+		script, err := m.machineScriptApp.GetById(cast.ToUint64(v))
+		biz.ErrIsNil(err, "script not found")
+		if script.MachineId != application.Common_Script_Machine_Id {
+			biz.ErrIsNil(m.checkScriptMachineAccess(rc.MetaCtx, script.MachineId))
+		}
+		m.machineScriptApp.Delete(rc.MetaCtx, script.Id)
 	}
 }
 
@@ -84,17 +105,24 @@ func (m *MachineScript) RunMachineScript(rc *req.Ctx) {
 		script, err = stringx.TemplateParse(ms.Script, p)
 		biz.ErrIsNilAppendErr(err, "failed to parse the script template parameter: %s")
 	}
+	biz.ErrIsNilAppendErr(m.machineAccess.CheckByAc(rc.MetaCtx, ac), "%s")
 	cli, err := m.machineApp.GetCliByAc(rc.MetaCtx, ac)
 	biz.ErrIsNilAppendErr(err, "connection error: %s")
 
-	biz.ErrIsNilAppendErr(m.tagApp.CanAccess(rc.GetLoginAccount().Id, cli.Info.CodePath...), "%s")
+	if ms.MachineId != application.Common_Script_Machine_Id && ms.MachineId != cli.Info.Id {
+		biz.IsTrue(false, "script does not belong to the target machine")
+	}
 
-	res, err := cli.Run(script)
+	notice, err := application.CheckMachineCmd(rc.MetaCtx, cli.Info.CodePath, script)
+	biz.ErrIsNilAppendErr(err, "failed to execute: %s")
+
+	res, err := cli.RunWithTimeout(120*time.Second, script)
+	if notice != "" {
+		res = notice + "\n" + res
+	}
 	// 记录请求参数
 	rc.ReqParam = collx.Kvs("machine", cli.Info, "scriptId", scriptId, "name", ms.Name)
-	if res == "" {
-		biz.ErrIsNilAppendErr(err, "failed to execute: %s")
-	}
+	biz.ErrIsNilAppendErr(err, "failed to execute: %s")
 	rc.ResData = res
 }
 

@@ -36,6 +36,7 @@ var safeShellArgRegexp = regexp.MustCompile(`^[a-zA-Z0-9_\-./:+*@?=]+$`)
 
 type Machine struct {
 	machineApp          application.Machine          `inject:"T"`
+	machineAccess       application.MachineAccess    `inject:"T"`
 	machineTermOpApp    application.MachineTermOp    `inject:"T"`
 	machineBatchExecApp application.MachineBatchExec `inject:"T"`
 	tagTreeApp          tagapp.TagTreeService        `inject:"T"`
@@ -50,19 +51,19 @@ func (m *Machine) ReqConfs() *req.Confs {
 
 		req.NewGet("/simple", m.SimpleMachieInfo),
 
-		req.NewGet(":machineId/stats", m.MachineStats),
+		req.NewGet(":machineId/stats", m.MachineStats).RequiredPermissionCode("machine:terminal"),
 
-		req.NewGet(":machineId/process", m.GetProcess),
+		req.NewGet(":machineId/process", m.GetProcess).RequiredPermissionCode("machine:terminal"),
 
-		req.NewGet(":machineId/users", m.GetUsers),
+		req.NewGet(":machineId/users", m.GetUsers).RequiredPermissionCode("machine:terminal"),
 
-		req.NewGet(":machineId/groups", m.GetGroups),
+		req.NewGet(":machineId/groups", m.GetGroups).RequiredPermissionCode("machine:terminal"),
 
 		req.NewPost("", m.SaveMachine).Log(req.NewLogSaveI(imsg.LogMachineSave)).RequiredPermission(saveMachineP),
 
-		req.NewDelete(":machineId", m.DeleteMachine).Log(req.NewLogSaveI(imsg.LogMachineSave)),
+		req.NewDelete(":machineId", m.DeleteMachine).Log(req.NewLogSaveI(imsg.LogMachineDelete)).RequiredPermissionCode("machine:del"),
 
-		req.NewPost("test-conn", m.TestConn),
+		req.NewPost("test-conn", m.TestConn).RequiredPermission(saveMachineP),
 
 		req.NewPut(":machineId/:status", m.ChangeStatus).Log(req.NewLogSaveI(imsg.LogMachineChangeStatus)).RequiredPermission(saveMachineP),
 
@@ -72,11 +73,11 @@ func (m *Machine) ReqConfs() *req.Confs {
 		req.NewGet(":machineId/term-recs", m.MachineTermOpRecords).RequiredPermission(saveMachineP),
 
 		// 终端操作
-		req.NewGet("terminal/:ac", m.WsSSH).NoRes(),
-		req.NewGet("rdp/:ac", m.WsGuacamole).NoRes(),
+		req.NewGet("terminal/:ac", m.WsSSH).NoRes().RequiredPermissionCode("machine:terminal"),
+		req.NewGet("rdp/:ac", m.WsGuacamole).NoRes().RequiredPermissionCode("machine:terminal"),
 
 		// 非交互式命令执行（适合 agent/CLI 使用）
-		req.NewPost(":machineId/:ac/run-cmd", m.RunCmd).Log(req.NewLogSaveI(imsg.LogMachineTerminalOp)),
+		req.NewPost(":machineId/:ac/run-cmd", m.RunCmd).Log(req.NewLogSaveI(imsg.LogMachineTerminalOp)).RequiredPermissionCode("machine:terminal"),
 
 		// 多机批量命令执行
 		req.NewPost("batch-run-cmd", m.BatchRunCmd).Log(req.NewLogSaveI(imsg.LogMachineBatchRunCmd)).RequiredPermissionCode("machine:terminal"),
@@ -145,13 +146,32 @@ func (m *Machine) SimpleMachieInfo(rc *req.Ctx) {
 	machineCodesStr := rc.Query("codes")
 	biz.NotEmpty(machineCodesStr, "codes cannot be empty")
 
+	requestedCodes := collx.ArrayDeduplicate(strings.Split(machineCodesStr, ","))
+	accessibleCodes := m.tagTreeApp.GetAccountResourceCodes(rc.GetLoginAccount().Id, "", tagentity.TagTypeMachine)
+	allowed := make(map[string]struct{}, len(accessibleCodes))
+	for _, code := range accessibleCodes {
+		allowed[code] = struct{}{}
+	}
+	codes := make([]string, 0, len(requestedCodes))
+	for _, code := range requestedCodes {
+		if _, ok := allowed[code]; ok {
+			codes = append(codes, code)
+		}
+	}
+	if len(codes) == 0 {
+		rc.ResData = []vo.SimpleMachineVO{}
+		return
+	}
+
 	var vos []vo.SimpleMachineVO
-	m.machineApp.ListByCondToAny(model.NewCond().In("code", strings.Split(machineCodesStr, ",")), &vos)
+	biz.ErrIsNil(m.machineApp.ListByCondToAny(model.NewCond().In("code", codes), &vos))
 	rc.ResData = vos
 }
 
 func (m *Machine) MachineStats(rc *req.Ctx) {
-	cli, err := m.machineApp.GetCli(rc.MetaCtx, GetMachineId(rc))
+	machineId := GetMachineId(rc)
+	biz.ErrIsNil(m.machineAccess.CheckDefaultById(rc.MetaCtx, machineId))
+	cli, err := m.machineApp.GetCli(rc.MetaCtx, machineId)
 	biz.ErrIsNilAppendErr(err, "connection error: %s")
 
 	stats, err := cli.GetAllStats()
@@ -188,6 +208,7 @@ func (m *Machine) ChangeStatus(rc *req.Ctx) {
 	id := cast.ToUint64(rc.PathParam("machineId"))
 	status := int8(rc.PathParamInt("status"))
 	rc.ReqParam = collx.Kvs("id", id, "status", status)
+	biz.ErrIsNil(m.machineAccess.CheckById(rc.MetaCtx, id))
 	biz.ErrIsNil(m.machineApp.ChangeStatus(rc.MetaCtx, id, status))
 }
 
@@ -197,7 +218,7 @@ func (m *Machine) DeleteMachine(rc *req.Ctx) {
 	ids := strings.Split(idsStr, ",")
 
 	for _, v := range ids {
-		m.machineApp.Delete(rc.MetaCtx, cast.ToUint64(v))
+		biz.ErrIsNil(m.machineApp.Delete(rc.MetaCtx, cast.ToUint64(v)))
 	}
 }
 
@@ -224,10 +245,9 @@ func (m *Machine) GetProcess(rc *req.Ctx) {
 	count := rc.QueryIntDefault("count", 10)
 	cmd += "| head -n " + fmt.Sprintf("%d", count)
 
+	biz.ErrIsNil(m.machineAccess.CheckDefaultById(rc.MetaCtx, GetMachineId(rc)))
 	cli, err := m.machineApp.GetCli(rc.MetaCtx, GetMachineId(rc))
 	biz.ErrIsNilAppendErr(err, "connection error: %s")
-
-	biz.ErrIsNilAppendErr(m.tagTreeApp.CanAccess(rc.GetLoginAccount().Id, cli.Info.CodePath...), "%s")
 
 	res, err := cli.Run(cmd)
 	biz.ErrIsNil(err)
@@ -242,16 +262,20 @@ func (m *Machine) KillProcess(rc *req.Ctx) {
 	pidNum, pidErr := strconv.Atoi(pid)
 	biz.IsTrue(pidErr == nil && pidNum > 0, "invalid pid")
 
+	biz.ErrIsNil(m.machineAccess.CheckDefaultById(rc.MetaCtx, GetMachineId(rc)))
 	cli, err := m.machineApp.GetCli(rc.MetaCtx, GetMachineId(rc))
 	biz.ErrIsNilAppendErr(err, "connection error: %s")
 
-	biz.ErrIsNilAppendErr(m.tagTreeApp.CanAccess(rc.GetLoginAccount().Id, cli.Info.CodePath...), "%s")
-
-	res, err := cli.Run(fmt.Sprintf("sudo kill -9 %d", pidNum))
+	cmd := fmt.Sprintf("sudo kill -9 %d", pidNum)
+	if _, err := application.CheckMachineCmd(rc.MetaCtx, cli.Info.CodePath, cmd); err != nil {
+		biz.ErrIsNilAppendErr(err, "%s")
+	}
+	res, err := cli.RunWithTimeout(10*time.Second, cmd)
 	biz.ErrIsNil(err, "kill fail: %s", res)
 }
 
 func (m *Machine) GetUsers(rc *req.Ctx) {
+	biz.ErrIsNil(m.machineAccess.CheckDefaultById(rc.MetaCtx, GetMachineId(rc)))
 	cli, err := m.machineApp.GetCli(rc.MetaCtx, GetMachineId(rc))
 	biz.ErrIsNilAppendErr(err, "connection error: %s")
 
@@ -261,6 +285,7 @@ func (m *Machine) GetUsers(rc *req.Ctx) {
 }
 
 func (m *Machine) GetGroups(rc *req.Ctx) {
+	biz.ErrIsNil(m.machineAccess.CheckDefaultById(rc.MetaCtx, GetMachineId(rc)))
 	cli, err := m.machineApp.GetCli(rc.MetaCtx, GetMachineId(rc))
 	biz.ErrIsNilAppendErr(err, "connection error: %s")
 
@@ -287,10 +312,10 @@ func (m *Machine) WsSSH(rc *req.Ctx) {
 	err = req.PermissionHandler(rc)
 	biz.ErrIsNil(err, mcm.GetErrorContentRn("You do not have permission to operate the machine terminal, please log in again and try again ~"))
 
+	biz.ErrIsNilAppendErr(m.machineAccess.CheckByAc(rc.MetaCtx, GetMachineAc(rc)), mcm.GetErrorContentRn("%s"))
 	cli, err := m.machineApp.NewCli(rc.MetaCtx, GetMachineAc(rc))
 	biz.ErrIsNilAppendErr(err, mcm.GetErrorContentRn("connection error: %s"))
 	defer cli.Close()
-	biz.ErrIsNilAppendErr(m.tagTreeApp.CanAccess(rc.GetLoginAccount().Id, cli.Info.CodePath...), mcm.GetErrorContentRn("%s"))
 
 	event.PublishResourceOp(rc.MetaCtx, cli.Info.CodePath)
 
@@ -301,12 +326,13 @@ func (m *Machine) WsSSH(rc *req.Ctx) {
 	rc.WithLog(req.NewLogSaveI(imsg.LogMachineTerminalOp))
 	rc.ReqParam = cli.Info
 
-	err = m.machineTermOpApp.TermConn(rc.MetaCtx, cli, wsConn, rows, cols)
+	err = m.machineTermOpApp.TermConn(rc.MetaCtx, cli, wsConn, rows, cols, rc.Query("charset"))
 	biz.ErrIsNilAppendErr(err, mcm.GetErrorContentRn("connect fail: %s"))
 }
 
 func (m *Machine) MachineTermOpRecords(rc *req.Ctx) {
 	mid := GetMachineId(rc)
+	biz.ErrIsNil(m.machineAccess.CheckById(rc.MetaCtx, mid))
 	res, err := m.machineTermOpApp.GetPageList(&entity.MachineTermOp{MachineId: mid}, rc.GetPageParam())
 	biz.ErrIsNil(err)
 	rc.ResData = res
@@ -348,6 +374,7 @@ func (m *Machine) WsGuacamole(rc *req.Ctx) {
 	if err != nil {
 		return
 	}
+	biz.ErrIsNil(m.machineAccess.CheckByAc(rc.MetaCtx, ac))
 
 	err = mi.IfUseSshTunnelChangeIpPort(rc.MetaCtx, true)
 	if err != nil {
@@ -439,10 +466,10 @@ func (m *Machine) RunCmd(rc *req.Ctx) {
 	form := rc.BindJson[RunCmdForm]()
 
 	ac := GetMachineAc(rc)
+	biz.ErrIsNilAppendErr(m.machineAccess.CheckByAc(rc.MetaCtx, ac), "%s")
 	cli, err := m.machineApp.GetCliByAc(rc.MetaCtx, ac)
 	biz.ErrIsNilAppendErr(err, "connection error: %s")
-
-	biz.ErrIsNilAppendErr(m.tagTreeApp.CanAccess(rc.GetLoginAccount().Id, cli.Info.CodePath...), "%s")
+	biz.IsTrue(cast.ToUint64(rc.PathParam("machineId")) == cli.Info.Id, "the authorization credential does not belong to the target machine")
 
 	// 命令安全策略：与 Web 终端、AI Agent 共用同一个前置校验入口（流程定义触发策略）
 	warnNotice, cmdErr := application.CheckMachineCmd(rc.MetaCtx, cli.Info.CodePath, form.Cmd)
@@ -450,7 +477,7 @@ func (m *Machine) RunCmd(rc *req.Ctx) {
 
 	rc.ReqParam = collx.Kvs("machine", cli.Info, "cmd", form.Cmd)
 
-	res, err := cli.Run(form.Cmd)
+	res, err := cli.RunWithTimeout(30*time.Second, form.Cmd)
 	if res == "" && err != nil {
 		biz.ErrIsNilAppendErr(err, "execute failed: %s")
 	}

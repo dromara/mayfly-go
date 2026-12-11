@@ -42,7 +42,7 @@
                         :title="t('common.copy')"
                         @click="handleCopy"
                     >
-                        <CheckIcon v-if="copied" class="size-3.5 text-success" />
+                        <CheckIcon v-if="copied" class="size-3.5 text-success-readable" />
                         <CopyIcon v-else class="size-3.5" />
                     </Button>
                     <!-- 编辑用户消息（MessageTimestamp Pencil，hover 渐现）；
@@ -181,6 +181,7 @@ onBeforeUnmount(() => {
 
 .message-bubble__time {
     font-size: 11px;
-    color: var(--el-text-color-secondary);
+    /* 元信息走可读档：--el-text-color-secondary 在白底只有 3.08:1，不达 AA */
+    color: var(--app-text-meta);
 }
 </style>

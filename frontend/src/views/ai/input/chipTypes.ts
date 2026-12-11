@@ -18,7 +18,7 @@ registerChipType({
     },
     color: {
         bg: 'var(--el-color-primary-light-9)',
-        text: 'var(--el-color-primary)',
+        text: 'var(--app-color-primary-readable)',
         border: 'var(--el-color-primary-light-7)',
     },
     extractSegment: (attrs) => ({
@@ -45,7 +45,7 @@ registerChipType({
     },
     color: {
         bg: 'var(--el-color-success-light-9)',
-        text: 'var(--el-color-success)',
+        text: 'var(--app-color-success-readable)',
         border: 'var(--el-color-success-light-7)',
     },
     extractSegment: (attrs) => {

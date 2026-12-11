@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strconv"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -91,6 +92,21 @@ func waitProposalStatus(t *testing.T, gw *proposalGatewayImpl, id uint64, want s
 	return nil
 }
 
+// waitBizRecords 等待终态回写捕获到位：状态先落库、回写在后，只等状态会读到未写完的捕获
+func waitBizRecords(t *testing.T, inst *fakeProcinst, want int) []fakeBizRecord {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		recs := inst.records()
+		if len(recs) == want {
+			return recs
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("ticket write-back did not reach %d records in time (last=%d)", want, len(inst.records()))
+	return nil
+}
+
 // stubFlow 覆写 flow 应用解析间接层为返回给定 fake 的函数（用例结束自动复原）。
 // 传 nil 表示「flow 应用未就绪」，用于覆盖 fail-soft / no-op 分支。
 func stubFlow(t *testing.T, procdef procdefFinder, procinst procinstRunner) {
@@ -119,6 +135,7 @@ func (f *fakeProcdef) GetByCond(cond any) error {
 // fakeProcinst 最小 procinstRunner：StartProc 返回预置 id 的工单（或错误），GetById 从 byId 查，
 // RecordBizHandleResult 捕获终态回写供断言
 type fakeProcinst struct {
+	mu       sync.Mutex // 终态回写发生在异步执行体协程，捕获字段的读写必须加锁
 	startId  uint64
 	startErr error
 	byId     map[uint64]*flowentity.Procinst
@@ -134,15 +151,32 @@ type fakeBizRecord struct {
 }
 
 func (f *fakeProcinst) RecordBizHandleResult(_ context.Context, procinstId uint64, bizStatus flowentity.ProcinstBizStatus, handleRes string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.bizRecs = append(f.bizRecs, fakeBizRecord{procinstId, bizStatus, handleRes})
 	return nil
+}
+
+// records 加锁快照：终态回写晚于状态落库，断言前须经 waitBizRecords 等到回写完成
+func (f *fakeProcinst) records() []fakeBizRecord {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]fakeBizRecord(nil), f.bizRecs...)
+}
+
+func (f *fakeProcinst) startedProcs() []*flowdto.StarProc {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]*flowdto.StarProc(nil), f.started...)
 }
 
 func (f *fakeProcinst) StartProc(_ context.Context, _ uint64, reqParam *flowdto.StarProc) (*flowentity.Procinst, error) {
 	if f.startErr != nil {
 		return nil, f.startErr
 	}
+	f.mu.Lock()
 	f.started = append(f.started, reqParam)
+	f.mu.Unlock()
 	pi := &flowentity.Procinst{Status: flowentity.ProcinstStatusActive}
 	pi.Id = f.startId
 	return pi, nil
@@ -180,6 +214,8 @@ func enabledProcdef(id uint64) *flowentity.Procdef {
 func TestProposalRecordFailClosed(t *testing.T) {
 	gw, _ := setupProposalGateway(t)
 	stubFlow(t, nil, nil)
+	// 先停异步执行体再复原全局 stub（cleanup LIFO）：在途协程仍会读间接层，先复原会竞态
+	t.Cleanup(gw.StopExecutionWorker)
 	ctx := context.Background()
 
 	_, err := gw.Record(ctx, nil)
@@ -201,6 +237,8 @@ func TestProposalRecordFailClosed(t *testing.T) {
 func TestProposalRecordRejectsMalformedParams(t *testing.T) {
 	gw, _ := setupProposalGateway(t)
 	stubFlow(t, nil, nil)
+	// 先停异步执行体再复原全局 stub（cleanup LIFO）：在途协程仍会读间接层，先复原会竞态
+	t.Cleanup(gw.StopExecutionWorker)
 	ctx := context.Background()
 
 	// 真实形态：键名都对但缺必填 remark
@@ -247,6 +285,8 @@ func TestProposalRecordSkipsUndeclaredParamShapes(t *testing.T) {
 
 	gw, _ := setupProposalGateway(t)
 	stubFlow(t, nil, nil)
+	// 先停异步执行体再复原全局 stub（cleanup LIFO）：在途协程仍会读间接层，先复原会竞态
+	t.Cleanup(gw.StopExecutionWorker)
 
 	rec, err := gw.Record(context.Background(), &aitools.ProposalDraft{
 		Title: "外部写工具", Action: probe, Params: `{"anything":1}`, Risk: "low", Reason: "r",
@@ -259,6 +299,8 @@ func TestProposalRecordSkipsUndeclaredParamShapes(t *testing.T) {
 func TestProposalRecordNoProcdef(t *testing.T) {
 	gw, _ := setupProposalGateway(t)
 	stubFlow(t, nil, nil) // 未绑定审批流
+	// 先停异步执行体再复原全局 stub（cleanup LIFO）：在途协程仍会读间接层，先复原会竞态
+	t.Cleanup(gw.StopExecutionWorker)
 
 	rec, err := gw.Record(context.Background(), &aitools.ProposalDraft{
 		Title: "加索引", Action: "ExecSql", Params: `{"dbId":5,"dbName":"","sql":"create index","remark":"消除慢查询"}`, Risk: "high", Reason: "慢查询",
@@ -282,6 +324,8 @@ func TestProposalRecordStartsApproval(t *testing.T) {
 	gw, _ := setupProposalGateway(t)
 	inst := &fakeProcinst{startId: 9001}
 	stubFlow(t, &fakeProcdef{def: enabledProcdef(555)}, inst)
+	// 先停异步执行体再复原全局 stub（cleanup LIFO）：在途协程仍会读间接层，先复原会竞态
+	t.Cleanup(gw.StopExecutionWorker)
 
 	rec, err := gw.Record(context.Background(), &aitools.ProposalDraft{
 		Title: "重启服务", Action: "MachineCommandExec", Params: `{"authCertName":"c1","command":"systemctl restart x","remark":"重启服务"}`,
@@ -291,8 +335,9 @@ func TestProposalRecordStartsApproval(t *testing.T) {
 	require.Equal(t, uint64(9001), rec.ProcInstId)
 	require.Equal(t, entity.ProposalStatusPending, rec.Status)
 
-	require.Len(t, inst.started, 1, "应发起一次审批工单")
-	sp := inst.started[0]
+	started := inst.startedProcs()
+	require.Len(t, started, 1, "应发起一次审批工单")
+	sp := started[0]
 	require.Equal(t, AgentRemediationFlowBizType, sp.BizType)
 	require.Equal(t, bizKeyPrefix+strconv.FormatUint(rec.ProposalId, 10), sp.BizKey)
 	require.NotEmpty(t, sp.BizForm, "工单须携带提案详情表单")
@@ -307,6 +352,8 @@ func TestProposalRecordStartProcFailSoft(t *testing.T) {
 	gw, _ := setupProposalGateway(t)
 	inst := &fakeProcinst{startErr: errors.New("flow down")}
 	stubFlow(t, &fakeProcdef{def: enabledProcdef(555)}, inst)
+	// 先停异步执行体再复原全局 stub（cleanup LIFO）：在途协程仍会读间接层，先复原会竞态
+	t.Cleanup(gw.StopExecutionWorker)
 
 	rec, err := gw.Record(context.Background(), &aitools.ProposalDraft{
 		Action: "ExecSql", Params: `{"dbId":5,"dbName":"","sql":"select 1","remark":"e2e"}`, Reason: "r", OwnerAccountId: 1,
@@ -336,6 +383,9 @@ func TestProposalFlowBizHandleExecutes(t *testing.T) {
 	// FlowBizHandle 经 param 拿 procinst；fake 工单应用只服务于终态结果回写断言
 	inst := &fakeProcinst{}
 	stubFlow(t, nil, inst)
+	// 先停异步执行体再复原全局 stub（cleanup LIFO）：在途协程仍会读间接层，先复原会竞态
+	t.Cleanup(gw.StopExecutionWorker)
+	var execGrantMu sync.Mutex
 	var execGrant []string
 	fakeRunner(t, func(_ context.Context, req *headless.RunReq) (*headless.RunResult, error) {
 		out := "executed: index created"
@@ -343,7 +393,9 @@ func TestProposalFlowBizHandleExecutes(t *testing.T) {
 		case headless.ProfileReviewer:
 			out = "verified: slow query resolved"
 		case headless.ProfileExecutor:
+			execGrantMu.Lock()
 			execGrant = req.AllowedToolNames
+			execGrantMu.Unlock()
 			// 执行档必须收到「只允许已批准那一个工具」的一次性许可（机制级约束，不只是提示词）
 			require.Equal(t, []string{"ExecSql"}, req.AllowedToolNames, "执行档必须收到提案 action 的一次性许可")
 		}
@@ -371,14 +423,17 @@ func TestProposalFlowBizHandleExecutes(t *testing.T) {
 	require.Contains(t, saved.ExecResult, "executed")
 	require.Contains(t, saved.VerifyConclusion, "verified")
 	// 真实执行结果必须回写审批工单：只存「已受理」回执时，审批人回到工单看不出变更跑没跑成
-	require.Len(t, inst.bizRecs, 1, "executed 终态应恰好回写一次工单")
-	rec := inst.bizRecs[0]
+	recs := waitBizRecords(t, inst, 1)
+	rec := recs[0]
 	require.Equal(t, uint64(9001), rec.ProcInstId)
 	require.Equal(t, flowentity.ProcinstBizStatusSuccess, rec.BizStatus)
 	require.Contains(t, rec.HandleRes, "executed")
 	require.Contains(t, rec.HandleRes, "verified: slow query resolved", "工单里的处理结果必须是真实执行/校验输出而非入队回执")
 	require.NotContains(t, rec.HandleRes, "queued", "终态回写不得仍停在受理回执")
-	require.Equal(t, []string{"ExecSql"}, execGrant, "许可必须从 Run 行读回并一路传到 headless")
+	execGrantMu.Lock()
+	grant := execGrant
+	execGrantMu.Unlock()
+	require.Equal(t, []string{"ExecSql"}, grant, "许可必须从 Run 行读回并一路传到 headless")
 	// 负责人账号名已收敛进 extra：纯列更新（状态流转）不得连带抹掉它，读回仍须经 AfterFind 还原
 	require.Equal(t, "ops", saved.OwnerUsername, "负责人账号名在多次状态流转后仍须读回")
 
@@ -402,6 +457,8 @@ func TestProposalFlowBizHandleExecutes(t *testing.T) {
 func TestProposalFlowBizHandleLocatesByBizKey(t *testing.T) {
 	gw, runSvc := setupProposalGateway(t)
 	stubFlow(t, nil, nil)
+	// 先停异步执行体再复原全局 stub（cleanup LIFO）：在途协程仍会读间接层，先复原会竞态
+	t.Cleanup(gw.StopExecutionWorker)
 	fakeRunner(t, func(_ context.Context, _ *headless.RunReq) (*headless.RunResult, error) {
 		return &headless.RunResult{Status: headless.RunStatusSucceeded, Output: "done"}, nil
 	})
@@ -426,6 +483,8 @@ func TestProposalFlowBizHandleLocatesByBizKey(t *testing.T) {
 func TestProposalNonToolActionRefusesExecution(t *testing.T) {
 	gw, runSvc := setupProposalGateway(t)
 	stubFlow(t, nil, nil)
+	// 先停异步执行体再复原全局 stub（cleanup LIFO）：在途协程仍会读间接层，先复原会竞态
+	t.Cleanup(gw.StopExecutionWorker)
 	runs := 0
 	fakeRunner(t, func(_ context.Context, _ *headless.RunReq) (*headless.RunResult, error) {
 		runs++
@@ -452,6 +511,8 @@ func TestProposalNonToolActionRefusesExecution(t *testing.T) {
 func TestProposalFlowBizHandleNonCompleted(t *testing.T) {
 	gw, runSvc := setupProposalGateway(t)
 	stubFlow(t, nil, nil)
+	// 先停异步执行体再复原全局 stub（cleanup LIFO）：在途协程仍会读间接层，先复原会竞态
+	t.Cleanup(gw.StopExecutionWorker)
 	fakeRunner(t, func(_ context.Context, _ *headless.RunReq) (*headless.RunResult, error) {
 		return &headless.RunResult{Status: headless.RunStatusSucceeded}, nil
 	})
@@ -474,6 +535,8 @@ func TestProposalFlowBizHandleNonCompleted(t *testing.T) {
 func TestProposalFlowBizHandleIdempotent(t *testing.T) {
 	gw, runSvc := setupProposalGateway(t)
 	stubFlow(t, nil, nil)
+	// 先停异步执行体再复原全局 stub（cleanup LIFO）：在途协程仍会读间接层，先复原会竞态
+	t.Cleanup(gw.StopExecutionWorker)
 	fakeRunner(t, func(_ context.Context, _ *headless.RunReq) (*headless.RunResult, error) {
 		return &headless.RunResult{Status: headless.RunStatusSucceeded}, nil
 	})
@@ -496,6 +559,8 @@ func TestProposalFlowBizHandleIdempotent(t *testing.T) {
 func TestProposalFlowBizHandleCasLose(t *testing.T) {
 	gw, runSvc := setupProposalGateway(t)
 	stubFlow(t, nil, nil)
+	// 先停异步执行体再复原全局 stub（cleanup LIFO）：在途协程仍会读间接层，先复原会竞态
+	t.Cleanup(gw.StopExecutionWorker)
 	fakeRunner(t, func(_ context.Context, _ *headless.RunReq) (*headless.RunResult, error) {
 		return &headless.RunResult{Status: headless.RunStatusSucceeded, Output: "ok"}, nil
 	})
@@ -531,6 +596,8 @@ func TestProposalFlowBizHandleCasLose(t *testing.T) {
 func TestProposalExecFailureMarksFailed(t *testing.T) {
 	gw, _ := setupProposalGateway(t)
 	stubFlow(t, nil, nil)
+	// 先停异步执行体再复原全局 stub（cleanup LIFO）：在途协程仍会读间接层，先复原会竞态
+	t.Cleanup(gw.StopExecutionWorker)
 	fakeRunner(t, func(_ context.Context, _ *headless.RunReq) (*headless.RunResult, error) {
 		return &headless.RunResult{Status: headless.RunStatusFailed}, errors.New("exec boom")
 	})
@@ -559,6 +626,8 @@ func TestProposalExecToolFailureMarksFailed(t *testing.T) {
 	gw, runSvc := setupProposalGateway(t)
 	inst := &fakeProcinst{}
 	stubFlow(t, nil, inst)
+	// 先停异步执行体再复原全局 stub（cleanup LIFO）：在途协程仍会读间接层，先复原会竞态
+	t.Cleanup(gw.StopExecutionWorker)
 	fakeRunner(t, func(_ context.Context, req *headless.RunReq) (*headless.RunResult, error) {
 		if req.ProfileId == headless.ProfileExecutor {
 			return &headless.RunResult{
@@ -588,9 +657,9 @@ func TestProposalExecToolFailureMarksFailed(t *testing.T) {
 	require.Zero(t, saved.VerifyRunId, "执行未成功不进入校验环节")
 	// 失败终态同样回写工单，且把 biz_status 从回调时的「处理成功」改判为「处理失败」：
 	// 否则工单列表说批完一切正常而变更根本没落地
-	require.Len(t, inst.bizRecs, 1)
-	require.Equal(t, flowentity.ProcinstBizStatusFail, inst.bizRecs[0].BizStatus)
-	require.Contains(t, inst.bizRecs[0].HandleRes, "Access denied")
+	recs := waitBizRecords(t, inst, 1)
+	require.Equal(t, flowentity.ProcinstBizStatusFail, recs[0].BizStatus)
+	require.Contains(t, recs[0].HandleRes, "Access denied")
 
 	execRun, gerr := runSvc.GetById(saved.ExecRunId)
 	require.NoError(t, gerr)
@@ -612,6 +681,8 @@ func TestProposalSyncProcStatus(t *testing.T) {
 		8006: procinstPtr(8006, flowentity.ProcinstStatusSuspended),
 	}}
 	stubFlow(t, nil, inst)
+	// 先停异步执行体再复原全局 stub（cleanup LIFO）：在途协程仍会读间接层，先复原会竞态
+	t.Cleanup(gw.StopExecutionWorker)
 
 	mk := func(procInstId uint64) *entity.Proposal {
 		return &entity.Proposal{Action: "a", Status: entity.ProposalStatusPending, OwnerAccountId: 1, ProcInstId: procInstId}
@@ -692,6 +763,8 @@ func TestReconciledProposalStatusCoversEveryProcinstStatus(t *testing.T) {
 func TestProposalDeleteTerminalOnly(t *testing.T) {
 	gw, _ := setupProposalGateway(t)
 	stubFlow(t, nil, nil)
+	// 先停异步执行体再复原全局 stub（cleanup LIFO）：在途协程仍会读间接层，先复原会竞态
+	t.Cleanup(gw.StopExecutionWorker)
 
 	pending := &entity.Proposal{Action: "a", Status: entity.ProposalStatusPending, OwnerAccountId: 1}
 	require.NoError(t, gw.Save(context.Background(), pending))
@@ -741,6 +814,8 @@ func backdateProposal(t *testing.T, repo repository.Proposal, id uint64, age tim
 func TestSweepStalledProposalsRequeuesLostExecution(t *testing.T) {
 	gw, runSvc := setupProposalGateway(t)
 	stubFlow(t, nil, nil)
+	// 先停异步执行体再复原全局 stub（cleanup LIFO）：在途协程仍会读间接层，先复原会竞态
+	t.Cleanup(gw.StopExecutionWorker)
 	var execCalls int32
 	fakeRunner(t, func(_ context.Context, req *headless.RunReq) (*headless.RunResult, error) {
 		if req.ProfileId == headless.ProfileExecutor {
@@ -815,6 +890,8 @@ func TestExecuteApprovedLeavesInFlightExecRunAlone(t *testing.T) {
 	gw, runSvc := setupProposalGateway(t)
 	inst := &fakeProcinst{}
 	stubFlow(t, nil, inst)
+	// 先停异步执行体再复原全局 stub（cleanup LIFO）：在途协程仍会读间接层，先复原会竞态
+	t.Cleanup(gw.StopExecutionWorker)
 	var calls int32
 	fakeRunner(t, func(_ context.Context, _ *headless.RunReq) (*headless.RunResult, error) {
 		atomic.AddInt32(&calls, 1)
@@ -844,7 +921,7 @@ func TestExecuteApprovedLeavesInFlightExecRunAlone(t *testing.T) {
 	require.Empty(t, saved.Err, "不得写下失败原因")
 	require.Zero(t, saved.ExecRunId, "在途运行的关联由其归属者回写，本次不得抢写")
 	require.Equal(t, int32(0), atomic.LoadInt32(&calls), "命中幂等键必须短路，一次 LLM 也不该再烧")
-	require.Empty(t, inst.bizRecs, "未到终态就不得回写工单，否则工单会比提案先宣布结果")
+	require.Empty(t, inst.records(), "未到终态就不得回写工单，否则工单会比提案先宣布结果")
 
 	cnt, cerr := runSvc.CountByCond(&entity.Run{})
 	require.NoError(t, cerr)

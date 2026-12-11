@@ -14,6 +14,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { useChatCallbacks } from '../stream/useChatCallbacks';
 import { useChatStore } from '../stores/chatStore';
 import { TurnStatus } from '../registries/statuses';
+import { TURN_NOTICE_TEXT_KEY } from '../registries/noticeKinds';
 import type { NoticePart } from '../protocol/types';
 
 const CONV_ID = 4200;
@@ -61,6 +62,8 @@ describe('轮次收尾通知写入时机', () => {
         const list = notices();
         expect(list).toHaveLength(1);
         expect(list[0].kind).toBe('stopped');
+        // 键随 part 携带：只存写入时的译文会在切语言后固化旧语言
+        expect(list[0].textKey).toBe(TURN_NOTICE_TEXT_KEY.stopped);
     });
 
     it('红色错误提示只由 error 事件产生，且不受轮次终态影响', () => {
@@ -72,6 +75,8 @@ describe('轮次收尾通知写入时机', () => {
         expect(list).toHaveLength(1);
         expect(list[0].kind).toBe('error');
         expect(list[0].text).toContain('connection refused');
+        // 动态错误文案无 i18n 键，渲染回退 text
+        expect(list[0].textKey).toBeUndefined();
     });
 
     it('成功收尾不写提示', () => {

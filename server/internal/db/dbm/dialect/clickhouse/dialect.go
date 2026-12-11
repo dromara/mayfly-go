@@ -2,7 +2,6 @@ package clickhouse
 
 import (
 	"fmt"
-	"time"
 
 	"mayfly-go/internal/db/dbm/dbi"
 	"mayfly-go/internal/db/dbm/sqlparser"
@@ -44,7 +43,7 @@ func (cd *ClickHouseDialect) CopyTable(copy *dbi.DbCopyTable) error {
 	tableName := copy.TableName
 
 	// 生成新表名，为老表名+_copy_时间戳
-	newTableName := tableName + "_copy_" + time.Now().Format("20060102150405")
+	newTableName := dbi.CopyTableNewName(tableName)
 
 	// clickhouse不支持create table like，使用create table as复制表结构与引擎（不复制数据）
 	if _, err := cd.di.Exec(fmt.Sprintf("create table %s as %s", quote(newTableName), quote(tableName))); err != nil {

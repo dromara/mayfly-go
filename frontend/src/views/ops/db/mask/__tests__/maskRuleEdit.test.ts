@@ -69,15 +69,20 @@ const ruleRow = {
     modifier: 'admin',
 } as DbMaskRule;
 
-const switchWarns = (spy: ReturnType<typeof vi.spyOn>) =>
-    spy.mock.calls.map((c: unknown[]) => c.join(' ')).filter((s: string) => s.includes('active-value or inactive-value'));
+/**
+ * 告警正文提取：只取首个参数。
+ * element-plus 2.14.9 起 ElSelect 自带 warnHandler，会把 Vue 告警连同组件实例代理一起转发，
+ * 代理对象无法转字符串（join 整个参数数组会抛 TypeError），故不对全部参数做字符串拼接。
+ */
+const warnTexts = (spy: ReturnType<typeof vi.spyOn>) => spy.mock.calls.map((c: unknown[]) => String(c[0] ?? ''));
+
+const switchWarns = (spy: ReturnType<typeof vi.spyOn>) => warnTexts(spy).filter((s: string) => s.includes('active-value or inactive-value'));
 
 /**
  * i18n 缺 key 告警：AutoForm 会对 item.label / option.label 再做一次 $t()，
  * 声明处预先 t() 会把已译文当 key 传入（运行期只告警不报错，切换语言后文案还会固定在挂载时的语种）
  */
-const i18nMissWarns = (spy: ReturnType<typeof vi.spyOn>) =>
-    spy.mock.calls.map((c: unknown[]) => c.join(' ')).filter((s: string) => s.includes('locale messages'));
+const i18nMissWarns = (spy: ReturnType<typeof vi.spyOn>) => warnTexts(spy).filter((s: string) => s.includes('locale messages'));
 
 /** 挂载编辑抽屉（openAtMount=false 时模拟真实点击：先关闭挂载再置 visible） */
 const openEdit = async (data: DbMaskRule | null, openAtMount: boolean) => {

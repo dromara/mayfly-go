@@ -140,6 +140,14 @@ func TestColumnAclAssertColumnsAllowed(t *testing.T) {
 	if err := app.AssertColumnsAllowed(ctx, 1, []string{"t_order"}, []ColumnRef{{Column: "phone"}}); err != nil {
 		t.Fatalf("rules must be scoped by the statement's target tables: %v", err)
 	}
+	// 真机复现过的过拦：`SELECT 1 AS phone` 没有任何表引用，常量列撞名受保护列名就被拒。
+	// 拒绝必须基于明确表归属；表清单为空时机密性由出口按列名遮盖兜底，此处不得用整库兜底拒。
+	if err := app.AssertColumnsAllowed(ctx, 1, nil, []ColumnRef{{Column: "phone"}}); err != nil {
+		t.Fatalf("a statement without table references must not be denied by name collision: %v", err)
+	}
+	if err := app.AssertColumnsAllowed(ctx, 1, []string{}, []ColumnRef{{Column: "phone"}}); err != nil {
+		t.Fatalf("empty table list means no table is read, not the whole database: %v", err)
+	}
 }
 
 func TestColumnAclAssertWholeTableAllowed(t *testing.T) {
@@ -191,20 +199,19 @@ func TestTrimDeniedColumns(t *testing.T) {
 	}
 }
 
-// TestColumnAclGuardPlacement 列级权限的三个接线位置：
+// TestColumnAclGuardPlacement 列级权限的接线位置：
 //
-//	结果裁剪必须在取数之后（否则没有列信息）、在回给调用方之前（否则值已经出门）；
-//	导出判定必须早于创建产物写入器；
-//	整表导出（dump）必须早于写响应头。
+//	结果处置必须在取数之后（否则没有列信息）、在回给调用方之前（否则值已经出门）；
+//	导出判定必须早于创建产物写入器；产物出口的列级计划也要在写入器之前算好；
+//	AI 工具的结果出口同样必须接线——漏接不报错、只泄露（历史上曾整段缺失）。
 func TestColumnAclGuardPlacement(t *testing.T) {
 	exec, err := os.ReadFile("db_sql_exec.go")
 	if err != nil {
 		t.Fatalf("read db_sql_exec.go: %v", err)
 	}
 	body := string(exec)
-	trimPos := strings.Index(body, "TrimDeniedColumns")
-	if trimPos == -1 {
-		t.Fatal("交互查询必须裁剪无权列")
+	if strings.Index(body, "InteractiveRowsAcl") == -1 {
+		t.Fatal("交互查询必须声明结果集出口的列级处置计划入口")
 	}
 	// doQuery 里同一函数的取数与返回位置
 	queryStart := strings.Index(body, "func (d *DbSQLExecAppImpl) doQuery(")
@@ -217,15 +224,16 @@ func TestColumnAclGuardPlacement(t *testing.T) {
 	if walkPos == -1 || retPos == -1 {
 		t.Fatalf("doQuery 的取数与返回形态变了 (walk=%d ret=%d)", walkPos, retPos)
 	}
-	trimInFn := strings.Index(fn, "TrimDeniedColumns")
-	if trimInFn == -1 {
-		t.Fatal("doQuery 必须调用 TrimDeniedColumns")
+	planPos := strings.Index(fn, "InteractiveRowsAcl(")
+	applyPos := strings.Index(fn, "rowsAcl.Apply(")
+	if planPos == -1 || applyPos == -1 {
+		t.Fatalf("doQuery 必须经结果集出口的列级处置计划交付行 (plan=%d apply=%d)", planPos, applyPos)
 	}
-	if trimInFn < walkPos {
-		t.Fatal("裁剪必须在取数之后：没有结果列就无从裁剪")
+	if applyPos < walkPos {
+		t.Fatal("列级处置必须在取数之后：没有结果列就无从裁剪/遮盖")
 	}
-	if trimInFn > retPos {
-		t.Fatal("裁剪必须在返回之前：先回给调用方再裁，值已经发出去了")
+	if applyPos > retPos {
+		t.Fatal("列级处置必须在返回之前：先回给调用方再处置，值已经发出去了")
 	}
 
 	exportSrc, err := os.ReadFile("db_sql_export.go")
@@ -240,5 +248,61 @@ func TestColumnAclGuardPlacement(t *testing.T) {
 	}
 	if writerPos == -1 || assertPos > writerPos {
 		t.Fatal("列级判定必须早于创建产物写入器")
+	}
+	exportPlanPos := strings.Index(exportBody, "productRowsAcl(")
+	if exportPlanPos == -1 || exportPlanPos > writerPos {
+		t.Fatal("产物出口的列级计划必须在创建写入器之前算好：规则读失败时还有机会返回错误")
+	}
+	if strings.Index(exportBody, "rowsAcl.ApplyRow(") == -1 {
+		t.Fatal("查询导出必须逐行遮盖盲区列，否则不可解析语句的被保护列会明文进产物")
+	}
+
+	// AI 工具的结果出口同样必须接线：漏接不报错、只泄露（历史上曾整段缺失，
+	// 同一条语句在编辑器被遮成 ******、在 AI 对话里明文）
+	aiSrc, err := os.ReadFile("../../../ai/tools/dbtool/query_data.go")
+	if err != nil {
+		t.Fatalf("read ai tools query_data.go: %v", err)
+	}
+	aiBody := string(aiSrc)
+	if !strings.Contains(aiBody, "InteractiveRowsAcl(") || !strings.Contains(aiBody, "rowsAcl.Apply(") {
+		t.Fatal("AI DbQueryData 的结果出口必须经列级处置计划交付行")
+	}
+}
+
+// TestMaskRowByDeniedNames 不可解析语句的出口兜底：按列名遮盖命中列的值、保留列。
+//
+// 语句照常放行（产品决策：解析不出来就默认允许），但被保护列的值不能明文出去。
+// 三个形态容易写错：命中列要遮值而不是删列（删列与裁剪混在一起，产物里看不出被保护过）；
+// NULL 值不该被遮（它不泄露内容）；未命中列一个字节都不许动。
+func TestMaskRowByDeniedNames(t *testing.T) {
+	cols := []*dbi.QueryColumn{
+		{Name: "phone", Key: "phone"},
+		// 同名列去重后带后缀 key：匹配必须按 Name、改值必须按 Key，否则会改错列
+		{Name: "phone", Key: "phone1"},
+		{Name: "id", Key: "id"},
+		{Name: "PHONE2", Key: "phone2"},
+	}
+	row := map[string]any{"phone": "13800000000", "phone1": "13900000000", "id": 1, "phone2": nil}
+	denied := map[string]struct{}{"phone": {}, "phone2": {}}
+
+	maskRowByDeniedNames(row, cols, denied)
+
+	if row["phone"] != aclMaskedValue || row["phone1"] != aclMaskedValue {
+		t.Fatalf("denied column values must be masked (matched by name, mutated by key), got %v / %v", row["phone"], row["phone1"])
+	}
+	if row["id"] != 1 {
+		t.Fatalf("an allowed column must stay untouched, got %v", row["id"])
+	}
+	if row["phone2"] != nil {
+		t.Fatalf("a NULL value must stay NULL (it leaks nothing), got %v", row["phone2"])
+	}
+
+	// 无规则 / 空行 / nil 列都不许 panic，也不许动数据
+	untouched := map[string]any{"phone": "13800000000"}
+	maskRowByDeniedNames(untouched, cols, nil)
+	maskRowByDeniedNames(nil, cols, denied)
+	maskRowByDeniedNames(untouched, []*dbi.QueryColumn{nil}, denied)
+	if untouched["phone"] != "13800000000" {
+		t.Fatalf("no denied set means no masking, got %v", untouched["phone"])
 	}
 }

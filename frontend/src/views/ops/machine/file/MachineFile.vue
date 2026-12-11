@@ -15,45 +15,17 @@
                     </el-tooltip>
 
                     <!-- 文件&文件夹上传 -->
-                    <el-dropdown class="machine-file-upload-exec" trigger="click" size="small">
-                        <span>
-                            <el-tooltip :content="$t('machine.fileUpload')" placement="top">
-                                <el-button v-auth="FILE_PERM.upload" class="ops-tool-btn" text :aria-label="$t('machine.fileUpload')" icon="Upload" />
-                            </el-tooltip>
-                        </span>
-                        <template #dropdown>
-                            <el-dropdown-menu>
-                                <el-dropdown-item>
-                                    <el-upload
-                                        :before-upload="beforeUpload"
-                                        action=""
-                                        :http-request="handleFileUpload"
-                                        :headers="{ token }"
-                                        :show-file-list="false"
-                                        name="file"
-                                        class="machine-file-upload-exec"
-                                    >
-                                        <el-link>{{ $t('machine.file') }}</el-link>
-                                    </el-upload>
-                                </el-dropdown-item>
-
-                                <el-dropdown-item>
-                                    <div>
-                                        <el-link @click="addFinderToList">{{ $t('machine.folder') }}</el-link>
-                                        <input
-                                            ref="folderUploadRef"
-                                            type="file"
-                                            webkitdirectory
-                                            directory
-                                            :multiple="true"
-                                            @change="handleFolderUpload"
-                                            class="hidden"
-                                        />
-                                    </div>
-                                </el-dropdown-item>
-                            </el-dropdown-menu>
-                        </template>
-                    </el-dropdown>
+                    <el-tooltip :content="$t('machine.fileUpload')" placement="top">
+                        <el-dropdown class="machine-file-upload-exec" trigger="click">
+                            <el-button v-auth="FILE_PERM.upload" class="ops-tool-btn" text :aria-label="$t('machine.fileUpload')" icon="Upload" />
+                            <template #dropdown>
+                                <el-dropdown-menu>
+                                    <el-dropdown-item icon="Document" @click="pickUploadFile">{{ $t('machine.file') }}</el-dropdown-item>
+                                    <el-dropdown-item icon="Folder" @click="pickUploadFolder">{{ $t('machine.folder') }}</el-dropdown-item>
+                                </el-dropdown-menu>
+                            </template>
+                        </el-dropdown>
+                    </el-tooltip>
 
                     <el-tooltip :content="$t('machine.createName')" placement="top">
                         <el-button
@@ -263,6 +235,10 @@
             </template>
         </el-dialog>
 
+        <!-- 上传选择器：由上方下拉项触发 -->
+        <input ref="fileUploadRef" type="file" class="hidden" @change="handleFilePick" />
+        <input ref="folderUploadRef" type="file" webkitdirectory directory multiple class="hidden" @change="handleFolderUpload" />
+
         <!-- 行右键菜单：与资源树同一交互约定，重命名入口不再占用操作列图标 -->
         <Contextmenu ref="contextmenuRef" :items="fileMenuItems" :dropdown="dropdown" />
 
@@ -289,7 +265,6 @@ import { isTrue } from '@/common/assert';
 import { Contextmenu } from '@/components/contextmenu';
 import { getMachineConfig } from '@/common/sysconfig';
 import { formatByteSize } from '@/common/utils/format';
-import { getToken } from '@/common/utils/storage';
 import { fuzzyMatchField } from '@/common/utils/string';
 import { useI18n } from 'vue-i18n';
 import type { ComponentPublicInstance } from 'vue';
@@ -315,7 +290,7 @@ const props = defineProps({
     tabKey: { type: String, default: '' },
 });
 
-const token = getToken();
+const fileUploadRef = ref<HTMLInputElement | null>(null);
 const folderUploadRef = ref<HTMLInputElement | null>(null);
 
 const userMap = ref(new Map<number, MachineUserInfo>());
@@ -637,8 +612,26 @@ const closeCreateFileDialog = () => {
     state.createFileDialog.type = DIR_TYPE;
 };
 
-function addFinderToList() {
+function pickUploadFile() {
+    fileUploadRef.value?.click();
+}
+
+function pickUploadFolder() {
     folderUploadRef.value?.click();
+}
+
+function handleFilePick(e: Event) {
+    const input = e.target as HTMLInputElement;
+    const file = input.files?.[0];
+    // 先释放选择记录，否则同一文件再选一次不会触发 change
+    input.value = '';
+    if (!file) {
+        return;
+    }
+    if (!checkUploadFileSize(file.size)) {
+        return;
+    }
+    handleFileUpload({ file });
 }
 
 function handleFolderUpload(e: Event) {
@@ -651,10 +644,6 @@ function handleFolderUpload(e: Event) {
     // 清空已选择的文件夹，否则同一目录再选一次不会触发 change
     input.value = '';
 }
-
-const beforeUpload = (file: File) => {
-    return checkUploadFileSize(file.size);
-};
 
 defineExpose({ showFileContent, onRefresh: refresh });
 </script>

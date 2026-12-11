@@ -10,6 +10,12 @@ import type { ChipNodeAttrs } from '../chipNode';
 import type { SkillItem } from '../types';
 
 /**
+ * 触发浮层（建议菜单或资源面板）的 DOM id：编辑器侧 `aria-controls` 与浮层自身共用这一
+ * 个真源。两者不会同时渲染（同一时刻只有一种浮层），所以共 id 不会出现重复元素。
+ */
+export const TRIGGER_LAYER_ID = 'ai-trigger-layer';
+
+/**
  * 最小编辑器命令接口（结构化兼容 @tiptap/core 与 @tiptap/vue-3 两套 Editor 类型，
  * 避免双包类型互不相赋的冲突）
  */
@@ -87,12 +93,28 @@ export interface TriggerDef {
 }
 
 /**
- * 面板模式组件的选中事件载荷（面板组件需按此约定 emit('select') 与
- * defineExpose({ panelRef })——panelRef 为浮层根 DOM，供 floating-ui 定位）
+ * 面板模式组件的选中事件载荷（面板组件需按此约定 emit('select')）
  */
 export interface TriggerPanelSelectPayload {
     label: string;
     description?: string;
     /** 芯片携带的定位元数据（透传 ChipNode data，发送时进 segment extra） */
     extra: Record<string, string>;
+}
+
+/**
+ * 面板模式组件对外的键盘句柄（全部可选：面板不实现就等于不支持键盘选取）
+ *
+ * 为什么走句柄而不是把「候选项」上抛给 useTriggerState 自己管索引：面板的候选是
+ * 一棵懒加载树，只有容器知道「引擎实际会渲染哪几行、哪些行可选」；把行序搬到
+ * 触发器状态里就会与容器自算的行序分叉（高亮一行、Enter 选中另一行）。
+ * 返回值用 boolean 表达「是否消费本次按键」，无候选时交回编辑器，Enter 仍可按原语义发送。
+ */
+export interface TriggerPanelHandle {
+    /** 浮层根 DOM（floating-ui 定位与「点击外部」判定的参照） */
+    panelRef?: HTMLElement | null;
+    /** 在可选项中移动游标（delta = ±1）；返回 true 表示面板里确有可选项且已高亮 */
+    moveCurrent?: (delta: number) => boolean;
+    /** 确认当前游标项（等价于鼠标点它）；返回 false 表示没有游标可确认 */
+    confirmCurrent?: () => boolean;
 }

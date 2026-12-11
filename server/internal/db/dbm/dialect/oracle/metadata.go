@@ -18,7 +18,7 @@ var metaSQLFile string
 // metaSQL 方言元数据SQL模板（按备注key解析并缓存，格式见dbi.SQLTemplates）
 var metaSQL = dbi.NewSQLTemplates(metaSQLFile)
 
-// ---------------------------------- DM元数据 -----------------------------------
+// ---------------------------------- Oracle元数据 -----------------------------------
 const (
 	ORACLE_DB_SCHEMAS            = "ORACLE_DB_SCHEMAS"
 	ORACLE_DB_SCHEMAS_MAINTAINED = "ORACLE_DB_SCHEMAS_MAINTAINED"
@@ -30,7 +30,38 @@ const (
 var (
 	_ dbi.ServerInfo       = (*OracleMetadata)(nil)
 	_ dbi.MetadataProvider = (*OracleMetadata)(nil)
+	// 表名检索下推（超大 schema 资源树按需加载），见 SearchTables
+	_ dbi.TableSearcher = (*OracleMetadata)(nil)
 )
+
+// currentSchemaExpr 库位未指定 schema 时的 owner 兜底谓词：按当前会话模式内省。
+const currentSchemaExpr = "(SELECT sys_context('USERENV', 'CURRENT_SCHEMA') FROM SYS.dual)"
+
+// ownerExpr 生成字典视图 OWNER 列的匹配谓词，是 oracle 全部元数据内省（表/列/索引/约束/视图/序列）
+// 关于「属于哪个 owner」的唯一拼法（单一真源，禁止在调用点另写一份 CURRENT_SCHEMA 子查询）。
+//
+// 为什么不恒用 sys_context('USERENV','CURRENT_SCHEMA')：它是**会话状态**，而 mayfly 只在连接池建立时
+// 对当时挑中的那一条物理连接执行 ALTER SESSION SET CURRENT_SCHEMA（见 backend.go GetSQLDb，go-ora 无
+// 连接串级入口）。池内物理连接会因 ConnMaxLifetime/ConnMaxIdleTime 到期、断线重连或并发新建而不带该
+// 设置，且 database/sql 静默换血、上层无感知——此时 owner 落到登录账号，字典查询返回空表清单，界面表现
+// 为「某用户下的表突然全不见了，刷新也刷不出来，同实例其他用户正常」。库位配了 schema 就把 owner 作为
+// 字面量下推，元数据内省与连接会话状态彻底解耦。
+//
+// UPPER 与旧行为等价而非放宽：不带引号的 ALTER SESSION SET CURRENT_SCHEMA=hr 本就被 Oracle 折叠为大写
+// HR，字典视图的 OWNER 列同样存大写；不加 UPPER 反而会让小写书写的配置匹配不到对象。
+// （以带引号创建的小写账号在旧路径下也连不上：未加引号的 ALTER SESSION 直接 ORA-01435。）
+func ownerExpr(schema string) string {
+	schema = strings.TrimSpace(schema)
+	if schema == "" {
+		return currentSchemaExpr
+	}
+	return fmt.Sprintf("UPPER('%s')", dbi.QuoteEscape(schema))
+}
+
+// ownerExpr 本连接库位（DbInfo.Schema，由 codec 在 ToDbInfo 阶段解析）的 owner 谓词。
+func (od *OracleMetadata) ownerExpr() string {
+	return ownerExpr(od.di.Schema)
+}
 
 type OracleMetadata struct {
 	dbi.DefaultServerInfo
@@ -76,26 +107,73 @@ func (od *OracleMetadata) GetDbNames() ([]string, error) {
 	return databases, nil
 }
 
-func (od *OracleMetadata) GetTables(tableNames ...string) ([]dbi.Table, error) {
+// tableInfoSQL 组装表元数据查询：ORACLE_TABLE_INFO 模板 + owner 谓词，tableNames 为名单过滤
+// （GetTables 用），like 为表名模糊下推（SearchTables 用），两者互不干扰、可同时为空即全量。
+func (od *OracleMetadata) tableInfoSQL(tableNames []string, like string) (string, error) {
 	dialect := od.di.GetDialect()
 	names := strings.Join(collx.ArrayMap[string, string](tableNames, func(val string) string {
 		return fmt.Sprintf("'%s'", dbi.QuoteEscape(dialect.Quoter().Trim(val)))
 	}), ",")
 
-	var res []map[string]any
-	var err error
+	// like 按「包含」语义两侧包 %，通配符经 EscapeLikeWildcards 转义为字面量（模板自带 ESCAPE 子句，
+	// oracle 的 LIKE 无默认转义符）；模板里两侧 UPPER 与回退路径 filterTablesByLike 的小写包含比较同口径，
+	// 否则同一输入在下推/回退两条路上得到不同结果
+	escapedLike := ""
+	if like != "" {
+		escapedLike = dbi.QuoteEscape("%" + dbi.EscapeLikeWildcards(like) + "%")
+	}
 
-	sql, err := stringx.TemplateParse(metaSQL.Get(ORACLE_TABLE_INFO_KEY), collx.M{"tableNames": names})
+	return stringx.TemplateParse(metaSQL.Get(ORACLE_TABLE_INFO_KEY), collx.M{
+		"owner":      od.ownerExpr(),
+		"tableNames": names,
+		"tableLike":  escapedLike,
+	})
+}
+
+func (od *OracleMetadata) GetTables(tableNames ...string) ([]dbi.Table, error) {
+	sql, err := od.tableInfoSQL(tableNames, "")
 	if err != nil {
 		return nil, err
 	}
 
-	_, res, err = od.di.Query(sql)
+	_, res, err := od.di.Query(sql)
 	if err != nil {
 		return nil, err
 	}
+	return oracleTables(res), nil
+}
 
-	tables := make([]dbi.Table, 0)
+// SearchTables 把表名模糊过滤与分页下推到 ALL_TABLES（dbi.TableSearcher）：超大 schema 无需先拉全量再内存过滤。
+// like/owner 以字面量嵌入（值转义，见 tableInfoSQL），limit/offset 是 cast.ToInt 归一后的整数，走 %d 拼接。
+// OracleMetadata11 内嵌本类型，11g 共享同一实现，故分页以 ROWNUM 包装而非 12c 的 OFFSET/FETCH FIRST。
+func (od *OracleMetadata) SearchTables(like string, limit int, offset int) ([]dbi.Table, error) {
+	base, err := od.tableInfoSQL(nil, like)
+	if err != nil {
+		return nil, err
+	}
+	_, res, err := od.di.Query(wrapRowNumPage(base, limit, offset))
+	if err != nil {
+		return nil, err
+	}
+	return oracleTables(res), nil
+}
+
+// wrapRowNumPage 给已带 ORDER BY 的语句按 ROWNUM 分层分页；limit<=0 表示不截断，原样返回。
+//
+// 用 ROWNUM 而非 OFFSET/FETCH FIRST：本包支持 Oracle 11g（见 metadata11.go），OFFSET 是 12c 语法。
+// 必须分层而不能在同一查询块写「WHERE ROWNUM<=n ... ORDER BY」：ROWNUM 在 ORDER BY 之前赋值，单层写法
+// 会得到「先任意序截断、再排序」的错序翻页，跨页出现重页/漏页。
+func wrapRowNumPage(orderedSQL string, limit int, offset int) string {
+	if limit <= 0 {
+		return orderedSQL
+	}
+	return fmt.Sprintf("select * from (select mayfly_page__.*, rownum as mayfly_rn__ from (%s) mayfly_page__ where rownum <= %d) where mayfly_rn__ > %d",
+		orderedSQL, limit+offset, offset)
+}
+
+// oracleTables 将 ORACLE_TABLE_INFO 的行结果映射为 dbi.Table（GetTables 与 SearchTables 共用，消除重复）。
+func oracleTables(res []map[string]any) []dbi.Table {
+	tables := make([]dbi.Table, 0, len(res))
 	for _, re := range res {
 		tables = append(tables, dbi.Table{
 			TableName:    cast.ToString(re["TABLE_NAME"]),
@@ -106,40 +184,13 @@ func (od *OracleMetadata) GetTables(tableNames ...string) ([]dbi.Table, error) {
 			IndexLength:  cast.ToInt64(re["INDEX_LENGTH"]),
 		})
 	}
-	return tables, nil
+	return tables
 }
 
-// 获取列元信息, 如列名等
-func (od *OracleMetadata) GetColumns(tableNames ...string) ([]dbi.Column, error) {
-	dialect := od.di.GetDialect()
-	tableName := strings.Join(collx.ArrayMap[string, string](tableNames, func(val string) string {
-		return fmt.Sprintf("'%s'", dbi.QuoteEscape(dialect.Quoter().Trim(val)))
-	}), ",")
-
-	// 如果表数量超过了1000，需要分批查询
-	if len(tableNames) > 1000 {
-		columns := make([]dbi.Column, 0)
-		for i := 0; i < len(tableNames); i += 1000 {
-			end := i + 1000
-			if end > len(tableNames) {
-				end = len(tableNames)
-			}
-			tables := tableNames[i:end]
-			cols, err := od.GetColumns(tables...)
-			if err != nil {
-				return nil, err
-			}
-			columns = append(columns, cols...)
-		}
-		return columns, nil
-	}
-
-	_, res, err := od.di.Query(fmt.Sprintf(metaSQL.Get(ORACLE_COLUMN_MA_KEY), tableName))
-	if err != nil {
-		return nil, err
-	}
-
-	columns := make([]dbi.Column, 0)
+// oracleColumns 将 ORACLE_COLUMN_MA / ORACLE11_COLUMN_MA 的行结果映射为 dbi.Column（11g 模板无
+// IS_IDENTITY 列，该键缺失即归 0，与 12c+ 自增列判定共用一份映射，避免两段实现漂移）。
+func (od *OracleMetadata) oracleColumns(res []map[string]any) []dbi.Column {
+	columns := make([]dbi.Column, 0, len(res))
 	for _, re := range res {
 		column := dbi.Column{
 			TableName:     cast.ToString(re["TABLE_NAME"]),
@@ -161,7 +212,43 @@ func (od *OracleMetadata) GetColumns(tableNames ...string) ([]dbi.Column, error)
 		dbi.MarkExprDefault(&column)
 		columns = append(columns, column)
 	}
-	return columns, nil
+	return columns
+}
+
+// splitTableNames 把表名清单转为 IN 列表字面量（去引号后按 SQL 值转义）。
+func splitTableNames(di *dbi.DbInfo, tableNames []string) string {
+	dialect := di.GetDialect()
+	return strings.Join(collx.ArrayMap[string, string](tableNames, func(val string) string {
+		return fmt.Sprintf("'%s'", dbi.QuoteEscape(dialect.Quoter().Trim(val)))
+	}), ",")
+}
+
+// 获取列元信息, 如列名等
+func (od *OracleMetadata) GetColumns(tableNames ...string) ([]dbi.Column, error) {
+	tableName := splitTableNames(od.di, tableNames)
+
+	// 如果表数量超过了1000，需要分批查询
+	if len(tableNames) > 1000 {
+		columns := make([]dbi.Column, 0)
+		for i := 0; i < len(tableNames); i += 1000 {
+			end := i + 1000
+			if end > len(tableNames) {
+				end = len(tableNames)
+			}
+			cols, err := od.GetColumns(tableNames[i:end]...)
+			if err != nil {
+				return nil, err
+			}
+			columns = append(columns, cols...)
+		}
+		return columns, nil
+	}
+
+	_, res, err := od.di.Query(fmt.Sprintf(metaSQL.Get(ORACLE_COLUMN_MA_KEY), od.ownerExpr(), tableName))
+	if err != nil {
+		return nil, err
+	}
+	return od.oracleColumns(res), nil
 }
 
 func (od *OracleMetadata) GetPrimaryKeys(tablename string) ([]string, error) {
@@ -185,7 +272,7 @@ func (od *OracleMetadata) GetPrimaryKeys(tablename string) ([]string, error) {
 
 // 获取表索引信息
 func (od *OracleMetadata) GetTableIndex(tableName string) ([]dbi.Index, error) {
-	_, res, err := od.di.Query(fmt.Sprintf(metaSQL.Get(ORACLE_INDEX_INFO_KEY), tableName))
+	_, res, err := od.di.Query(fmt.Sprintf(metaSQL.Get(ORACLE_INDEX_INFO_KEY), od.ownerExpr(), dbi.QuoteEscape(tableName)))
 	if err != nil {
 		return nil, err
 	}

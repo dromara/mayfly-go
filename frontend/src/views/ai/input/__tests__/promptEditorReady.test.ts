@@ -29,12 +29,17 @@ describe('usePromptEditor 就绪判定', () => {
         });
 
         const wrapper = mount(host);
-        await wrapper.vm.$nextTick();
+        try {
+            await wrapper.vm.$nextTick();
 
-        expect(readyBeforeMount).toBe(false);
-        expect(holder.prompt?.ready()).toBe(true);
+            expect(readyBeforeMount).toBe(false);
+            expect(holder.prompt?.ready()).toBe(true);
 
-        holder.prompt?.setText('draft after ready');
-        expect(holder.prompt?.text.value).toBe('draft after ready');
+            holder.prompt?.setText('draft after ready');
+            expect(holder.prompt?.text.value).toBe('draft after ready');
+        } finally {
+            // ProseMirror 的 DOMObserver 使用异步 flush；测试环境销毁前必须显式卸载编辑器。
+            wrapper.unmount();
+        }
     });
 });

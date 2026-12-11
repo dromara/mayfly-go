@@ -52,7 +52,8 @@ const html = computed(() => renderMarkdown(props.content ?? ''));
 }
 
 .markdown-body :deep(a) {
-    color: var(--el-color-primary);
+    /* 链接是正文里的可点元素，#409eff 在白底只有 2.78:1，走可读档（浅蓝底上 4.72:1） */
+    color: var(--app-color-primary-readable);
     text-decoration: none;
 }
 
@@ -147,7 +148,8 @@ const html = computed(() => renderMarkdown(props.content ?? ''));
     border: 1px solid var(--el-border-color-lighter);
     border-radius: 6px;
     background: var(--el-fill-color-lighter);
-    color: var(--el-text-color-secondary);
+    /* 引用块是正文内容不是辅助提示，secondary 在白底 3.08:1 不达 AA */
+    color: var(--el-text-color-regular);
 }
 
 .markdown-body :deep(hr) {

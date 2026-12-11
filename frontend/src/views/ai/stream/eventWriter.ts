@@ -112,13 +112,14 @@ export function clearDecidedInterrupts(convId: number, decisions: ResumeDecision
  * error 仍只写内存：它是本次连接的故障读数，刷新后拿不到当时的错误上下文，
  * 落库反而会把瞬时故障固化成永久标记。重入同 turn 同种类的重复写由 store 按 (turn, kind) 幂等拦下
  */
-export function writeTurnNotice(convId: number, turnId: string | null | undefined, kind: NoticePart['kind'], text: string) {
+export function writeTurnNotice(convId: number, turnId: string | null | undefined, kind: NoticePart['kind'], text: string, textKey?: string) {
     const store = useChatStore();
     store.appendTurnNoticePart(convId, turnId, {
         type: 'notice',
         id: `notice-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
         kind,
         text,
+        textKey,
     });
 }
 

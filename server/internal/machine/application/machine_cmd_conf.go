@@ -136,6 +136,9 @@ func (m *machineCmdConfAppImpl) cmdRulePatterns(ctx context.Context, tagPaths []
 
 	patterns := make([]cmdRulePattern, 0, len(cmdConfs))
 	for _, cmdConf := range cmdConfs {
+		if cmdConf.Status == entity.MachineCmdConfStatusDisable {
+			continue
+		}
 		for _, raw := range cmdConf.Cmds {
 			compiled, compileErr := compileCmdPattern(raw)
 			if compileErr != nil {

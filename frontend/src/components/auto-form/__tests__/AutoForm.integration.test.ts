@@ -707,6 +707,31 @@ describe('AutoFormDrawer', () => {
         wrapper.unmount();
     });
 
+    it('填充字段独占栅格行：普通字段行不被拉伸，字段间不留多余空档', async () => {
+        const wrapper = mount(AutoFormDrawer, {
+            props: {
+                visible: true,
+                fillBody: true,
+                items: [{ prop: 'name', type: 'input' }, { prop: 'panel', type: 'custom', fill: true }] as AutoFormItem[],
+            },
+            slots: { panel: '<div class="fill-panel" />' },
+            attachTo: document.body,
+            global: { plugins: [ElementPlus, i18n] },
+        });
+        await flushPromises();
+
+        const rows = Array.from(document.querySelectorAll('.auto-form-drawer__form > .el-row'));
+        // 普通字段与填充字段必须分行：同处一行时，该行被拉满高度后
+        // 多行 flex 容器的 align-content 会把富余高度均摊到每一行，
+        // 普通字段之间会凭空多出几十像素的缝隙
+        expect(rows.length).toBe(2);
+        expect(rows[0].querySelector('.el-col.is-fill')).toBeNull();
+        expect(rows[0].classList.contains('is-fill-row')).toBe(false);
+        expect(rows[1].querySelector('.el-col.is-fill')).not.toBeNull();
+        expect(rows[1].classList.contains('is-fill-row')).toBe(true);
+        wrapper.unmount();
+    });
+
     it('未开启 fillBody 时不建立填充高度链，普通表单保持默认布局', async () => {
         const wrapper = mount(AutoFormDrawer, {
             props: { visible: true, items: [{ prop: 'panel', type: 'custom' }] as AutoFormItem[] },

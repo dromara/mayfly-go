@@ -140,7 +140,11 @@ func reverseFieldMapJSON(fieldMapJSON string) string {
 			"target": fm["src"],
 		}
 	}
-	result, _ := json.Marshal(reversed)
+	result, err := json.Marshal(reversed)
+	if err != nil {
+		// []map[string]string 序列化不可能失败；兜底与上方反序列化失败同口径，不吞错也不 panic
+		return fieldMapJSON
+	}
 	return string(result)
 }
 

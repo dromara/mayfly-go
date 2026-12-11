@@ -16,21 +16,28 @@ import { WebLinksAddon } from '@xterm/addon-web-links';
 import { FontWeight, ITheme, Terminal } from '@xterm/xterm';
 import '@xterm/xterm/css/xterm.css';
 
-import config from '@/common/config';
-import { createWebSocket, joinClientParams } from '@/common/request';
+import { createWebSocket } from '@/common/request';
 import { downloadFile } from '@/common/utils/file';
 import { copyToClipboard, pasteFromClipboard } from '@/common/utils/string';
 import { Contextmenu, ContextmenuItem } from '@/components/contextmenu';
-import { Msg } from '@/hooks/useI18n';
+import { Msg, useI18nConfirm } from '@/hooks/useI18n';
 import { useThemeConfig } from '@/store/themeConfig';
-import { machineApi, uploadFile, uploadFolder } from '@/views/ops/machine/api';
+import { buildFileDownloadUrl, machineApi, uploadFile, uploadFolder } from '@/views/ops/machine/api';
 import { useDebounceFn, useEventListener } from '@vueuse/core';
 import { ElMessageBox } from 'element-plus';
 import { storeToRefs } from 'pinia';
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import TerminalSearch from './TerminalSearch.vue';
-import { TerminalStatus } from './common';
+import {
+    buildTerminalSocketUrl,
+    DefaultTerminalCharset,
+    resolveTerminalDownloadPath,
+    shouldActivateTerminalConnection,
+    shouldSendInitialCommand,
+    TerminalCharsetOptions,
+    TerminalStatus,
+} from './common';
 import themes from './themes';
 
 const { t } = useI18n();
@@ -89,6 +96,8 @@ let disposed = false;
 let silentMode = false;
 let silentResolve: ((value: string) => void) | null = null;
 let silentBuffer = '';
+let initialCmdSent = false;
+let connectionGeneration = 0;
 
 const state = reactive({
     // 插件
@@ -98,6 +107,8 @@ const state = reactive({
         weblinks: null as WebLinksAddon | null,
     },
     status: -11,
+    charset: themeConfig.value.terminalCharset || DefaultTerminalCharset,
+    nextCharset: themeConfig.value.terminalCharset || DefaultTerminalCharset,
     // 右键菜单
     contextmenu: {
         dropdown: {
@@ -142,23 +153,40 @@ watch(
     }
 );
 
+// 全局默认值只影响下次连接；当前会话实际使用的字符集独立维护，避免菜单勾选与解码状态分叉
+watch(
+    () => themeConfig.value.terminalCharset,
+    (charset) => {
+        state.nextCharset = charset || DefaultTerminalCharset;
+    }
+);
+
+watch(
+    () => props.cmd,
+    () => {
+        initialCmdSent = false;
+    }
+);
+
 onBeforeUnmount(() => {
     close();
 });
 
-const init = () => {
-    state.status = TerminalStatus.NoConnected;
+const init = (skipInitialCmd = false) => {
     if (term) {
         close();
     }
+    const generation = ++connectionGeneration;
+    state.status = TerminalStatus.NoConnected;
     nextTick(() => {
-        initTerm();
+        if (generation !== connectionGeneration) return;
+        initTerm(skipInitialCmd, generation);
     });
 };
 
-const initTerm = async () => {
+const initTerm = async (skipInitialCmd = false, generation = connectionGeneration) => {
     disposed = false;
-    term = new Terminal({
+    const currentTerm = new Terminal({
         fontSize: themeConfig.value.terminalFontSize || 15,
         fontWeight: (themeConfig.value.terminalFontWeight || 'normal') as FontWeight,
         fontFamily: 'JetBrainsMono, monaco, Consolas, Lucida Console, monospace',
@@ -167,25 +195,36 @@ const initTerm = async () => {
         allowProposedApi: true,
         theme: getTerminalTheme(),
     });
+    term = currentTerm;
 
     if (terminalRef.value) {
-        term.open(terminalRef.value);
+        currentTerm.open(terminalRef.value);
     }
 
     // 注册自适应组件
     const fitAddon = new FitAddon();
     state.addon.fit = fitAddon;
-    term.loadAddon(fitAddon);
+    currentTerm.loadAddon(fitAddon);
     fitTerminal();
     // 注册窗口大小监听器
     useEventListener('resize', useDebounceFn(fitTerminal, 400));
 
-    await initSocket();
+    if (!shouldActivateTerminalConnection(generation, connectionGeneration, term, currentTerm)) {
+        if (term === currentTerm && !disposed) currentTerm.dispose();
+        return;
+    }
+    const connected = await initSocket(skipInitialCmd, generation, currentTerm);
+    if (!connected) return;
+    if (!shouldActivateTerminalConnection(generation, connectionGeneration, term, currentTerm)) {
+        if (term === currentTerm && !disposed) currentTerm.dispose();
+        return;
+    }
+
     // 注册其他插件
     loadAddon();
 
     // 注册自定义快捷键
-    term.attachCustomKeyEventHandler((event: KeyboardEvent) => {
+    currentTerm.attachCustomKeyEventHandler((event: KeyboardEvent) => {
         // 注册搜索键 ctrl + f
         if (event.key === 'f' && (event.ctrlKey || event.metaKey) && event.type === 'keydown') {
             event.preventDefault();
@@ -196,37 +235,61 @@ const initTerm = async () => {
     });
 };
 
-const initSocket = async () => {
+const initSocket = async (skipInitialCmd = false, generation = connectionGeneration, currentTerm = term): Promise<boolean> => {
     if (!props.socketUrl) {
-        return;
+        return false;
     }
+    const charset = state.nextCharset;
     try {
-        socket = await createWebSocket(`${props.socketUrl}${props.socketUrl.includes('?') ? '&' : '?'}rows=${term?.rows}&cols=${term?.cols}`);
-    } catch (e) {
-        term.writeln(`\r\n\x1b[31m${t('components.terminal.connErrMsg')}`);
-        state.status = TerminalStatus.Error;
-        return;
+        const connectedSocket = await createWebSocket(buildTerminalSocketUrl(props.socketUrl, currentTerm?.rows ?? 80, currentTerm?.cols ?? 80, charset));
+        if (!shouldActivateTerminalConnection(generation, connectionGeneration, term, currentTerm)) {
+            connectedSocket.close();
+            return false;
+        }
+        socket = connectedSocket;
+    } catch {
+        if (shouldActivateTerminalConnection(generation, connectionGeneration, term, currentTerm)) {
+            currentTerm?.writeln(`\r\n\x1b[31m${t('components.terminal.connErrMsg')}`);
+            state.status = TerminalStatus.Error;
+        }
+        return false;
     }
+    const currentSocket = socket;
 
     // 注册心跳
     startHeartbeat();
 
     state.status = TerminalStatus.Connected;
+    state.charset = charset;
 
     focus();
     fitTerminal();
 
-    // 如果有初始要执行的命令，则发送执行命令
-    if (props.cmd) {
+    // 字符集重连不重复执行已发送过的初始命令；首次握手失败时仍需补发
+    if (props.cmd && shouldSendInitialCommand(props.cmd, skipInitialCmd, initialCmdSent)) {
         sendData(props.cmd + ' \r');
+        initialCmdSent = true;
     }
 
-    socket.onclose = (e: CloseEvent) => {
+    currentSocket.onclose = (e: CloseEvent) => {
+        // 旧连接关闭事件可能晚于新连接到达，不能把新会话状态改成 Disconnected
+        if (socket !== currentSocket) {
+            return;
+        }
+        if (!shouldActivateTerminalConnection(generation, connectionGeneration, term, currentTerm)) {
+            return;
+        }
         state.status = TerminalStatus.Disconnected;
     };
 
     // 监听 WebSocket 消息，将服务器输出写入终端
-    socket.onmessage = (e: MessageEvent) => {
+    currentSocket.onmessage = (e: MessageEvent) => {
+        if (socket !== currentSocket) {
+            return;
+        }
+        if (!shouldActivateTerminalConnection(generation, connectionGeneration, term, currentTerm)) {
+            return;
+        }
         // 如果是静默模式，捕获输出但不显示
         if (silentMode && silentResolve) {
             silentBuffer += e.data;
@@ -258,6 +321,7 @@ const initSocket = async () => {
         // 正常模式，写入终端显示
         term.write(e.data);
     };
+    return true;
 };
 
 const startHeartbeat = () => {
@@ -382,6 +446,31 @@ const closeSocket = () => {
     socket && socket.readyState === 1 && socket.close();
 };
 
+const changeCharset = async (charset: string) => {
+    if (charset === state.charset) {
+        state.nextCharset = charset;
+        themeConfig.value.terminalCharset = charset;
+        return;
+    }
+    if (state.status === TerminalStatus.Connected) {
+        if (!(await useI18nConfirm('components.terminal.charsetChangeConfirm'))) {
+            return;
+        }
+    }
+    state.nextCharset = charset;
+    themeConfig.value.terminalCharset = charset;
+    init(true);
+};
+
+const buildCharsetMenuItems = (): ContextmenuItem[] =>
+    TerminalCharsetOptions.map((option) => {
+        const item = new ContextmenuItem(`charset-${option.value}`, option.label).withOnClick(() => changeCharset(option.value));
+        if (state.charset === option.value) {
+            item.withIcon('Check');
+        }
+        return item;
+    });
+
 // 设置右键菜单
 const setupContextMenu = () => {
     terminalRef.value?.addEventListener('contextmenu', async (event: MouseEvent) => {
@@ -431,13 +520,14 @@ const showContextMenu = (event: MouseEvent, selectedText: string) => {
                 focus();
             }
         }),
+        new ContextmenuItem('charset', 'components.terminal.charset').withIcon('Setting').withChildren(buildCharsetMenuItems()),
         new ContextmenuItem('download', 'components.terminal.downloadSelectedFile')
             .withIcon('Download')
             .withHideFunc(() => !selectedText)
             .withOnClick(() => {
                 downloadSelectedFile(state.contextmenu.selectedItem);
             })
-            .withPermission('machine:file:upload'),
+            .withPermission('machine:file'),
         new ContextmenuItem('uploadFile', 'components.terminal.uploadFileToCurrentDir')
             .withIcon('Upload')
             .withHideFunc(() => !props.machineId || !props.authCertName)
@@ -474,11 +564,8 @@ const downloadSelectedFile = async (filePath: string) => {
         // 获取当前路径
         const currentPath = await getCurrentPathOrDefault();
 
-        // 从完整路径中提取文件名
-        const filename = filePath.trim().split('/').pop() || filePath.trim();
-
-        // 拼接完整路径
-        const fullPath = currentPath.endsWith('/') ? `${currentPath}${filename}` : `${currentPath}/${filename}`;
+        // 绝对路径与 ~ 路径按原值使用，相对路径才基于当前目录解析
+        const fullPath = resolveTerminalDownloadPath(filePath, currentPath);
 
         // 先验证文件是否存在
         try {
@@ -497,7 +584,13 @@ const downloadSelectedFile = async (filePath: string) => {
 
         // 下载文件
         downloadFile(
-            `${config.baseApiUrl}/machines/${props.machineId}/files/${props.fileId}/download?path=${encodeURIComponent(fullPath)}&machineId=${props.machineId}&authCertName=${props.authCertName}&fileId=${props.fileId}&protocol=${props.protocol}&${joinClientParams()}`
+            buildFileDownloadUrl({
+                machineId: props.machineId,
+                fileId: props.fileId,
+                path: fullPath,
+                authCertName: props.authCertName,
+                protocol: props.protocol,
+            })
         );
 
         Msg.success('components.terminal.startDownload', { file: fullPath });
@@ -552,27 +645,27 @@ const uploadFilesToCurrentPath = async (files: FileList | File[]) => {
         // 获取当前路径
         const currentPath = await getCurrentPathOrDefault();
 
-        const file = files[0];
-
-        uploadFile(
-            file,
-            {
-                machineId: props.machineId as number,
-                authCertName: props.authCertName as string,
-                protocol: props.protocol,
-                fileId: props.fileId as number,
-                path: currentPath,
-                filename: file.name,
-            },
-            {
-                onSuccess: () => {
-                    Msg.success('components.terminal.uploadSuccess');
+        for (const file of Array.from(files)) {
+            uploadFile(
+                file,
+                {
+                    machineId: props.machineId as number,
+                    authCertName: props.authCertName as string,
+                    protocol: props.protocol,
+                    fileId: props.fileId as number,
+                    path: currentPath,
+                    filename: file.name,
                 },
-                onError: (error) => {
-                    Msg.error('components.terminal.uploadFailed', { error: error.message });
-                },
-            }
-        );
+                {
+                    onSuccess: () => {
+                        Msg.success('components.terminal.uploadSuccess');
+                    },
+                    onError: (error) => {
+                        Msg.error('components.terminal.uploadFailed', { error: error.message });
+                    },
+                }
+            );
+        }
     } catch (error: unknown) {
         const msg = error instanceof Error ? error.message : String(error);
         Msg.error('components.terminal.uploadFailed', { error: msg });
@@ -673,6 +766,7 @@ const close = () => {
     if (disposed) {
         return;
     }
+    connectionGeneration++;
     disposed = true;
     closeSocket();
     if (term) {
@@ -689,6 +783,4 @@ const getStatus = (): TerminalStatus => {
 
 defineExpose({ init, fitTerminal, focus, clear, close, getStatus, sendResize, write2Term, writeln2Term });
 </script>
-<style scoped>
-
-</style>
+<style scoped></style>

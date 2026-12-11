@@ -1,32 +1,32 @@
 <template>
-    <Transition name="trigger-menu">
-        <div v-if="visible" ref="menuRef" class="trigger-menu" :style="menuStyle">
-            <div v-if="items.length === 0" class="trigger-menu__empty">
-                {{ t('ai.chat.noMatchingItems') }}
-            </div>
-            <div
-                v-for="(item, index) in items"
-                :key="item.id"
-                class="trigger-menu__item"
-                :class="{ 'is-selected': index === activeIndex }"
-                @mousedown.prevent="selectItem(index)"
-                @mouseenter="hoverIndex = index"
-            >
-                <div class="trigger-menu__item-row">
-                    <div class="trigger-menu__item-icon">
-                        <slot name="icon" :item="item">
-                            <span v-if="item.icon" v-html="item.icon" />
-                            <component v-else :is="iconOf(item)" class="trigger-menu__zap" />
-                        </slot>
-                    </div>
-                    <div class="trigger-menu__item-content">
-                        <div class="trigger-menu__item-label">{{ item.label }}</div>
-                        <div v-if="item.description" class="trigger-menu__item-desc">{{ item.description }}</div>
-                    </div>
+    <!-- 开合由父层（TriggerOverlays）的 v-if + Transition 控制：本组件不再自套 Transition，
+         否则挂载时 visible 已为 true，进出两端都没有动画 -->
+    <div ref="menuRef" :id="TRIGGER_LAYER_ID" class="trigger-menu" :style="menuStyle" @mouseleave="hoverIndex = null">
+        <div v-if="items.length === 0" class="trigger-menu__empty">
+            {{ t('ai.chat.noMatchingItems') }}
+        </div>
+        <div
+            v-for="(item, index) in items"
+            :key="item.id"
+            class="trigger-menu__item"
+            :class="{ 'is-selected': index === activeIndex }"
+            @mousedown.prevent="selectItem(index)"
+            @mouseenter="hoverIndex = index"
+        >
+            <div class="trigger-menu__item-row">
+                <div class="trigger-menu__item-icon">
+                    <slot name="icon" :item="item">
+                        <span v-if="item.icon" v-html="item.icon" />
+                        <component v-else :is="iconOf(item)" class="trigger-menu__zap" />
+                    </slot>
+                </div>
+                <div class="trigger-menu__item-content">
+                    <div class="trigger-menu__item-label">{{ item.label }}</div>
+                    <div v-if="item.description" class="trigger-menu__item-desc">{{ item.description }}</div>
                 </div>
             </div>
         </div>
-    </Transition>
+    </div>
 </template>
 
 <script setup lang="ts">
@@ -39,15 +39,16 @@
  * InlineChip 各写一份同一事实；而且全仓根本没有任何代码产出 kind='resource' 的菜单项
  * （资源走的是面板模式，无 buildItems），那些分支连同分组标题都是死代码。
  */
-import { computed, ref, type Component } from 'vue';
+import { computed, ref, watch, type Component } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { DatabaseIcon, ServerIcon, ZapIcon } from '@lucide/vue';
 import { chipIcon } from '../chipRegistry';
+import './menuBase.css';
 import './glass.css';
 import type { TriggerMenuItem } from './types';
+import { TRIGGER_LAYER_ID } from './types';
 
 const props = defineProps<{
-    visible: boolean;
     items: TriggerMenuItem[];
     selectedIndex: number;
     menuStyle?: Record<string, string>;
@@ -72,6 +73,13 @@ defineExpose({ menuRef });
 // 鼠标悬停优先于键盘选中（避免直接突变 prop）
 const hoverIndex = ref<number | null>(null);
 const activeIndex = computed(() => hoverIndex.value ?? props.selectedIndex);
+// 键盘选中变化时清除鼠标残留悬停：hover 高亮不得掩盖键盘游标
+watch(
+    () => props.selectedIndex,
+    () => {
+        hoverIndex.value = null;
+    }
+);
 
 const selectItem = (index: number) => {
     emit('select', index);
@@ -79,53 +87,20 @@ const selectItem = (index: number) => {
 </script>
 
 <style scoped>
+/* 浮层基线（定位/层级/材质/高度上限）与入场动效已收到 menuBase.css，与资源引用面板共用，
+   这里只声明本组件确有差异的尺寸与内边距 */
 .trigger-menu {
-    position: fixed;
-    z-index: var(--z-float);
     min-width: 220px;
     max-width: 360px;
-    /* 高度上限声明为变量：useMenuPosition 的 size 中间件据此收缩（贴边不溢出视口），
-       var 作 fallback 保证未命中收缩时也维持原设计高度 */
-    --trigger-layer-max: 280px;
-    max-height: var(--trigger-layer-max);
     overflow-y: auto;
-    background: var(--el-bg-color-overlay);
-    border: 1px solid var(--el-border-color-light);
-    border-radius: 10px;
-    box-shadow: var(--el-box-shadow-light);
     padding: 4px;
-}
-
-/* 入场/退场：轻微上移淡入（指数 ease-out） */
-.trigger-menu-enter-active {
-    transition:
-        opacity 0.15s ease-out,
-        transform 0.15s cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.trigger-menu-leave-active {
-    transition:
-        opacity 0.1s ease-out,
-        transform 0.1s ease-out;
-}
-
-.trigger-menu-enter-from,
-.trigger-menu-leave-to {
-    opacity: 0;
-    transform: translateY(-4px) scale(0.98);
-}
-
-@media (prefers-reduced-motion: reduce) {
-    .trigger-menu-enter-active,
-    .trigger-menu-leave-active {
-        transition-duration: 0.01ms;
-    }
 }
 
 .trigger-menu__empty {
     padding: 8px 12px;
     font-size: 13px;
-    color: var(--el-text-color-placeholder);
+    /* placeholder 灰在白底只 2.30:1，空态是唯一正文必须可读 */
+    color: var(--app-text-meta);
     text-align: center;
 }
 
@@ -181,7 +156,8 @@ const selectItem = (index: number) => {
 
 .trigger-menu__item-desc {
     font-size: 11px;
-    color: var(--el-text-color-placeholder);
+    /* 副描述是小字正文，placeholder 灰不达 AA */
+    color: var(--app-text-meta);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;

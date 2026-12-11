@@ -4,7 +4,7 @@
          经「在执行历史中查看」跳转全局页 -->
     <el-dialog v-model="visible" :title="`${$t('agentops.execRecord')} - ${taskName}`" width="75%" destroy-on-close>
         <div class="run-history-dialog__body">
-            <data-table ref="dataTableRef" :page-api="agentRunApi.list" :search-items="searchItems" v-model:query-form="params" :columns="columns">
+            <data-table ref="dataTableRef" :page-api="agentRunApi.list" :search-items="searchItems" v-model:query-form="params" :columns="columns" :card="false">
                 <!-- 运行标题 + 形态标签（与 RunList 同一渲染口径：后端 runRole 按 i18n 渲染） -->
                 <template #title="{ data }">
                     <el-tag v-if="data.runRole" size="small" effect="plain" :type="enumTagType(RunRoleEnum, data.runRole)">

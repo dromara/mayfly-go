@@ -14,7 +14,7 @@
                             {{ `${d.params?.host}:${d.params?.port}` }}
                         </el-descriptions-item>
                         <el-descriptions-item :label="$t('common.version')">
-                            <span v-loading="loadingServerInfo"> {{ `${dbServerInfo?.version}` }}</span>
+                            <span v-loading="loadingServerInfo"> {{ dbServerInfo?.version || '-' }}</span>
                         </el-descriptions-item>
                         <el-descriptions-item :label="$t('common.remark')">
                             {{ d.params?.remark }}

@@ -13,3 +13,8 @@ type MachineCmdConf struct {
 	Status int8                `json:"status" gorm:"comment:状态"`                   // 状态
 	Remark string              `json:"remark" gorm:"size:50;comment:备注"`           // 备注
 }
+
+const (
+	MachineCmdConfStatusEnable  int8 = 1
+	MachineCmdConfStatusDisable int8 = -1
+)

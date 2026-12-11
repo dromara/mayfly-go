@@ -31,7 +31,8 @@ const hints = computed(() => triggerHints());
     font-size: 12px;
     /* 与 kbd 同高：不写就会继承外层 1.5~1.6 的行高，把整行提示条撑高 */
     line-height: 18px;
-    color: var(--el-text-color-placeholder);
+    /* 提示条在告知用户「按 / 按 @ 能做什么」，placeholder 灰在白底只 2.30:1 */
+    color: var(--app-text-meta);
 }
 
 .trigger-hints__item {

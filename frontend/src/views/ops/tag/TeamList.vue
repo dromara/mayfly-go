@@ -51,6 +51,7 @@
                 :search-items="showMemDialog.searchItems"
                 v-model:query-form="showMemDialog.query"
                 :columns="showMemDialog.columns"
+                :card="false"
             >
                 <template #tableHeader>
                     <el-button v-auth="'team:member:save'" @click="onShowAddMemberDialog()" type="primary" icon="plus">{{ $t('common.add') }}</el-button>

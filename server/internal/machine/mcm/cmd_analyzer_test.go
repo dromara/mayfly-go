@@ -1,6 +1,7 @@
 package mcm
 
 import (
+	"regexp"
 	"testing"
 )
 
@@ -52,7 +53,7 @@ func TestTokenize(t *testing.T) {
 		{"追加重定向>>", "echo test >> output.txt", []string{"echo", "test", ">>", "output.txt"}},
 		{"输入重定向<", "cat < input.txt", []string{"cat", "<", "input.txt"}},
 		{"heredoc<<", "cat << EOF", []string{"cat", "<<", "EOF"}},
-		{"fd重定向2>&1", "ls 2>&1", []string{"ls", "2", ">", "&", "1"}}, // > 和 & 不同字符，不合并
+		{"fd重定向2>&1", "ls 2>&1", []string{"ls", "2", ">&", "1"}}, // >& 是复合操作符，整体切出（避免重定向目标成孤儿 token）
 		{"重定向>/dev/null", "ls > /dev/null", []string{"ls", ">", "/dev/null"}},
 
 		// 特殊字符
@@ -141,6 +142,9 @@ func TestHasUnsafePattern(t *testing.T) {
 		{"heredoc<<", "cat << EOF", true},
 		{"进程替换<()", "diff <(sort f1) <(sort f2)", true},
 		{"进程替换>()", "tee >(grep x)", true},
+		{"ANSI-C引用$'...'", `cat $'\x2fetc\x2fpasswd'`, true},
+		{"ANSI-C引用八进制", `echo $'\162\155'`, true},
+		{"双引号内$'是字面量", `echo "$'literal'"`, false},
 		{"fd重定向2>&1", "ls 2>&1", true},
 		{"重定向/dev/null", "ls > /dev/null", true},
 	}
@@ -289,16 +293,17 @@ func TestIsWhitelistCommand(t *testing.T) {
 		// ===== 空命令和边界 =====
 		{"空字符串", "", false},
 		{"仅空白", "   ", false},
-		{"仅分隔符", ";", true},       // 空段视为无害
-		{"多分隔符;;;", ";;;", false}, // ;; 不是命令分隔符，作为命令名不在白名单
-		{"尾部;安全", "ls;", true},    // "ls" 通过 + 空段通过
+		{"仅分隔符", ";", true},      // 空段视为无害
+		{"多分隔符;;;", ";;;", true}, // ;; 与 ; 都是命令分隔符，纯分隔符无命令视为无害
+		{"尾部;安全", "ls;", true},   // "ls" 通过 + 空段通过
 		{"尾部&&安全", "ls &&", true},
 		{"前导;安全", ";ls", true},
 
 		// ===== 引号内不安全模式（保守检测） =====
-		{"双引号内$()", `echo "$(whoami)"`, false},  // 重组文本含 $( → 不安全
-		{"单引号内$()", `echo '$(whoami)'`, false},  // 重组文本含 $( → 不安全（保守）
-		{"双引号内反引号", "echo \"`whoami`\"", false}, // 重组文本含 ` → 不安全
+		{"双引号内$()", `echo "$(whoami)"`, false},              // 重组文本含 $( → 不安全
+		{"单引号内$()", `echo '$(whoami)'`, true},               // 单引号内一切字面量，$( 不执行，echo 在白名单
+		{"ANSI-C引用参数混淆", `cat $'\x2fetc\x2fpasswd'`, false}, // 运行期才解码，字面参数与实参不一致，静态判定不可信
+		{"双引号内反引号", "echo \"`whoami`\"", false},             // 重组文本含 ` → 不安全
 	}
 
 	for _, tt := range tests {
@@ -410,5 +415,45 @@ func TestValidateFirstNonFlagArgViaWhitelist(t *testing.T) {
 				t.Errorf("IsWhitelistCommand(%q) = %v, expected %v", tt.command, result, tt.expected)
 			}
 		})
+	}
+}
+
+// ==================== 逻辑命令归一（判定单元必须等于执行单元） ====================
+
+func TestNormalizeLogicalCommand(t *testing.T) {
+	tests := []struct {
+		name string
+		cmd  string
+		want string
+	}{
+		{"普通命令", "ls -la", "ls -la"},
+		{"反斜杠续行", "rm -rf \\\n/tmp", "rm -rf /tmp"},
+		{"续行且带空格", "rm -rf \\\n  /tmp", "rm -rf   /tmp"},
+		{"CRLF 归一", "ls -la\r\n", "ls -la\n"},
+		{"CRLF 续行", "rm -rf \\\r\n/tmp", "rm -rf /tmp"},
+		{"偶数反斜杠不是续行", "echo a\\\\\nb", "echo a\\\\\nb"},
+		{"命令替换不受影响", "echo $(whoami)", "echo $(whoami)"},
+		{"空命令", "", ""},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := NormalizeLogicalCommand(tt.cmd); got != tt.want {
+				t.Errorf("NormalizeLogicalCommand(%q) = %q, want %q", tt.cmd, got, tt.want)
+			}
+		})
+	}
+}
+
+// 续行拼接后的命令必须能被黑名单整串匹配到：
+// 拆行是绕过按整串匹配的黑名单最直接的手段
+func TestNormalizeLogicalCommandKeepsBlacklistMatchable(t *testing.T) {
+	blacklist := regexp.MustCompile(`rm -rf /tmp`)
+	raw := "rm -rf \\\n/tmp"
+	if blacklist.MatchString(raw) {
+		t.Skip("原始文本本身即可匹配，归一不是本用例的拦截点")
+	}
+	if !blacklist.MatchString(NormalizeLogicalCommand(raw)) {
+		t.Fatal("归一后的命令必须能被黑名单匹配到，否则拆行即可绕过黑名单")
 	}
 }

@@ -39,6 +39,64 @@ func TestI18nMsgMapsConsistent(t *testing.T) {
 	}
 }
 
+// TestMsgIdOffsetsFrozen 消息 id 绝对偏移冻结守卫。
+//
+// 历史操作日志按消息 id 存库、渲染时反查文案：iota 块中段删除/插入常量会使后续全部 id 漂移，
+// 历史审计日志集体渲染成别的操作。TestI18nMsgMapsConsistent 只查连续性，
+// 「删常量+同步删文案」依然全绿，故这里把全部 Log* 审计常量与已废弃占位常量的
+// 绝对偏移钉死（基准：HEAD 发布序列）。新增消息只允许追加在块末尾，不得改动本表已有行。
+func TestMsgIdOffsetsFrozen(t *testing.T) {
+	frozen := []struct {
+		id     i18n.MsgId
+		offset int
+	}{
+		{LogDbInstSave, 0},
+		{LogDbInstDelete, 1},
+		{LogDbSave, 3},
+		{LogDbDelete, 4},
+		{LogDbRunSQL, 5},
+		{LogDbRunSQLFile, 6},
+		{LogDbImportData, 7},
+		{LogDbDump, 8},
+		{LogDbTableAclSave, 12},
+		{LogDbTableAclDelete, 13},
+		{LogDbColumnAclSave, 14},
+		{LogDbColumnAclDelete, 15},
+		// 已废弃占位：语义改为盲区放行+出口遮盖，但 id 必须保留，否则后续 19+ 个审计 id 整体 -1
+		{ErrAclUnresolvable, 28},
+		{LogDtsSave, 47},
+		{LogDtsDelete, 48},
+		{LogDtsChangeStatus, 49},
+		{LogDtsRun, 50},
+		{LogDtsStop, 51},
+		{LogDtsDeleteFile, 52},
+		{LogDtsRunSQLFile, 53},
+		{LogDtsVerify, 54},
+		{LogDataSyncSave, 55},
+		{LogDataSyncDelete, 56},
+		{LogDataSyncChangeStatus, 57},
+		{LogDbMaskRuleSave, 63},
+		{LogDbMaskRuleDelete, 64},
+		{LogDbMaskTagSave, 65},
+		{LogDbMaskTagDelete, 66},
+		{LogDtsDownloadFile, 69},
+		{LogDbCancelSession, 88},
+		{LogDbCancelExec, 89},
+		{LogDbGenRollback, 91},
+		{LogDbExportQuery, 113},
+		{LogDbExplainPlan, 115},
+		{LogDbSchemaBaselineSave, 127},
+		{LogDbSchemaBaselineDel, 128},
+		{LogDbSqlDraft, 131},
+		{LogDbAiTermSave, 166},
+		{LogDbAiTermDelete, 167},
+	}
+	for _, f := range frozen {
+		assert.Equalf(t, i18n.MsgId(consts.ImsgNumDb+f.offset), f.id,
+			"消息 id 偏移漂移（offset=%d）：iota 块中段被删除/插入，历史审计日志会渲染成别的操作；新增只能追加末尾，废弃常量保留占位", f.offset)
+	}
+}
+
 func mapKeys(m map[i18n.MsgId]string) []i18n.MsgId {
 	keys := make([]i18n.MsgId, 0, len(m))
 	for k := range m {

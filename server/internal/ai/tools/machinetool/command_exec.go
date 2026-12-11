@@ -300,6 +300,9 @@ func getWhitelistRules() []mcm.WhitelistRule {
 // isWhitelistCommand 判断命令是否完全在白名单中，可以自动执行。
 // 使用共享命令分析器（mcm.CmdAnalyzer）进行词法分析和安全检测，
 // 确保与所有入口（终端、API）使用一致的命令解析逻辑。
+//
+// 判定前先做 shell 续行归一：远端执行时 bash 会把反斜杠续行的多行拼成一条命令，
+// 判定文本不归一就会出现「执行的是一条命令、判定的是几行」的错位
 func isWhitelistCommand(cmd string) bool {
-	return mcm.IsWhitelistCommand(cmd, getWhitelistRules())
+	return mcm.IsWhitelistCommand(mcm.NormalizeLogicalCommand(cmd), getWhitelistRules())
 }

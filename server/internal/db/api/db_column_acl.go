@@ -13,11 +13,12 @@ import (
 	"github.com/spf13/cast"
 )
 
-// DbColumnAcl 列级访问控制的配置入口（与表级同一权限码 db:save）
+// DbColumnAcl 列级访问控制的配置入口（与表级同一权限码 db:save）。
+// 只依赖列级管理面窄接口：宽接口 TableAcl 嵌的表级 GetById 会查错表（见 ColumnAclAdmin 注释）
 type DbColumnAcl struct {
-	columnAclApp sqlexec.TableAcl      `inject:"T"`
-	dbApp        application.Db        `inject:"T"`
-	tagApp       tagapp.TagTreeChecker `inject:"T"`
+	columnAclApp sqlexec.ColumnAclAdmin `inject:"T"`
+	dbApp        application.Db         `inject:"T"`
+	tagApp       tagapp.TagTreeChecker  `inject:"T"`
 }
 
 func (d *DbColumnAcl) ReqConfs() *req.Confs {
@@ -57,7 +58,7 @@ func (d *DbColumnAcl) Save(rc *req.Ctx) {
 	acl.Id = f.Id
 	assertDbResourceAccess(rc, d.dbApp, d.tagApp, acl.DbId)
 	if acl.Id > 0 {
-		existing, err := d.columnAclApp.GetById(acl.Id)
+		existing, err := d.columnAclApp.GetColumnById(acl.Id)
 		biz.ErrIsNil(err)
 		biz.IsTrue(existing != nil && existing.DbId == acl.DbId, "column acl does not belong to this db")
 	}
@@ -69,7 +70,7 @@ func (d *DbColumnAcl) Save(rc *req.Ctx) {
 func (d *DbColumnAcl) Delete(rc *req.Ctx) {
 	id := cast.ToUint64(rc.PathParam("id"))
 	biz.IsTrue(id > 0, "id error")
-	existing, err := d.columnAclApp.GetById(id)
+	existing, err := d.columnAclApp.GetColumnById(id)
 	biz.ErrIsNil(err)
 	biz.IsTrue(existing != nil, "column acl not found")
 	assertDbResourceAccess(rc, d.dbApp, d.tagApp, existing.DbId)

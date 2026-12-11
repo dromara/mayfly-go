@@ -140,8 +140,27 @@ func GetQueryData() (tool.InvokableTool, error) {
 				if err != nil {
 					result.Error = err.Error()
 				} else {
-					result.Columns = columns
-					result.Rows = rows
+					// 结果行出口必须过列级权限兜底（与编辑器同一份计划）：可见表的无权列裁掉、
+					// 表引用不可静态确定的语句按列名遮盖盲区列。漏接不报错、只泄露——
+					// 同一条语句在编辑器里被遮成 ******、在 AI 对话里就是明文
+					stmt, parseErr := parser.Parse(sql)
+					if parseErr != nil {
+						// 解析失败 = 表引用不可静态确定：计划走保守遮盖，只读查询不因此中断
+						stmt = nil
+					}
+					rowsAcl, aclErr := application.GetDbSQLExecApp().InteractiveRowsAcl(ctx, conn, sql, stmt)
+					if aclErr != nil {
+						// 规则读不出来不能当成「没有规则」：宁可本条报错，也不把行明文交出去
+						result.Error = aclErr.Error()
+					} else {
+						keptCols, keptRows, applyErr := rowsAcl.Apply(ctx, columns, rows)
+						if applyErr != nil {
+							result.Error = applyErr.Error()
+						} else {
+							result.Columns = keptCols
+							result.Rows = keptRows
+						}
+					}
 				}
 				results = append(results, result)
 			}

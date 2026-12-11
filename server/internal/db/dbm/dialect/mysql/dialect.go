@@ -6,7 +6,6 @@ import (
 	"mayfly-go/internal/db/dbm/sqlparser"
 	"mayfly-go/internal/db/dbm/sqlparser/mysql"
 	"mayfly-go/internal/db/dbm/sqlparser/tokenizer"
-	"time"
 )
 
 var (
@@ -30,7 +29,7 @@ func (md *MysqlDialect) CopyTable(copy *dbi.DbCopyTable) error {
 	tableName := copy.TableName
 
 	// 生成新表名,为老表明+_copy_时间戳
-	newTableName := tableName + "_copy_" + time.Now().Format("20060102150405")
+	newTableName := dbi.CopyTableNewName(tableName)
 
 	// 复制表结构创建表
 	if _, err := md.di.Exec(fmt.Sprintf("create table %s like %s", quote(newTableName), quote(tableName))); err != nil {

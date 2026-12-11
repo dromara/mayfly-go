@@ -72,6 +72,24 @@ describe('停止提示的持久化还原', () => {
         const notice = store.getSlice(1)!.messages.find((m) => m.role === 'assistant')!.parts!.find((p) => p.type === 'notice')!;
 
         expect(notice.text).toBe(t(TURN_NOTICE_TEXT_KEY.stopped));
+        expect(notice.textKey, '历史还原必须携带文案键，渲染期才能随切语言重译').toBe(TURN_NOTICE_TEXT_KEY.stopped);
+    });
+
+    it('切语言后按新语言重译（只缓存写入时译文会把语言固化进历史）', () => {
+        const store = useChatStore();
+        store.loadTurnGroups(1, [stoppedTurnGroup()]);
+        const notice = store.getSlice(1)!.messages.find((m) => m.role === 'assistant')!.parts!.find((p) => p.type === 'notice')!;
+
+        const prevLocale = i18n.global.locale.value;
+        const writtenText = notice.text;
+        try {
+            i18n.global.locale.value = prevLocale === 'en' ? 'zh-cn' : 'en';
+            // 渲染层拿 textKey 现取：必须与写入时缓存的译文不同，且等于新语言下的登记键译文
+            expect(i18n.global.t(notice.textKey!)).not.toBe(writtenText);
+            expect(i18n.global.t(notice.textKey!)).toBe(t(TURN_NOTICE_TEXT_KEY.stopped));
+        } finally {
+            i18n.global.locale.value = prevLocale;
+        }
     });
 
     it('notice part 按 (turn, kind) 幂等：实时写过的停止提示，历史重建或重进会话不得叠成两条', () => {
@@ -98,5 +116,7 @@ describe('停止提示的持久化还原', () => {
         const notice = store.getSlice(1)!.messages.find((m) => m.role === 'assistant')!.parts!.find((p) => p.type === 'notice')!;
         expect(notice, '未来后端新增种类时前端宁可回显原始值，也不能把它吞掉').toBeDefined();
         expect(notice.text).toContain('paused_by_gateway');
+        // 未登记种类不携带键：渲染回退 text 回显原始值，而不是把不存在的键当文案
+        expect(notice.textKey).toBeUndefined();
     });
 });

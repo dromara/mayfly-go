@@ -33,6 +33,7 @@ var En = map[i18n.MsgId]string{
 	ErrExportTicketInvalid:       "The ticket does not record a valid export scope (database and tables), so it cannot authorize a download",
 	ErrExportTicketScopeMismatch: "The requested database or tables do not match the scope approved by the ticket",
 
+	// Deprecated: kept for rendering historical audit logs; id must stay frozen (see imsg.go)
 	ErrAclUnresolvable:      "This database enforces table/column access control, but the table references of this statement cannot be statically determined (derived table, subquery or parse failure); execution denied",
 	ErrAccountsUnreadable:   "Cannot read accounts of this instance (usually missing read-only privileges): {{.reason}}",
 	ErrAccountsUnsupported:  "Cannot inspect accounts on this instance: {{.reason}}",
@@ -213,4 +214,5 @@ var En = map[i18n.MsgId]string{
 	ErrAiTermLimitExceeded:           "a database allows at most {{.max}} glossary entries; shorten it and retry",
 	ErrAiTermNotFound:                "glossary entry not found",
 	ErrSqlDraftNoTableSource:         "the statement references no table, so it cannot be verified against the schema; ignore this if a constant or function result is what you wanted",
+	LogDbCopyTable:                   "DB - Copy Table",
 }

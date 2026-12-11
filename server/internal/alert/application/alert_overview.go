@@ -157,9 +157,12 @@ func (a *alertOverviewAppImpl) calculateNotifyStats(ctx context.Context, statusC
 		stats.SuccessRate = float64(stats.PolicyMatched) / float64(effectiveEvents) * 100
 	}
 
-	// 渠道分布（通过 notifyPolicyApp repository）
+	// 渠道分布（基于启用策略的 channel_ids 聚合）。
+	// 失败必须留日志：这里的零值与「真的没有任何渠道」在界面上长得一样，值班同学无从区分
 	dist, err := a.notifyPolicyApp.GetChannelDistribution(ctx)
-	if err == nil && dist != nil {
+	if err != nil {
+		logx.Warnf("[alert] get notify policy channel distribution error: %v", err)
+	} else if dist != nil {
 		stats.ChannelDistribution = dist
 	}
 

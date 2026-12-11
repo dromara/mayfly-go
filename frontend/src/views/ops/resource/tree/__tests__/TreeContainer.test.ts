@@ -288,3 +288,111 @@ describe('TreeContainer 查找接线', () => {
         vi.useRealTimers();
     });
 });
+
+describe('TreeContainer 选择场景的键盘游标（引用面板的方向键/Enter）', () => {
+    /** 等过懒加载的 promise 链与 post-flush watch（水合是异步的，两次 nextTick 不够） */
+    const flush = async () => {
+        for (let i = 0; i < 6; i++) {
+            await Promise.resolve();
+            await nextTick();
+        }
+    };
+
+    const mountPanel = async (roots: TreeNodeData[]) => {
+        const wrapper = mount(TreeContainer, {
+            props: { loadRoot: async () => roots, interactive: false },
+            global: { components: { ElTreeV2 }, config: { globalProperties: { $t: (k: string) => k } as any } },
+        });
+        await nextTick();
+        await nextTick();
+        await flush();
+        return wrapper;
+    };
+
+    type CursorVm = {
+        visibleRowCount: number;
+        moveCurrent: (delta: number) => string;
+        confirmCurrent: () => boolean;
+    };
+
+    it('游标只在「可选且引擎会渲染」的行之间走，非可选行直接跳过', async () => {
+        registerContributor({ kind: 'pick', selectable: true });
+        const wrapper = await mountPanel([
+            { key: 'm1', kind: 'mid', label: 'inst', params: {}, hasChildren: true },
+            { key: 'p1', kind: 'pick', label: 'p1', params: {}, hasChildren: false },
+            { key: 'p2', kind: 'pick', label: 'p2', params: {}, hasChildren: false },
+        ]);
+        const vm = wrapper.vm as unknown as CursorVm;
+
+        // 收起态下引擎只渲染这三行：宿主据此定高，不能拿「已水合总数」当行数
+        expect(vm.visibleRowCount).toBe(3);
+        // 首帧向前从第一行开始，且不可选的 m1 被跳过
+        expect(vm.moveCurrent(1)).toBe('p1');
+        expect(vm.moveCurrent(1)).toBe('p2');
+        // 走到末尾再向前绕回第一个（与查找条同一条循环算式）
+        expect(vm.moveCurrent(1)).toBe('p1');
+        expect(vm.moveCurrent(-1)).toBe('p2');
+
+        wrapper.unmount();
+    });
+
+    it('无可选行时 moveCurrent 返回空串：按键交回编辑器，不留死键', async () => {
+        const wrapper = await mountPanel([{ key: 'm1', kind: 'mid', label: 'inst', params: {}, hasChildren: true }]);
+        const vm = wrapper.vm as unknown as CursorVm;
+
+        expect(vm.moveCurrent(1)).toBe('');
+        expect(vm.confirmCurrent()).toBe(false);
+        expect(wrapper.emitted('node-click')).toBeUndefined();
+
+        wrapper.unmount();
+    });
+
+    it('确认游标走与鼠标点击同一条 node-click 路径', async () => {
+        registerContributor({ kind: 'pick', selectable: true });
+        const wrapper = await mountPanel([
+            { key: 'p1', kind: 'pick', label: 'p1', params: {}, hasChildren: false },
+            { key: 'p2', kind: 'pick', label: 'p2', params: {}, hasChildren: false },
+        ]);
+        const vm = wrapper.vm as unknown as CursorVm;
+
+        // 没落游标就不该凭空选中第一行（用户常把 `@本地库/xx 帮我…` 当正文直接发）
+        expect(vm.confirmCurrent()).toBe(false);
+        expect(vm.moveCurrent(1)).toBe('p1');
+        expect(vm.confirmCurrent()).toBe(true);
+
+        const emitted = wrapper.emitted('node-click');
+        expect(emitted).toHaveLength(1);
+        expect((emitted![0][0] as { key: string }).key).toBe('p1');
+
+        wrapper.unmount();
+    });
+
+    it('行序变化后游标失效：收起的分支不会被 Enter 选中', async () => {
+        registerContributor({ kind: 'pick', selectable: true });
+        registerContributor({
+            kind: 'branch',
+            hasChildren: true,
+            loadChildren: async (n) => [{ key: `${n.key}-pick`, kind: 'pick', label: 'pick', params: {}, hasChildren: false }],
+        });
+        const wrapper = await mountPanel([{ key: 'b1', kind: 'branch', label: 'b', params: {}, hasChildren: true }]);
+        const engine = wrapper.findComponent(VirtualTree);
+        const vm = wrapper.vm as unknown as CursorVm;
+
+        // 收起时 branch 不可选 → 无游标可落
+        expect(vm.moveCurrent(1)).toBe('');
+
+        engine.vm.$emit('node-expand', { key: 'b1' });
+        await flush();
+        expect(vm.moveCurrent(1)).toBe('b1-pick');
+        expect(vm.confirmCurrent()).toBe(true);
+        expect(wrapper.emitted('node-click')).toHaveLength(1);
+
+        // 收起后该行不在引擎行序里：旧游标必须失效，否则 Enter 会选中一个看不见的行
+        engine.vm.$emit('node-collapse', { key: 'b1' });
+        await flush();
+        expect(vm.confirmCurrent()).toBe(false);
+        expect(wrapper.emitted('node-click')).toHaveLength(1);
+
+        wrapper.unmount();
+    });
+});

@@ -99,7 +99,4 @@ type AlertNotifyPolicy interface {
 
 	GetAlertNotifyPolicyList(condition *entity.AlertNotifyPolicyQuery, orderBy ...string) (*model.PageResult[*entity.AlertNotifyPolicy], error)
 	ListEnabled() ([]*entity.AlertNotifyPolicy, error)
-
-	// GetChannelDistribution 按渠道统计关联的启用策略数
-	GetChannelDistribution(ctx context.Context) (map[string]int64, error)
 }

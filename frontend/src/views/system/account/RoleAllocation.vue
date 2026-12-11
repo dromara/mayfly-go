@@ -18,6 +18,7 @@
                         :columns="relatedColumns"
                         :tool-button="false"
                         lazy
+                        :card="false"
                     >
                         <template #tableHeader>
                             <el-button @click="onShowResources" icon="view" type="primary" link>{{ $t('system.account.menuAndPermission') }}</el-button>
@@ -36,6 +37,7 @@
                         :columns="unRelatedColumns"
                         :search-col="3"
                         lazy
+                        :card="false"
                     >
                         <!-- 行内操作由表格统一渲染（见 columns 里的 setActions），列宽与按钮同源 -->
                     </data-table>

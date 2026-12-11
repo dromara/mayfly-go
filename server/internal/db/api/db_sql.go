@@ -41,12 +41,12 @@ func (d *DbSQL) SaveSQL(rc *req.Ctx) {
 	dbSQL.CreatorId = account.Id
 	e := d.dbSQLApp.GetByCond(dbSQL)
 
-	// 更新sql信息
+	// 更新sql信息：写入失败必须上抛，否则界面提示保存成功而 SQL 实际未落库（静默丢用户数据）
 	dbSQL.SQL = dbSQLForm.SQL
 	if e == nil {
-		d.dbSQLApp.UpdateById(rc.MetaCtx, dbSQL)
+		biz.ErrIsNil(d.dbSQLApp.UpdateById(rc.MetaCtx, dbSQL))
 	} else {
-		d.dbSQLApp.Insert(rc.MetaCtx, dbSQL)
+		biz.ErrIsNil(d.dbSQLApp.Insert(rc.MetaCtx, dbSQL))
 	}
 }
 

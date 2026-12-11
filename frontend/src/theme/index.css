@@ -564,7 +564,8 @@ body,
 .el-sub-menu.is-active > .el-sub-menu__title,
 .el-sub-menu:not(.is-opened):hover .el-sub-menu__title {
   background-color: color-mix(in srgb, var(--el-color-primary) 8%, var(--el-bg-color)) !important;
-  color: var(--el-color-primary);
+  /* 菜单激活文字是「主色当文字」：#409eff 在白底只 2.78:1，走可读档（暗色下该档等于原主色，行为不变） */
+  color: var(--app-color-primary-readable);
 }
 
 .el-menu-item:hover {
@@ -577,11 +578,11 @@ body,
 }
 
 .el-menu-item.is-active {
-  color: var(--el-color-primary) !important;
+  color: var(--app-color-primary-readable) !important;
 }
 
 .el-menu-item.is-active:not(.is-disabled) {
-  color: var(--el-color-primary) !important;
+  color: var(--app-color-primary-readable) !important;
 }
 
 .el-sub-menu .el-sub-menu__title {
@@ -589,7 +590,7 @@ body,
 }
 
 .el-sub-menu.is-active:not(.is-opened) > .el-sub-menu__title {
-  color: var(--el-color-primary) !important;
+  color: var(--app-color-primary-readable) !important;
 }
 
 .el-sub-menu.is-active.is-opened > .el-sub-menu__title {
@@ -823,12 +824,29 @@ html:not(.dark) .el-button--primary.is-plain {
   --app-color-success-readable: #3f7a1f;
   --app-color-warning-readable: #8a5b12;
   --app-color-danger-readable: #b03a3a;
+  /* 主色用作「文字/链接」时的可读档：EP 原主色 #409eff 在白底只有 2.78:1。
+     取 hover 档（主色 58% 混深背）而非 strong 档，因为芯片/选中页签的底是
+     primary-light-9 浅蓝，实测需同时满足：白底 5.20:1 / 浅蓝底 4.72:1 / #f5f7fa 4.85:1 */
+  --app-color-primary-readable: var(--app-color-primary-hover);
+  /* 菜单激活项文字：EP 默认直接拿 --el-color-primary（白底 2.78:1），改吃可读档；
+     暗色下 --app-color-primary-readable 就等于 --el-color-primary，行为不变 */
+  --el-menu-active-color: var(--app-color-primary-readable);
+  /* 小字号元信息文字（时间/计数/字段标签，11–12px）的可读档。
+     EP 的 secondary #909399 在白底只有 3.08:1、placeholder #a8abb2 只有 2.30:1，
+     而 PRODUCT.md 要求正文 ≥4.5:1：11px 小字不存在「更浅但仍达标」的灰阶，
+     层级只能靠字号/位置表达，不能靠把颜色压浅。实测 5.05:1(#fff) / 4.84:1(#fafafa) / 4.70:1(#f5f7fa) */
+  --app-text-meta: #6b6f76;
 }
 
 html.dark {
   --app-color-success-readable: #95d475;
   --app-color-warning-readable: #e6c07a;
   --app-color-danger-readable: #f89890;
+  /* 暗色主色本身够亮（深底 #1d1e1f 上 6.01:1），直接沿用契约变量，不再压深 */
+  --app-color-primary-readable: var(--el-color-primary);
+  /* 暗色同档位的可读元信息色（深底 #1d1e1f 上 7.40:1，#262727 上 6.64:1）；
+     与亮色一样必须成对定义，否则暗色沿用亮色灰会得到深字压深底 */
+  --app-text-meta: #a8adb5;
 }
 
 /* 共享断点值：640 / 768 / 1024 / 1280 / 1536，与 Tailwind v4 默认断点一致。 */

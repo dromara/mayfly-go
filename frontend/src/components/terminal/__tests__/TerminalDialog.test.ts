@@ -32,6 +32,7 @@ describe('TerminalDialog 布局契约', () => {
         wrapper.vm.open({ terminalId: 1, socketUrl: '', minTitle: 'terminal-01', minDesc: 'test' });
         await flushPromises();
 
+        expect(Array.from(document.querySelector('.terminal-dialog')?.classList ?? [])).toEqual(expect.arrayContaining(['flex', 'flex-col', 'h-[72vh]']));
         expect(Array.from(document.querySelector('.terminal-dialog .el-dialog__body')?.classList ?? [])).toEqual(
             expect.arrayContaining(['flex', 'min-h-0', 'flex-1', 'flex-col', 'overflow-hidden!'])
         );

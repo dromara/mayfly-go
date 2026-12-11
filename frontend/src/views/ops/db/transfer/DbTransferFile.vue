@@ -17,6 +17,7 @@
                 :show-selection="true"
                 v-model:selection-data="state.selectionData"
                 :columns="columns"
+                :card="false"
             >
                 <template #tableHeader>
                     <el-button v-auth="perms.del" :disabled="state.selectionData.length < 1" @click="onDel()" type="danger" icon="delete">

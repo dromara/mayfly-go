@@ -25,6 +25,17 @@ func TestMachineCmdHandsTheNoticeBack(t *testing.T) {
 	require.Contains(t, matched, "(notice string, err error)", "返回值少了 notice，终端就再也收不到提醒")
 }
 
+func TestMachineCmdNoticePreservedInNonInteractiveResults(t *testing.T) {
+	require.Equal(t, "output", withMachineCmdNotice("", "output"))
+	require.Equal(t, "notice", withMachineCmdNotice("notice", ""))
+	require.Equal(t, "notice\noutput", withMachineCmdNotice("notice", "output"))
+
+	execSource := readSource(t, "machine_exec_task.go")
+	require.Contains(t, execSource, "output = withMachineCmdNotice(notice, output)", "执行任务不能丢弃仅提醒提示")
+	cronSource := readSource(t, "machine_cronjob.go")
+	require.Contains(t, cronSource, "out = withMachineCmdNotice(notice, out)", "计划任务与执行任务应保留同一提示语义")
+}
+
 // TestTerminalFilterReceivesTheNotice Web 终端的过滤器必须把 notice 透传出去（而不是就地丢弃）
 func TestTerminalFilterReceivesTheNotice(t *testing.T) {
 	content, err := os.ReadFile(filepath.Join(".", "machine_term_op.go"))

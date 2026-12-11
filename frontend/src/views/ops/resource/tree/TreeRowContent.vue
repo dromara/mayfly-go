@@ -20,12 +20,15 @@
         <span class="ml-1 text-xs">{{ $t('common.retry') }}</span>
     </div>
 
-    <!-- 具体类型节点：贡献者自定义渲染器优先，缺省通用行 -->
+    <!-- 具体类型节点：贡献者自定义渲染器优先，缺省通用行；
+         pickable 由容器按 registry.isNodeSelectable 下发（仅选择场景），行类名交给宿主区分
+         「可引用」与「只能展开」；undefined 表示不区分（运维场景所有行都可操作） -->
     <component
         :is="getContributor(node.kind)?.renderer ?? TreeNodeRow"
         v-else
         :data="node"
         :show-actions="showActions"
+        :class="pickable === undefined ? '' : pickable ? 'tree-row--pickable' : 'tree-row--container'"
         @contextmenu.prevent="$emit('rowContextmenu', $event, node)"
     />
 </template>
@@ -44,6 +47,8 @@ withDefaults(
     defineProps<{
         node: TreeNode;
         showActions?: boolean;
+        /** 本行是否可被引用/选中；undefined = 宿主不关心里由（保持默认光标策略） */
+        pickable?: boolean;
     }>(),
     { showActions: true }
 );

@@ -25,6 +25,8 @@ import './triggers';
 import type { ChipSegment } from './chipRegistry';
 import type { SkillItem } from './types';
 import { useTriggerState } from './triggers';
+import { TRIGGER_LAYER_ID } from './triggers/types';
+import type { TriggerPanelHandle } from './triggers/types';
 
 export interface UsePromptEditorOptions {
     /** 占位文案（回调式：可随触发器注册表或入队态变化） */
@@ -62,6 +64,8 @@ export function usePromptEditor(options: UsePromptEditorOptions) {
     const editor = shallowRef<Editor | null>(null);
     /** 浮层根 DOM：由 TriggerOverlays 组件回填，供触发菜单定位与点击外部判定 */
     const overlayEl = ref<HTMLElement | null>(null);
+    /** 面板模式浮层的键盘句柄：同样由 TriggerOverlays 回填，方向键/Enter 经它转给面板 */
+    const panelHandle = ref<TriggerPanelHandle | null>(null);
     /** 文档纯文本（TipTap 不是 Vue 响应式的，需手动跟踪） */
     const text = ref('');
     /** 文档里的芯片段（驱动「是否有内容可提交」判定） */
@@ -75,6 +79,7 @@ export function usePromptEditor(options: UsePromptEditorOptions) {
         useTriggerState({
             getEditor: () => editor.value,
             getMenuEl: () => overlayEl.value,
+            getPanelHandle: () => panelHandle.value,
             onSubmit: () => options.onSubmit?.(),
             skills: () => options.skills(),
         })
@@ -137,6 +142,27 @@ export function usePromptEditor(options: UsePromptEditorOptions) {
     watch(isDisabled, (val) => {
         editor.value?.setEditable(!val);
     });
+
+    /**
+     * 浮层与编辑器的无障碍接线：编辑器是候选层的宿主，必须声明 aria-expanded/aria-controls，
+     * 否则读屏用户只知道「出现了一个弹层」，不知道它归属哪个输入、是否处于展开态。
+     * ProseMirror 拥有该 DOM 的 class/style 但不写 aria-*，因此在此幂等覆写；
+     * 关闭时移除属性而不是留 false（弹层不存在却宣称 expanded=false 会让读屏报出一个空关系）
+     */
+    watch(
+        () => trigger.visible,
+        (visible) => {
+            const dom = editor.value?.view?.dom;
+            if (!dom) return;
+            if (visible) {
+                dom.setAttribute('aria-expanded', 'true');
+                dom.setAttribute('aria-controls', TRIGGER_LAYER_ID);
+            } else {
+                dom.removeAttribute('aria-expanded');
+                dom.removeAttribute('aria-controls');
+            }
+        }
+    );
 
     /**
      * 编辑器是否已就绪（onMounted 创建完成）。
@@ -208,6 +234,7 @@ export function usePromptEditor(options: UsePromptEditorOptions) {
         editorContainer,
         editor,
         overlayEl,
+        panelHandle,
         text,
         chips,
         trigger,

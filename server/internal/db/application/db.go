@@ -115,6 +115,11 @@ func (d *dbAppImpl) SaveDb(ctx context.Context, dbEntity *entity.Db) error {
 		if err == nil {
 			return errorx.NewBizI(ctx, imsg.ErrDbNameExist)
 		}
+		// 新建同样要过资源可达：功能码只说明「能建库」，挂到哪个凭证下必须判「能不能碰那个凭证」，
+		// 否则任何持码账号都能把库挂进他人凭证下污染资源树（与编辑分支的 old.Code 校验同一口径）
+		if err := d.tagApp.CanAccessByCode(ctx, int8(tagentity.TagTypeAuthCert), authCert.Name); err != nil {
+			return err
+		}
 		dbEntity.Code = stringx.RandLower(10)
 
 		return d.Tx(ctx, func(ctx context.Context) error {
@@ -147,6 +152,13 @@ func (d *dbAppImpl) SaveDb(ctx context.Context, dbEntity *entity.Db) error {
 	// 校验当前操作者是否有权操作该资源，防止越权修改他人资源信息
 	if err := d.tagApp.CanAccessByCode(ctx, int8(tagentity.TagTypeDb), old.Code); err != nil {
 		return err
+	}
+	// 换挂凭证等于改变资源的授权面：新凭证同样必须可达，否则可把库挪进他人凭证下藏起来。
+	// 判定必须在关连接等副作用之前，被拒时不留半截状态
+	if authCert.Name != old.AuthCertName {
+		if err := d.tagApp.CanAccessByCode(ctx, int8(tagentity.TagTypeAuthCert), authCert.Name); err != nil {
+			return err
+		}
 	}
 
 	oldDbs := strings.Split(old.Database, " ")

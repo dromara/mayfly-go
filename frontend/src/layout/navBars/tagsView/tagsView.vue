@@ -518,14 +518,15 @@ onBeforeRouteUpdate((to) => {
 }
 
 .layout-navbars-tagsview-ul .is-active {
-    color: var(--el-color-primary, #409eff);
+    /* 激活页签是「主色当文字」：#409eff 在 light-9 浅蓝底上只有 2.52:1，走可读档 */
+    color: var(--app-color-primary-readable, #266bb1);
     background: var(--el-color-primary-light-9, #ecf5ff);
     border-color: var(--el-color-primary-light-5, #409eff);
     box-shadow: 0 2px 4px rgba(64, 158, 255, 0.2);
 }
 
 .layout-navbars-tagsview-ul .is-active .layout-navbars-tagsview-ul-li-icon {
-    color: var(--el-color-primary, #409eff);
+    color: var(--app-color-primary-readable, #266bb1);
 }
 
 .layout-navbars-tagsview-ul .is-active .layout-navbars-tagsview-ul-li-icon:hover {
@@ -535,7 +536,7 @@ onBeforeRouteUpdate((to) => {
 
 /* 激活 tag 的关闭图标使用主色调 */
 .layout-navbars-tagsview-ul .is-active .layout-navbars-tagsview-ul-li-close-icon {
-    color: var(--el-color-primary, #409eff);
+    color: var(--app-color-primary-readable, #266bb1);
 }
 
 /* 激活 tag 的关闭图标 hover 变红 */

@@ -43,6 +43,10 @@ var Zh_CN = map[i18n.MsgId]string{
 	LogMachineSecurityCmdDelete: "机器-安全-删除命令配置",
 	TerminalCmdDisable:          "该命令已被禁用",
 
+	TerminalCmdBlocked:      "命令已被拦截：{{.cmd}}",
+	TerminalCmdUnconfirmed:  "无法确认命令内容，已阻止执行（请重试；若持续出现请联系管理员）",
+	TerminalCmdBatchDropped: "同批输入中后续命令被拦截，本条随整批丢弃未执行",
+
 	TriggerReasonCmdBlacklisted: "命中管理员配置的命令黑名单",
 	TriggerReasonCmdUnsafe:      "命令含重定向或命令替换等不可静态审计的结构",
 
@@ -67,4 +71,12 @@ var Zh_CN = map[i18n.MsgId]string{
 	BatchDispatchTotalTimeout:     "批量分发整体超时：该台未分发文件",
 	BatchDispatchOnlySsh:          "仅 SSH 机器支持批量文件分发",
 	BatchDispatchOpenSourceFailed: "读取源文件失败：{{.reason}}",
+	LogMachineServiceAction:       "机器-服务操作",
+	LogMachineProbeSave:           "机器-保存探测",
+	LogMachineProbeDelete:         "机器-删除探测",
+	LogMachineProbeRun:            "机器-执行探测",
+	LogMachineExecTaskCreate:      "机器-创建执行任务",
+	LogMachineExecTaskDelete:      "机器-删除执行任务",
+	LogMachineExecTaskCancel:      "机器-停止执行任务",
+	LogMachineExecTaskRetry:       "机器-重试执行任务",
 }

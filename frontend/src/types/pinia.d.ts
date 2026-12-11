@@ -64,6 +64,7 @@ declare interface ThemeConfigState {
         terminalCursor: string;
         terminalFontSize: number;
         terminalFontWeight: string;
+        terminalCharset: string;
         editorTheme: string;
 
         defaultListPageSize: number;

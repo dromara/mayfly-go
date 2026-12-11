@@ -45,6 +45,8 @@ export default {
             resourceTriggerPlaceholder: 'Reference a resource',
             resourceTreeTitle: 'Select a resource to reference',
             resourceTreeEmpty: 'No resources available',
+            resourceTreeNoMatch: 'No match among expanded resources',
+            resourceTreeNoMatchHint: 'Expand a group to load its resources, or clear the query',
             resourceTreeTip: 'Pick an auth cert under a machine; drill down to a specific database',
             send: 'Send',
             stop: 'Stop',

@@ -1,6 +1,8 @@
 <template>
     <div ref="wrapRef" class="virtual-tree">
-        <component :is="adapter.component" ref="treeRef" v-bind="adapterProps" class="virtual-tree__inner min-w-full inline-block">
+        <!-- inline-block 使树在内容宽于容器时可横向溢出，但默认 baseline 对齐会把树顶定位交给「最后一行的基线」，
+             展开/折叠改变最后一行就会让整棵树上下抖；align-top 把树顶钉在行盒顶部，与行数无关 -->
+        <component :is="adapter.component" ref="treeRef" v-bind="adapterProps" class="virtual-tree__inner min-w-full inline-block align-top">
             <!-- 行/空态插槽按名透传给引擎（适配义务：引擎须暴露 default/empty 插槽，见 adapters/types.ts）；
                  无行插槽时引擎回退内置 label 渲染，保持通用性 -->
             <template v-if="$slots.default" #default="slotProps">

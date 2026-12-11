@@ -13,13 +13,14 @@ import (
 // MachineMetric 机器指标历史与全机器健康总览查询接口（只读监控视图）
 type MachineMetric struct {
 	metricApp     application.MachineMetric `inject:"T"`
+	machineAccess application.MachineAccess `inject:"T"`
 	machineTriage alertapp.MachineTriage    `inject:"T"`
 }
 
 func (mm *MachineMetric) ReqConfs() *req.Confs {
 	reqs := [...]*req.Conf{
-		// 单机指标趋势点（与 stats 同为查看类，仅需 token）
-		req.NewGet(":machineId/metrics", mm.Metrics),
+		// 单机指标趋势点与 stats 同为终端查看能力，权限码与资源级鉴权同时生效
+		req.NewGet(":machineId/metrics", mm.Metrics).RequiredPermissionCode("machine:terminal"),
 
 		// 全机器健康总览（静态段，与 :machineId 动态段不同层级无冲突）
 		req.NewGet("health-overview", mm.HealthOverview),
@@ -31,6 +32,7 @@ func (mm *MachineMetric) ReqConfs() *req.Confs {
 // Metrics 查询某机器时间区间内的指标趋势点，start/end 为 unix 毫秒；缺省取最近 24 小时
 func (mm *MachineMetric) Metrics(rc *req.Ctx) {
 	machineId := cast.ToUint64(rc.PathParam("machineId"))
+	biz.ErrIsNil(mm.machineAccess.CheckDefaultById(rc.MetaCtx, machineId))
 
 	end := cast.ToInt64(rc.Query("end"))
 	if end <= 0 {

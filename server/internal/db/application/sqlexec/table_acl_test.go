@@ -10,6 +10,7 @@ package sqlexec
 
 import (
 	"context"
+	"errors"
 	"os"
 	"slices"
 	"strings"
@@ -18,6 +19,8 @@ import (
 
 	"mayfly-go/internal/db/dbm/dbi"
 	"mayfly-go/internal/db/dbm/sqlparser/sqlstmt"
+	"mayfly-go/internal/db/domain/entity"
+	"mayfly-go/internal/db/domain/repository"
 )
 
 func TestTableAclSnapshotDeniedBy(t *testing.T) {
@@ -221,35 +224,54 @@ func TestAclTableScopeMarksUntrustworthyRefs(t *testing.T) {
 	}
 }
 
-// TestAssertStatementAllowedFailsClosedOnUnresolvable 配了规则且表引用不可信时拒绝执行；
-// 没配规则的库保持既有行为（否则解析失败会把整库查询挡死，而不是挡住越权）。
-func TestAssertStatementAllowedFailsClosedOnUnresolvable(t *testing.T) {
-	newApp := func(rules map[string][]uint64) *tableAclAppImpl {
+// TestAssertStatementAllowedAllowsUnresolvable 产品决策：表引用不可静态确定就放行执行。
+//
+// 此前这里是「配了规则就拒绝」，代价是 Oracle 的 PL/SQL 块、CTE、表函数等日常形态
+// 把整库查询挡死——解析不出来等于没法用。改成盲区放行后，判定只承诺一件事：
+// 清单里**看得见**的保护表/无权列照常拦（防误触），看不见的部分由出口按列名遮盖兜值。
+func TestAssertStatementAllowedAllowsUnresolvable(t *testing.T) {
+	newApp := func(rules map[string][]uint64, allows map[string][]uint64, columns map[string]map[string][]uint64) *tableAclAppImpl {
 		app := &tableAclAppImpl{cache: map[uint64]*tableAclSnapshot{}, expires: map[uint64]time.Time{}}
-		app.cache[9] = &tableAclSnapshot{rules: rules, allows: map[string][]uint64{}, columns: map[string]map[string][]uint64{}}
+		app.cache[9] = &tableAclSnapshot{rules: rules, allows: allows, columns: columns}
 		app.expires[9] = time.Now().Add(time.Minute)
 		return app
 	}
+	denyOnly := newApp(map[string][]uint64{"t_secret": nil}, map[string][]uint64{}, map[string]map[string][]uint64{})
+	whitelist := newApp(map[string][]uint64{}, map[string][]uint64{"t_order": nil}, map[string]map[string][]uint64{})
+	columnsOnly := newApp(map[string][]uint64{}, map[string][]uint64{}, map[string]map[string][]uint64{"t_user": {"phone": nil}})
 
-	if err := newApp(map[string][]uint64{"t_secret": nil}).AssertStatementAllowed(context.Background(), 9, nil, false, nil); err == nil {
-		t.Fatal("unresolvable statement must be denied when the database has rules")
+	// 盲区放行：清单为空的不可判定语句（派生表/过程体/解析失败），配了规则也不再拒绝——
+	// 含白名单模式的库（决策：全部放行）
+	for name, app := range map[string]*tableAclAppImpl{"deny-only": denyOnly, "whitelist": whitelist, "columns-only": columnsOnly} {
+		if err := app.AssertStatementAllowed(context.Background(), 9, nil, false, nil); err != nil {
+			t.Fatalf("%s: an unresolvable statement must be allowed (blind-spot policy), got %v", name, err)
+		}
 	}
-	if err := newApp(map[string][]uint64{}).AssertStatementAllowed(context.Background(), 9, nil, false, nil); err != nil {
-		t.Fatalf("database without rules must not deny unresolvable statements, got %v", err)
+	// 可见部分照判：清单里看得见的保护表仍被拦（直白访问不是盲区）
+	if err := denyOnly.AssertStatementAllowed(context.Background(), 9, []string{"t_secret"}, false, nil); err == nil {
+		t.Fatal("a visible denied table must still be rejected")
 	}
-	// SELECT 1 这类「确实没有表」的语句不受影响
-	if err := newApp(map[string][]uint64{"t_secret": nil}).AssertStatementAllowed(context.Background(), 9, nil, true, nil); err != nil {
-		t.Fatalf("statement without tables must pass, got %v", err)
+	// 白名单模式下可见但未允许的表同样照判
+	if err := whitelist.AssertStatementAllowed(context.Background(), 9, []string{"t_other"}, false, nil); err == nil {
+		t.Fatal("a visible table outside the allow list must still be rejected")
+	}
+	// 显式引用无权列照常拒
+	if err := columnsOnly.AssertStatementAllowed(context.Background(), 9, []string{"t_user"}, false, []ColumnRef{{Column: "phone"}}); err == nil {
+		t.Fatal("an explicit denied column must still be rejected")
+	}
+	// 没配规则的库一切照旧
+	if err := newApp(nil, nil, nil).AssertStatementAllowed(context.Background(), 9, nil, false, nil); err != nil {
+		t.Fatalf("database without rules must not deny anything, got %v", err)
 	}
 }
 
 // TestAclOtherStatementClassification OTHER 类语句的两难必须用白名单解：
 // SHOW/SET 不读业务表，挡了就没法用；CALL/EXECUTE 的过程体在客户端看不见，
-// 放行就是一条稳定的绕过通道。新增形态默认「不可判定」。
+// 只能标成「不可判定」交给出口兜底（放行执行 + 列值遮盖）。新增形态默认「不可判定」。
 //
 // 元数据类语句（DESC/DESCRIBE、SHOW CREATE TABLE）单独一档：它们确实会读指定表的结构，
 // 必须把表名提出来交给表级 ACL 判定，而不是按「无表清单」整体放行。
-// EXPLAIN 则按内层语句的作用域判定（带 ANALYZE 时会真正执行，一律不可判定）。
+// EXPLAIN 则按内层语句的作用域判定（含 ANALYZE：它会真正执行内层语句）。
 func TestAclOtherStatementClassification(t *testing.T) {
 	other := func() sqlstmt.Stmt { return &sqlstmt.OtherStmt{} }
 	parser := dbi.GetDialect("mysql").GetSQLParser()
@@ -287,8 +309,12 @@ func TestAclMetadataStatementNamesTable(t *testing.T) {
 	}
 }
 
-// TestAclExplainUsesInnerScope EXPLAIN 按内层语句的作用域判定：
-// 内层引用被保护表时必须能被表级 ACL 挡住；EXPLAIN ANALYZE 会真正执行，一律不可判定。
+// TestAclExplainUsesInnerScope EXPLAIN 按内层语句的作用域判定，两种形态都是：
+// 内层引用被保护表时必须能被表级 ACL 挡住。
+//
+// EXPLAIN ANALYZE 会真正执行内层语句，作用域同样取内层——早前按「一律不可判定」处理，
+// 在「不可判定即放行」的策略下反而退化成不判表的盲区：
+// `EXPLAIN ANALYZE DELETE FROM t_secret` 会直接放行。
 func TestAclExplainUsesInnerScope(t *testing.T) {
 	parser := dbi.GetDialect("mysql").GetSQLParser()
 
@@ -305,8 +331,45 @@ func TestAclExplainUsesInnerScope(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parse failed: %v", err)
 	}
-	if _, resolvable := aclTableScope("EXPLAIN ANALYZE DELETE FROM t_secret", stmt, parser); resolvable {
-		t.Fatal("EXPLAIN ANALYZE must be treated as unresolvable")
+	tables, resolvable = aclTableScope("EXPLAIN ANALYZE DELETE FROM t_secret", stmt, parser)
+	if !resolvable || len(tables) != 1 || tables[0] != "t_secret" {
+		t.Fatalf("explain analyze scope = (%v, %v), want ([t_secret], true)", tables, resolvable)
+	}
+}
+
+// unreadableAclRepo 规则读取失败的仓储替身：模拟「规则快照取不出来」这一档
+// （接口嵌入只为编译期满足，判定链路只会触达 ListByDb）
+type unreadableAclRepo struct {
+	repository.DbTableAcl
+}
+
+func (unreadableAclRepo) ListByDb(uint64) ([]*entity.DbTableAcl, error) {
+	return nil, errors.New("rules unreadable")
+}
+
+// TestAssertStatementAllowedFailsClosedWhenRulesUnreadable 规则快照读不出来时必须拒绝：
+// 读失败不能当成「没有规则」，那正是权限被摘掉的路径。
+//
+// 空表清单/空引用的语句同样要过这一关：AssertTablesAllowed 对空清单直接早退、不触达
+// 快照，此前这条路径在快照故障时会静默放行——结果集出口的兜底也拿不到规则可遮。
+func TestAssertStatementAllowedFailsClosedWhenRulesUnreadable(t *testing.T) {
+	app := &tableAclAppImpl{cache: map[uint64]*tableAclSnapshot{}, expires: map[uint64]time.Time{}}
+	app.Repo = unreadableAclRepo{}
+
+	for name, call := range map[string]func() error{
+		"unresolvable": func() error {
+			return app.AssertStatementAllowed(context.Background(), 9, nil, false, nil)
+		},
+		"no tables": func() error {
+			return app.AssertStatementAllowed(context.Background(), 9, nil, true, nil)
+		},
+		"visible tables": func() error {
+			return app.AssertStatementAllowed(context.Background(), 9, []string{"t_order"}, true, nil)
+		},
+	} {
+		if call() == nil {
+			t.Fatalf("%s: unreadable rules must deny the statement instead of allowing it", name)
+		}
 	}
 }
 
@@ -412,5 +475,101 @@ func TestVisibleTables(t *testing.T) {
 	visible, _ = app.VisibleTables(context.Background(), 9, []string{"t_a", "t_b"})
 	if len(visible) != 2 {
 		t.Fatalf("visible = %v, want both", visible)
+	}
+}
+
+// --- 同 key 多条规则合并的回归锁 ---
+//
+// 真源里「RoleIds 为空 = 对所有账号生效」。同一张表/列出现多条规则时
+// （历史数据、并发写入、带 schema 前缀的写法绕过保存去重、编辑改名撞车），
+// 快照合并若用 append 把空清单稀释成另一条的角色清单，「全员禁止」就被悄悄
+// 降级成「仅某角色禁止」——这是权限放大，方向与 fail-closed 相反。
+
+type dupTableAclRepo struct {
+	repository.DbTableAcl
+	rules    []*entity.DbTableAcl
+	updated  []*entity.DbTableAcl
+	inserted []*entity.DbTableAcl
+}
+
+func (r *dupTableAclRepo) ListByDb(uint64) ([]*entity.DbTableAcl, error) { return r.rules, nil }
+func (r *dupTableAclRepo) UpdateById(_ context.Context, e *entity.DbTableAcl, _ ...string) error {
+	r.updated = append(r.updated, e)
+	return nil
+}
+func (r *dupTableAclRepo) Insert(_ context.Context, e *entity.DbTableAcl) error {
+	r.inserted = append(r.inserted, e)
+	return nil
+}
+
+type dupColumnAclRepo struct {
+	repository.DbColumnAcl
+	rules []*entity.DbColumnAcl
+}
+
+func (r *dupColumnAclRepo) ListByDb(uint64) ([]*entity.DbColumnAcl, error) { return r.rules, nil }
+
+func TestSnapshotMergeKeepsEveryoneRule(t *testing.T) {
+	newApp := func(tableRules []*entity.DbTableAcl, columnRules []*entity.DbColumnAcl) *tableAclAppImpl {
+		app := &tableAclAppImpl{cache: map[uint64]*tableAclSnapshot{}, expires: map[uint64]time.Time{}}
+		app.Repo = &dupTableAclRepo{rules: tableRules}
+		app.columnAclRepo = &dupColumnAclRepo{rules: columnRules}
+		return app
+	}
+	denyAll := &entity.DbTableAcl{Table: "t_order", Effect: entity.DbTableAclEffectDeny}
+	denyRole := &entity.DbTableAcl{Table: "public.t_order", Effect: entity.DbTableAclEffectDeny, RoleIds: []uint64{999}}
+
+	// 两种入库顺序都要保住「全员禁止」：账号只有角色 1（不在 999 里）仍必须被拒
+	for _, rules := range [][]*entity.DbTableAcl{{denyAll, denyRole}, {denyRole, denyAll}} {
+		snap, err := newApp(rules, nil).snapshot(context.Background(), 1)
+		if err != nil {
+			t.Fatalf("snapshot: %v", err)
+		}
+		if snap.deniedBy([]uint64{1}, false, []string{"t_order"}) == "" {
+			t.Fatal("同表多条规则合并不得把「全员禁止」稀释成角色维度规则")
+		}
+	}
+
+	// 列级同理：空角色的列规则撞上角色维度规则，无权列仍须对角色 1 生效
+	colAll := &entity.DbColumnAcl{Table: "t_user", Column: "phone"}
+	colRole := &entity.DbColumnAcl{Table: "t_user", Column: "phone", RoleIds: []uint64{999}}
+	snap, err := newApp(nil, []*entity.DbColumnAcl{colAll, colRole}).snapshot(context.Background(), 1)
+	if err != nil {
+		t.Fatalf("snapshot: %v", err)
+	}
+	if _, ok := snap.columnsFor([]uint64{1}, false, []string{"t_user"})["phone"]; !ok {
+		t.Fatal("同列多条规则合并不得把「全员禁止」稀释成角色维度规则")
+	}
+
+	// 白名单同理：对全员开放的 allow 撞上角色维度 allow，角色 1 仍须可见
+	allowAll := &entity.DbTableAcl{Table: "t_keep", Effect: entity.DbTableAclEffectAllow}
+	allowRole := &entity.DbTableAcl{Table: "t_keep", Effect: entity.DbTableAclEffectAllow, RoleIds: []uint64{999}}
+	snap, err = newApp([]*entity.DbTableAcl{allowAll, allowRole}, nil).snapshot(context.Background(), 1)
+	if err != nil {
+		t.Fatalf("snapshot: %v", err)
+	}
+	if !snap.allowedBy([]uint64{1}, false, "t_keep") {
+		t.Fatal("同表多条 allow 合并不得把「全员允许」收窄成角色维度允许")
+	}
+}
+
+// TestSaveAclDedupNormalisesTableName 保存去重必须与判定同口径（aclTableKey）：
+// 判定把 public.t_order 与 t_order 视为同一张表，保存却按原始文本 EqualFold 去重，
+// 带 schema 前缀再存一次就会插出第二行——同 key 多条正是合并稀释的入口。
+func TestSaveAclDedupNormalisesTableName(t *testing.T) {
+	repo := &dupTableAclRepo{rules: []*entity.DbTableAcl{{Table: "t_order", Effect: entity.DbTableAclEffectDeny}}}
+	repo.rules[0].Id = 5
+	app := &tableAclAppImpl{}
+	app.Repo = repo
+
+	err := app.SaveAcl(context.Background(), &entity.DbTableAcl{DbId: 1, Table: "public.t_order", Effect: entity.DbTableAclEffectDeny, RoleIds: []uint64{999}})
+	if err != nil {
+		t.Fatalf("SaveAcl: %v", err)
+	}
+	if len(repo.inserted) != 0 {
+		t.Fatalf("归一后同名的表不得再插一行: inserted=%d", len(repo.inserted))
+	}
+	if len(repo.updated) != 1 || repo.updated[0].Id != 5 {
+		t.Fatalf("应更新既有规则行: updated=%+v", repo.updated)
 	}
 }

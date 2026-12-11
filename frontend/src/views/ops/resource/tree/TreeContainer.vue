@@ -1,25 +1,42 @@
 <template>
-    <!-- 树库依赖已收口到通用 VirtualTree（引擎差异全在适配器）：容器只面向归一化契约，换树库仅换 defaultAdapter -->
-    <VirtualTree
-        ref="engineRef"
-        class="w-full h-full overflow-hidden"
-        :data="treeData"
-        :expanded-keys="expandedKeysArray"
-        :filter-text="filterText"
-        :filter-method="filterMethod"
-        :height="height"
-        @filter-applied="onFilterApplied"
-        @node-click="onNodeClick"
-        @node-expand="onNodeExpand"
-        @node-collapse="onNodeCollapse"
-    >
-        <!-- 行渲染/重试/右键在行插槽内直连业务组件（不再经引擎转发层） -->
-        <template #default="{ data: node }">
-            <TreeRowContent :node="node" :show-actions="showActions" @retry="onRetryError" @row-contextmenu="onNodeContextmenu" />
-        </template>
-    </VirtualTree>
+    <!-- 单根容器：双根（树 + 右键菜单）是 fragment，Vue 会把宿主的 class 与作用域样式 id 两者静默丢弃
+         ——实测 AI 引用面板的 `resource-tree-panel__tree`（flex 撑高 + 内边距）从未生效，面板塌缩到两行高。
+         右键菜单本体是 display:none 的隐形派发点（菜单内容走 portal），收进来不影响布局 -->
+    <div class="h-full">
+        <!-- 树库依赖已收口到通用 VirtualTree（引擎差异全在适配器）：容器只面向归一化契约，换树库仅换 defaultAdapter -->
+        <VirtualTree
+            ref="engineRef"
+            class="w-full h-full overflow-hidden"
+            :data="treeData"
+            :expanded-keys="expandedKeysArray"
+            :filter-text="filterText"
+            :filter-method="filterMethod"
+            :height="height"
+            :row-height="TREE_ROW_HEIGHT"
+            @filter-applied="onFilterApplied"
+            @node-click="onNodeClick"
+            @node-expand="onNodeExpand"
+            @node-collapse="onNodeCollapse"
+        >
+            <!-- 行渲染/重试/右键在行插槽内直连业务组件（不再经引擎转发层）；
+                 选择场景下还要告知宿主本行能不能被引用，否则分组行与叶子行看着一样可点 -->
+            <template #default="{ data: node }">
+                <TreeRowContent
+                    :node="node"
+                    :show-actions="showActions"
+                    :pickable="interactive ? undefined : isNodeSelectable(node)"
+                    @retry="onRetryError"
+                    @row-contextmenu="onNodeContextmenu"
+                />
+            </template>
+            <!-- 空态插槽透传：无数据文案归宿主（各场景语义不同），容器只提供落点 -->
+            <template v-if="$slots.empty" #empty>
+                <slot name="empty" />
+            </template>
+        </VirtualTree>
 
-    <Contextmenu ref="contextmenuRef" :dropdown="dropdown" :items="contextmenuItems" />
+        <Contextmenu ref="contextmenuRef" :dropdown="dropdown" :items="contextmenuItems" />
+    </div>
 </template>
 
 <script lang="ts" setup>
@@ -31,8 +48,8 @@ import { VirtualTree, type VirtualTreeHandle } from '@/components/virtual-tree';
 import { findTriggerCommand, resolveNodeMenu } from './commands';
 import { TreeApiKey, TreeFilterQueryKey } from './context';
 import { DEFAULT_TREE_SCOPE, treeEvents } from './events';
-import { collectMatchKeys, collectVisibleRowKeys, nodeMatchesQuery, type NodeVisibilityFilter } from './filter';
-import { getContributor } from './registry';
+import { collectMatchKeys, collectVisibleRowKeys, nextMatchIndex, nodeDisplayLabel, nodeMatchesQuery, type NodeVisibilityFilter } from './filter';
+import { getContributor, isNodeSelectable } from './registry';
 import { type LocateOutcome, type LocateResolver, type TreeNode, type TreeNodeData, type TreeApi } from './types';
 import TreeRowContent from './TreeRowContent.vue';
 import { useLazyTree } from './useLazyTree';
@@ -79,6 +96,14 @@ const emit = defineEmits<{ 'node-click': [node: TreeNode] }>();
 
 const engineRef = useTemplateRef<VirtualTreeHandle>('engineRef');
 const contextmenuRef = useTemplateRef<InstanceType<typeof Contextmenu>>('contextmenuRef');
+
+/**
+ * 资源树行高：显式下发给引擎，不外泄给宿主一个裸数字。
+ *
+ * 宿主（如 `@` 引用面板）要按「行数 × 行高」算树视口，靠约定 26px 会让布局与渲染行距脱钩；
+ * 因此本常量同时是引擎 itemSize、scrollToIndex 偏移与宿主定高的唯一真源（经 expose 读出）
+ */
+const TREE_ROW_HEIGHT = 26;
 
 const { data, expandedKeys, init, expandNode, collapseNode, refresh, appendChildren, ensureVisible, getNode, onAfterHydrate } = useLazyTree({
     loadChildren: async (node) => decorate((await getContributor(node.kind)?.loadChildren?.(node)) ?? []),
@@ -147,7 +172,9 @@ watch(
 // 必须 post-flush：pre 时本容器的 job id 小于引擎组件的，会抢在 useTree 的 setData 之前跑，
 // 拿旧 treeNodes 求值等于白跑一次（新节点不在旧隐藏集里，照样漏出来）
 watch(data, () => {
-    if (appliedQuery.value || props.nodeFilter) {
+    // 带上 props.filterText：首帧补过滤之前 appliedQuery 还是空串，若不认它，
+    // 懒加载水合出的新子节点会绕过过滤直接漏出来
+    if (appliedQuery.value || props.filterText || props.nodeFilter) {
         engineRef.value?.refilter();
     }
 }, { flush: 'post' });
@@ -157,6 +184,12 @@ onMounted(() => {
     init()
         .then(() => {
             rootLoaded = true;
+            // 打开时就带着查询词（粘贴 `@abc`、输入法一次成词）：VirtualTree 的 filterText 监听只在
+            // 「变化」时打引擎，首帧没有变化可感知，树会停在未过滤态（实测搜 zzz 仍列出全部分组）。
+            // 无查询词时不补：引擎 filter('') 会整树展开再复位，白跑且有副作用
+            if (props.filterText) {
+                engineRef.value?.refilter();
+            }
             // 根加载完成后重试定位：ResourceOp 可能已在 onMounted 中发起 identity 定位，此时层级才就绪
             tryLocate();
         })
@@ -349,6 +382,87 @@ const onRetryError = (node: TreeNode) => {
     }
 };
 
+// ---------------------------------- 选择场景的键盘游标（供引用类面板宿主驱动） ----------------------------------
+
+/**
+ * 游标所在节点 key：只在「可选且引擎真的会渲染」的行之间停留。
+ *
+ * 行序取 visibleRowKeys（与引擎 flattenTree 等价，规则见 filter.collectVisibleRowKeys），
+ * 滚动偏移取同一份行序 × 容器下发的行高，所以高亮与滚动不会分叉；不读引擎自己的可达集——
+ * 它把分组行与未加载节点也算进去，键盘会把用户带到「按 Enter 什么都不会发生」的行上。
+ */
+const currentKey = ref('');
+
+/** 可选的可见行（文档序）：可选判定与鼠标点击同源（registry.isNodeSelectable） */
+const selectableRowKeys = computed(() =>
+    visibleRowKeys.value.filter((key) => {
+        const node = getNode(key);
+        return !!node && isNodeSelectable(node);
+    })
+);
+
+/**
+ * 引擎实际会渲染的行数：虚拟列表需要像素高，宿主据此决定给树多大视口，
+ * 而不是让浮层高度由「自测容器高 → 树高 → 容器高」的无锚点闭环决定
+ */
+const visibleRowCount = computed(() => visibleRowKeys.value.length);
+
+/** 游标行的展示文本：行由引擎渲染，宿主拿不到文本，只能由容器读出给它写无障碍播报 */
+const currentLabel = computed(() => {
+    const node = currentKey.value ? getNode(currentKey.value) : null;
+    return node ? nodeDisplayLabel(node as { label?: unknown; displayLabel?: unknown }) : '';
+});
+
+/** 清空游标与引擎高亮 */
+function clearCurrent() {
+    if (!currentKey.value) {
+        return;
+    }
+    currentKey.value = '';
+    engineRef.value?.setCurrentKey('');
+}
+
+/** 把游标落到指定 key：高亮交给引擎（is-current），滚动按自算行序给偏移 */
+function moveCursorTo(key: string) {
+    currentKey.value = key;
+    engineRef.value?.setCurrentKey(key);
+    const rowIndex = visibleRowKeys.value.indexOf(key);
+    if (rowIndex >= 0) {
+        engineRef.value?.scrollToIndex(rowIndex);
+    }
+}
+
+/**
+ * 在可选行之间移动游标（delta = ±1），返回移动后的 key；无可选行返回空串。
+ * 游标尚未落下时 delta>0 从第一行开始、delta<0 从最后一行开始（与查找条同一条算式）。
+ */
+function moveCurrent(delta: number): string {
+    const keys = selectableRowKeys.value;
+    if (!keys.length) {
+        clearCurrent();
+        return '';
+    }
+    const key = keys[nextMatchIndex(keys.indexOf(currentKey.value), keys.length, delta)];
+    if (key) {
+        moveCursorTo(key);
+    }
+    return key ?? '';
+}
+
+/** 确认当前游标行：走与鼠标点击完全相同的选中路径（emit node-click），不另立一套选中语义 */
+function confirmCurrent(): boolean {
+    const node = currentKey.value ? getNode(currentKey.value) : null;
+    if (!node) {
+        return false;
+    }
+    onNodeClick(node as unknown as Record<string, unknown>);
+    return true;
+}
+
+// 行序一变游标就得失效：换查询词、水合出新子树、展开/收起都会改变「可选的可见行」，
+// 留着旧 key 会让 Enter 选中一个看不见或已不可选的行
+watch([appliedQuery, data, expandedKeys], clearCurrent, { flush: 'post' });
+
 // ---------------------------------- 右键菜单（与悬浮按钮同源） ----------------------------------
 
 const dropdown = ref({ x: 0, y: 0 });
@@ -378,5 +492,14 @@ defineExpose({
     matchedKeys,
     /** 引擎已生效的查询词：宿主据此判断派生值是否跟上了输入（防抖期内别拿旧计数示人） */
     appliedQuery,
+    /** 引擎会渲染的行数：宿主据此把浮层高度收给内容（虚拟列表要像素高，不能靠自测闭环） */
+    visibleRowCount,
+    /** 实际生效的行高：与引擎 itemSize、滚动偏移同源，宿主据此把行数换算成像素高 */
+    rowHeight: TREE_ROW_HEIGHT,
+    /** 游标行的展示文本（未落游标为空串）：供宿主播报当前落点 */
+    currentLabel,
+    /** 选择场景的键盘游标：移动 / 确认，确认走与点击同一条 node-click 路径（失效由容器自行监听行序变化） */
+    moveCurrent,
+    confirmCurrent,
 });
 </script>

@@ -72,7 +72,8 @@ const toggle = () => {
     font-family: inherit;
     font-size: 12px;
     text-align: left;
-    color: var(--el-text-color-secondary);
+    /* 标题行是过程轨迹的唯一可读入口，secondary 在浅底只 3.08:1 */
+    color: var(--app-text-meta);
     cursor: pointer;
     user-select: none;
     border-radius: 6px;
@@ -131,7 +132,8 @@ const toggle = () => {
 .collapsible-section__summary {
     flex-shrink: 0;
     font-size: 11px;
-    color: var(--el-text-color-placeholder);
+    /* 计数/步骤类元信息：placeholder 灰在白底只 2.30:1 */
+    color: var(--app-text-meta);
 }
 
 /* grid 高度动画：0fr→1fr，内容层独立淡入 */

@@ -159,6 +159,7 @@ export const useThemeConfig = defineStore('themeConfig', {
             terminalCursor: '#F0CC09',
             terminalFontSize: 14,
             terminalFontWeight: 'bold',
+            terminalCharset: 'utf-8',
 
             // 编辑器主题
             editorTheme: 'vs',

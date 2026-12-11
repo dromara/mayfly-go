@@ -7,7 +7,6 @@ import (
 	"mayfly-go/internal/db/dbm/sqlparser/sqlite"
 	"mayfly-go/internal/db/dbm/sqlparser/tokenizer"
 	"strings"
-	"time"
 )
 
 var _ dbi.Dialect = (*SQLiteDialect)(nil)
@@ -29,7 +28,7 @@ func (sd *SQLiteDialect) CopyTable(copy *dbi.DbCopyTable) error {
 	tableName := copy.TableName
 
 	// 生成新表名,为老表明+_copy_时间戳
-	newTableName := tableName + "_copy_" + time.Now().Format("20060102150405")
+	newTableName := dbi.CopyTableNewName(tableName)
 	ddl, err := sd.di.Metadata().GetTableDDL(tableName, false)
 	if err != nil {
 		return err

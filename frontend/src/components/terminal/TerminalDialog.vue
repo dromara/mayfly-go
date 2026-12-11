@@ -5,7 +5,7 @@
                 title="SSH Terminal"
                 v-model="openTerminal.visible"
                 top="32px"
-                class="terminal-dialog"
+                class="terminal-dialog flex h-[72vh] flex-col"
                 width="75%"
                 :close-on-click-modal="false"
                 :modal="true"

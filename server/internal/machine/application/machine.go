@@ -61,6 +61,7 @@ type Machine interface {
 	GetMachineStats(machineId uint64) (*mcm.Stats, error)
 
 	ToMachineInfoByAc(ac string) (*mcm.MachineInfo, error)
+	ToMachineInfoById(machineId uint64) (*mcm.MachineInfo, error)
 }
 
 type machineAppImpl struct {
@@ -69,9 +70,13 @@ type machineAppImpl struct {
 	tagApp              tagapp.TagTreeService   `inject:"T"`
 	resourceAuthCertApp tagapp.ResourceAuthCert `inject:"T"`
 
-	machineScriptApp MachineScript  `inject:"T"`
-	machineFileApp   MachineFile    `inject:"T"`
-	hostKeyApp       MachineHostKey `inject:"T"`
+	machineScriptApp      MachineScript                `inject:"T"`
+	machineFileApp        MachineFile                  `inject:"T"`
+	hostKeyApp            MachineHostKey               `inject:"T"`
+	machineProbeRepo      repository.MachineProbe      `inject:"T"`
+	machineProbeCheckRepo repository.MachineProbeCheck `inject:"T"`
+	machineExecTaskRepo   repository.MachineExecTask   `inject:"T"`
+	opsGuard              MachineOpsGuard              `inject:"T"`
 }
 
 var _ Machine = (*machineAppImpl)(nil)
@@ -225,6 +230,48 @@ func (m *machineAppImpl) Delete(ctx context.Context, id uint64) error {
 	if err != nil {
 		return errorx.NewBiz("machine not found")
 	}
+	// 删除前显式校验资源访问权，不能依赖后续标签清理时的隐式鉴权
+	if err := m.tagApp.CanAccessByCode(ctx, int8(tagentity.TagTypeMachine), machine.Code); err != nil {
+		return err
+	}
+	// 与探测配置创建、执行任务创建共享机器生命周期互斥，避免删除期间产生新孤儿。
+	lifecycleKey := machineLifecycleKey(id)
+	lifecycleRunID, ok := m.opsGuard.Acquire(lifecycleKey)
+	if !ok {
+		return errorx.NewBiz("machine is busy")
+	}
+	probeRuns := make([]string, 0)
+	var machineProbes []*entity.MachineProbe
+	releaseLocks := func() {
+		for index, runID := range probeRuns {
+			m.opsGuard.Release(machineProbeRunKey(machineProbes[index].Id), runID)
+		}
+		m.opsGuard.Release(lifecycleKey, lifecycleRunID)
+	}
+
+	machineProbes, err = m.machineProbeRepo.SelectByCond(&entity.MachineProbe{MachineId: id})
+	if err != nil {
+		m.opsGuard.Release(lifecycleKey, lifecycleRunID)
+		return err
+	}
+	for _, probe := range machineProbes {
+		runID, acquired := m.opsGuard.Acquire(machineProbeRunKey(probe.Id))
+		if !acquired {
+			releaseLocks()
+			return errorx.NewBiz("a machine probe is running")
+		}
+		probeRuns = append(probeRuns, runID)
+	}
+	defer releaseLocks()
+
+	runningTasks, err := m.machineExecTaskRepo.SelectByCond(model.NewCond().Eq("machine_id", id).In("status", []int8{entity.MachineExecTaskPending, entity.MachineExecTaskRunning}))
+	if err != nil {
+		return err
+	}
+	if len(runningTasks) > 0 {
+		return errorx.NewBiz("machine has pending or running execution tasks")
+	}
+
 	// 关闭连接
 	mcm.DeleteCli(id)
 
@@ -235,6 +282,15 @@ func (m *machineAppImpl) Delete(ctx context.Context, id uint64) error {
 				return err
 			}
 			if err := m.machineScriptApp.DeleteByCond(ctx, &entity.MachineScript{MachineId: id}); err != nil {
+				return err
+			}
+			if len(machineProbes) > 0 {
+				probeIds := collx.ArrayMap(machineProbes, func(probe *entity.MachineProbe) uint64 { return probe.Id })
+				if err := m.machineProbeCheckRepo.DeleteByCond(ctx, model.NewCond().In("probe_id", probeIds)); err != nil {
+					return err
+				}
+			}
+			if err := m.machineProbeRepo.DeleteByCond(ctx, &entity.MachineProbe{MachineId: id}); err != nil {
 				return err
 			}
 			return m.DeleteById(ctx, id)
@@ -333,6 +389,9 @@ func (m *machineAppImpl) ToMachineInfoByAc(authCertName string) (*mcm.MachineInf
 	authCert, err := m.resourceAuthCertApp.GetAuthCert(authCertName)
 	if err != nil {
 		return nil, err
+	}
+	if authCert.ResourceType != int8(tagentity.TagTypeMachine) {
+		return nil, errorx.NewBiz("the authorization credential does not belong to a machine")
 	}
 
 	machine := &entity.Machine{

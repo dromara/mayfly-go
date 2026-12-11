@@ -32,6 +32,10 @@ const ScriptManage = defineAsyncComponent(() => import('../ScriptManage.vue'));
 const MachineDetailDialog = defineAsyncComponent(() => import('./tabs/MachineDetailDialog.vue'));
 const MachineStats = defineAsyncComponent(() => import('../MachineStats.vue'));
 const ProcessList = defineAsyncComponent(() => import('../ProcessList.vue'));
+const ServiceManage = defineAsyncComponent(() => import('../ServiceManage.vue'));
+const ProbeManage = defineAsyncComponent(() => import('../ProbeManage.vue'));
+const ExecTaskCenter = defineAsyncComponent(() => import('../ExecTaskCenter.vue'));
+const DiskAnalyzeDialog = defineAsyncComponent(() => import('../component/DiskAnalyzeDialog.vue'));
 const MachineRec = defineAsyncComponent(() => import('../MachineRec.vue'));
 const NodeMachineAc = defineAsyncComponent(() => import('./NodeMachineAc.vue'));
 
@@ -216,6 +220,59 @@ registerCommand({
 });
 
 registerCommand({
+    id: 'machine.service.manage',
+    txt: 'machine.serviceManage',
+    icon: 'Setting',
+    handler: async (ctx: TreeCommandCtx) => {
+        const m = machineParams(ctx.node);
+        showResourceOpOverlay('machine_service', ServiceManage, {
+            machineId: m.id,
+            machineName: m.name,
+        });
+    },
+});
+
+registerCommand({
+    id: 'machine.probe.manage',
+    txt: 'machine.probeManage',
+    icon: 'Compass',
+    handler: async (ctx: TreeCommandCtx) => {
+        const m = machineParams(ctx.node);
+        showResourceOpOverlay('machine_probe', ProbeManage, {
+            machineId: m.id,
+            machineName: m.name,
+        });
+    },
+});
+
+registerCommand({
+    id: 'machine.task.center',
+    txt: 'machine.taskCenter',
+    icon: 'Tickets',
+    handler: async (ctx: TreeCommandCtx) => {
+        const m = machineParams(ctx.node);
+        showResourceOpOverlay('machine_task', ExecTaskCenter, {
+            machineId: m.id,
+            machineName: m.name,
+            authCertName: m.selectAuthCert?.name || '',
+        });
+    },
+});
+
+registerCommand({
+    id: 'machine.disk.analyze',
+    txt: 'machine.diskAnalyze',
+    icon: 'FolderOpened',
+    handler: async (ctx: TreeCommandCtx) => {
+        const m = machineParams(ctx.node);
+        showResourceOpOverlay('machine_disk', DiskAnalyzeDialog, {
+            machineId: m.id,
+            machineName: m.name,
+        });
+    },
+});
+
+registerCommand({
     id: 'machine.rec',
     txt: 'machine.terminalPlayback',
     icon: 'Compass',
@@ -236,8 +293,12 @@ const isSsh = (ctx: TreeCommandCtx) => ctx.node.params?.protocol == MachineProto
 registerMenu({ command: 'machine.detail', kinds: [MachineKind], order: 1 });
 registerMenu({ command: 'machine.status', kinds: [MachineKind], order: 2, when: isSsh });
 registerMenu({ command: 'machine.process', kinds: [MachineKind], order: 3, when: isSsh });
-// 终端回放：仅开启录制（enableRecorder == 1）时隐藏
-registerMenu({ command: 'machine.rec', kinds: [MachineKind], order: 4, when: (ctx) => ctx.node.params?.enableRecorder != 1 });
+registerMenu({ command: 'machine.service.manage', kinds: [MachineKind], order: 4, permission: 'machine:service:view', when: isSsh });
+registerMenu({ command: 'machine.probe.manage', kinds: [MachineKind], order: 5, permission: 'machine:probe' });
+registerMenu({ command: 'machine.task.center', kinds: [MachineKind], order: 6, permission: 'machine:task' });
+registerMenu({ command: 'machine.disk.analyze', kinds: [MachineKind], order: 7, when: (ctx) => isSsh(ctx) && ctx.node.params?.status != -1 });
+// 终端回放：仅开启录制（enableRecorder == 1）时显示
+registerMenu({ command: 'machine.rec', kinds: [MachineKind], order: 8, when: (ctx) => ctx.node.params?.enableRecorder == 1 });
 
 registerMenu({ command: 'machine.terminal.menu', kinds: [MachineAuthCertKind], order: 1, permission: 'machine:terminal' });
 registerMenu({ command: 'machine.terminal.newTab', kinds: [MachineAuthCertKind], order: 2, permission: 'machine:terminal' });
@@ -264,7 +325,7 @@ registerContributor({
                 label: x.name,
                 icon: MachineIcon,
                 disabled: x.status == -1 && x.protocol == MachineProtocolEnum.Ssh.value,
-                params: { ...x },
+                params: { ...x, selectAuthCert: x.authCerts?.[0] },
             }));
     },
     loadChildren: async (node) => {

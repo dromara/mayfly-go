@@ -18,22 +18,10 @@
                     {{ $t('common.delete') }}
                 </el-button>
                 <el-button v-auth="perms.updateMachine" icon="key" plain @click="gotoHostKeys">{{ $t('machine.hostKeys') }}</el-button>
-                <el-button
-                    v-auth="perms.terminal"
-                    icon="operation"
-                    plain
-                    type="warning"
-                    @click="openBatchRun"
-                >
+                <el-button v-auth="perms.terminal" icon="operation" plain type="warning" @click="openBatchRun">
                     {{ $t('machine.batchRunCmd') }}
                 </el-button>
-                <el-button
-                    v-auth="perms.terminal"
-                    icon="upload"
-                    plain
-                    type="warning"
-                    @click="openBatchFile"
-                >
+                <el-button v-auth="perms.terminal" icon="upload" plain type="warning" @click="openBatchFile">
                     {{ $t('machine.batchFile') }}
                 </el-button>
                 <el-button v-auth="perms.updateMachine" icon="data-line" plain @click="healthDialog.visible = true">
@@ -65,7 +53,8 @@
                     </el-row>
                     <el-row>
                         <el-text class="text-[11px]!" size="small">
-                            {{ $t('machine.cpuInfo') }}: <span :class="getStatsFontClass(data.stat.cpuIdle, 100)">{{ Number(data.stat.cpuIdle).toFixed(0) }}%</span>
+                            {{ $t('machine.cpuInfo') }}:
+                            <span :class="getStatsFontClass(data.stat.cpuIdle, 100)">{{ Number(data.stat.cpuIdle).toFixed(0) }}%</span>
                         </el-text>
                     </el-row>
                 </div>
@@ -166,6 +155,14 @@
         <machine-edit :title="editDialog.title" v-model:visible="editDialog.visible" v-model:data="editDialog.data" @val-change="search()"></machine-edit>
 
         <process-list v-model:visible="processDialog.visible" v-model:machineId="processDialog.machineId" :title="processDialog.title" />
+        <service-manage v-model:visible="serviceManageDialog.visible" v-model:machineId="serviceManageDialog.machineId" v-model:machineName="serviceManageDialog.machineName" />
+        <probe-manage v-model:visible="probeManageDialog.visible" v-model:machineId="probeManageDialog.machineId" v-model:machineName="probeManageDialog.machineName" />
+        <exec-task-center
+            v-model:visible="taskDialog.visible"
+            v-model:machineId="taskDialog.machineId"
+            v-model:machineName="taskDialog.machineName"
+            v-model:authCertName="taskDialog.authCertName"
+        />
 
         <script-manage
             :title="serviceDialog.title"
@@ -240,6 +237,9 @@ const FileConfList = defineAsyncComponent(() => import('./file/FileConfList.vue'
 const MachineStats = defineAsyncComponent(() => import('./MachineStats.vue'));
 const MachineRec = defineAsyncComponent(() => import('./MachineRec.vue'));
 const ProcessList = defineAsyncComponent(() => import('./ProcessList.vue'));
+const ServiceManage = defineAsyncComponent(() => import('./ServiceManage.vue'));
+const ProbeManage = defineAsyncComponent(() => import('./ProbeManage.vue'));
+const ExecTaskCenter = defineAsyncComponent(() => import('./ExecTaskCenter.vue'));
 const MachineFile = defineAsyncComponent(() => import('./file/MachineFile.vue'));
 const ResourceAuthCert = defineAsyncComponent(() => import('../component/ResourceAuthCert.vue'));
 const MachineRdpDialogComp = defineAsyncComponent(() => import('@/components/terminal-rdp/MachineRdpDialog.vue'));
@@ -268,6 +268,7 @@ const perms = {
     updateMachine: 'machine:update',
     delMachine: 'machine:del',
     terminal: 'machine:terminal',
+    script: 'machine:script',
 };
 
 const searchItems = [SearchItem.input('keyword', 'common.keyword').withPlaceholder('machine.keywordPlaceholder')];
@@ -326,6 +327,7 @@ const columns = [
             {
                 key: 'script',
                 label: 'machine.script',
+                perm: perms.script,
                 type: 'warning',
                 disabled: (row) => row.status == -1,
                 show: (row) => row.protocol == MachineProtocolEnum.Ssh.value,
@@ -339,6 +341,25 @@ const columns = [
                 disabled: (row) => row.status == -1,
                 show: (row) => row.protocol == MachineProtocolEnum.Ssh.value,
                 onClick: (row) => showProcess(row),
+            },
+            {
+                key: 'service',
+                label: 'machine.serviceManage',
+                perm: 'machine:service:view',
+                show: (row) => row.protocol == MachineProtocolEnum.Ssh.value,
+                onClick: (row) => showServiceManage(row),
+            },
+            {
+                key: 'probe',
+                label: 'machine.probeManage',
+                perm: 'machine:probe',
+                onClick: (row) => showProbeManage(row),
+            },
+            {
+                key: 'task',
+                label: 'machine.taskCenter',
+                perm: 'machine:task',
+                onClick: (row) => showTaskCenter(row),
             },
             {
                 key: 'diskAnalyze',
@@ -396,6 +417,9 @@ const processDialog = ref({
     machineId: 0,
     title: '',
 });
+const serviceManageDialog = ref({ visible: false, machineId: 0, machineName: '' });
+const probeManageDialog = ref({ visible: false, machineId: 0, machineName: '' });
+const taskDialog = ref({ visible: false, machineId: 0, machineName: '', authCertName: '' });
 
 const fileDialog = ref({
     visible: false,
@@ -443,7 +467,6 @@ const batchFileDispatchDialog = ref({
     visible: false,
     machines: [] as MachineVO[],
 });
-
 
 const healthDialog = ref({ visible: false });
 
@@ -598,6 +621,25 @@ const showProcess = (row: MachineVO) => {
     processDialog.value.machineId = row.id;
     processDialog.value.title = `${row.name} (${row.ip}:${row.port})`;
     processDialog.value.visible = true;
+};
+
+const showServiceManage = (row: MachineVO) => {
+    serviceManageDialog.value.machineId = row.id;
+    serviceManageDialog.value.machineName = row.name;
+    serviceManageDialog.value.visible = true;
+};
+
+const showProbeManage = (row: MachineVO) => {
+    probeManageDialog.value.machineId = row.id;
+    probeManageDialog.value.machineName = row.name;
+    probeManageDialog.value.visible = true;
+};
+
+const showTaskCenter = (row: MachineVO) => {
+    taskDialog.value.machineId = row.id;
+    taskDialog.value.machineName = row.name;
+    taskDialog.value.authCertName = row.selectAuthCert?.name || '';
+    taskDialog.value.visible = true;
 };
 
 const showDiskAnalyze = (row: MachineVO) => {

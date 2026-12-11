@@ -12,4 +12,7 @@ func InitIoc() {
 	ioc.Register(new(MachineMetric))
 	ioc.Register(new(MachineDisk))
 	ioc.Register(new(MachineBatchFile))
+	ioc.Register(new(MachineService))
+	ioc.Register(new(MachineProbe))
+	ioc.Register(new(MachineExecTask))
 }

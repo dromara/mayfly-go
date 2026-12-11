@@ -409,6 +409,21 @@ auto-form 采用「core 逻辑层 + UI 适配层」分层，保证换 UI 框架�
 
 扩展点（开闭原则）：新增控件类型 = `AutoFormControl` 渲染分支 + `CONTROL_REGISTRY` 登记能力位（`selectLike` / `jsonCompilable`），其余（placeholder 语义、JSON 编译白名单、excludeValues 语义）自动派生；复杂控件一律 `type: 'custom'` 具名插槽逃生口，不经注册表。
 
+## 列表容器形态（DataTable 的 `card`）
+
+`card` 控制表格是否套 `el-card` 外壳，**判据是「这一层有没有自己的边框与留白」**：
+
+| 场景 | 传值 | 原因 |
+|---|---|---|
+| 顶层列表页（路由直接渲染的页面主体） | 默认 `true` | 页面主体需要卡片边界把列表与页面背景分开 |
+| `el-dialog` / `el-drawer` / 页签内嵌列表 | 必须 `:card="false"` | 弹层自身已有边框与内边距，再套一层就是「卡片套卡片」，双层留白还会吃掉表格可用宽度 |
+
+真源是 `components/data-table/DataTable.vue` 的 `props.card` 注释；该约定另有静态门禁
+`components/data-table/__tests__/dialogTableCard.test.ts`（扫描 `el-dialog` / `el-drawer` 块内的 `data-table` 是否显式声明 `:card="false"`），
+新增弹窗列表漏传即测试红，不靠人记得查文档。
+
+同一弹层里放多个列表时逐个声明，不要指望父级透传：`card` 不是 `$attrs`，不会自动落到 `el-table` 上。
+
 ## 表单统一规范（el-form → auto-form）
 
 全站表单已统一收敛到 auto-form 系列，新建/修改表单**必须使用** AutoForm / AutoFormDialog / AutoFormDrawer 声明式实现，禁止手写 `el-form + el-form-item` 逐字段模板。

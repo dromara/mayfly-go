@@ -2,9 +2,10 @@ allowBuilds:
   '@logicflow/core': true
   '@parcel/watcher': true
   esbuild: true
+  node-pty: true
   vue-demi: true
 minimumReleaseAgeExclude:
-  - vite@8.1.2 || 8.1.4 || 8.2.0 || 8.3.0
+  - vite@8.1.2 || 8.1.4 || 8.2.0 || 8.3.0 || 8.4.2
   - '@typescript/typescript-aix-ppc64@7.0.2'
   - '@typescript/typescript-darwin-arm64@7.0.2'
   - '@typescript/typescript-darwin-x64@7.0.2'

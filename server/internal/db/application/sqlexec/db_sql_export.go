@@ -111,6 +111,13 @@ func exportQuery(ctx context.Context, app *DbSQLExecAppImpl, conn *dbi.DbConn, r
 			return err
 		}
 	}
+	// 产物出口的列级处置计划（只遮盖不裁剪，见 productRowsAcl）：表引用不可静态确定的
+	// 语句里，盲区列的值不允许明文进产物。计划在创建产物写入器之前算好：规则读不出来时
+	// 还有机会返回正常的 JSON 错误，而不是产出一份已经带数据的坏文件
+	rowsAcl, aclErr := app.productRowsAcl(ctx, conn, sql, stmt)
+	if aclErr != nil {
+		return aclErr
+	}
 
 	// 到这里才认为这次导出真的会写产物：校验失败一律在上面返回
 	writer, err := openWriter()
@@ -175,6 +182,8 @@ func exportQuery(ctx context.Context, app *DbSQLExecAppImpl, conn *dbi.DbConn, r
 		if rowMasker != nil {
 			rowMasker.MaskRow(row)
 		}
+		// 盲区列按计划遮盖后才写入产物（不需要遮盖时是空操作）
+		rowsAcl.ApplyRow(row, queryColumns)
 
 		values := make([]any, 0, len(keyNames))
 		for _, key := range keyNames {

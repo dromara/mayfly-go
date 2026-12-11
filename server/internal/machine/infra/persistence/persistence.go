@@ -14,4 +14,7 @@ func InitIoc() {
 	ioc.Register(newMachineCmdConfRepo())
 	ioc.Register(newMachineHostKeyRepo())
 	ioc.Register(newMachineMetricRepo())
+	ioc.Register(newMachineProbeRepo())
+	ioc.Register(newMachineProbeCheckRepo())
+	ioc.Register(newMachineExecTaskRepo())
 }

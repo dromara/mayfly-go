@@ -7,7 +7,6 @@ import (
 	"mayfly-go/internal/db/dbm/sqlparser/oracle"
 	"mayfly-go/internal/db/dbm/sqlparser/tokenizer"
 	"strings"
-	"time"
 )
 
 var _ dbi.Dialect = (*OracleDialect)(nil)
@@ -21,7 +20,7 @@ type OracleDialect struct {
 func (od *OracleDialect) CopyTable(copy *dbi.DbCopyTable) error {
 	quote := od.Quoter().QuoteIdent
 	// 生成新表名,为老表明+_copy_时间戳
-	newTableName := strings.ToUpper(copy.TableName + "_copy_" + time.Now().Format("20060102150405"))
+	newTableName := strings.ToUpper(dbi.CopyTableNewName(copy.TableName))
 	condition := ""
 	if !copy.CopyData {
 		condition = " where 1 = 2"

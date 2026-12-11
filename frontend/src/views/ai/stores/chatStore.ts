@@ -27,7 +27,7 @@ import type {
 } from '../protocol/types';
 import { forEachInterruptHandler } from '../registries/interruptRegistry';
 import { ToolCallStatus } from '../registries/statuses';
-import { resolveNoticeTextKey } from '../registries/noticeKinds';
+import { resolveNoticeTextKey, TURN_NOTICE_TEXT_KEY } from '../registries/noticeKinds';
 import { i18n } from '@/i18n';
 // 芯片文本形态单一真源：段→文本一律走 segmentsToText（store 内不再自写一份映射）
 import { segmentsToText } from '../input/chipRegistry';
@@ -625,13 +625,17 @@ export const useChatStore = defineStore('ai-chat', () => {
                 };
             case 'turn_notice': {
                 // 历史里的「本轮被用户停止」：后端只存种类，文案按当前语言现取，与实时路径共用
-                // 同一张登记表（registries/noticeKinds），所以刷新前后不会出现两种说法
+                // 同一张登记表（registries/noticeKinds），所以刷新前后不会出现两种说法。
+                // textKey 随 part 携带：渲染期 t() 现取才能随切语言重译，只存写入时的译文会固化语言
                 const resolved = resolveNoticeTextKey(item.notice_kind);
                 return {
                     type: 'notice',
                     id: item.id,
                     kind: resolved.kind,
                     text: i18n.global.t(resolved.textKey),
+                    textKey: (item.notice_kind ?? '') in TURN_NOTICE_TEXT_KEY ? resolved.textKey : undefined,
+                    // 未登记种类回显原始值（text），不携带键：归类虽落 stopped 但键是原始种类名，
+                    // 拿它当 i18n 键会干扰回显语义，故判据查原始种类而非归类后的 kind
                 };
             }
             default:

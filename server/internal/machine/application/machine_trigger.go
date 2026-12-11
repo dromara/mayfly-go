@@ -143,6 +143,10 @@ func CheckMachineCmd(ctx context.Context, codePaths []string, cmd string) (notic
 		return "", nil
 	}
 
+	// 判定文本必须是 shell 实际执行的那条命令：反斜杠续行会被 shell 拼成一条命令，
+	// 不归一的话，拆行就能绕过按整串匹配的黑名单
+	cmd = mcm.NormalizeLogicalCommand(cmd)
+
 	procdefApp := flowapp.GetProcdefApp()
 	// 先定位流程定义再针对它求值：命令过滤规则的基线判定需要知道「这台机器被哪个策略管着」，
 	// 而 CheckTrigger 定位后不回传流程定义
@@ -169,6 +173,17 @@ func CheckMachineCmd(ctx context.Context, codePaths []string, cmd string) (notic
 	// 提醒不要求确认（确认了也无处可转），但命中文案要交回调用方写进终端，
 	// 否则管理员配的「仅提醒」在机器侧只剩服务端日志一处出口
 	return flowapp.WarnNotice(ctx, decision), nil
+}
+
+// withMachineCmdNotice 把「仅提醒」提示合并到非交互执行结果，终端、计划任务与执行任务共用同一语义。
+func withMachineCmdNotice(notice, output string) string {
+	if notice == "" {
+		return output
+	}
+	if output == "" {
+		return notice
+	}
+	return notice + "\n" + output
 }
 
 // rejectUngovernedCmdRule 兜住「命令过滤规则」这条早于触发策略存在的硬管控面。
@@ -261,6 +276,8 @@ func simulateMachineTriggerInput(ctx context.Context, raw map[string]string) (*t
 	if cmdText == "" {
 		return nil, errorx.NewBizf("a machine command is required to simulate the trigger policy")
 	}
+	// 与真实执行路径用同一套归一：试算与执行对同一条命令必须给出同一结论
+	cmdText = mcm.NormalizeLogicalCommand(cmdText)
 	machineId, err := strconv.ParseUint(raw["machineId"], 10, 64)
 	if err != nil || machineId == 0 {
 		return nil, errorx.NewBizf("a target machine is required to simulate the machine command trigger policy")
