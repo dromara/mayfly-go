@@ -8,8 +8,8 @@ import { ElTreeV2 } from 'element-plus';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 
 import { VirtualTree } from '@/components/virtual-tree';
-import { registerContributor } from '../registry';
-import { registerCommand, registerMenu } from '../commands';
+import { registerContributor, resetContributorsForTest } from '../registry';
+import { registerCommand, registerMenu, resetCommandsForTest } from '../commands';
 import TreeContainer from '../TreeContainer.vue';
 import type { TreeNodeData } from '../types';
 
@@ -36,6 +36,9 @@ let seq = 0;
 const makeChildren = (parent: string, kind: string) => Array.from({ length: 3 }, () => ({ key: `${parent}-c${++seq}`, kind, label: 'leaf' }));
 
 beforeEach(() => {
+    // 注册表是模块级单例：先清空再注册，避免跨用例重复注册触发 [dev-registration] 告警
+    resetContributorsForTest();
+    resetCommandsForTest();
     registerContributor({
         kind: 'root',
         hasChildren: true,
@@ -82,7 +85,8 @@ describe('TreeContainer 单击行的展开语义', () => {
         const node = { key: 'c1', kind: 'mid', label: 'inst', params: {}, hasChildren: true };
 
         expect(engine.props('expandedKeys') as string[]).not.toContain('c1');
-        engine.vm.$emit('node-click', node);
+        // VirtualTree 声明的是 camel emits（nodeClick），kebab $emit 会触发未声明事件警告
+        engine.vm.$emit('nodeClick', node);
         await nextTick();
         await nextTick();
         expect(handler).toHaveBeenCalledTimes(1);
@@ -90,7 +94,7 @@ describe('TreeContainer 单击行的展开语义', () => {
 
         // 第二次单击已越过双击判定窗口：仍只展开、不折叠（收起归箭头与双击管）
         vi.advanceTimersByTime(400);
-        engine.vm.$emit('node-click', node);
+        engine.vm.$emit('nodeClick', node);
         await nextTick();
         await nextTick();
         expect(handler).toHaveBeenCalledTimes(2);
@@ -116,7 +120,7 @@ describe('TreeContainer 单击行的展开语义', () => {
         await nextTick();
 
         const engine = wrapper.findComponent(VirtualTree);
-        engine.vm.$emit('node-click', { key: 'l1', kind: 'leaf', label: 'table', params: {}, hasChildren: false });
+        engine.vm.$emit('nodeClick', { key: 'l1', kind: 'leaf', label: 'table', params: {}, hasChildren: false });
         await nextTick();
         await nextTick();
         expect(handler).toHaveBeenCalledTimes(1);
@@ -154,7 +158,8 @@ describe('TreeContainer 挂载与水合', () => {
         // 模拟树内部展开事件：容器收到后执行水合并重建数据
         const treeV2 = wrapper.findComponent(ElTreeV2);
         expect(treeV2.exists()).toBe(true);
-        treeV2.vm.$emit('node-expand', { key: 'top1', kind: 'root', label: 'top', params: {}, hasChildren: true });
+        // EP tree-v2 的 node-expand 校验器为 (data, node) => data && node，须补齐第二参 node
+        treeV2.vm.$emit('node-expand', { key: 'top1', kind: 'root', label: 'top', params: {}, hasChildren: true }, { key: 'top1', level: 0, data: { key: 'top1' } });
         await nextTick();
         await nextTick();
         await nextTick();
@@ -190,7 +195,8 @@ describe('TreeContainer 挂载与水合', () => {
         await nextTick();
 
         const treeV2 = wrapper.findComponent(ElTreeV2);
-        treeV2.vm.$emit('node-expand', { key: 'top1', kind: 'root', label: 'top', params: {}, hasChildren: true });
+        // 同上：EP node-expand 双参校验，补第二参 node
+        treeV2.vm.$emit('node-expand', { key: 'top1', kind: 'root', label: 'top', params: {}, hasChildren: true }, { key: 'top1', level: 0, data: { key: 'top1' } });
         await nextTick();
         await nextTick();
         await nextTick();
@@ -381,14 +387,14 @@ describe('TreeContainer 选择场景的键盘游标（引用面板的方向键/E
         // 收起时 branch 不可选 → 无游标可落
         expect(vm.moveCurrent(1)).toBe('');
 
-        engine.vm.$emit('node-expand', { key: 'b1' });
+        engine.vm.$emit('nodeExpand', { key: 'b1' });
         await flush();
         expect(vm.moveCurrent(1)).toBe('b1-pick');
         expect(vm.confirmCurrent()).toBe(true);
         expect(wrapper.emitted('node-click')).toHaveLength(1);
 
         // 收起后该行不在引擎行序里：旧游标必须失效，否则 Enter 会选中一个看不见的行
-        engine.vm.$emit('node-collapse', { key: 'b1' });
+        engine.vm.$emit('nodeCollapse', { key: 'b1' });
         await flush();
         expect(vm.confirmCurrent()).toBe(false);
         expect(wrapper.emitted('node-click')).toHaveLength(1);

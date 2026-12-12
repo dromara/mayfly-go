@@ -319,7 +319,7 @@ defineExpose({ clear, focus: () => prompt.focus('end'), setValue });
     max-height: 200px;
     overflow-y: auto;
     padding: 12px 14px;
-    font-size: 14px;
+    font-size: var(--font-size-base);
     line-height: 1.6;
 }
 

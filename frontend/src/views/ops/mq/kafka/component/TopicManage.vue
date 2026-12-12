@@ -13,7 +13,7 @@
                     {{ $t('mq.kafka.partitions') }}
                 </el-button>
             </div>
-            <span class="text-sm text-gray-500">{{ `count: ${filteredTopics.length}` }}</span>
+            <span class="text-sm text-muted-foreground">{{ `count: ${filteredTopics.length}` }}</span>
         </div>
 
         <el-table :data="filteredTopics" stripe style="width: 100%" v-loading="loading" @row-contextmenu="handleRowContextmenu">
@@ -106,7 +106,7 @@
                 <div class="">
                     <el-input v-model="searchTopicConfig" :placeholder="$t('mq.kafka.configName')" clearable size="small" class="mb-2" />
                 </div>
-                <span class="text-sm text-gray-500">{{ `count: ${filteredTopicConfigs.length}` }}</span>
+                <span class="text-sm text-muted-foreground">{{ `count: ${filteredTopicConfigs.length}` }}</span>
             </div>
 
             <el-table :data="filteredTopicConfigs" stripe style="width: 100%" v-loading="loading">
@@ -166,7 +166,7 @@
                         {{ $t('mq.kafka.loadOffsets') }}
                     </el-button>
                 </div>
-                <span class="text-sm text-gray-500">{{ `count: ${topicPartitionsDialog.topicPartitions.length}` }}</span>
+                <span class="text-sm text-muted-foreground">{{ `count: ${topicPartitionsDialog.topicPartitions.length}` }}</span>
             </div>
 
             <el-table :data="topicPartitionsDialog.topicPartitions" style="width: 100%" v-loading="loading">

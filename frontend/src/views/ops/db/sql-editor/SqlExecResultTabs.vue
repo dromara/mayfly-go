@@ -63,11 +63,11 @@
                     <!-- 就地编辑的提交/取消紧跟视图切换右侧（左对齐不推到最右）：同行出现不顶动下方、也不与右下角悬浮球相撞 -->
                     <span v-if="dt.hasUpdatedFields" class="flex items-center">
                         <el-link type="success" underline="never" @click="emit('submitUpdateFields', dt)"
-                            ><span style="font-size: 12px">{{ $t('common.submit') }}</span></el-link
+                            ><span style="font-size: var(--font-size-xs)">{{ $t('common.submit') }}</span></el-link
                         >
                         <el-divider direction="vertical" border-style="dashed" />
                         <el-link type="warning" underline="never" @click="emit('cancelUpdateFields', dt)"
-                            ><span style="font-size: 12px">{{ $t('common.cancel') }}</span></el-link
+                            ><span style="font-size: var(--font-size-xs)">{{ $t('common.cancel') }}</span></el-link
                         >
                     </span>
                 </div>

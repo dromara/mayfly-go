@@ -28,7 +28,7 @@ const hints = computed(() => triggerHints());
     flex-wrap: wrap;
     align-items: center;
     gap: 4px 10px;
-    font-size: 12px;
+    font-size: var(--font-size-xs);
     /* 与 kbd 同高：不写就会继承外层 1.5~1.6 的行高，把整行提示条撑高 */
     line-height: 18px;
     /* 提示条在告知用户「按 / 按 @ 能做什么」，placeholder 灰在白底只 2.30:1 */
@@ -50,7 +50,7 @@ const hints = computed(() => triggerHints());
     width: 18px;
     height: 18px;
     line-height: 1;
-    font-size: 11px;
+    font-size: var(--font-size-xs);
     font-family: inherit;
     background: var(--el-fill-color);
     border: 1px solid var(--el-border-color);

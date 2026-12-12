@@ -37,7 +37,7 @@
                     <div class="field-type-selector">
                         <!-- 左侧：分类列表 -->
                         <div class="category-list">
-                            <div class="category-list-header">分类</div>
+                            <div class="category-list-header">{{ $t('milvus.fieldCategory') }}</div>
                             <div class="category-list-body">
                                 <div
                                     v-for="(types, category) in fieldTypeGroups"
@@ -52,7 +52,7 @@
                         </div>
                         <!-- 右侧：类型列表 -->
                         <div class="type-list">
-                            <div class="type-list-header">类型</div>
+                            <div class="type-list-header">{{ $t('milvus.fieldType') }}</div>
                             <div class="type-list-body">
                                 <div
                                     v-for="type in fieldTypeGroups[ctx.selectedCategory.value]"
@@ -189,7 +189,7 @@ const ctx = useCollectionFormInject();
 
 .schema-title {
   font-weight: 600;
-  font-size: 14px;
+  font-size: var(--font-size-base);
 }
 
 .field-list {
@@ -205,7 +205,7 @@ const ctx = useCollectionFormInject();
   margin-bottom: 8px;
   border-radius: 4px;
   cursor: pointer;
-  transition: all 0.2s;
+  transition: background-color 0.2s var(--ease-out-quart);
   background: var(--el-fill-color-lighter);
 }
 
@@ -220,7 +220,7 @@ const ctx = useCollectionFormInject();
 
 .field-icon {
   margin-right: 12px;
-  font-size: 18px;
+  font-size: var(--font-size-xl);
   color: var(--el-text-color-regular);
 }
 
@@ -238,11 +238,11 @@ const ctx = useCollectionFormInject();
 
 .field-name-text {
   font-weight: 500;
-  font-size: 14px;
+  font-size: var(--font-size-base);
 }
 
 .field-type {
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   color: var(--el-text-color-secondary);
 }
 
@@ -319,7 +319,7 @@ const ctx = useCollectionFormInject();
 .category-list-header,
 .type-list-header {
   padding: 12px 16px;
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   color: var(--el-text-color-secondary);
   background: var(--el-fill-color-light);
   border-bottom: 1px solid var(--el-border-color-light);
@@ -336,19 +336,20 @@ const ctx = useCollectionFormInject();
 .type-item {
   padding: 10px 16px;
   cursor: pointer;
-  transition: all 0.2s;
-  font-size: 14px;
+  transition:
+    background-color 0.2s var(--ease-out-quart),
+    color 0.2s var(--ease-out-quart);
+  font-size: var(--font-size-base);
   color: var(--el-text-color-regular);
 }
 
-.category-item:hover,
-.type-item:hover {
+.category-item:hover {
   background: var(--el-fill-color);
 }
 
 .category-item.active {
   background: var(--el-color-primary-light-9);
-  color: var(--el-color-primary);
+  color: var(--app-color-primary-strong);
   font-weight: 500;
 }
 
@@ -362,6 +363,6 @@ const ctx = useCollectionFormInject();
 
 .type-item:hover {
   background: var(--el-color-primary-light-9);
-  color: var(--el-color-primary);
+  color: var(--app-color-primary-strong);
 }
 </style>

@@ -134,7 +134,7 @@ const summaryText = computed(() => {
 
 <style scoped>
 .process-group {
-    font-size: 13px;
+    font-size: var(--font-size-sm);
     margin: 2px 0;
 }
 

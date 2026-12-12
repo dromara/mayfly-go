@@ -2,12 +2,12 @@
     <el-dialog v-model="visible" :title="$t('machine.batchRunCmd')" width="720px" :close-on-click-modal="false">
         <!-- 已选机器 -->
         <div class="mb-2">
-            <div class="mb-1 text-xs text-gray-400">{{ $t('machine.batchSelectedMachines') }}({{ machines.length }})</div>
+            <div class="mb-1 text-xs text-muted-foreground">{{ $t('machine.batchSelectedMachines') }}({{ machines.length }})</div>
             <el-tag v-for="m in machines" :key="m.id" class="ml-0.5" size="small">{{ m.name }}</el-tag>
         </div>
 
         <el-input v-model="cmd" type="textarea" :rows="4" :disabled="running" :placeholder="$t('machine.batchCmdPlaceholder')" />
-        <div class="mt-1 text-xs text-gray-400">{{ $t('machine.batchCmdTips') }}</div>
+        <div class="mt-1 text-xs text-muted-foreground">{{ $t('machine.batchCmdTips') }}</div>
 
         <div class="mt-2">
             <el-button type="primary" :disabled="!cmd.trim()" :loading="running" @click="onRun">{{ $t('machine.execute') }}</el-button>
@@ -88,7 +88,7 @@ const onRun = async () => {
     margin: 0;
     padding: 8px 12px;
     font-family: var(--font-mono, ui-monospace, monospace);
-    font-size: 12px;
+    font-size: var(--font-size-xs);
     line-height: 1.6;
     white-space: pre-wrap;
     word-break: break-all;

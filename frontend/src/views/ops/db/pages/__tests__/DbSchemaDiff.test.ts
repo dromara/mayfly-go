@@ -48,7 +48,7 @@ vi.mock('../../api', () => ({
 import DbSchemaDiff from '../DbSchemaDiff.vue';
 
 // i18n 用空字典：t() 原样返回键名，断言直接针对键，改文案不会误伤判据
-const i18n = createI18n({ legacy: false, locale: 'en', messages: { en: {} } });
+const i18n = createI18n({ missingWarn: false, fallbackWarn: false, legacy: false, locale: 'en', messages: { en: {} } });
 
 type Wrapper = ReturnType<typeof mountPanel>;
 

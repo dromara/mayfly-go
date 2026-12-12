@@ -44,7 +44,7 @@
                 <span v-if="!data.stat">-</span>
                 <div v-else>
                     <el-row>
-                        <el-text size="small" class="text-[11px]!">
+                        <el-text size="small" class="text-xs!">
                             {{ $t('machine.memberInfo') }}:
                             <span :class="getStatsFontClass(data.stat.memAvailable, data.stat.memTotal)"
                                 >{{ formatByteSize(data.stat.memAvailable, 1) }}/{{ formatByteSize(data.stat.memTotal, 1) }}
@@ -52,7 +52,7 @@
                         </el-text>
                     </el-row>
                     <el-row>
-                        <el-text class="text-[11px]!" size="small">
+                        <el-text class="text-xs!" size="small">
                             {{ $t('machine.cpuInfo') }}:
                             <span :class="getStatsFontClass(data.stat.cpuIdle, 100)">{{ Number(data.stat.cpuIdle).toFixed(0) }}%</span>
                         </el-text>
@@ -64,7 +64,7 @@
                 <span v-if="!data.stat?.fsInfos">-</span>
                 <div v-else>
                     <el-row v-for="(i, idx) in data.stat.fsInfos.slice(0, 2)" :key="i.mountPoint">
-                        <el-text class="text-[11px]!" size="small" :class="getStatsFontClass(i.free, i.used + i.free)">
+                        <el-text class="text-xs!" size="small" :class="getStatsFontClass(i.free, i.used + i.free)">
                             {{ i.mountPoint }} => {{ formatByteSize(i.free, 0) }}/{{ formatByteSize(i.used + i.free, 0) }}
                         </el-text>
 
@@ -75,7 +75,7 @@
                             </template>
 
                             <el-row v-for="i in data.stat.fsInfos.slice(2)" :key="i.mountPoint">
-                                <el-text class="text-[11px]!" size="small" :class="getStatsFontClass(i.free, i.used + i.free)">
+                                <el-text class="text-xs!" size="small" :class="getStatsFontClass(i.free, i.used + i.free)">
                                     {{ i.mountPoint }} => {{ formatByteSize(i.free, 0) }}/{{ formatByteSize(i.used + i.free, 0) }}
                                 </el-text>
                             </el-row>
@@ -93,7 +93,7 @@
                     inline-prompt
                     :active-text="$t('common.enable')"
                     :inactive-text="$t('common.disable')"
-                    style="--el-switch-on-color: #13ce66; --el-switch-off-color: #ff4949"
+                    style="--el-switch-on-color: var(--app-color-success-readable); --el-switch-off-color: var(--app-color-danger-readable)"
                     @change="(val: 1 | -1) => changeStatus(data, val)"
                 ></el-switch>
             </template>

@@ -1,0 +1,23 @@
+/*
+ * 组件容器语汇单源。
+ *
+ * 曾由 milvus 7 个组件、docker 2 个列表页、AI 插件管理各自复制同一段 flex 列容器规则
+ * （其中 3 份还各带一条 .el-table 撑高规则）。收敛到此处后改一处全站生效。
+ *
+ * 为什么放 @layer components：与 element-layer.css 的 EP 全量 CSS 同层，同特异性下靠
+ * 「本文件在 EP 之后引入」取胜；utilities 层天然压过本层，所以页面差异（间距、裁切）
+ * 一律走模板上的 Tailwind 原子类，不再新增修饰类。
+ */
+@layer components {
+    .component-container {
+        display: flex;
+        flex-direction: column;
+        height: 100%;
+    }
+
+    /* 直接子表格撑满剩余高度（docker 列表页、milvus 分区页） */
+    .component-container > .el-table {
+        flex: 1;
+        min-height: 0;
+    }
+}

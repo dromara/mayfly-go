@@ -1,5 +1,6 @@
 export default {
     flow: {
+        bindProcdefPlaceholder: '绑定流程则开启对应审批流程',
         control: {
             zoomOut: '缩小',
             zoomIn: '放大',

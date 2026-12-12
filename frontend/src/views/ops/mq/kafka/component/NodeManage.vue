@@ -22,7 +22,7 @@
                     <div class="">
                         <el-input v-model="searchConfig" :placeholder="$t('mq.kafka.configName')" clearable size="small" class="w-60 mb-2" />
                     </div>
-                    <span class="text-sm text-gray-500">{{ `count: ${filteredBrokerConfigs.length}` }}</span>
+                    <span class="text-sm text-muted-foreground">{{ `count: ${filteredBrokerConfigs.length}` }}</span>
                 </div>
 
                 <el-table :data="filteredBrokerConfigs" stripe style="width: 100%" v-loading="loading" height="100%">

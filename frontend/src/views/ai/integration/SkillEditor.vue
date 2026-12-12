@@ -42,9 +42,9 @@
         <template #resourcePanel>
             <div class="resource-panel flex h-full min-h-0 gap-[12px]">
                 <!-- 左侧文件树 -->
-                <div class="tree-side flex w-[260px] shrink-0 flex-col overflow-hidden rounded-[6px] border border-[var(--el-border-color-light)]">
+                <div class="tree-side flex w-[260px] shrink-0 flex-col overflow-hidden rounded-[var(--el-border-radius-base)] border border-[var(--el-border-color-light)]">
                     <div class="tree-header flex items-center justify-between border-b border-[var(--el-border-color-lighter)] bg-[var(--el-fill-color-light)] px-[10px] py-[6px]">
-                        <span class="tree-title flex items-center gap-[4px] text-[13px] font-semibold">
+                        <span class="tree-title flex items-center gap-[4px] text-sm font-semibold">
                             {{ $t('ai.integration.resources') }}
                             <el-badge v-if="resourceCount > 0" :value="resourceCount" type="info" class="count-badge" />
                         </span>
@@ -82,21 +82,21 @@
                                     <Folder v-if="data.isDir" />
                                     <Document v-else />
                                 </el-icon>
-                                <span class="node-name flex-1 truncate text-[12px]">{{ data.name }}</span>
+                                <span class="node-name flex-1 truncate text-xs">{{ data.name }}</span>
                                 <el-icon v-if="!data.isDir" class="node-delete hidden cursor-pointer text-[var(--el-color-danger)] group-hover:inline-flex" :size="12" @click.stop="handleDeleteFile(data.path)">
                                     <Delete />
                                 </el-icon>
                             </div>
                         </template>
                     </el-tree>
-                    <div v-else class="tree-empty flex flex-1 items-center justify-center text-[12px] text-[var(--el-text-color-placeholder)]">{{ $t('ai.integration.noResources') }}</div>
+                    <div v-else class="tree-empty flex flex-1 items-center justify-center text-xs text-muted-foreground">{{ $t('ai.integration.noResources') }}</div>
                 </div>
 
                 <!-- 右侧编辑区 -->
-                <div class="editor-side flex min-w-0 flex-1 flex-col overflow-hidden rounded-[6px] border border-[var(--el-border-color-light)]">
+                <div class="editor-side flex min-w-0 flex-1 flex-col overflow-hidden rounded-[var(--el-border-radius-base)] border border-[var(--el-border-color-light)]">
                     <template v-if="activeFilePath">
                         <div class="editor-header flex items-center gap-[8px] border-b border-[var(--el-border-color-lighter)] bg-[var(--el-fill-color-light)] px-[10px] py-[6px]">
-                            <span class="file-path flex-1 truncate text-[12px] font-semibold">{{ activeFilePath }}</span>
+                            <span class="file-path flex-1 truncate text-xs font-semibold">{{ activeFilePath }}</span>
                             <el-tag v-if="isDirty && isEdit" size="small" type="warning">{{ $t('ai.integration.unsaved') }}</el-tag>
                             <el-button v-if="isDirty && isEdit" size="small" type="primary" @click="handleSaveFileContent">{{ $t('common.save') }}</el-button>
                         </div>
@@ -107,7 +107,7 @@
                             @update:model-value="handleContentChange"
                         />
                     </template>
-                    <div v-else class="editor-empty flex flex-1 items-center justify-center text-[12px] text-[var(--el-text-color-placeholder)]">{{ $t('ai.integration.noResources') }}</div>
+                    <div v-else class="editor-empty flex flex-1 items-center justify-center text-xs text-muted-foreground">{{ $t('ai.integration.noResources') }}</div>
                 </div>
             </div>
         </template>

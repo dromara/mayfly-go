@@ -8,7 +8,7 @@
                         {{ t(item.titleKey) }}
                     </el-radio-button>
                 </el-radio-group>
-                <div class="flex items-center gap-2 text-xs text-gray-500">
+                <div class="flex items-center gap-2 text-xs text-muted-foreground">
                     <span>{{ t('db.draft.materialSummary', { selection: materials.selection.length, statement: materials.statement.length }) }}</span>
                     <el-switch v-model="includePlans" size="small" :active-text="t('db.draft.includePlans')" />
                 </div>
@@ -27,7 +27,7 @@
             />
 
             <!-- 等待期反馈：一次生成要经过「选表 → 生成 → 校验」，只转圈用户不知道在干什么、也不知道要等多久 -->
-            <div v-if="state.loading" class="flex items-center gap-2 text-xs text-gray-500">
+            <div v-if="state.loading" class="flex items-center gap-2 text-xs text-muted-foreground">
                 <SvgIcon class="is-loading" name="Loading" />
                 <span>{{ t('db.draft.loadingHint', { seconds: elapsed }) }}</span>
                 <el-button link type="primary" size="small" @click="onCancelWaiting">{{ t('common.cancel') }}</el-button>
@@ -43,7 +43,7 @@
                             {{ t(`db.draft.verification_${state.result.verification}`) }}
                         </el-tag>
                         <el-tag type="info" size="small" disable-transitions>{{ state.result.dialect }}</el-tag>
-                        <span class="text-xs text-gray-500">
+                        <span class="text-xs text-muted-foreground">
                             {{ t('db.draft.calls', { repairs: state.result.repairs, tokens: state.result.usage?.totalTokens ?? 0 }) }}
                         </span>
                         <el-tag v-if="state.result.candidates > 0" type="warning" size="small" disable-transitions>
@@ -53,7 +53,7 @@
                     <!-- 校验只覆盖「表列存在 + 语法 + 权限 + 计划」，覆盖不到取值域（枚举/状态码等）；
                          真机验证过：metric='query_time' 列都存在但库里没有这个取值，语句能过校验却查不出数据。
                          这句话就是让用户知道「已通过校验」不等于「业务语义已确认」。 -->
-                    <div v-if="state.result.verification !== ''" class="mb-2 text-xs text-gray-500">{{ t('db.draft.verificationScopeTip') }}</div>
+                    <div v-if="state.result.verification !== ''" class="mb-2 text-xs text-muted-foreground">{{ t('db.draft.verificationScopeTip') }}</div>
 
                     <el-alert
                         v-for="(warning, index) in state.result.warnings ?? []"
@@ -67,31 +67,31 @@
 
                     <!-- 散文产物（解释）：不提供写回，内容按纯文本渲染 -->
                     <div v-if="state.result.explanation" class="mb-2 rounded border p-2">
-                        <div class="mb-1 text-xs text-gray-500">{{ t('db.draft.explanationTitle') }}</div>
+                        <div class="mb-1 text-xs text-muted-foreground">{{ t('db.draft.explanationTitle') }}</div>
                         <pre class="max-h-60 overflow-auto whitespace-pre-wrap break-words text-xs leading-5">{{ state.result.explanation }}</pre>
                     </div>
 
                     <div v-for="(statement, index) in state.result.statements ?? []" :key="`s-${index}`" class="mb-2 rounded border p-2">
-                        <div class="mb-1 flex items-center justify-between gap-2 text-xs text-gray-500">
+                        <div class="mb-1 flex items-center justify-between gap-2 text-xs text-muted-foreground">
                             <span>{{ t('db.draft.statementIndex', { index: index + 1 }) }}</span>
                             <span v-if="statement.notes">{{ statement.notes }}</span>
                         </div>
                         <pre class="max-h-48 overflow-auto whitespace-pre-wrap break-all font-mono text-xs leading-5">{{ statement.sql }}</pre>
-                        <div v-if="statement.assumptions?.length" class="mt-1 text-xs text-gray-500">
+                        <div v-if="statement.assumptions?.length" class="mt-1 text-xs text-muted-foreground">
                             {{ t('db.draft.assumptions') }}: {{ joinList(statement.assumptions) }}
                         </div>
                     </div>
 
                     <div v-if="state.result.checks?.length" class="mt-2">
-                        <div class="mb-1 text-xs text-gray-500">{{ t('db.draft.checks', checkSummary) }}</div>
+                        <div class="mb-1 text-xs text-muted-foreground">{{ t('db.draft.checks', checkSummary) }}</div>
                         <div v-for="(check, index) in state.result.checks" :key="`c-${index}`" class="mb-1 flex items-start gap-2">
                             <el-tag :type="severityTagType(check.severity)" size="small" disable-transitions>
                                 {{ t(`db.draft.severity_${check.severity}`) }}
                             </el-tag>
                             <div class="text-xs leading-5">
                                 <span>{{ check.message }}</span>
-                                <span v-if="check.identifier" class="ml-1 text-gray-400">({{ check.identifier }})</span>
-                                <span v-if="check.candidates?.length" class="ml-1 text-gray-400">
+                                <span v-if="check.identifier" class="ml-1 text-muted-foreground">({{ check.identifier }})</span>
+                                <span v-if="check.candidates?.length" class="ml-1 text-muted-foreground">
                                     {{ t('db.draft.candidates') }}: {{ check.candidates.join(', ') }}
                                 </span>
                             </div>
@@ -109,7 +109,7 @@
                         </el-collapse-item>
                     </el-collapse>
                 </template>
-                <div v-else-if="!state.loading && !state.error" class="py-6 text-center text-sm text-gray-500">
+                <div v-else-if="!state.loading && !state.error" class="py-6 text-center text-sm text-muted-foreground">
                     {{ t('db.draft.emptyHint') }}
                 </div>
             </div>
@@ -117,7 +117,7 @@
 
         <template #footer>
             <div class="flex items-center justify-between">
-                <span class="text-xs text-gray-500">{{ t('db.draft.noExecuteTip') }}</span>
+                <span class="text-xs text-muted-foreground">{{ t('db.draft.noExecuteTip') }}</span>
                 <div>
                     <el-button @click="visible = false">{{ t('common.close') }}</el-button>
                     <el-button :loading="state.loading" @click="onGenerate()">

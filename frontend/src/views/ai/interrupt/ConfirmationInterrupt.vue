@@ -103,7 +103,7 @@ const handleAction = (action: string) => {
 }
 
 .confirmation-interrupt__desc {
-    font-size: 13px;
+    font-size: var(--font-size-sm);
     font-weight: 500;
 }
 
@@ -120,7 +120,7 @@ const handleAction = (action: string) => {
 }
 
 .confirmation-interrupt__options-label {
-    font-size: 12px;
+    font-size: var(--font-size-xs);
     font-weight: 500;
     color: var(--el-color-primary);
     margin-bottom: 4px;
@@ -129,7 +129,7 @@ const handleAction = (action: string) => {
 .confirmation-interrupt__radio {
     display: block;
     margin-bottom: 4px;
-    font-size: 12px;
+    font-size: var(--font-size-xs);
 }
 
 .confirmation-interrupt__footer {

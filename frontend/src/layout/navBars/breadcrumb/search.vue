@@ -110,7 +110,7 @@ defineExpose({ openSearch });
 </script>
 
 <style scoped>
-.layout-search-dialog ::v-deep(.el-dialog) {
+.layout-search-dialog :deep(.el-dialog) {
   box-shadow: unset !important;
   border-radius: 0 !important;
   background: rgba(0, 0, 0, 0.5);
@@ -118,7 +118,7 @@ defineExpose({ openSearch });
   justify-content: center;
   padding-top: 100px;
 }
-.layout-search-dialog ::v-deep(.el-autocomplete) {
+.layout-search-dialog :deep(.el-autocomplete) {
   width: 560px;
 }
 </style>

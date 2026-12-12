@@ -18,7 +18,7 @@ import type { AdapterPropsInput } from '@/components/virtual-table/adapters';
  * 这里钉住两条不变式：结果表格不接收固定高度、而是撑满页签剩余空间；滚动条常驻可见。
  */
 
-const i18n = createI18n({ legacy: false, locale: 'en', messages: { en: {} } });
+const i18n = createI18n({ missingWarn: false, fallbackWarn: false, legacy: false, locale: 'en', messages: { en: {} } });
 
 // 只关心宿主给表格的接线（高度与 flex 撑满），真表格需要尺寸测量环境，Stub 掉
 const DbTableDataStub = defineComponent({

@@ -35,7 +35,7 @@ vi.mock('@/components/auto-form', () => ({
 }));
 vi.mock('@/components/svg-icon/index.vue', () => ({ default: defineComponent({ template: '<i class="svg-stub" />' }) }));
 
-const i18n = createI18n({ legacy: false, locale: 'en', messages: { en: {} } });
+const i18n = createI18n({ missingWarn: false, fallbackWarn: false, legacy: false, locale: 'en', messages: { en: {} } });
 
 // v-auth 为全局指令，测试中用无操作桩注册，避免因未知指令中断渲染
 const authDirective = { mounted: () => {}, updated: () => {} };

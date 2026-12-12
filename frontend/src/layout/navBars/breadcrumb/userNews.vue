@@ -1,13 +1,13 @@
 <template>
     <!-- 浮层本体即面板：不再自带边框/圆角/阴影，避免与 el-popover 的玻璃描边叠成双层框 -->
-    <div class="user-news flex flex-col overflow-hidden rounded-[11px] text-[var(--el-text-color-regular)]">
+    <div class="user-news flex flex-col overflow-hidden rounded-[var(--el-border-radius-base)] text-[var(--el-text-color-regular)]">
         <header class="user-news__header flex items-center justify-between gap-[12px] border-b border-[var(--el-border-color-lighter)] px-[16px] py-[11px]">
-            <div class="user-news__heading flex min-w-0 items-center gap-[7px]">
+            <div class="user-news__heading flex min-w-0 items-center gap-2">
                 <SvgIcon name="Bell" :size="15" class="user-news__heading-icon text-[var(--el-text-color-secondary)]" />
-                <span class="user-news__title text-[14px] font-semibold tracking-[0.01em] text-[var(--el-text-color-primary)]">{{ $t('layout.user.newTitle') }}</span>
-                <span v-if="unreadCount > 0" class="user-news__count inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full px-[5px] text-[11px] font-semibold leading-none tabular-nums">{{ unreadCount > 99 ? '99+' : unreadCount }}</span>
+                <span class="user-news__title text-base font-semibold tracking-[0.01em] text-[var(--el-text-color-primary)]">{{ $t('layout.user.newTitle') }}</span>
+                <span v-if="unreadCount > 0" class="user-news__count inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full px-[5px] text-xs font-semibold leading-none tabular-nums">{{ unreadCount > 99 ? '99+' : unreadCount }}</span>
             </div>
-            <el-button v-if="unreadCount > 0" link type="primary" size="small" class="user-news__read-all shrink-0 text-[12px]" @click="onRead()">
+            <el-button v-if="unreadCount > 0" link type="primary" size="small" class="user-news__read-all shrink-0 text-xs" @click="onRead()">
                 <SvgIcon name="Check" :size="12" class="mr-1" />
                 {{ $t('layout.user.newBtn') }}
             </el-button>
@@ -42,19 +42,18 @@
                         @keydown.enter.prevent="onRead(v)"
                         @keydown.space.prevent="onRead(v)"
                     >
-                        <span class="user-news__dot mt-[7px] h-1.5 w-1.5 shrink-0 rounded-full bg-transparent" aria-hidden="true"></span>
+                        <span class="user-news__dot mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-transparent" aria-hidden="true"></span>
                         <div class="user-news__main min-w-0 flex-1">
                             <div class="user-news__meta flex min-h-[20px] items-center gap-[8px]">
                                 <el-tag
                                     v-if="metaOf(v)"
                                     size="small"
-                                    round
                                     effect="light"
                                     :type="metaOf(v)?.extra?.notifyType || 'info'"
                                 >
                                     {{ $t(metaOf(v)?.label || '') }}
                                 </el-tag>
-                                <time class="user-news__time ml-auto shrink-0 text-[11px] leading-none tabular-nums text-[var(--el-text-color-regular)]" :datetime="v.createTime">{{ formatDate(v.createTime) }}</time>
+                                <time class="user-news__time ml-auto shrink-0 text-xs leading-none tabular-nums text-[var(--el-text-color-regular)]" :datetime="v.createTime">{{ formatDate(v.createTime) }}</time>
                             </div>
                             <div class="user-news__body mt-[3px] text-[var(--el-text-color-regular)] [overflow-wrap:anywhere]">
                                 <MessageRenderer :content="v.msg" size="small" />
@@ -72,8 +71,8 @@
             </template>
 
             <div v-else class="user-news__empty flex flex-col items-center justify-center gap-[8px] px-[16px] py-[64px]">
-                <SvgIcon name="ChatLineRound" :size="30" class="user-news__empty-icon text-[var(--el-text-color-placeholder)]" />
-                <p class="user-news__empty-text m-0 text-[13px] text-[var(--el-text-color-regular)]">{{ $t('layout.user.newDesc') }}</p>
+                <SvgIcon name="ChatLineRound" :size="30" class="user-news__empty-icon text-muted-foreground" />
+                <p class="user-news__empty-text m-0 text-sm text-[var(--el-text-color-regular)]">{{ $t('layout.user.newDesc') }}</p>
             </div>
         </el-scrollbar>
     </div>
@@ -190,14 +189,8 @@ defineExpose({
 
 .user-news__count {
     background: color-mix(in srgb, var(--el-color-primary) 12%, transparent);
-    /* 纯主色在浅色衬底上只有 2.5:1，掺入正文色后才能保住 4.5:1 以上的小字号可读性 */
-    color: color-mix(in srgb, var(--el-color-primary) 50%, var(--el-text-color-primary));
-}
-
-.user-news__read-all {
-    /* EP 默认 link 用纯主色（白底 2.8:1），这里只在弹层内提深一档；hover 继续加深而不是提亮 */
-    --el-link-text-color: color-mix(in srgb, var(--el-color-primary) 50%, var(--el-text-color-primary));
-    --el-link-hover-text-color: color-mix(in srgb, var(--el-color-primary) 35%, var(--el-text-color-primary));
+    /* 小字号计数吃全站主色可读档（明暗成对），不再本地混色 */
+    color: var(--app-color-primary-readable);
 }
 
 /* 行：整行通栏，靠发丝分隔线与悬浮底表达分组，不再给每条消息套一层圆角卡片 */
@@ -233,9 +226,9 @@ defineExpose({
     background: color-mix(in srgb, var(--el-color-primary) 9%, transparent);
 }
 
-/* 消息体里的 <error-text> 走 ElText danger（纯语义色，白底仅 3.4:1），同档提深保证可读 */
+/* 消息体里的 <error-text> 走 ElText danger，吃全站语义可读档 */
 .user-news__body :deep(.el-text.el-text--danger) {
-    --el-text-color: color-mix(in srgb, var(--el-color-danger) 65%, var(--el-text-color-primary));
+    --el-text-color: var(--app-color-danger-readable);
 }
 
 .user-news__item.is-unread .user-news__body {
@@ -248,22 +241,5 @@ defineExpose({
 
 :deep(.el-tag) {
     border: none;
-}
-
-/* 类型标签同样只在弹层内提深文字：EP 浅色标签的正文就是纯语义色，11~12px 下不足 3:1 */
-:deep(.el-tag.el-tag--primary) {
-    --el-tag-text-color: color-mix(in srgb, var(--el-color-primary) 50%, var(--el-text-color-primary));
-}
-:deep(.el-tag.el-tag--success) {
-    --el-tag-text-color: color-mix(in srgb, var(--el-color-success) 50%, var(--el-text-color-primary));
-}
-:deep(.el-tag.el-tag--danger) {
-    --el-tag-text-color: color-mix(in srgb, var(--el-color-danger) 50%, var(--el-text-color-primary));
-}
-:deep(.el-tag.el-tag--warning) {
-    --el-tag-text-color: color-mix(in srgb, var(--el-color-warning) 50%, var(--el-text-color-primary));
-}
-:deep(.el-tag.el-tag--info) {
-    --el-tag-text-color: var(--el-text-color-regular);
 }
 </style>

@@ -42,7 +42,7 @@ vi.mock('@/views/ops/db/db', () => ({
 
 import DbTableDataOp from '../DbTableDataOp.vue';
 
-const i18n = createI18n({ legacy: false, locale: 'en', messages: { en: {} } });
+const i18n = createI18n({ missingWarn: false, fallbackWarn: false, legacy: false, locale: 'en', messages: { en: {} } });
 
 interface PendingQuery {
     sql: string;

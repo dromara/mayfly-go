@@ -1,5 +1,6 @@
 export default {
     flow: {
+        bindProcdefPlaceholder: 'Bind a process to enable its approval flow',
         control: {
             zoomOut: 'Zoom out',
             zoomIn: 'Zoom in',

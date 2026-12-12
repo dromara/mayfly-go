@@ -476,7 +476,7 @@ watch(
     align-items: center;
     gap: 5px;
     color: var(--el-color-warning);
-    font-size: 12px;
+    font-size: var(--font-size-xs);
 }
 
 .dirty-flag .dirty-dot {

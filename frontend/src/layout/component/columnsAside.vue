@@ -13,20 +13,20 @@
                     "
                     :class="[
                         { 'text-white': state.liIndex === k },
-                        'color-[var(--bg-columnsMenuBarColor)] w-full h-[50px] text-center flex cursor-pointer relative z-[1] transition-[color] duration-300 ease-in-out',
+                        'color-[var(--bg-columnsMenuBarColor)] w-full h-[50px] text-center flex cursor-pointer relative z-[1] transition-[color] duration-300 ease-out',
                     ]"
                     :title="$t(v.meta.title)"
                 >
                     <div class="mx-auto my-auto" v-if="!v.meta.link || (v.meta.link && v.meta.linkType == 1)">
                         <i :class="v.meta.icon"></i>
-                        <div class="pt-[1px] text-[12px]!">
+                        <div class="pt-[1px] text-xs!">
                             {{ $t(v.meta.title) && $t(v.meta.title).length >= 4 ? $t(v.meta.title).substring(0, 4) : $t(v.meta.title) }}
                         </div>
                     </div>
                     <div class="mx-auto my-auto" v-else>
                         <a :href="v.meta.link" target="_blank" class="no-underline color-[var(--bg-columnsMenuBarColor)]">
                             <i :class="v.meta.icon"></i>
-                            <div class="pt-[1px] text-[12px]!">
+                            <div class="pt-[1px] text-xs!">
                                 {{ $t(v.meta.title) && $t(v.meta.title).length >= 4 ? $t(v.meta.title).substring(0, 4) : $t(v.meta.title) }}
                             </div>
                         </a>
@@ -35,9 +35,9 @@
                 <div
                     ref="columnsAsideActiveRef"
                     :class="[
-                        'absolute z-[0] bg-[var(--el-color-primary)] text-white transition-all duration-300 ease-in-out',
+                        'absolute z-[0] bg-[var(--app-color-primary-strong)] text-white transition-all duration-300 ease-out',
                         setColumnsAsideStyle === 'columnsRound'
-                            ? 'left-1/2 top-[2px] h-[44px] w-[58px] -translate-x-1/2 rounded-[5px]'
+                            ? 'left-1/2 top-[2px] h-[44px] w-[58px] -translate-x-1/2 rounded-[var(--el-border-radius-base)]'
                             : 'left-0 top-0 h-[50px] w-full rounded-[0]',
                     ]"
                 ></div>

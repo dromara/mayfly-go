@@ -34,13 +34,13 @@
                         <MarkdownView class="agentops-run-md block max-h-[320px] overflow-auto" :content="run.summary" />
                     </el-descriptions-item>
                     <el-descriptions-item v-if="run.input" :label="$t('agentops.input')" :span="2">
-                        <pre class="agentops-run-pre m-0 max-h-[240px] overflow-auto whitespace-pre-wrap break-words text-[12px] leading-[19.2px] [font-family:var(--el-font-family-mono)]">{{ run.input }}</pre>
+                        <pre class="agentops-run-pre m-0 max-h-[240px] overflow-auto whitespace-pre-wrap break-words text-xs leading-[19.2px] [font-family:var(--el-font-family-mono)]">{{ run.input }}</pre>
                     </el-descriptions-item>
                     <el-descriptions-item v-if="run.instruction" :label="$t('agentops.instruction')" :span="2">
-                        <pre class="agentops-run-pre m-0 max-h-[240px] overflow-auto whitespace-pre-wrap break-words text-[12px] leading-[19.2px] [font-family:var(--el-font-family-mono)]">{{ run.instruction }}</pre>
+                        <pre class="agentops-run-pre m-0 max-h-[240px] overflow-auto whitespace-pre-wrap break-words text-xs leading-[19.2px] [font-family:var(--el-font-family-mono)]">{{ run.instruction }}</pre>
                     </el-descriptions-item>
                     <el-descriptions-item v-if="run.err" :label="$t('agentops.err')" :span="2">
-                        <pre class="agentops-run-pre m-0 max-h-[240px] overflow-auto whitespace-pre-wrap break-words text-[12px] leading-[19.2px] text-[var(--el-color-danger)] [font-family:var(--el-font-family-mono)]">{{ run.err }}</pre>
+                        <pre class="agentops-run-pre m-0 max-h-[240px] overflow-auto whitespace-pre-wrap break-words text-xs leading-[19.2px] text-[var(--el-color-danger)] [font-family:var(--el-font-family-mono)]">{{ run.err }}</pre>
                     </el-descriptions-item>
                 </el-descriptions>
             </el-tab-pane>
@@ -48,7 +48,7 @@
             <!-- 无痕运行（conversationId=0）没有可回放的会话，不给该页签；
                  lazy 保证只在切到该页签时才拉消息 -->
             <el-tab-pane v-if="run.conversationId" :label="$t('agentops.runTabTranscript')" name="transcript" lazy>
-                <div class="agentops-run-detail__transcript flex h-full min-h-0 flex-col overflow-hidden rounded-[6px] border border-[var(--el-border-color-lighter)]">
+                <div class="agentops-run-detail__transcript flex h-full min-h-0 flex-col overflow-hidden rounded-[var(--el-border-radius-base)] border border-[var(--el-border-color-lighter)]">
                     <RunTranscript :conversation-id="run.conversationId" />
                 </div>
             </el-tab-pane>
@@ -56,7 +56,7 @@
 
         <template #footer>
             <div v-if="run" class="agentops-run-detail__footer flex items-center justify-end gap-[12px]">
-                <span class="agentops-run-detail__footer-tip text-[12px] text-[var(--el-text-color-secondary)]">{{ $t('agentops.forkTip') }}</span>
+                <span class="agentops-run-detail__footer-tip text-xs text-[var(--el-text-color-secondary)]">{{ $t('agentops.forkTip') }}</span>
                 <el-button type="primary" plain @click="forkToChat">{{ $t('agentops.forkToChat') }}</el-button>
             </div>
         </template>

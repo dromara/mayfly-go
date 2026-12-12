@@ -109,8 +109,8 @@ const handleSuccess = (_response: unknown, uploadFile: import('element-plus').Up
   height: 100%;
   font-size: calc(var(--avatar-size, 64px) * 0.4);
   font-weight: 600;
-  color: #fff;
-  background: linear-gradient(135deg, var(--el-color-primary), color-mix(in srgb, var(--el-color-primary) 60%, #10b981));
+  color: var(--el-color-white);
+  background: linear-gradient(135deg, var(--el-color-primary), color-mix(in srgb, var(--el-color-primary) 60%, var(--el-color-success)));
 }
 
 .user-avatar-upload__mask {
@@ -119,7 +119,7 @@ const handleSuccess = (_response: unknown, uploadFile: import('element-plus').Up
   display: flex;
   align-items: center;
   justify-content: center;
-  color: #fff;
+  color: var(--el-color-white);
   background: rgba(0, 0, 0, 0.42);
   opacity: 0;
   transition: opacity 0.2s ease;

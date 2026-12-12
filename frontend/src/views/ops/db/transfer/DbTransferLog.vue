@@ -17,7 +17,7 @@
                 :card="false"
             >
                 <template #durationMs="{ data }">
-                    <span :class="{ 'text-red-500': data.durationMs > 30000 }">{{ data.durationMs ? formatDurationMs(data.durationMs) : '-' }}</span>
+                    <span :class="{ 'text-destructive-readable': data.durationMs > 30000 }">{{ data.durationMs ? formatDurationMs(data.durationMs) : '-' }}</span>
                 </template>
                 <template #runLog="{ data }">
                     <el-button type="primary" link size="small" @click="showRunLog(data)">

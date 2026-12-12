@@ -120,6 +120,8 @@ export default {
         resourceGroup: '资源组',
         fields: '字段',
         field: '字段',
+        fieldCategory: '分类',
+        fieldType: '类型',
         properties: '属性',
         dataType: '数据类型',
         dim: '维度',

@@ -10,7 +10,7 @@
                         {{ $t('mongo.exportSelected', { count: selectedDocs.length }) }}
                     </el-radio-button>
                 </el-radio-group>
-                <div v-if="selectedDocs.length && !selectedFilter" class="mt-1 text-[12px] text-yellow-700">
+                <div v-if="selectedDocs.length && !selectedFilter" class="mt-1 text-xs text-warning-readable">
                     {{ $t('mongo.exportSelectedNoId') }}
                 </div>
             </div>
@@ -18,7 +18,7 @@
             <div>
                 <div class="field-label">{{ $t('mongo.exportFilter') }}</div>
                 <pre class="filter-preview">{{ effectiveFilterText }}</pre>
-                <span class="text-[12px] text-gray-500">{{ $t('mongo.exportFilterTip') }}</span>
+                <span class="text-xs text-muted-foreground">{{ $t('mongo.exportFilterTip') }}</span>
             </div>
 
             <div>
@@ -28,7 +28,7 @@
                         {{ $t(item.labelKey) }}
                     </el-radio>
                 </el-radio-group>
-                <div class="text-[12px] text-gray-500">{{ $t(formatTipKey) }}</div>
+                <div class="text-xs text-muted-foreground">{{ $t(formatTipKey) }}</div>
             </div>
 
             <el-alert v-if="ioState.error" :title="ioState.error" type="error" show-icon :closable="false" />
@@ -135,7 +135,7 @@ function onClosed() {
 <style scoped>
 .field-label {
   margin-bottom: 4px;
-  font-size: 13px;
+  font-size: var(--font-size-sm);
   color: var(--el-text-color-secondary);
 }
 
@@ -148,7 +148,7 @@ function onClosed() {
   border-radius: 4px;
   background: var(--el-fill-color-light);
   font-family: var(--el-font-family-mono, monospace);
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   line-height: 1.6;
   word-break: break-all;
   white-space: pre-wrap;

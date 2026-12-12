@@ -1,5 +1,3 @@
-@import url('https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&display=swap');
-
 @import 'tailwindcss';
 @import 'tw-animate-css';
 @import 'shadcn-vue/tailwind.css';
@@ -12,7 +10,6 @@
 
 @theme inline {
     --font-sans: var(--el-font-family, 'Helvetica Neue', Helvetica, 'PingFang SC', sans-serif);
-    --font-heading: var(--font-sans);
     --color-sidebar-ring: var(--sidebar-ring);
     --color-sidebar-border: var(--sidebar-border);
     --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -59,17 +56,24 @@
     --radius-xl: calc(var(--radius) + 4px);
 
     /*
-     * 辅助字号锚定到 px：根字号是 14px（theme/index.css 的 html/body/#app 段），
-     * rem 型 utility 会跟着整体缩水 12.5%，实测 text-xs=10.5px、text-sm=12.25px。
-     * 这两档承载的是数据列与说明文字（全站 181 处），10.5px 低于可读下限；
-     * 行高同批给出 px 值，否则 rem 行高会被同一根字号再缩一次。
-     * 标题档（base/lg/xl/3xl）故意不动：它们跟随 14px 根字号收敛是预期形态，
-     * 改成 Tailwind 原值会把登录页等 hero 字号一并抬大。
+     * 字号只做别名，真源是 theme/index.css 的 --font-size-*（像素档）：
+     * 根字号是 14px，Tailwind 默认 rem 档会整体缩水 12.5%（实测 text-xs=10.5px、text-sm=12.25px），
+     * 10.5px 低于密集表格的可读下限，所以不能直接用默认档，也不能在这里另写一份像素值。
+     * 行高同批锚定 px，否则 rem 行高会被同一根字号再缩一次。
      */
-    --text-xs: 12px;
+    --text-2xs: var(--font-size-2xs);
+    --text-xs: var(--font-size-xs);
+    --text-sm: var(--font-size-sm);
+    --text-base: var(--font-size-base);
+    --text-lg: var(--font-size-lg);
+    --text-xl: var(--font-size-xl);
+    --text-dense: var(--font-size-dense);
+    --text-2xl: var(--font-size-2xl);
+    --text-3xl: var(--font-size-3xl);
+    --text-4xl: var(--font-size-4xl);
     --text-xs--line-height: 16px;
-    --text-sm: 14px;
     --text-sm--line-height: 20px;
+    --text-2xl--line-height: 32px;
 }
 
 :root {

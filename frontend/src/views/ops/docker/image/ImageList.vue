@@ -1,5 +1,5 @@
 <template>
-    <div class="component-container">
+    <div class="component-container gap-[8px]">
         <div class="card p-2!">
             <el-row :gutter="5">
                 <el-col :span="4">
@@ -204,16 +204,3 @@ const closeTerminal = () => {
 };
 </script>
 
-<style scoped>
-.component-container {
-    height: 100%;
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-}
-
-.component-container :deep(.el-table) {
-    flex: 1;
-    min-height: 0;
-}
-</style>

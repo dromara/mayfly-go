@@ -21,7 +21,7 @@
                 />
 
                 <el-dropdown>
-                    <SvgIcon name="Monitor" :size="20" class="pointer-icon mr-2" :title="$t('components.terminal-rdp.sendShortcut')" style="color: #fff" />
+                    <SvgIcon name="Monitor" :size="20" class="pointer-icon mr-2" :title="$t('components.terminal-rdp.sendShortcut')" style="color: var(--el-color-white)" />
                     <template #dropdown>
                         <el-dropdown-menu>
                             <el-dropdown-item @click="openSendKeyboard(['65507', '65513', '65535'])"> Ctrl + Alt + Delete </el-dropdown-item>
@@ -584,8 +584,9 @@ defineExpose(exposes);
     top: 20px;
     right: 30px;
     padding: 5px 0 5px 10px;
-    background: rgba(221, 221, 221, 0.2901960784);
-    color: #fff;
+    /* 远端画布上的悬浮工具条：半透浅灰底属远端域常量，不随主题 token */
+    background: rgba(221, 221, 221, 0.29);
+    color: var(--el-color-white);
     border-radius: 3px;
 }
 </style>

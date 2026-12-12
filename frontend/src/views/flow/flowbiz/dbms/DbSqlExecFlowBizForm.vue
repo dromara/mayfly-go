@@ -20,7 +20,7 @@
             <div class="w-full!">
                 <div class="mb-2 flex flex-wrap items-center gap-2">
                     <el-button size="small" :loading="plansLoading" @click="capturePlans">{{ $t('flow.refreshImpact') }}</el-button>
-                    <span class="text-[12px] text-[var(--el-text-color-secondary)]">{{ $t('flow.impactSnapshotTip') }}</span>
+                    <span class="text-xs text-[var(--el-text-color-secondary)]">{{ $t('flow.impactSnapshotTip') }}</span>
                 </div>
                 <SqlPlanList :plans="bizForm.plans ?? []" :loading="plansLoading" :error="plansError" :empty-text="$t('flow.impactEmpty')" />
             </div>

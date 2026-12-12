@@ -78,7 +78,9 @@ const DataTableStub = defineComponent({
                 h('div', { class: 'search-slots' }, slots.tagDatabaseFilter?.() ?? []),
                 ...(slots.instanceId
                     ? [
-                          h('div', { class: 'instance-cell' },
+                          h(
+                              'div',
+                              { class: 'instance-cell' },
                               slots.instanceId({
                                   data: {
                                       instanceId: 7,
@@ -116,7 +118,13 @@ const DbSelectTreeStub = defineComponent({
             emit('update:instName', `instance-${instanceId}`);
             emit('update:dbType', 'mysql');
             emit('update:tagPath', 'default/');
-            emit('selectDb', { id: instanceId === 7 ? 11 : 12, instanceId, dbCode: instanceId === 7 ? 'right' : 'other', db: dbName, nodeKey: `inst-${instanceId}.${instanceId === 7 ? 'right' : 'other'}.${dbName}` });
+            emit('selectDb', {
+                id: instanceId === 7 ? 11 : 12,
+                instanceId,
+                dbCode: instanceId === 7 ? 'right' : 'other',
+                db: dbName,
+                nodeKey: `inst-${instanceId}.${instanceId === 7 ? 'right' : 'other'}.${dbName}`,
+            });
         };
         const clear = () => {
             emit('update:dbId', undefined);
@@ -142,6 +150,8 @@ const common = {
 };
 
 const i18n = createI18n({
+    missingWarn: false,
+    fallbackWarn: false,
     legacy: false,
     globalInjection: true,
     locale: 'zh-cn',

@@ -16,7 +16,7 @@
         <button v-else type="button" class="tree-type-chip" :title="$t('tag.treeTypeFilterTip')">
             <SvgIcon v-if="selected.icon" :name="selected.icon.name" :color="selected.icon.color" class="text-xs" />
             <span class="ml-0.5">{{ $t(selected.label) }}</span>
-            <SvgIcon name="ArrowDown" class="text-[10px] ml-0.5 opacity-70" />
+            <SvgIcon name="ArrowDown" class="text-2xs ml-0.5 opacity-70" />
         </button>
 
         <template #dropdown>
@@ -105,7 +105,7 @@ const onCommand = (kind: string) => {
   align-items: center;
   height: 20px;
   padding: 0 6px;
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   color: var(--el-color-primary);
   background: var(--el-color-primary-light-9);
   border: 1px solid var(--el-color-primary-light-5);

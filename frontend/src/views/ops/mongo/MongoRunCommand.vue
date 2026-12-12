@@ -14,7 +14,7 @@
                                 <span>{{ item.name }}</span>
                                 <span class="flex items-center gap-2">
                                     <el-tag v-if="item.needConfirm" size="small" type="danger">{{ levelText(item.level) }}</el-tag>
-                                    <span class="text-[12px] text-gray-400">{{ item.descKey ? $t(item.descKey) : '' }}</span>
+                                    <span class="text-xs text-muted-foreground">{{ item.descKey ? $t(item.descKey) : '' }}</span>
                                 </span>
                             </div>
                         </el-option>
@@ -42,7 +42,7 @@
                         整句说明换行会把弹窗顶部撑出一大块空白。原因与服务端原文收进 tooltip，
                         首次失败也已经 toast 过一条，这里只留「该怎么办」。
                     -->
-                    <div v-if="dbError" class="flex min-w-0 items-center gap-1 text-[12px] leading-4 text-yellow-700">
+                    <div v-if="dbError" class="flex min-w-0 items-center gap-1 text-xs leading-4 text-warning-readable">
                         <el-tooltip :content="$t('mongo.dbListFailedTip')" placement="bottom">
                             <span class="truncate">{{ $t('mongo.dbListFailed') }}</span>
                         </el-tooltip>
@@ -58,7 +58,7 @@
                         <el-tooltip effect="dark" placement="top">
                             <template #content>
                                 {{ $t('mongo.moreCmdTips') }}
-                                <a class="text-blue-400" href="https://www.mongodb.com/docs/manual/reference/command/" target="_blank">
+                                <a class="text-primary" href="https://www.mongodb.com/docs/manual/reference/command/" target="_blank">
                                     mongodb.com/docs/manual/reference/command
                                 </a>
                             </template>

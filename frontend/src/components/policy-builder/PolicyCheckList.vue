@@ -128,7 +128,7 @@ const onParam = (check: PolicyCheck, param: PolicyCheckParam, value: unknown) =>
   gap: 8px;
 }
 .policy-check-list .check-empty {
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   color: var(--el-text-color-secondary);
   padding: 8px 0;
 }
@@ -156,12 +156,12 @@ const onParam = (check: PolicyCheck, param: PolicyCheckParam, value: unknown) =>
   gap: 2px;
 }
 .policy-check-list .check-name {
-  font-size: 13px;
+  font-size: var(--font-size-sm);
   line-height: 24px;
   text-wrap: pretty;
 }
 .policy-check-list .check-desc {
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   color: var(--el-text-color-secondary);
 }
 .policy-check-list .check-severity {
@@ -181,7 +181,7 @@ const onParam = (check: PolicyCheck, param: PolicyCheckParam, value: unknown) =>
   gap: 6px;
 }
 .policy-check-list .param-label {
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   color: var(--el-text-color-secondary);
 }
 </style>

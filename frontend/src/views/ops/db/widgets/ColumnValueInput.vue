@@ -295,18 +295,18 @@ const getEditorLangByValue = (value: string | number) => {
   margin: 0 5px;
 }
 .edit-time-picker-popper .el-date-picker .el-date-picker__header-label {
-  font-size: 13px;
+  font-size: var(--font-size-sm);
 }
 .edit-time-picker-popper .el-date-picker .el-picker-panel__footer {
   padding: 0 5px;
 }
 .edit-time-picker-popper .el-date-picker .el-picker-panel__footer button {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   padding: 5px 6px;
   height: 20px;
 }
 .edit-time-picker-popper .el-date-table th {
-  font-size: 10px;
+  font-size: var(--font-size-xs);
   font-weight: 600;
   padding: 0;
 }

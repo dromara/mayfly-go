@@ -193,7 +193,7 @@ function valueText(value: number): string {
     border-radius: 4px;
     background: var(--el-fill-color-blank);
     color: var(--el-text-color-regular);
-    font-size: 12px;
+    font-size: var(--font-size-xs);
     line-height: 24px;
     cursor: pointer;
     user-select: none;

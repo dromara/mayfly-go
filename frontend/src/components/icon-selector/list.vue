@@ -57,7 +57,7 @@ const onColClick = (v: unknown | string) => {
   height: 30px;
 }
 .icon-selector-warp-row .icon-selector-warp-item i {
-  font-size: 20px;
+  font-size: var(--font-size-dense);
   color: var(--el-text-color-regular);
 }
 .icon-selector-warp-row .icon-selector-warp-item:hover {

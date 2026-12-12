@@ -145,7 +145,7 @@ defineExpose({ open });
 </script>
 <style>
 .codesql {
-  font-size: 9pt;
+  font-size: var(--font-size-xs);
   font-weight: 600;
 }
 </style>

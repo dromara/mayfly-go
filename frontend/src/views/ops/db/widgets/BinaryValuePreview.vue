@@ -100,7 +100,7 @@ function onCopy() {
   border-radius: 4px;
   background-color: var(--el-fill-color-lighter);
   font-family: var(--el-font-family-mono, ui-monospace, monospace);
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   line-height: 18px;
   white-space: pre-wrap;
   word-break: break-all;

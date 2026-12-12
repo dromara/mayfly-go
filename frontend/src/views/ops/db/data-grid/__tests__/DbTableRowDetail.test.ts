@@ -15,7 +15,7 @@ import DbTableRowDetail from '../DbTableRowDetail.vue';
  * 面板只读且不做任何值加工，所以判据都在「标注是否到位、复制入口是否会误导」。
  */
 
-const i18n = createI18n({ legacy: false, locale: 'en', messages: { en: {} } });
+const i18n = createI18n({ missingWarn: false, fallbackWarn: false, legacy: false, locale: 'en', messages: { en: {} } });
 
 const column = (overrides: Partial<TableColumnDef>): TableColumnDef => ({ columnName: 'c', ...overrides });
 
@@ -36,7 +36,10 @@ function rowBlocks(wrapper: ReturnType<typeof mountDetail>) {
 
 describe('DbTableRowDetail 行详情呈现', () => {
     it('列类型角标由 columnType 经方言归一现算（12/ab），完整类型改由悬浮 tooltip 提供', () => {
-        const wrapper = mountDetail([column({ columnName: 'id', columnType: 'int8' }), column({ columnName: 'name', columnType: 'varchar(20)' })], { id: 7, name: 'a' });
+        const wrapper = mountDetail([column({ columnName: 'id', columnType: 'int8' }), column({ columnName: 'name', columnType: 'varchar(20)' })], {
+            id: 7,
+            name: 'a',
+        });
         const blocks = rowBlocks(wrapper);
         expect(blocks).toHaveLength(2);
         // 角标只显简称，完整列类型不再常驻文本

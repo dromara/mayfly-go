@@ -1,7 +1,7 @@
 <template>
     <div class="flex flex-col gap-2">
         <div class="flex items-start justify-between gap-2">
-            <div class="text-xs text-gray-400">{{ $t('db.columnAcl.tip') }}</div>
+            <div class="text-xs text-muted-foreground">{{ $t('db.columnAcl.tip') }}</div>
             <!-- 与表保护页签保持同一交互：列表 + 新增弹窗，不常驻表单 -->
             <el-button type="primary" plain size="small" icon="Plus" @click="openCreate">{{ $t('common.add') }}</el-button>
         </div>
@@ -12,7 +12,7 @@
             </el-table-column>
             <el-table-column :label="$t('db.tableAcl.roles')" min-width="200">
                 <template #default="scope">
-                    <span v-if="!scope.row.roleIds?.length" class="text-orange-500">{{ $t('db.tableAcl.allAccounts') }}</span>
+                    <span v-if="!scope.row.roleIds?.length" class="text-warning-readable">{{ $t('db.tableAcl.allAccounts') }}</span>
                     <span v-else>{{ roleNames(scope.row.roleIds) }}</span>
                 </template>
             </el-table-column>
@@ -42,7 +42,7 @@
                     <el-select v-model="form.roleIds" multiple filterable clearable class="w-full" :placeholder="$t('db.tableAcl.allAccounts')">
                         <el-option v-for="role in roles" :key="role.id" :label="`${role.name} [${role.code}]`" :value="role.id" />
                     </el-select>
-                    <div class="text-xs text-gray-400 mt-1">{{ $t('db.tableAcl.rolesTip') }}</div>
+                    <div class="text-xs text-muted-foreground mt-1">{{ $t('db.tableAcl.rolesTip') }}</div>
                 </el-form-item>
                 <el-form-item :label="$t('db.comment')">
                     <el-input v-model="form.remark" :placeholder="$t('db.columnAcl.remarkPlaceholder')" clearable />

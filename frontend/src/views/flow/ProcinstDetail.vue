@@ -326,7 +326,7 @@ const getTaskStatusType = (status: number) => {
     return 'primary';
 };
 </script>
-<style>
+<style scoped>
 /* 审批区常驻底部：表单占满宽度、按钮右对齐，避免抽屉 footer 的默认居中把按钮挤到表单上方 */
 .approve-footer {
   text-align: left;
@@ -340,7 +340,7 @@ const getTaskStatusType = (status: number) => {
 }
 
 .empty-tip {
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   color: var(--el-text-color-secondary);
 }
 </style>

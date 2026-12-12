@@ -13,6 +13,8 @@ vi.mock('@/i18n', async () => {
     const zhDb = (await import('@/i18n/zh-cn/db')).default;
     const enDb = (await import('@/i18n/en/db')).default;
     const i18n = createI18n({
+        missingWarn: false,
+        fallbackWarn: false,
         legacy: false,
         globalInjection: true,
         locale: 'zh-cn',

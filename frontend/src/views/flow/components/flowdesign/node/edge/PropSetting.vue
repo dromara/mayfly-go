@@ -70,16 +70,16 @@ defineExpose({ confirm });
   gap: 8px;
 }
 .edge-condition .condition-label {
-  font-size: 13px;
+  font-size: var(--font-size-sm);
   color: var(--el-text-color-regular);
 }
 .edge-condition .condition-tip {
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   color: var(--el-text-color-secondary);
   line-height: 18px;
 }
 .edge-condition .condition-issues {
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   color: var(--el-color-danger);
 }
 </style>

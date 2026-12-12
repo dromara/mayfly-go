@@ -207,7 +207,7 @@ watch(
  * 打开运行详情抽屉（概览 / 执行轨迹）。
  *
  * 轨迹页签的可见性由抽屉自己按 conversationId 兜底（无会话自动回落概览），
- * 行内按钮已按同一条件禁用，两处不是各自拍板的两个真源
+ * 行内按钮已按同一条件禁用，两处同源而非两个真源
  */
 const openDetail = (row: AgentRun, tab: 'overview' | 'transcript' = 'overview') => {
     state.detail.runId = row.id;

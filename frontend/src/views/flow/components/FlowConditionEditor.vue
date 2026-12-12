@@ -114,11 +114,11 @@ function startEditing() {
   font-weight: 600;
 }
 .flow-condition-editor .editor-pending {
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   color: var(--el-text-color-secondary);
 }
 .flow-condition-editor .editor-preview {
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   line-height: 18px;
   color: var(--el-text-color-secondary);
   word-break: break-word;

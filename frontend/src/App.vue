@@ -2,8 +2,8 @@
     <el-config-provider
         :size="getGlobalComponentSize"
         :locale="getGlobalI18n"
-        :button="{ autoInsertSpace: false, round: true }"
-        :dialog="{ alignCenter: true, transition: 'dialog-bounce' }"
+        :button="{ autoInsertSpace: false, round: false }"
+        :dialog="{ alignCenter: true, transition: 'dialog-scale' }"
     >
         <el-watermark
             :zIndex="1"

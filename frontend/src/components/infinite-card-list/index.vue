@@ -47,7 +47,7 @@
             <!-- 空状态 -->
             <div v-else-if="!items?.length" class="icl-empty">
                 <slot name="empty">
-                    <el-icon :size="42" color="var(--el-text-color-placeholder)"><Box /></el-icon>
+                    <el-icon :size="42" color="var(--app-text-meta)"><Box /></el-icon>
                     <div class="icl-empty__title">{{ emptyText || $t('common.empty') }}</div>
                     <div v-if="emptyDesc" class="icl-empty__desc">{{ emptyDesc }}</div>
                 </slot>
@@ -198,12 +198,12 @@ useIntersectionObserver(
   padding: 48px 0;
 }
 .infinite-card-list .icl-empty .icl-empty__title {
-  font-size: 14px;
+  font-size: var(--font-size-base);
   color: var(--el-text-color-primary);
   margin-top: 8px;
 }
 .infinite-card-list .icl-empty .icl-empty__desc {
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   color: var(--el-text-color-secondary);
 }
 .infinite-card-list .icl-sentinel {
@@ -217,11 +217,11 @@ useIntersectionObserver(
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 13px;
+  font-size: var(--font-size-sm);
   color: var(--el-text-color-secondary);
 }
 .infinite-card-list .icl-sentinel .icl-sentinel__nomore {
-  font-size: 12px;
-  color: var(--el-text-color-placeholder);
+  font-size: var(--font-size-xs);
+  color: var(--app-text-meta);
 }
 </style>

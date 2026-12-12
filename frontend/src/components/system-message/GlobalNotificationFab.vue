@@ -92,11 +92,15 @@ const toggleNotificationPanel = () => {
 
 <style scoped>
 .slide-fade-enter-active {
-    transition: all 0.3s ease;
+    transition:
+        opacity 0.25s var(--ease-out-quart),
+        transform 0.25s var(--ease-out-quart);
 }
 
 .slide-fade-leave-active {
-    transition: all 0.2s ease;
+    transition:
+        opacity 0.2s var(--ease-out-quart),
+        transform 0.2s var(--ease-out-quart);
 }
 
 .slide-fade-enter-from,

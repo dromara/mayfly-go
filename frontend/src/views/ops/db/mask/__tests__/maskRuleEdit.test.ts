@@ -45,6 +45,8 @@ const common = {
     pleaseSelect: '请选择{label}',
 };
 const i18n = createI18n({
+    missingWarn: false,
+    fallbackWarn: false,
     legacy: false,
     globalInjection: true,
     locale: 'zh-cn',

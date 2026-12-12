@@ -37,7 +37,7 @@ const text = computed(() => props.segment.text);
     padding: 1px 8px;
     border: 1px solid;
     border-radius: 12px;
-    font-size: 12px;
+    font-size: var(--font-size-xs);
     line-height: 18px;
     vertical-align: baseline;
     cursor: default;

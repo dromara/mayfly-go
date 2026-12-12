@@ -17,7 +17,7 @@
                 {{ t('es.dashboard.nodes') }}
                 <el-button v-if="state.tabName === 'nodesStats'" icon="refresh" @click="fetchNodesStats" link type="primary" />
             </template>
-            <el-descriptions class="nodes-num text-[20px]" :column="3" border>
+            <el-descriptions class="nodes-num text-dense" :column="3" border>
                 <el-descriptions-item label="total">
                     {{ state.nodesStats._nodes?.total }}
                 </el-descriptions-item>

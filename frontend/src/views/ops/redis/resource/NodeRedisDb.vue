@@ -1,7 +1,7 @@
 <template>
     <TreeNodeRow :data="data" :show-actions="showActions">
         <template #prefix>
-            <SvgIcon name="Coin" color="#67c23a" />
+            <SvgIcon name="Coin" color="var(--el-color-success)" />
         </template>
         <template #suffix="{ data }">
             <span>{{ data.params.keys }}</span>

@@ -18,7 +18,7 @@ vi.mock('@/views/ops/tag/api', () => ({
 
 import TagTreeCheck from '../TagTreeCheck.vue';
 
-const i18n = createI18n({ legacy: false, locale: 'zh', messages: { zh: {} } });
+const i18n = createI18n({ missingWarn: false, fallbackWarn: false, legacy: false, locale: 'zh', messages: { zh: {} } });
 
 const mountTree = (tagType: (number | string)[]) =>
     mount(TagTreeCheck, {

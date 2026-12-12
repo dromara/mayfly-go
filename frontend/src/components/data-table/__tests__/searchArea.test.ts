@@ -100,7 +100,8 @@ describe('简易搜索条触发器的 ghost 按钮语汇', () => {
 
 describe('搜索表单 label 冒号的排版', () => {
     it('冒号仍由伪元素统一追加（模板不硬编码冒号），但不再带左边距', () => {
-        const block = cssBlock('.el-form-item__label::after');
+        // 第四轮起样式收进 scoped + @layer components，选择器带 .search-form 前缀与 :deep 穿透
+        const block = cssBlock('.search-form :deep(.el-form-item__label::after)');
         expect(block).toMatch(/content:\s*['"]:['"]/);
         expect(block, '冒号前的额外间距会把它推离文字，读成「名称 :」').not.toMatch(/margin-left|padding-left/);
     });

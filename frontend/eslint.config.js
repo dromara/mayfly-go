@@ -34,7 +34,9 @@ export default [
         files: ['**/*.ts'],
         languageOptions: {
             parserOptions: {
-                projectService: true,
+                // 根目录的 vite/vitest 配置不在 tsconfig include 内，projectService 需显式放行，
+                // 否则它们会报「not found by the project service」并把 lint 退出码顶成 1
+                projectService: { allowDefaultProject: ['vite.config.ts', 'vitest.config.ts'] },
                 tsconfigRootDir: import.meta.dirname,
                 extraFileExtensions: ['.vue'],
             },
@@ -44,7 +46,7 @@ export default [
         },
     },
     {
-        files: ['**/*.{js,ts,tsx,vue}'],
+        files: ['**/*.{js,mjs,cjs,ts,tsx,vue}'],
         languageOptions: {
             ecmaVersion: 2021,
             sourceType: 'module',
@@ -53,13 +55,13 @@ export default [
                 parser: tseslint.parser,
             },
             globals: {
-                browser: true,
-                es2021: true,
-                node: true,
-                console: true,
-                window: true,
-                document: true,
-                setTimeout: true,
+                browser: 'readonly',
+                es2021: 'readonly',
+                node: 'readonly',
+                console: 'readonly',
+                window: 'readonly',
+                document: 'readonly',
+                setTimeout: 'readonly',
             },
         },
         plugins: {

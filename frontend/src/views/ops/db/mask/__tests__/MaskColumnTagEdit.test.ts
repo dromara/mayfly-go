@@ -86,6 +86,8 @@ const common = {
 };
 
 const i18n = createI18n({
+    missingWarn: false,
+    fallbackWarn: false,
     legacy: false,
     globalInjection: true,
     locale: 'zh-cn',
@@ -147,9 +149,7 @@ describe('MaskColumnTagEdit 列标签编辑', () => {
         document.body.replaceChildren();
         i18n.global.locale.value = 'zh-cn';
         apiMocks.dbs.mockResolvedValue({
-            list: [
-                { id: 11, name: 'app', code: 'right', instanceId: 7, instanceCode: 'inst-code' },
-            ],
+            list: [{ id: 11, name: 'app', code: 'right', instanceId: 7, instanceCode: 'inst-code' }],
         });
         apiMocks.tableInfos.mockResolvedValue([{ tableName: 't_user' }]);
         apiMocks.columnMetadata.mockResolvedValue([{ columnName: 'phone' }]);
@@ -266,7 +266,9 @@ describe('MaskColumnTagEdit 列标签编辑', () => {
         await drawer.vm.submit();
         await flushPromises();
 
-        expect(apiMocks.saveMaskColumn).toHaveBeenCalledWith(expect.objectContaining({ instanceId: 7, dbCode: 'right', dbName: 'app', tableName: 't_user', columnName: 'phone' }));
+        expect(apiMocks.saveMaskColumn).toHaveBeenCalledWith(
+            expect.objectContaining({ instanceId: 7, dbCode: 'right', dbName: 'app', tableName: 't_user', columnName: 'phone' })
+        );
         wrapper.unmount();
     });
 
@@ -284,7 +286,9 @@ describe('MaskColumnTagEdit 列标签编辑', () => {
         await drawer.vm.submit();
         await flushPromises();
 
-        expect(apiMocks.updateMaskColumn).toHaveBeenCalledWith(expect.objectContaining({ id: 1, instanceId: 7, dbCode: 'right', dbName: 'app', tableName: 't_user', columnName: 'phone' }));
+        expect(apiMocks.updateMaskColumn).toHaveBeenCalledWith(
+            expect.objectContaining({ id: 1, instanceId: 7, dbCode: 'right', dbName: 'app', tableName: 't_user', columnName: 'phone' })
+        );
         wrapper.unmount();
     });
 
@@ -319,7 +323,9 @@ describe('MaskColumnTagEdit 列标签编辑', () => {
         await flushPromises();
 
         expect(apiMocks.saveMaskColumn).toHaveBeenCalledTimes(1);
-        expect(apiMocks.saveMaskColumn).toHaveBeenCalledWith(expect.objectContaining({ instanceId: 7, dbCode: 'right', dbName: 'app', tableName: 't_user', columnName: 'phone' }));
+        expect(apiMocks.saveMaskColumn).toHaveBeenCalledWith(
+            expect.objectContaining({ instanceId: 7, dbCode: 'right', dbName: 'app', tableName: 't_user', columnName: 'phone' })
+        );
         expect(apiMocks.updateMaskColumn).not.toHaveBeenCalled();
         expect(wrapper.emitted('val-change')).toHaveLength(1);
         wrapper.unmount();

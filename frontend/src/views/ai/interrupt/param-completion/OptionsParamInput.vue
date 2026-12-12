@@ -125,7 +125,7 @@ defineExpose({
 }
 
 .options-param-input__question {
-    font-size: 12px;
+    font-size: var(--font-size-xs);
     color: var(--el-text-color-regular);
     line-height: 1.4;
 }
@@ -142,9 +142,12 @@ defineExpose({
     padding: 2px 8px;
     border: 1px solid var(--el-border-color);
     border-radius: 4px;
-    font-size: 11px;
+    font-size: var(--font-size-xs);
     cursor: pointer;
-    transition: all 0.2s;
+    transition:
+        border-color 0.2s var(--ease-out-quart),
+        background-color 0.2s var(--ease-out-quart),
+        color 0.2s var(--ease-out-quart);
     background: var(--el-bg-color);
     color: var(--el-text-color-regular);
     line-height: 1.6;
@@ -181,7 +184,7 @@ defineExpose({
     padding: 0 6px;
     border: 1px solid var(--el-border-color);
     border-radius: 4px;
-    font-size: 11px;
+    font-size: var(--font-size-xs);
     outline: none;
     background: var(--el-bg-color);
     color: var(--el-text-color-regular);

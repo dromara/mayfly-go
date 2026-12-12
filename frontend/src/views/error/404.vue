@@ -7,7 +7,7 @@
                     <div class="left-item-animation left-item-title">{{ $t('layout.notFound.title') }}</div>
                     <div class="left-item-animation left-item-msg">{{ $t('layout.notFound.msg') }}</div>
                     <div class="left-item-animation left-item-btn">
-                        <el-button type="primary" round @click="onGoHome">
+                        <el-button type="primary" @click="onGoHome">
                             {{ $t('layout.notFound.backHomepage') }}
                         </el-button>
                     </div>
@@ -61,17 +61,18 @@ export default {
   animation-fill-mode: forwards;
 }
 .error .error-flex .left .left-item .left-item-num {
-  color: #d6e0f6;
-  font-size: 55px;
+  /* 55px 大字号也需 ≥3:1：原 #d6e0f6 仅 1.3:1；向页面底混 20% 保留幽灵数字感且明暗都达标 */
+  color: color-mix(in srgb, var(--app-color-primary-readable) 80%, var(--bg-main-color));
+  font-size: var(--font-size-display);
 }
 .error .error-flex .left .left-item .left-item-title {
-  font-size: 20px;
+  font-size: var(--font-size-dense);
   margin: 15px 0 5px 0;
   animation-delay: 0.1s;
 }
 .error .error-flex .left .left-item .left-item-msg {
-  color: #c0bebe;
-  font-size: 12px;
+  color: var(--app-text-meta);
+  font-size: var(--font-size-xs);
   margin-bottom: 30px;
   animation-delay: 0.2s;
 }

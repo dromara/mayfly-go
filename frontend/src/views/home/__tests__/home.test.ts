@@ -83,11 +83,7 @@ import { useUserInfo } from '@/store/userInfo';
 import Home from '../Home.vue';
 
 const createTestI18n = () =>
-    createI18n({
-        legacy: false,
-        locale: 'zh-cn',
-        messages: { 'zh-cn': { ...zhHome, ...zhCommon } },
-    });
+    createI18n({ missingWarn: false, fallbackWarn: false, legacy: false, locale: 'zh-cn', messages: { 'zh-cn': { ...zhHome, ...zhCommon } } });
 
 const createTestRouter = () =>
     createRouter({
@@ -101,6 +97,8 @@ const createTestRouter = () =>
             { path: '/flow/procinsts', name: 'ProcinstList', component: { template: '<div />' } },
             { path: '/dbms/transfer', name: 'DbTransferList', component: { template: '<div />' } },
             { path: '/personal', name: 'Personal', component: { template: '<div />' } },
+            // memory history 初始 location 为 '/'：无匹配会刷 VUE_ROUTER_R0004 警告，补 catch-all 兜底
+            { path: '/:pathMatch(.*)*', name: 'NotFound', component: { template: '<div />' } },
         ],
     });
 

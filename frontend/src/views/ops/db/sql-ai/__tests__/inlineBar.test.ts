@@ -19,7 +19,7 @@ import type { DraftState } from '../useSqlDraft';
  *  4. 等待中必须有可点的取消，且× 与 Esc 都走「收起即中断」同一条路径；
  *  5. 采纳只在可写回时发出，且带的是拼接后的语句。
  */
-const i18n = createI18n({ legacy: false, locale: 'en', messages: { en: {} } });
+const i18n = createI18n({ missingWarn: false, fallbackWarn: false, legacy: false, locale: 'en', messages: { en: {} } });
 
 // SvgIcon 由 main.ts 全局注册，测试环境没有那一步：不 stub 会在每个用例刷一片解析告警
 const globalMount = { plugins: [i18n, ElementPlus], stubs: { SvgIcon: { template: '<i />' } } };

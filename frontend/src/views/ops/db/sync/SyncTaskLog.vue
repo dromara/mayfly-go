@@ -44,10 +44,10 @@
             <data-table ref="logTableRef" :page-api="dbSyncApi.datasyncLogs" v-model:query-form="query" :tool-button="false" :columns="columns" size="small" :card="false">
                 <!-- 指标列自定义渲染 -->
                 <template #durationMs="{ data }">
-                    <span :class="{ 'text-red-500': data.durationMs > 30000 }">{{ data.durationMs ? `${data.durationMs} ms` : '-' }}</span>
+                    <span :class="{ 'text-destructive-readable': data.durationMs > 30000 }">{{ data.durationMs ? `${data.durationMs} ms` : '-' }}</span>
                 </template>
                 <template #throughput="{ data }">
-                    <span :class="{ 'text-green-500': data.throughput > 1000 }">{{ data.throughput || '-' }}</span>
+                    <span :class="{ 'text-success-readable': data.throughput > 1000 }">{{ data.throughput || '-' }}</span>
                 </template>
                 <template #runLog="{ data }">
                     <el-button type="primary" link size="small" @click="showRunLog(data)">

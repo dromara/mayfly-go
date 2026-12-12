@@ -51,11 +51,11 @@
                     <el-divider v-if="!readonly" direction="vertical" border-style="dashed" />
 
                     <el-tooltip :show-after="500" v-if="hasUpdatedFields" :content="$t('db.submitUpdate')" placement="top">
-                        <el-link @click="submitUpdateFields()" type="success" underline="never" class="text-[12px]!">{{ $t('common.submit') }}</el-link>
+                        <el-link @click="submitUpdateFields()" type="success" underline="never" class="text-xs!">{{ $t('common.submit') }}</el-link>
                     </el-tooltip>
                     <el-divider v-if="hasUpdatedFields" direction="vertical" border-style="dashed" />
                     <el-tooltip :show-after="500" v-if="hasUpdatedFields" :content="$t('db.cancelUpdate')" placement="top">
-                        <el-link @click="cancelUpdateFields" type="warning" underline="never" class="text-[12px]!">{{ $t('common.cancel') }}</el-link>
+                        <el-link @click="cancelUpdateFields" type="warning" underline="never" class="text-xs!">{{ $t('common.cancel') }}</el-link>
                     </el-tooltip>
                 </div>
             </el-col>
@@ -105,7 +105,7 @@
                                 {{ $t('db.customSqlCondition') }}
                             </button>
                         </span>
-                        <span v-if="!filterChips.length && !customSqlActive" class="text-[12px] text-gray-400">{{ $t('db.noFilter') }}</span>
+                        <span v-if="!filterChips.length && !customSqlActive" class="text-xs text-muted-foreground">{{ $t('db.noFilter') }}</span>
                     </template>
 
                     <el-autocomplete
@@ -133,7 +133,7 @@
 
                             <el-divider direction="vertical" />
 
-                            <span style="color: var(--el-color-info-light-3)">
+                            <span class="text-(--app-text-meta)">
                                 {{ item.columnType }}
 
                                 <template v-if="item.columnComment">
@@ -169,8 +169,7 @@
             <el-col :span="12">
                 <el-text
                     id="copyValue"
-                    style="color: var(--el-color-info-light-3)"
-                    class="is-truncated text-[12px]! mt-1"
+                    class="is-truncated text-xs mt-1 text-(--app-text-meta)"
                     @click="copyToClipboard(sql)"
                     :title="sql"
                     >{{ sql }}</el-text
@@ -203,7 +202,7 @@
                     <div style="width: 90px" class="op-page ml-2">
                         <el-select size="small" :default-first-option="true" v-model="pageSize" @change="handleSizeChange">
                             <el-option
-                                style="font-size: 12px; height: 24px; line-height: 24px"
+                                style="font-size: var(--font-size-xs); height: 24px; line-height: 24px"
                                 v-for="(op, i) in pageSizes"
                                 :key="i"
                                 :label="op + $t('db.rowsPage')"
@@ -668,7 +667,7 @@ defineExpose({
   border: 1px solid var(--el-border-color);
   border-radius: 12px;
   background: var(--el-fill-color-light);
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   color: var(--el-text-color-regular);
 }
 .filter-chip .chip-text {

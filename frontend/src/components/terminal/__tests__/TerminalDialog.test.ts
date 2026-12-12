@@ -36,8 +36,8 @@ describe('TerminalDialog 布局契约', () => {
         expect(Array.from(document.querySelector('.terminal-dialog .el-dialog__body')?.classList ?? [])).toEqual(
             expect.arrayContaining(['flex', 'min-h-0', 'flex-1', 'flex-col', 'overflow-hidden!'])
         );
-        expect(document.querySelector('.terminal-title-wrapper')?.classList.contains('text-[16px]')).toBe(true);
-        expect(document.querySelector('.title-right-fixed')?.classList.contains('text-[20px]')).toBe(true);
+        expect(document.querySelector('.terminal-title-wrapper')?.classList.contains('text-lg')).toBe(true);
+        expect(document.querySelector('.title-right-fixed')?.classList.contains('text-dense')).toBe(true);
 
         wrapper.vm.minimize(1);
         await flushPromises();
@@ -45,7 +45,7 @@ describe('TerminalDialog 布局契约', () => {
             expect.arrayContaining(['absolute', 'bottom-4', 'right-4', 'z-10', 'flex', 'flex-wrap-reverse', 'justify-end'])
         );
         expect(Array.from(document.querySelector('.terminal-minimize-item')?.classList ?? [])).toEqual(
-            expect.arrayContaining(['m-px', 'min-w-[120px]', 'rounded-[4px]', 'terminal-status-no-connect'])
+            expect.arrayContaining(['m-px', 'min-w-[120px]', 'rounded-[var(--el-border-radius-base)]', 'terminal-status-no-connect'])
         );
 
         wrapper.vm.close(1);

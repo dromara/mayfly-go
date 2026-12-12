@@ -9,7 +9,7 @@
             :show-close="true"
             :destroy-on-close="true"
             width="65%"
-            body-class="h-[65vh]"
+            body-class="cronjob-exec-dialog-body h-[65vh]"
         >
             <data-table
                 ref="dataTableRef"
@@ -106,7 +106,8 @@ const initData = () => {
 </script>
 
 <style>
-.el-dialog__body {
-    padding: 2px 2px;
+/* 只作用于本弹窗：用 body-class 前缀类限定，避免再次泄漏成全站 dialog 覆盖 */
+.cronjob-exec-dialog-body {
+    padding: 2px;
 }
 </style>

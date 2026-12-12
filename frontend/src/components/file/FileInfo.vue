@@ -98,7 +98,7 @@ watch(
 <style scoped>
 .file-size {
   margin-left: 1px;
-  color: #909399;
-  font-size: 8px;
+  color: var(--app-text-meta);
+  font-size: var(--font-size-xs);
 }
 </style>

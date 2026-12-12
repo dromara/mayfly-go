@@ -54,13 +54,13 @@ withDefaults(
 }
 
 .home-empty__title {
-  font-size: 13px;
+  font-size: var(--font-size-sm);
   font-weight: 600;
   color: var(--el-text-color-regular);
 }
 
 .home-empty__desc {
-  font-size: 12px;
-  color: var(--el-text-color-placeholder);
+  font-size: var(--font-size-xs);
+  color: var(--app-text-meta);
 }
 </style>

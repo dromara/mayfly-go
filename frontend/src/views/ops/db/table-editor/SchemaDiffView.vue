@@ -8,8 +8,8 @@
                 <el-tag type="info" v-if="columnChanges">±{{ columnChanges }} {{ $t('db.teDiffColumnChanges') }}</el-tag>
             </div>
             <el-radio-group v-model="viewMode" size="small">
-                <el-radio-button label="side">{{ $t('db.teDiffViewSide') }}</el-radio-button>
-                <el-radio-button label="unified">{{ $t('db.teDiffViewUnified') }}</el-radio-button>
+                <el-radio-button value="side">{{ $t('db.teDiffViewSide') }}</el-radio-button>
+                <el-radio-button value="unified">{{ $t('db.teDiffViewUnified') }}</el-radio-button>
             </el-radio-group>
         </div>
 
@@ -147,7 +147,7 @@ function getChangeType(type: string): 'success' | 'danger' | 'warning' | 'info' 
 }
 .schema-diff-view__section h4 {
   margin: 0 0 12px;
-  font-size: 14px;
+  font-size: var(--font-size-base);
 }
 .schema-diff-view__section h4.is-success {
   color: var(--el-color-success);
@@ -167,7 +167,7 @@ function getChangeType(type: string): 'success' | 'danger' | 'warning' | 'info' 
 .schema-diff-view__table-name {
   padding: 8px 12px;
   font-weight: 600;
-  font-size: 13px;
+  font-size: var(--font-size-sm);
   background: var(--el-color-success-light-9);
 }
 .schema-diff-view__table-name.is-removed {
@@ -185,7 +185,7 @@ function getChangeType(type: string): 'success' | 'danger' | 'warning' | 'info' 
   gap: 12px;
   padding: 4px 8px;
   border-radius: 3px;
-  font-size: 13px;
+  font-size: var(--font-size-sm);
   margin-bottom: 4px;
 }
 .schema-diff-view__col.is-added {
@@ -210,7 +210,7 @@ function getChangeType(type: string): 'success' | 'danger' | 'warning' | 'info' 
 }
 .schema-diff-view__col .col-changes {
   color: var(--el-text-color-regular);
-  font-size: 12px;
+  font-size: var(--font-size-xs);
 }
 .schema-diff-view__changes {
   padding: 8px 12px;
@@ -220,7 +220,7 @@ function getChangeType(type: string): 'success' | 'danger' | 'warning' | 'info' 
   align-items: center;
   gap: 8px;
   padding: 4px 0;
-  font-size: 13px;
+  font-size: var(--font-size-sm);
 }
 .schema-diff-view__change .change-before {
   color: var(--el-color-danger);

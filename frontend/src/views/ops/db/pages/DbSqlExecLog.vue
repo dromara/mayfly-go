@@ -25,15 +25,15 @@
             <el-alert v-if="rollbackDialog.conflicts.length" type="warning" :closable="false" show-icon class="mb-2">
                 <template #title>{{ $t('db.rollbackConflicts', { count: rollbackDialog.conflicts.length }) }}</template>
                 <ul class="m-0 pl-4">
-                    <li v-for="conflict in rollbackDialog.conflicts" :key="`${conflict.key}|${conflict.reason}`" class="text-[12px] leading-5">
+                    <li v-for="conflict in rollbackDialog.conflicts" :key="`${conflict.key}|${conflict.reason}`" class="text-xs leading-5">
                         <span class="font-mono">{{ conflict.key }}</span>
                         <span> · {{ rollbackConflictReasonText(conflict.reason) }}</span>
                     </li>
                 </ul>
             </el-alert>
-            <div class="mb-2 text-[12px] text-gray-500">{{ $t('db.rollbackGenerated', { rows: rollbackDialog.rows }) }}</div>
+            <div class="mb-2 text-xs text-muted-foreground">{{ $t('db.rollbackGenerated', { rows: rollbackDialog.rows }) }}</div>
             <el-input type="textarea" :autosize="{ minRows: 15, maxRows: 30 }" :model-value="rollbackDialog.sql" readonly size="small"></el-input>
-            <div class="mt-2 text-[12px] text-gray-400">{{ $t('db.rollbackTextOnly') }}</div>
+            <div class="mt-2 text-xs text-muted-foreground">{{ $t('db.rollbackTextOnly') }}</div>
             <template #footer>
                 <el-button :disabled="!rollbackDialog.sql" @click="copyRollbackSql">{{ $t('common.copy') }}</el-button>
                 <el-button type="primary" @click="rollbackDialog.visible = false">{{ $t('common.close') }}</el-button>

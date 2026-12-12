@@ -100,7 +100,7 @@ const handleAction = (action: string, payload?: Record<string, unknown>) => {
 }
 
 .approval-interrupt__desc {
-    font-size: 13px;
+    font-size: var(--font-size-sm);
     font-weight: 500;
 }
 
@@ -113,7 +113,7 @@ const handleAction = (action: string, payload?: Record<string, unknown>) => {
 }
 
 .approval-interrupt__tool-name {
-    font-size: 12px;
+    font-size: var(--font-size-xs);
     color: var(--el-text-color-secondary);
 }
 
@@ -124,8 +124,8 @@ const handleAction = (action: string, payload?: Record<string, unknown>) => {
 }
 
 .approval-interrupt__params-label {
-    font-size: 12px;
-    color: var(--el-text-color-placeholder);
+    font-size: var(--font-size-xs);
+    color: var(--app-text-meta);
     margin-bottom: 4px;
 }
 
@@ -140,7 +140,7 @@ const handleAction = (action: string, payload?: Record<string, unknown>) => {
     background: var(--el-bg-color);
     border-radius: 4px;
     border: 1px solid var(--el-border-color-light);
-    font-size: 12px;
+    font-size: var(--font-size-xs);
     line-height: 1.5;
     overflow-x: auto;
     white-space: pre-wrap;

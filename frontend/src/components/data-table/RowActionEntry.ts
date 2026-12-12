@@ -43,13 +43,30 @@ export default defineComponent({
             }
         });
 
+        /**
+         * 行内操作链接色收敛（全站单源）：非破坏性动作统一主色可读档、破坏性动作 danger 可读档、
+         * 中性动作（info/未声明）保持默认文本色。状态语义由状态列标签承载，操作列不再逐页彩虹
+         * （同一「编辑」在 A 页蓝 B 页橙的老分叉）；页面声明的 success/warning 只作语义提示，不再直接上色。
+         */
+        const linkType = computed(() => {
+            switch (props.item.type) {
+                case 'danger':
+                    return 'danger';
+                case 'success':
+                case 'warning':
+                case 'primary':
+                    return 'primary';
+                default:
+                    return undefined;
+            }
+        });
+
         const button = () =>
             h(
                 ElButton,
                 {
                     ...appearanceProps.value,
-                    // type 不预设默认值：页面没写就保持 el-button 默认色，迁移时不改变原有观感
-                    type: props.item.type,
+                    type: linkType.value,
                     size: props.options?.size,
                     icon: props.item.icon,
                     loading: props.item.loading?.(props.data),

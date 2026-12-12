@@ -22,7 +22,7 @@
                         {{ channelMap.get(chId) || $t('alert.channelFallback', { id: chId }) }}
                     </el-tag>
                 </template>
-                <span v-else class="text-gray-400">-</span>
+                <span v-else class="text-muted-foreground">-</span>
             </template>
 
             <template #receiverIds="{ data }">
@@ -31,7 +31,7 @@
                         {{ accountMap.get(accId) || $t('alert.receiverFallback', { id: accId }) }}
                     </el-tag>
                 </template>
-                <span v-else class="text-gray-400">-</span>
+                <span v-else class="text-muted-foreground">-</span>
             </template>
 
             <template #status="{ data }">
@@ -68,7 +68,7 @@
                 </el-form-item>
                 <el-form-item :label="$t('alert.repeatInterval')">
                     <el-input-number v-model="editForm.repeatInterval" :min="0" :max="86400" :controls="false" style="width: 200px" />
-                    <span class="ml-2 text-gray-400">s</span>
+                    <span class="ml-2 text-muted-foreground">s</span>
                 </el-form-item>
                 <el-form-item :label="$t('alert.remark')">
                     <el-input v-model="editForm.remark" type="textarea" :rows="3" :placeholder="$t('alert.remark')" />

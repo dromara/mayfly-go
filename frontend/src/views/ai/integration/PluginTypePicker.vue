@@ -100,7 +100,9 @@ const onDialogClosed = () => {
   border: 1px solid var(--el-border-color-light);
   border-radius: 8px;
   cursor: pointer;
-  transition: all 0.2s;
+  transition:
+    border-color 0.2s var(--ease-out-quart),
+    background-color 0.2s var(--ease-out-quart);
 }
 .type-picker .type-card:hover {
   border-color: var(--el-color-primary);
@@ -110,16 +112,16 @@ const onDialogClosed = () => {
   flex: 1;
 }
 .type-picker .type-card .type-info .type-name {
-  font-size: 14px;
+  font-size: var(--font-size-base);
   font-weight: 600;
   color: var(--el-text-color-primary);
 }
 .type-picker .type-card .type-info .type-desc {
   margin-top: 2px;
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   color: var(--el-text-color-secondary);
 }
 .type-picker .type-card .type-arrow {
-  color: var(--el-text-color-placeholder);
+  color: var(--app-text-meta);
 }
 </style>

@@ -28,8 +28,29 @@
   --color-seting-aside: #d3dce6;
   --color-seting-header: #b3c0d1;
   --tagsview3-active-background-color: var(--el-color-primary-light-9);
+  /* 菜单语义色：文字 / 浮层表面 / 悬浮底色。暗色在 html.dark 段覆盖同名变量，
+     菜单规则只写 token，不再维护一份 html.dark 选择器副本 */
+  --app-menu-text: #5a5a5a;
+  --app-menu-surface: #fafafa;
+  --app-menu-hover-bg: color-mix(in srgb, var(--el-color-primary) 8%, var(--el-bg-color));
+  /* 字号档位（像素）：全站唯一真源。根字号 14px 会让 Tailwind 默认 rem 档整体偏小
+     （text-xs 曾实测 10.5px），低于 12px 的正文在密集表格里不可读，所以一律用像素档。
+     CSS 裸 font-size 与 Tailwind text-* utility（tailwind.css 里只做别名）都消费这组 token。
+     命名与 Tailwind 档位一一对应；dense（20px）无对应 utility，仅 CSS 字面量消费。
+     可读小字收口到 xs；装饰性微型标注（树后缀/徽章等观感例外）走 2xs 档；15 收口到 lg，22/26/30 收口到上一档 */
+  --font-size-2xs: 10px;
+  --font-size-xs: 12px;
+  --font-size-sm: 13px;
+  --font-size-base: 14px;
+  --font-size-lg: 16px;
+  --font-size-xl: 18px;
+  --font-size-dense: 20px;
+  --font-size-2xl: 24px;
+  --font-size-3xl: 28px;
+  --font-size-4xl: 32px;
+  --font-size-display: 55px;
 }
-
+@layer components {
 html,
 body,
 #app {
@@ -42,7 +63,7 @@ body,
   -webkit-font-smoothing: antialiased;
   -webkit-tap-highlight-color: transparent;
   background-color: var(--bg-main-color);
-  font-size: 14px;
+  font-size: var(--font-size-base);
   overscroll-behavior-x: none;
 }
 
@@ -92,15 +113,15 @@ body,
 }
 .layout-container .layout-aside-width-default {
   width: 220px !important;
-  transition: width 0.3s ease;
+  transition: width 0.3s var(--ease-out-quart);
 }
 .layout-container .layout-aside-width64 {
   width: 64px !important;
-  transition: width 0.3s ease;
+  transition: width 0.3s var(--ease-out-quart);
 }
 .layout-container .layout-aside-width1 {
   width: 1px !important;
-  transition: width 0.3s ease;
+  transition: width 0.3s var(--ease-out-quart);
 }
 .layout-container .layout-columns-warp {
   flex: 1;
@@ -133,7 +154,7 @@ body,
 ------------------------------- */
 #nprogress .bar {
   background: var(--el-color-primary) !important;
-  z-index: 9999999 !important;
+  z-index: var(--z-progress) !important;
 }
 
 /* flex 弹性布局
@@ -180,23 +201,25 @@ body,
 /* 颜色值
 ------------------------------- */
 .color-primary {
-  color: var(--el-color-primary);
+  color: var(--app-color-primary-readable);
 }
 
+/* 语义文字工具类：EP 原色在白底只有 2.2~3.3:1，11px 统计/状态文字不达 AA；
+   统一吃可读档（明暗成对），背景/描边消费仍走 EP 原色 light-N 梯度 */
 .color-success {
-  color: var(--el-color-success);
+  color: var(--app-color-success-readable);
 }
 
 .color-warning {
-  color: var(--el-color-warning);
+  color: var(--app-color-warning-readable);
 }
 
 .color-danger {
-  color: var(--el-color-danger);
+  color: var(--app-color-danger-readable);
 }
 
 .color-info {
-  color: var(--el-color-info);
+  color: var(--el-text-color-regular);
 }
 
 /* 全局滚动条（统一样式：细条、圆角、透明轨道、主题 token，
@@ -238,7 +261,7 @@ body,
 }
 
 .el-menu .fa:not(.is-children) {
-  font-size: 14px;
+  font-size: var(--font-size-base);
 }
 
 .gray-mode {
@@ -247,26 +270,32 @@ body,
 
 .fade-enter-active,
 .fade-leave-active {
-  transition: opacity 0.2s ease-in-out;
+  transition: opacity 0.2s var(--ease-out-quart);
 }
 
 .fade-enter,
 .fade-leave-to {
   opacity: 0;
 }
+}
+
+
+
+
 
 /* custom card：组件默认样式归 components 层，页面的 p-*、bg-* 等 utility 才能正常覆盖 */
 @layer components {
-  .card {
+.card {
     box-sizing: border-box;
     padding: 20px;
     overflow-x: hidden;
     background-color: var(--el-bg-color);
     border: 1px solid var(--el-border-color-light);
     border-radius: 6px;
-    box-shadow: 0 0 12px rgba(0, 0, 0, 0.05);
   }
 }
+
+@layer components {
 /* content-box (常用内容盒子) */
 .content-box {
   display: flex;
@@ -275,9 +304,6 @@ body,
   height: 100%;
 }
 
-.search-form .el-form-item {
-  margin-bottom: 3px;
-}
 
 /* 表单内嵌弹窗/抽屉中的表单项间距修复：
  * 在一个 el-form 的 DOM 内部原地打开的 el-dialog / el-drawer（如编辑抽屉的 custom 插槽内嵌的编辑弹窗），
@@ -351,7 +377,7 @@ body,
 }
 
 .table-empty .empty-tip {
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   color: var(--el-text-color-secondary);
 }
 
@@ -362,7 +388,10 @@ body,
 .slide-left-enter-active,
 .slide-left-leave-active {
   will-change: transform;
-  transition: all 0.3s ease;
+  /* 只过渡实际变化的 opacity/transform，不用 all 避免连带布局属性 */
+  transition:
+    opacity 0.3s var(--ease-out-quart),
+    transform 0.3s var(--ease-out-quart);
 }
 
 .slide-right-enter-from {
@@ -387,8 +416,8 @@ body,
 
 .opacitys-enter-active,
 .opacitys-leave-active {
-  will-change: transform;
-  transition: all 0.3s ease;
+  will-change: opacity;
+  transition: opacity 0.3s var(--ease-out-quart);
 }
 
 .opacitys-enter-from,
@@ -397,11 +426,15 @@ body,
 }
 
 .slide-fade-enter-active {
-  transition: all 0.3s ease;
+  transition:
+    opacity 0.25s var(--ease-out-quart),
+    transform 0.25s var(--ease-out-quart);
 }
 
 .slide-fade-leave-active {
-  transition: all 0.3s cubic-bezier(1, 0.5, 0.8, 1);
+  transition:
+    opacity 0.2s var(--ease-out-quart),
+    transform 0.2s var(--ease-out-quart);
 }
 
 .slide-fade-enter-from {
@@ -416,7 +449,9 @@ body,
 
 .slide-x-enter-active,
 .slide-x-leave-active {
-  transition: all 0.25s ease-out;
+  transition:
+    opacity 0.25s var(--ease-out-quart),
+    transform 0.25s var(--ease-out-quart);
 }
 
 .slide-x-enter-from {
@@ -433,7 +468,9 @@ body,
 ------------------------------- */
 .breadcrumb-enter-active,
 .breadcrumb-leave-active {
-  transition: all 0.3s;
+  transition:
+    opacity 0.3s var(--ease-out-quart),
+    transform 0.3s var(--ease-out-quart);
 }
 
 .breadcrumb-enter-from,
@@ -445,6 +482,12 @@ body,
 .breadcrumb-leave-active {
   position: absolute;
 }
+}
+
+
+
+
+
 
 /* logo 过渡动画
 ------------------------------- */
@@ -484,6 +527,15 @@ body,
 :root {
   --ease-out-quart: cubic-bezier(0.25, 1, 0.5, 1);
   --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+  /* 对称呼吸环（loading/streaming 状态脉冲）专用：无限循环的明暗呼吸需要进出对称，
+     与入场/过渡的 ease-out 语汇分档管理；改呼吸手感只改这一处 */
+  --ease-pulse: cubic-bezier(0.45, 0, 0.55, 1);
+  /* 会话录制回放器 chrome：与 xterm 域调色板同类，明暗两主题下恒为深色影院底，
+     不随主题翻转（故无 html.dark 对应档）；业务页不得另写同值 hex */
+  --app-player-bg: #1e1e1e;
+  --app-player-bg-elevated: #2d2d2d;
+  --app-player-ink: #e0e0e0;
+  --app-player-border: #3d3d3d;
 }
 
 /* 系统级减弱动态效果：所有动画/过渡瞬时完成（可访问性兜底，全局覆盖）
@@ -498,6 +550,7 @@ body,
     scroll-behavior: auto !important;
   }
 }
+@layer components {
 /* NavMenu 导航菜单
 ------------------------------- */
 /* 语义层级：浮层/全屏窗口/模态遮罩/消息/ Tooltip 统一消费 --z-*，
@@ -525,8 +578,12 @@ body,
   height: 42px !important;
   line-height: 42px !important;
   border-radius: 6px;
-  color: #5a5a5a;
-  transition: all 0.2s ease;
+  color: var(--app-menu-text);
+  /* hover/激活变背景、文字色与 2px 滑入，三者都须入过渡列表，漏 transform 会让滑入变瞬跳 */
+  transition:
+    background-color 0.2s var(--ease-out-quart),
+    color 0.2s var(--ease-out-quart),
+    transform 0.2s var(--ease-out-quart);
 }
 
 .el-menu-item {
@@ -563,18 +620,18 @@ body,
 .el-menu-item.is-active,
 .el-sub-menu.is-active > .el-sub-menu__title,
 .el-sub-menu:not(.is-opened):hover .el-sub-menu__title {
-  background-color: color-mix(in srgb, var(--el-color-primary) 8%, var(--el-bg-color)) !important;
+  background-color: var(--app-menu-hover-bg) !important;
   /* 菜单激活文字是「主色当文字」：#409eff 在白底只 2.78:1，走可读档（暗色下该档等于原主色，行为不变） */
   color: var(--app-color-primary-readable);
 }
 
 .el-menu-item:hover {
-  background-color: color-mix(in srgb, var(--el-color-primary) 8%, var(--el-bg-color)) !important;
+  background-color: var(--app-menu-hover-bg) !important;
   transform: translateX(2px);
 }
 
 .el-sub-menu.is-opened .el-sub-menu__title:hover {
-  background-color: color-mix(in srgb, var(--el-color-primary) 8%, var(--el-bg-color)) !important;
+  background-color: var(--app-menu-hover-bg) !important;
 }
 
 .el-menu-item.is-active {
@@ -586,7 +643,7 @@ body,
 }
 
 .el-sub-menu .el-sub-menu__title {
-  color: #5a5a5a !important;
+  color: var(--app-menu-text) !important;
 }
 
 .el-sub-menu.is-active:not(.is-opened) > .el-sub-menu__title {
@@ -595,7 +652,7 @@ body,
 
 .el-sub-menu.is-active.is-opened > .el-sub-menu__title {
   background-color: unset !important;
-  color: #5a5a5a !important;
+  color: var(--app-menu-text) !important;
 }
 
 .el-popper.is-dark a {
@@ -604,7 +661,7 @@ body,
 }
 
 .el-popper.is-pure.is-light .el-menu--vertical {
-  background: #fafafa;
+  background: var(--app-menu-surface);
 }
 .el-popper.is-pure.is-light .el-menu--vertical .el-sub-menu.is-active .el-sub-menu__title {
   color: var(--el-menu-active-color);
@@ -636,41 +693,33 @@ body,
 .el-menu.el-menu--horizontal .el-sub-menu__title::after {
   display: none !important;
 }
-
-html.dark .el-menu-item.is-active,
-html.dark .el-sub-menu.is-active > .el-sub-menu__title,
-html.dark .el-sub-menu:not(.is-opened):hover .el-sub-menu__title,
-html.dark .el-menu-item:hover,
-html.dark .el-sub-menu.is-opened .el-sub-menu__title:hover {
-  background-color: #2c2c2c !important;
-}
 html.dark .el-menu-item,
 html.dark .el-sub-menu__title {
-  color: #b2b2b2;
+  color: var(--app-menu-text);
 }
 html.dark .el-menu-item.is-active,
 html.dark .el-menu-item.is-active:not(.is-disabled) {
   color: var(--el-color-primary) !important;
 }
 html.dark .el-sub-menu .el-sub-menu__title {
-  color: #b2b2b2 !important;
+  color: var(--app-menu-text) !important;
 }
 html.dark .el-sub-menu.is-active:not(.is-opened) > .el-sub-menu__title {
   color: var(--el-color-primary) !important;
 }
 html.dark .el-sub-menu.is-active.is-opened > .el-sub-menu__title {
   background-color: unset !important;
-  color: #b2b2b2 !important;
+  color: var(--app-menu-text) !important;
 }
 html.dark .el-popper.is-pure.is-light .el-menu--vertical {
-  background: #1f1f1f;
+  background: var(--app-menu-surface);
 }
 html.dark .el-menu.el-menu--horizontal .el-menu-item,
 html.dark .el-menu.el-menu--horizontal .el-sub-menu__title {
-  color: #b2b2b2;
+  color: var(--app-menu-text);
 }
 html.dark .el-menu {
-  background-color: #1f1f1f;
+  background-color: var(--app-menu-surface);
 }
 
 /* Tabs 标签页
@@ -724,43 +773,54 @@ html.dark .el-menu {
   right: 0;
 }
 
-/* Bounce Animation */
-.dialog-bounce-enter-active,
-.dialog-bounce-leave-active {
-  transition: opacity 0.2s ease;
+/* 弹层入场：指数 ease-out 的轻微缩放 + 淡入（PRODUCT.md：无弹跳、150–300ms） */
+.dialog-scale-enter-active,
+.dialog-scale-leave-active {
+  transition: opacity 0.2s var(--ease-out-quart);
 }
 
-.dialog-bounce-enter-active .el-dialog {
-  transition: opacity 0.2s ease, transform 0.24s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+.dialog-scale-enter-active .el-dialog {
+  transition:
+    opacity 0.2s var(--ease-out-quart),
+    transform 0.24s var(--ease-out-quart);
 }
 
-.dialog-bounce-leave-active .el-dialog {
-  transition: opacity 0.2s ease, transform 0.18s ease-out;
+.dialog-scale-leave-active .el-dialog {
+  transition:
+    opacity 0.18s var(--ease-out-quart),
+    transform 0.18s var(--ease-out-quart);
 }
 
-.dialog-bounce-enter-from,
-.dialog-bounce-leave-to {
+.dialog-scale-enter-from,
+.dialog-scale-leave-to {
   opacity: 0;
 }
 
-.dialog-bounce-enter-from .el-dialog,
-.dialog-bounce-leave-to .el-dialog {
-  transform: scale(0.3) translateY(-50px);
+.dialog-scale-enter-from .el-dialog,
+.dialog-scale-leave-to .el-dialog {
+  transform: scale(0.96);
   opacity: 0;
 }
+}
+
+
+
+
+
 
 @media (prefers-reduced-motion: reduce) {
-  .dialog-bounce-enter-active,
-  .dialog-bounce-leave-active,
-  .dialog-bounce-enter-active .el-dialog,
-  .dialog-bounce-leave-active .el-dialog {
+  .dialog-scale-enter-active,
+  .dialog-scale-leave-active,
+  .dialog-scale-enter-active .el-dialog,
+  .dialog-scale-leave-active .el-dialog {
     transition: opacity 0.15s linear;
   }
-  .dialog-bounce-enter-from .el-dialog,
-  .dialog-bounce-leave-to .el-dialog {
+  .dialog-scale-enter-from .el-dialog,
+  .dialog-scale-leave-to .el-dialog {
     transform: none;
   }
 }
+@layer components {
 /* 文字与状态的可读性（WCAG AA）
 ------------------------------- */
 html:not(.dark) .el-tag--dark.el-tag--success {
@@ -778,16 +838,16 @@ html:not(.dark) .el-tag.el-tag--primary:not(.el-tag--dark) {
   --el-tag-text-color: var(--app-color-primary-strong);
 }
 html:not(.dark) .el-tag.el-tag--success:not(.el-tag--dark) {
-  --el-tag-text-color: #3f7a1f;
+  --el-tag-text-color: var(--app-color-success-readable);
 }
 html:not(.dark) .el-tag.el-tag--warning:not(.el-tag--dark) {
-  --el-tag-text-color: #7a5310;
+  --el-tag-text-color: var(--app-color-warning-readable);
 }
 html:not(.dark) .el-tag.el-tag--danger:not(.el-tag--dark) {
-  --el-tag-text-color: #a83a3a;
+  --el-tag-text-color: var(--app-color-danger-readable);
 }
 html:not(.dark) .el-tag.el-tag--info:not(.el-tag--dark) {
-  --el-tag-text-color: #5c5f66;
+  --el-tag-text-color: var(--el-text-color-regular);
 }
 
 .el-button--primary {
@@ -806,6 +866,46 @@ html:not(.dark) .el-button--primary.is-plain {
   --el-button-hover-text-color: var(--app-color-primary-active);
 }
 
+/* 语义色文字链/文字钮的可读档：EP 原色（success #67c23a / warning #e6a23c / danger #f56c6c）
+   在白底只有 2.2~3.3:1，行内操作与状态文字大量落在这一档；统一吃 readable token（明暗成对）。
+   hover/active 不再提亮（EP 默认 hover 取 light-3 更浅），保持同档只靠底色反馈。 */
+.el-button.is-link.el-button--success,
+.el-button.is-text.el-button--success,
+.el-link.el-link--success {
+  --el-button-text-color: var(--app-color-success-readable);
+  --el-button-hover-text-color: var(--app-color-success-readable);
+  --el-button-active-text-color: var(--app-color-success-readable);
+  --el-link-text-color: var(--app-color-success-readable);
+  --el-link-hover-text-color: var(--app-color-success-readable);
+}
+.el-button.is-link.el-button--warning,
+.el-button.is-text.el-button--warning,
+.el-link.el-link--warning {
+  --el-button-text-color: var(--app-color-warning-readable);
+  --el-button-hover-text-color: var(--app-color-warning-readable);
+  --el-button-active-text-color: var(--app-color-warning-readable);
+  --el-link-text-color: var(--app-color-warning-readable);
+  --el-link-hover-text-color: var(--app-color-warning-readable);
+}
+.el-button.is-link.el-button--danger,
+.el-button.is-text.el-button--danger,
+.el-link.el-link--danger {
+  --el-button-text-color: var(--app-color-danger-readable);
+  --el-button-hover-text-color: var(--app-color-danger-readable);
+  --el-button-active-text-color: var(--app-color-danger-readable);
+  --el-link-text-color: var(--app-color-danger-readable);
+  --el-link-hover-text-color: var(--app-color-danger-readable);
+}
+
+/* 禁用态中性化：EP 按类型给禁用底（danger 禁用是粉红底+白字，看起来仍像可点的删除钮），
+   违反「inactive 不承载重色」。实心/浅底钮禁用一律中性浅底+弱字，只留链接/文字钮的弱字形态。
+   选择器带两个 :not 共 4 档，压过 EP 的 .el-button--danger.is-disabled（2 档）。 */
+.el-button.is-disabled:not(.is-link):not(.is-text) {
+  --el-button-disabled-bg-color: var(--el-fill-color-light);
+  --el-button-disabled-border-color: var(--el-border-color-light);
+  --el-button-disabled-text-color: var(--el-text-color-placeholder);
+}
+
 .el-descriptions__label.el-descriptions__cell.is-bordered-label {
   font-weight: 600;
 }
@@ -814,10 +914,19 @@ html:not(.dark) .el-button--primary.is-plain {
 .el-textarea__inner:focus {
   --el-input-focus-border-color: var(--app-color-primary-strong);
 }
+}
+
+
+
+
+
 
 /* 可读语义色阶
 ------------------------------- */
 :root {
+  /* 全站控件半径基线：EP 默认 4px 偏锐、胶囊 20px 偏玩具；6px 与 ops-tool-btn / 字段选择器同档，
+     按钮/输入/卡片统一取它（--el-card-border-radius 等均回落 base） */
+  --el-border-radius-base: 6px;
   --app-color-primary-strong: color-mix(in srgb, var(--el-color-primary) 62%, #062c5c);
   --app-color-primary-hover: color-mix(in srgb, var(--el-color-primary) 58%, #062c5c);
   --app-color-primary-active: color-mix(in srgb, var(--el-color-primary) 52%, #062c5c);
@@ -836,6 +945,9 @@ html:not(.dark) .el-button--primary.is-plain {
      而 PRODUCT.md 要求正文 ≥4.5:1：11px 小字不存在「更浅但仍达标」的灰阶，
      层级只能靠字号/位置表达，不能靠把颜色压浅。实测 5.05:1(#fff) / 4.84:1(#fafafa) / 4.70:1(#f5f7fa) */
   --app-text-meta: #6b6f76;
+  /* EP secondary #909399 白底仅 3.08:1，而全站描述/标签/空态文案大量落在这一档；
+     单源提至 meta 可读档（层级靠字号/字重表达，不靠压浅）。玻璃模式有自己的墨色覆盖，不受影响 */
+  --el-text-color-secondary: var(--app-text-meta);
 }
 
 html.dark {
@@ -847,8 +959,12 @@ html.dark {
   /* 暗色同档位的可读元信息色（深底 #1d1e1f 上 7.40:1，#262727 上 6.64:1）；
      与亮色一样必须成对定义，否则暗色沿用亮色灰会得到深字压深底 */
   --app-text-meta: #a8adb5;
+  --el-text-color-secondary: var(--app-text-meta);
+  --app-menu-text: #b2b2b2;
+  --app-menu-surface: #1f1f1f;
+  --app-menu-hover-bg: #2c2c2c;
 }
-
+@layer components {
 /* 共享断点值：640 / 768 / 1024 / 1280 / 1536，与 Tailwind v4 默认断点一致。 */
 /* 全站共享断点（与 Tailwind v4 默认断点一致）。
    页面/组件响应式优先用容器查询；只有登录、错误页、全局布局壳等无法依赖局部容器的样式使用本文件。 */
@@ -1107,6 +1223,12 @@ html.dark {
     max-width: 100%;
   }
 }
+}
+
+
+
+
+
 /* Glass Module Entry (模块聚合入口)
 ------------------------------- */
 /* Glass Design Tokens (玻璃态设计令牌)
@@ -1177,6 +1299,13 @@ html.dark {
   --z-modal-backdrop: 10000;
   --z-toast: 10100;
   --z-tooltip: 10200;
+  /* 顶部进度条高于模态与 tooltip；全屏加载遮罩压过一切 */
+  --z-progress: 10300;
+  --z-loading: 10400;
+  /* 阴影语义档：内容卡片静止态无投影（Flat-By-Default），深度靠 1px 边框与 tonal 面；
+     以下两档只服务于 hover 抬升与贴附浮层，壳层发丝分隔阴影属存量 chrome 不入档 */
+  --shadow-hover-lift: 0 2px 8px rgba(0, 0, 0, 0.08);
+  --shadow-overlay-lift: 0 6px 18px rgba(0, 0, 0, 0.12);
   --glass-shadow-opacity: 0.08;
   --glass-shadow-spread: 20px;
   --glass-highlight-alpha: 0.3;
@@ -1318,7 +1447,7 @@ body.glass-mode {
   --el-table-header-bg-color: var(--glass-el-table-header);
   --el-table-row-hover-bg-color: var(--glass-el-table-hover);
 }
-
+@layer components {
 /* 亮色玻璃才需要加深墨色；暗色不声明这四个变量，沿用 EP 暗模式，避免深字压深底。 */
 html:not(.dark) body.glass-mode {
   --el-text-color-primary: var(--glass-text-primary);
@@ -1400,6 +1529,12 @@ body.glass-mode .layout-container {
 body.glass-mode .layout-main {
   background: transparent !important;
 }
+}
+
+
+
+
+
 
 :root {
   --app-backdrop-spots:
@@ -1422,7 +1557,7 @@ html.dark {
       radial-gradient(ellipse 50% 40% at 26% 88%, oklch(0.4 0.1 160 / 0.2), transparent 60%),
       color-mix(in srgb, var(--el-text-color-primary, #e5eaf3) 5%, black);
 }
-
+@layer components {
 .app-backdrop {
   position: fixed;
   inset: 0;
@@ -1473,6 +1608,12 @@ html.dark .app-backdrop::after {
 .app-backdrop {
   display: none;
 }
+}
+
+
+
+
+
 
 /* Glass Wallpaper Presets (壁纸预设层)
 ------------------------------- */
@@ -1511,7 +1652,7 @@ html.dark .app-backdrop::after {
       radial-gradient(ellipse 55% 45% at 55% 88%, oklch(0.6 0.18 350 / 0.6), transparent 58%),
       linear-gradient(170deg, oklch(0.36 0.08 290), oklch(0.46 0.12 330));
 }
-
+@layer components {
 html[data-wallpaper=aurora] .app-backdrop {
   background: var(--wallpaper-aurora);
 }
@@ -2164,6 +2305,12 @@ body.glass-mode .el-scrollbar__thumb {
 .glass-mode .layout-aside-transition-false .layout-navbars-breadcrumb-index {
   transition-duration: 0.01ms !important;
 }
+}
+
+
+
+
+
 
 @media (prefers-reduced-motion: reduce) {
   .glass-mode .layout-aside,
@@ -2173,6 +2320,7 @@ body.glass-mode .el-scrollbar__thumb {
     transition-duration: 0.01ms !important;
   }
 }
+@layer components {
 /* Glass Fallback Strategy (降级策略层)
 ------------------------------- */
 @supports not (backdrop-filter: blur(1px)) {
@@ -2189,123 +2337,11 @@ body.glass-mode .el-scrollbar__thumb {
     background: var(--el-bg-color) !important;
   }
 }
-/* Waves v0.6.0
-* http://fian.my.id/Waves
-*
-* Copyright 2014 Alfiana E. Sibuea and other contributors
-* Released under the MIT license
-* https://github.com/fians/Waves/blob/master/LICENSE
-*/
-.waves-effect {
-  position: relative;
-  cursor: pointer;
-  display: inline-block;
-  overflow: hidden;
-  -webkit-user-select: none;
-  -moz-user-select: none;
-  -ms-user-select: none;
-  user-select: none;
-  -webkit-tap-highlight-color: transparent;
-  vertical-align: middle;
-  z-index: 1;
-  will-change: opacity, transform;
-  transition: all 0.3s ease-out;
 }
 
-.waves-effect .waves-ripple {
-  position: absolute;
-  border-radius: 50%;
-  width: 20px;
-  height: 20px;
-  margin-top: -10px;
-  margin-left: -10px;
-  opacity: 0;
-  background: rgba(0, 0, 0, 0.2);
-  transition: all 0.7s ease-out;
-  transition-property: opacity, -webkit-transform;
-  transition-property: transform, opacity;
-  transition-property: transform, opacity, -webkit-transform;
-  -webkit-transform: scale(0);
-  transform: scale(0);
-  pointer-events: none;
-}
 
-.waves-effect.waves-light .waves-ripple {
-  background-color: rgba(255, 255, 255, 0.45);
-}
 
-.waves-effect.waves-red .waves-ripple {
-  background-color: rgba(244, 67, 54, 0.7);
-}
 
-.waves-effect.waves-yellow .waves-ripple {
-  background-color: rgba(255, 235, 59, 0.7);
-}
-
-.waves-effect.waves-orange .waves-ripple {
-  background-color: rgba(255, 152, 0, 0.7);
-}
-
-.waves-effect.waves-purple .waves-ripple {
-  background-color: rgba(156, 39, 176, 0.7);
-}
-
-.waves-effect.waves-green .waves-ripple {
-  background-color: rgba(76, 175, 80, 0.7);
-}
-
-.waves-effect.waves-teal .waves-ripple {
-  background-color: rgba(0, 150, 136, 0.7);
-}
-
-.waves-effect input[type=button],
-.waves-effect input[type=reset],
-.waves-effect input[type=submit] {
-  border: 0;
-  font-style: normal;
-  font-size: inherit;
-  text-transform: inherit;
-  background: none;
-}
-
-.waves-notransition {
-  transition: none !important;
-}
-
-.waves-circle {
-  -webkit-transform: translateZ(0);
-  transform: translateZ(0);
-  -webkit-mask-image: -webkit-radial-gradient(circle, #fff 100%, #000 100%);
-}
-
-.waves-input-wrapper {
-  border-radius: 0.2em;
-  vertical-align: bottom;
-}
-
-.waves-input-wrapper .waves-button-input {
-  position: relative;
-  top: 0;
-  left: 0;
-  z-index: 1;
-}
-
-.waves-circle {
-  text-align: center;
-  width: 2.5em;
-  height: 2.5em;
-  line-height: 2.5em;
-  border-radius: 50%;
-  -webkit-mask-image: none;
-}
-
-.waves-block {
-  display: block;
-}
-
-a.waves-effect .waves-ripple {
-  z-index: -1;
-}
 
 html.dark {
   --next-bg-main: #1f1f1f;
@@ -2332,4 +2368,3 @@ html.dark {
   --bg-columnsMenuBarColor: var(--next-color-bar);
   --tagsview3-active-background-color: var(--next-color-hover);
 }
-

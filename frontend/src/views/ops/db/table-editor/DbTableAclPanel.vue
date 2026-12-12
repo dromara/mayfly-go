@@ -1,7 +1,7 @@
 <template>
     <div class="flex flex-col gap-2">
         <div class="flex items-start justify-between gap-2">
-            <div class="text-xs text-gray-400">{{ $t('db.tableAcl.tip') }}</div>
+            <div class="text-xs text-muted-foreground">{{ $t('db.tableAcl.tip') }}</div>
             <!-- 新增走弹窗：表单常驻会让空态也顶着四个输入框，看起来像没配完的表单 -->
             <el-button type="primary" plain size="small" icon="Plus" @click="openCreate">{{ $t('common.add') }}</el-button>
         </div>
@@ -17,7 +17,7 @@
             </el-table-column>
             <el-table-column :label="$t('db.tableAcl.roles')" min-width="200">
                 <template #default="scope">
-                    <span v-if="!scope.row.roleIds?.length" class="text-orange-500">{{ $t('db.tableAcl.allAccounts') }}</span>
+                    <span v-if="!scope.row.roleIds?.length" class="text-warning-readable">{{ $t('db.tableAcl.allAccounts') }}</span>
                     <span v-else>{{ roleNames(scope.row.roleIds) }}</span>
                 </template>
             </el-table-column>
@@ -46,13 +46,13 @@
                         <el-radio :value="2">{{ $t('db.tableAcl.effectAllow') }}</el-radio>
                     </el-radio-group>
                     <!-- 白名单是全局模式：配了任意一条 allow，该库其余表对所有账号不可见，必须当场讲清 -->
-                    <div v-if="form.effect === 2" class="text-xs text-orange-500 mt-1">{{ $t('db.tableAcl.whitelistTip') }}</div>
+                    <div v-if="form.effect === 2" class="text-xs text-warning-readable mt-1">{{ $t('db.tableAcl.whitelistTip') }}</div>
                 </el-form-item>
                 <el-form-item :label="$t('db.tableAcl.roles')">
                     <el-select v-model="form.roleIds" multiple filterable clearable class="w-full" :placeholder="$t('db.tableAcl.allAccounts')">
                         <el-option v-for="role in roles" :key="role.id" :label="`${role.name} [${role.code}]`" :value="role.id" />
                     </el-select>
-                    <div class="text-xs text-gray-400 mt-1">{{ $t('db.tableAcl.rolesTip') }}</div>
+                    <div class="text-xs text-muted-foreground mt-1">{{ $t('db.tableAcl.rolesTip') }}</div>
                 </el-form-item>
                 <el-form-item :label="$t('db.comment')">
                     <el-input v-model="form.remark" :placeholder="$t('db.tableAcl.remarkPlaceholder')" clearable />

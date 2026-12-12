@@ -257,7 +257,7 @@ const handleSave = async () => {
 }
 .headers-editor .field-tip {
   margin-top: 4px;
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   line-height: 1.4;
   color: var(--el-text-color-secondary);
 }
@@ -273,7 +273,7 @@ const handleSave = async () => {
   gap: 8px;
 }
 .test-block .tool-count {
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   color: var(--el-text-color-secondary);
 }
 .test-block .tool-list {
@@ -291,16 +291,16 @@ const handleSave = async () => {
   flex-direction: column;
 }
 .test-block .tool-list .tool-item .tool-name {
-  font-size: 13px;
+  font-size: var(--font-size-sm);
   font-weight: 600;
   color: var(--el-text-color-primary);
 }
 .test-block .tool-list .tool-item .tool-desc {
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   color: var(--el-text-color-secondary);
 }
 .test-block .tool-empty {
-  font-size: 12px;
-  color: var(--el-text-color-placeholder);
+  font-size: var(--font-size-xs);
+  color: var(--app-text-meta);
 }
 </style>

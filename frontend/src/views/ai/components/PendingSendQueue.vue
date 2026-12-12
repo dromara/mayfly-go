@@ -128,9 +128,9 @@ const onDrop = (toIndex: number) => {
 }
 
 .pending-queue__title {
-    font-size: 11px;
+    font-size: var(--font-size-xs);
     font-weight: 500;
-    color: var(--el-text-color-placeholder);
+    color: var(--app-text-meta);
     font-variant-numeric: tabular-nums;
 }
 
@@ -177,7 +177,7 @@ const onDrop = (toIndex: number) => {
     width: 14px;
     height: 14px;
     flex-shrink: 0;
-    color: var(--el-text-color-placeholder);
+    color: var(--app-text-meta);
     opacity: 0.5;
     transition: opacity 0.15s ease-out;
 }
@@ -194,7 +194,7 @@ const onDrop = (toIndex: number) => {
     height: 16px;
     flex-shrink: 0;
     border-radius: 50%;
-    font-size: 10px;
+    font-size: var(--font-size-xs);
     font-weight: 500;
     color: var(--el-text-color-secondary);
     background: var(--el-fill-color-darker);
@@ -204,7 +204,7 @@ const onDrop = (toIndex: number) => {
 .pending-queue__content {
     flex: 1;
     min-width: 0;
-    font-size: 13px;
+    font-size: var(--font-size-sm);
     line-height: 1.3;
     color: var(--el-text-color-regular);
     white-space: nowrap;
@@ -224,7 +224,7 @@ const onDrop = (toIndex: number) => {
     padding: 0;
     background: transparent;
     cursor: pointer;
-    color: var(--el-text-color-placeholder);
+    color: var(--app-text-meta);
     opacity: 0;
     transition:
         opacity 0.15s ease-out,

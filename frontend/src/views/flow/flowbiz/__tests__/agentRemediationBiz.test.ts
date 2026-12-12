@@ -60,16 +60,30 @@ const {
 const queuedTip = '已受理：受控执行在后台异步进行';
 
 const i18n = createI18n({
+    missingWarn: false,
+    fallbackWarn: false,
     legacy: false,
     locale: 'zh',
     messages: {
         zh: {
             flow: {
-                proposalTitle: '提案标题', proposalAction: '提案动作', proposalParams: '锁定参数', proposalRisk: '风险等级',
-                proposalReason: '提案理由', proposalOwner: '提案归属人', procFromRun: '来源运行', approvalNotice: '须知',
-                handleResult: '处理结果', handleResultStatus: '执行状态', handleResRuns: '关联运行',
-                handleResRunExec: '执行 #{id}', handleResRunVerify: '校验 #{id}', handleResErr: '失败原因',
-                handleResExecResult: '执行输出', handleResVerifyConclusion: '校验结论', handleQueuedTip: queuedTip,
+                proposalTitle: '提案标题',
+                proposalAction: '提案动作',
+                proposalParams: '锁定参数',
+                proposalRisk: '风险等级',
+                proposalReason: '提案理由',
+                proposalOwner: '提案归属人',
+                procFromRun: '来源运行',
+                approvalNotice: '须知',
+                handleResult: '处理结果',
+                handleResultStatus: '执行状态',
+                handleResRuns: '关联运行',
+                handleResRunExec: '执行 #{id}',
+                handleResRunVerify: '校验 #{id}',
+                handleResErr: '失败原因',
+                handleResExecResult: '执行输出',
+                handleResVerifyConclusion: '校验结论',
+                handleQueuedTip: queuedTip,
             },
             common: {},
             agentops: { proposalExecuted: '已执行', proposalFailed: '执行失败', riskLow: '低' },
@@ -82,7 +96,17 @@ async function mountBiz(bizHandleRes: string, bizForm?: Record<string, unknown>)
         props: {
             procinst: {
                 // runId 默认带上：来源运行链接与终态回写无关（待审批工单也要能点）
-                bizForm: JSON.stringify({ proposalId: 15, title: 't', action: 'MachineCommandExec', params: '{}', risk: 'low', reason: 'r', ownerUsername: 'admin', runId: 86, ...(bizForm ?? {}) }),
+                bizForm: JSON.stringify({
+                    proposalId: 15,
+                    title: 't',
+                    action: 'MachineCommandExec',
+                    params: '{}',
+                    risk: 'low',
+                    reason: 'r',
+                    ownerUsername: 'admin',
+                    runId: 86,
+                    ...(bizForm ?? {}),
+                }),
                 bizHandleRes,
             },
         },
@@ -94,7 +118,14 @@ async function mountBiz(bizHandleRes: string, bizForm?: Record<string, unknown>)
 
 describe('提案审批面板的处理结果形态', () => {
     it('终态回写：结构化渲染真实执行/校验结果，不出现回执字样', async () => {
-        const res = JSON.stringify({ proposalId: 15, status: 'executed', execRunId: 93, verifyRunId: 94, execResult: 'REAL-TOP-OUTPUT', verifyConclusion: 'VERIFIED-CONCLUSION' });
+        const res = JSON.stringify({
+            proposalId: 15,
+            status: 'executed',
+            execRunId: 93,
+            verifyRunId: 94,
+            execResult: 'REAL-TOP-OUTPUT',
+            verifyConclusion: 'VERIFIED-CONCLUSION',
+        });
         const text = (await mountBiz(res)).text();
         expect(text).toContain('REAL-TOP-OUTPUT');
         expect(text).toContain('VERIFIED-CONCLUSION');

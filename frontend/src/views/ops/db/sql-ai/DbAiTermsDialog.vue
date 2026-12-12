@@ -2,7 +2,7 @@
     <el-dialog v-model="visible" :title="$t('db.aiTerms.title')" width="820px" append-to-body destroy-on-close>
         <div class="flex flex-col gap-2">
             <div class="flex items-start justify-between gap-3">
-                <div class="text-xs text-gray-400">{{ $t('db.aiTerms.tip') }}</div>
+                <div class="text-xs text-muted-foreground">{{ $t('db.aiTerms.tip') }}</div>
                 <el-button type="primary" plain size="small" icon="Plus" @click="openCreate">{{ $t('db.aiTerms.add') }}</el-button>
             </div>
 
@@ -10,13 +10,13 @@
                 <el-table-column prop="term" :label="$t('db.aiTerms.term')" min-width="130" show-overflow-tooltip />
                 <el-table-column :label="$t('db.aiTerms.tables')" min-width="200">
                     <template #default="scope">
-                        <span v-if="!scope.row.tables?.length" class="text-gray-400">-</span>
+                        <span v-if="!scope.row.tables?.length" class="text-muted-foreground">-</span>
                         <span v-else class="font-mono text-xs">{{ scope.row.tables.join(', ') }}</span>
                     </template>
                 </el-table-column>
                 <el-table-column :label="$t('db.aiTerms.schema')" width="150" show-overflow-tooltip>
                     <template #default="scope">
-                        <span v-if="!scope.row.schema" class="text-gray-400">{{ $t('db.aiTerms.schemaShared') }}</span>
+                        <span v-if="!scope.row.schema" class="text-muted-foreground">{{ $t('db.aiTerms.schemaShared') }}</span>
                         <span v-else>{{ scope.row.schema }}</span>
                     </template>
                 </el-table-column>
@@ -29,7 +29,7 @@
                 </el-table-column>
             </el-table>
 
-            <div class="text-xs text-gray-400">{{ $t('db.aiTerms.limitTip', { max: MAX_AI_TERMS }) }}</div>
+            <div class="text-xs text-muted-foreground">{{ $t('db.aiTerms.limitTip', { max: MAX_AI_TERMS }) }}</div>
         </div>
 
         <el-dialog v-model="formVisible" :title="form.id ? $t('common.edit') : $t('db.aiTerms.add')" width="560px" append-to-body>
@@ -56,7 +56,7 @@
                     >
                         <el-option v-for="table in tableOptions" :key="table.tableName" :value="table.tableName" :label="tableLabel(table)" />
                     </el-select>
-                    <div class="text-xs text-gray-400 mt-1">{{ $t('db.aiTerms.tablesTip') }}</div>
+                    <div class="text-xs text-muted-foreground mt-1">{{ $t('db.aiTerms.tablesTip') }}</div>
                 </el-form-item>
                 <el-form-item :label="$t('db.aiTerms.details')">
                     <el-input

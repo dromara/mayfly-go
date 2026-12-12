@@ -22,11 +22,11 @@
                     <SvgIcon
                         v-if="isActive(v)"
                         name="RefreshRight"
-                        class="text-[14px]! layout-navbars-tagsview-ul-li-icon layout-navbars-tagsview-ul-li-refresh"
+                        class="text-base! layout-navbars-tagsview-ul-li-icon layout-navbars-tagsview-ul-li-refresh"
                         @click.stop="refreshCurrentTagsView($route.fullPath)"
                     />
                     <span v-if="!v.isAffix" class="layout-navbars-tagsview-ul-li-close-wrap" @click.stop="closeCurrentTagsView(v.path)">
-                        <SvgIcon name="Close" class="text-[14px]! layout-navbars-tagsview-ul-li-close-icon" />
+                        <SvgIcon name="Close" class="text-base! layout-navbars-tagsview-ul-li-close-icon" />
                     </span>
                 </li>
             </ul>
@@ -410,7 +410,7 @@ onBeforeRouteUpdate((to) => {
     display: flex;
     align-items: center;
     color: var(--el-text-color-regular);
-    font-size: 13px;
+    font-size: var(--font-size-sm);
     white-space: nowrap;
     padding: 0 15px;
 }
@@ -427,7 +427,10 @@ onBeforeRouteUpdate((to) => {
     z-index: 0;
     cursor: pointer;
     justify-content: space-between;
-    transition: all 0.3s ease;
+    transition:
+        background-color 0.2s var(--ease-out-quart),
+        border-color 0.2s var(--ease-out-quart),
+        color 0.2s var(--ease-out-quart);
     border: 1px solid var(--el-border-color, #dcdfe6);
     box-sizing: border-box;
     background-color: var(--el-bg-color, #fafafa);
@@ -444,7 +447,7 @@ onBeforeRouteUpdate((to) => {
 .layout-navbars-tagsview-ul-li-iconfont {
     position: relative;
     left: -3px;
-    font-size: 12px;
+    font-size: var(--font-size-xs);
     margin-right: 4px;
 }
 
@@ -455,7 +458,9 @@ onBeforeRouteUpdate((to) => {
     width: 18px;
     right: -3px;
     margin-left: 4px;
-    transition: all 0.25s ease;
+    transition:
+        background-color 0.2s var(--ease-out-quart),
+        color 0.2s var(--ease-out-quart);
     color: var(--el-text-color-secondary, #909399);
     display: flex;
     align-items: center;
@@ -483,10 +488,10 @@ onBeforeRouteUpdate((to) => {
     cursor: pointer;
     pointer-events: none;
     transition:
-        width 0.6s cubic-bezier(0.34, 1.56, 0.64, 1),
-        min-width 0.6s cubic-bezier(0.34, 1.56, 0.64, 1),
-        margin-left 0.6s cubic-bezier(0.34, 1.56, 0.64, 1),
-        opacity 0.5s ease;
+        width 0.2s var(--ease-out-quart),
+        min-width 0.2s var(--ease-out-quart),
+        margin-left 0.2s var(--ease-out-quart),
+        opacity 0.2s var(--ease-out-quart);
 }
 
 /* 鼠标悬浮 li 或激活状态时展开 */
@@ -522,7 +527,7 @@ onBeforeRouteUpdate((to) => {
     color: var(--app-color-primary-readable, #266bb1);
     background: var(--el-color-primary-light-9, #ecf5ff);
     border-color: var(--el-color-primary-light-5, #409eff);
-    box-shadow: 0 2px 4px rgba(64, 158, 255, 0.2);
+    box-shadow: 0 2px 4px color-mix(in srgb, var(--el-color-primary) 20%, transparent);
 }
 
 .layout-navbars-tagsview-ul .is-active .layout-navbars-tagsview-ul-li-icon {

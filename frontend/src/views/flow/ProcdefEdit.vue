@@ -170,7 +170,7 @@ const onConfirm = async () => {
 </script>
 <style scoped>
 .policy-pending {
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   color: var(--el-text-color-secondary);
 }
 </style>

@@ -3,7 +3,7 @@
         <!-- 核心指标卡片 -->
         <el-row :gutter="16" class="metrics-row">
             <el-col :xs="24" :sm="12" :md="8" :lg="6">
-                <el-card shadow="hover" class="metric-card">
+                <el-card shadow="never" class="metric-card">
                     <div class="metric-icon version">
                         <SvgIcon name="InfoFilled" :size="14" />
                     </div>
@@ -16,7 +16,7 @@
                 </el-card>
             </el-col>
             <el-col :xs="24" :sm="12" :md="8" :lg="6">
-                <el-card shadow="hover" class="metric-card" :class="{ 'is-healthy': healthStatus, 'is-unhealthy': healthStatus === false }">
+                <el-card shadow="never" class="metric-card" :class="{ 'is-healthy': healthStatus, 'is-unhealthy': healthStatus === false }">
                     <div class="metric-icon" :class="healthStatus ? 'healthy' : 'unhealthy'">
                         <SvgIcon name="FirstAidKit" :size="14" />
                     </div>
@@ -32,7 +32,7 @@
                 </el-card>
             </el-col>
             <el-col :xs="24" :sm="12" :md="8" :lg="6">
-                <el-card shadow="hover" class="metric-card">
+                <el-card shadow="never" class="metric-card">
                     <div class="metric-icon database">
                         <SvgIcon name="Collection" :size="14" />
                     </div>
@@ -43,7 +43,7 @@
                 </el-card>
             </el-col>
             <el-col :xs="24" :sm="12" :md="8" :lg="6">
-                <el-card shadow="hover" class="metric-card">
+                <el-card shadow="never" class="metric-card">
                     <div class="metric-icon collection">
                         <SvgIcon name="DocumentCopy" :size="14" />
                     </div>
@@ -56,7 +56,7 @@
         </el-row>
 
         <!-- 健康状态详情 -->
-        <el-card v-if="healthDetails.length > 0" shadow="hover" class="health-detail-card">
+        <el-card v-if="healthDetails.length > 0" shadow="never" class="health-detail-card">
             <template #header>
                 <div class="card-header">
                     <span>
@@ -83,7 +83,7 @@
         </el-card>
 
         <!-- 资源组信息 -->
-        <el-card v-if="resourceGroups.length > 0" shadow="hover" class="info-card">
+        <el-card v-if="resourceGroups.length > 0" shadow="never" class="info-card">
             <template #header>
                 <div class="card-header">
                     <span>
@@ -157,7 +157,7 @@
         </el-card>
 
         <!-- 数据库列表 -->
-        <el-card v-if="databases.length > 0" shadow="hover" class="info-card">
+        <el-card v-if="databases.length > 0" shadow="never" class="info-card">
             <template #header>
                 <div class="card-header">
                     <span>
@@ -180,7 +180,7 @@
         </el-card>
 
         <!-- 系统配置信息 -->
-        <el-card v-if="systemConfig.length > 0" shadow="hover" class="info-card">
+        <el-card v-if="systemConfig.length > 0" shadow="never" class="info-card">
             <template #header>
                 <div class="card-header">
                     <span>
@@ -392,9 +392,9 @@ const getCapacityPercentage = (row: IResourceGroup) => {
 
 const getCapacityColor = (row: IResourceGroup) => {
     const percentage = getCapacityPercentage(row);
-    if (percentage < 50) return '#67C23A';
-    if (percentage < 80) return '#E6A23C';
-    return '#F56C6C';
+    if (percentage < 50) return 'var(--el-color-success)';
+    if (percentage < 80) return 'var(--el-color-warning)';
+    return 'var(--el-color-danger)';
 };
 
 const getLoadedReplicaCount = (rg: IResourceGroup) => {
@@ -436,12 +436,6 @@ watch([() => props.milvusId, () => milvusStore.authCertName], () => {
     display: flex;
     align-items: center;
     padding: 16px;
-    transition: all 0.3s;
-}
-
-.metric-card:hover {
-    transform: translateY(-2px);
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
 }
 
 /* 健康状态用整圈描边表达，不用单侧色条；颜色走可读语义色阶，暗色主题下才不是一层灰影 */
@@ -460,35 +454,35 @@ watch([() => props.milvusId, () => milvusStore.authCertName], () => {
     display: flex;
     align-items: center;
     justify-content: center;
-    font-size: 24px;
+    font-size: var(--font-size-2xl);
     margin-right: 16px;
-    background-color: #f5f7fa;
-    color: #909399;
+    background-color: var(--el-fill-color-light);
+    color: var(--el-text-color-regular);
 }
 
 .metric-icon.version {
-    background-color: #ecf5ff;
-    color: #409eff;
+    background-color: var(--el-color-primary-light-9);
+    color: var(--app-color-primary-strong);
 }
 
 .metric-icon.healthy {
-    background-color: #f0f9eb;
-    color: #67c23a;
+    background-color: var(--el-color-success-light-9);
+    color: var(--app-color-success-readable);
 }
 
 .metric-icon.unhealthy {
-    background-color: #fef0f0;
-    color: #f56c6c;
+    background-color: var(--el-color-danger-light-9);
+    color: var(--app-color-danger-readable);
 }
 
 .metric-icon.database {
-    background-color: #f5f0ff;
-    color: #9254de;
+    background-color: var(--el-fill-color);
+    color: var(--el-text-color-regular);
 }
 
 .metric-icon.collection {
-    background-color: #fff7e6;
-    color: #fa8c16;
+    background-color: var(--el-color-warning-light-9);
+    color: var(--app-color-warning-readable);
 }
 
 .metric-content {
@@ -497,13 +491,13 @@ watch([() => props.milvusId, () => milvusStore.authCertName], () => {
 }
 
 .metric-label {
-    font-size: 12px;
-    color: #909399;
+    font-size: var(--font-size-xs);
+    color: var(--app-text-meta);
     margin-bottom: 4px;
 }
 
 .metric-value {
-    font-size: 18px;
+    font-size: var(--font-size-xl);
     font-weight: 600;
     white-space: nowrap;
     overflow: hidden;
@@ -511,7 +505,7 @@ watch([() => props.milvusId, () => milvusStore.authCertName], () => {
 }
 
 .text-gray {
-    color: #909399;
+    color: var(--app-text-meta);
 }
 
 .info-card,
@@ -532,12 +526,12 @@ watch([() => props.milvusId, () => milvusStore.authCertName], () => {
 
 .health-item-name {
     font-weight: 500;
-    color: #303133;
+    color: var(--el-text-color-primary);
 }
 
 .health-item-message {
-    font-size: 12px;
-    color: #909399;
+    font-size: var(--font-size-xs);
+    color: var(--app-text-meta);
     margin-top: 4px;
 }
 
@@ -551,7 +545,7 @@ watch([() => props.milvusId, () => milvusStore.authCertName], () => {
 
 .rg-name {
     font-weight: 600;
-    font-size: 14px;
+    font-size: var(--font-size-base);
     margin-right: 16px;
     min-width: 150px;
 }
@@ -566,7 +560,7 @@ watch([() => props.milvusId, () => milvusStore.authCertName], () => {
 }
 
 .rg-section-title {
-    font-size: 13px;
+    font-size: var(--font-size-sm);
     font-weight: 600;
     color: var(--el-text-color-primary);
     margin-bottom: 8px;
@@ -602,7 +596,7 @@ watch([() => props.milvusId, () => milvusStore.authCertName], () => {
 
 :deep(.el-card__header) {
     padding: 12px 16px;
-    border-bottom: 1px solid #ebeef5;
+    border-bottom: 1px solid var(--el-border-color-lighter);
 }
 
 :deep(.el-card__body) {

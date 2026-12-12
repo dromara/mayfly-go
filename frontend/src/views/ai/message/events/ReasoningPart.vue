@@ -52,13 +52,13 @@ const titleText = computed(() => {
     align-items: center;
     gap: 4px;
     padding: 2px 6px;
-    font-size: 12px;
+    font-size: var(--font-size-xs);
     /* 思考中状态行是用户要读的内容，placeholder 灰在白底只 2.30:1 */
     color: var(--app-text-meta);
 }
 
 .reasoning-part__label {
-    font-size: 12px;
+    font-size: var(--font-size-xs);
     color: var(--app-text-meta);
 }
 
@@ -70,7 +70,7 @@ const titleText = computed(() => {
 
 /* 脉冲呼吸动画（animate-pulse） */
 .reasoning-part__icon--pulse {
-    animation: reasoning-pulse 1.5s ease-in-out infinite;
+    animation: reasoning-pulse 1.5s var(--ease-pulse) infinite;
 }
 
 @keyframes reasoning-pulse {
@@ -86,7 +86,7 @@ const titleText = computed(() => {
 /* 底色由 CollapsibleSection 内容面板提供；过程性内容降一档字号（12px，11px/13px 正文的层级比例）。
    长思考面板内独立滚动（外层 CollapsibleSection 不再裁剪，滚动职责在内容面板自身） */
 .reasoning-part__content {
-    font-size: 12px;
+    font-size: var(--font-size-xs);
     line-height: 1.55;
     color: var(--el-text-color-regular);
     white-space: pre-wrap;

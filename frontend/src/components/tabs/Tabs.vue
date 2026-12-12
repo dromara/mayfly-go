@@ -28,15 +28,23 @@
             </div>
         </template>
 
-        <!-- 无标签时的空态（可选）：由使用方通过 #empty 提供 -->
-        <div v-else-if="$slots.empty" class="mf-tabs__empty flex flex-1 items-center justify-center min-h-0">
-            <slot name="empty" />
+        <!-- 无标签时的空态：使用方可用 #empty 换带业务引导的版本；默认档给图标+主文案+引导，
+             不留整片空白（操作页首开时用户需要知道下一步点哪里） -->
+        <div v-else class="mf-tabs__empty flex flex-1 items-center justify-center min-h-0">
+            <slot name="empty">
+                <div class="mf-tabs__empty-default flex flex-col items-center gap-2">
+                    <SvgIcon name="Box" :size="32" class="mf-tabs__empty-icon" />
+                    <span class="mf-tabs__empty-title">{{ $t('components.tabsEmpty.title') }}</span>
+                    <span class="mf-tabs__empty-desc">{{ $t('components.tabsEmpty.desc') }}</span>
+                </div>
+            </slot>
         </div>
     </div>
 </template>
 
 <script setup lang="ts" generic="T extends TabItem">
 import { TabBar } from './tab-bar';
+import SvgIcon from '@/components/svg-icon/index.vue';
 import type { TabItem, TabsEmits } from './types';
 
 /**
@@ -84,4 +92,16 @@ const onActivate = (key: string) => {
     }
 }
 
+/* 默认空态：图标是有意义图形（≥3:1）吃 meta 可读档；引导文案 12px 同档 */
+.mf-tabs__empty-icon {
+    color: var(--app-text-meta);
+}
+.mf-tabs__empty-title {
+    color: var(--el-text-color-regular);
+    font-size: var(--font-size-sm);
+}
+.mf-tabs__empty-desc {
+    color: var(--app-text-meta);
+    font-size: var(--font-size-xs);
+}
 </style>

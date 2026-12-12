@@ -10,8 +10,9 @@ import { directive } from '@/directive/index';
 import { registElSvgIcon } from '@/common/utils/svgIcons';
 
 import ElementPlus from 'element-plus';
-import 'element-plus/dist/index.css';
-import 'element-plus/theme-chalk/dark/css-vars.css';
+// EP 样式经 element-layer.css 入 components 层（裸 import 无法声明 layer），
+// 必须保持在 theme/index.css 之前：同层同特异性靠引入顺序决胜负
+import '@/theme/element-layer.css';
 import { i18n } from '@/i18n/index';
 
 import '@/theme/index.css';
@@ -19,6 +20,7 @@ import '@/theme/index.css';
 // 必须排在 element-plus 之后：与组件库同档特异性的声明靠引入顺序决胜负；
 // 组件库多档复合选择器（如 .el-button.is-text:not(.is-disabled):hover）压不过的那几处，已在文件内用 !important 钉住
 import '@/theme/common/ops-toolbar.css';
+import '@/theme/common/component-container.css';
 import '@/theme/tailwind.css';
 import '@/assets/font/font.css';
 import '@/assets/icon/icon.js';

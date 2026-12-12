@@ -70,7 +70,7 @@ const toggle = () => {
     border: none;
     background: transparent;
     font-family: inherit;
-    font-size: 12px;
+    font-size: var(--font-size-xs);
     text-align: left;
     /* 标题行是过程轨迹的唯一可读入口，secondary 在浅底只 3.08:1 */
     color: var(--app-text-meta);
@@ -131,7 +131,7 @@ const toggle = () => {
 
 .collapsible-section__summary {
     flex-shrink: 0;
-    font-size: 11px;
+    font-size: var(--font-size-xs);
     /* 计数/步骤类元信息：placeholder 灰在白底只 2.30:1 */
     color: var(--app-text-meta);
 }

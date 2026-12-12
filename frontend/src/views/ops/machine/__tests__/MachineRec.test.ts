@@ -32,7 +32,7 @@ const { playerCreate, playerDispose } = vi.hoisted(() => {
 vi.mock('asciinema-player', () => ({ create: playerCreate }));
 vi.mock('@/common/request', () => ({ getFileUrl: (key: string) => `/sys/files/${key}` }));
 
-const i18n = createI18n({ legacy: false, locale: 'zh', messages: { zh: {} } });
+const i18n = createI18n({ missingWarn: false, fallbackWarn: false, legacy: false, locale: 'zh', messages: { zh: {} } });
 
 const fileInfoStub = { props: { fileKey: String }, template: '<span class="file-stub">{{ fileKey }}</span>' };
 

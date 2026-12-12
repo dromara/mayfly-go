@@ -171,7 +171,7 @@ const durationText = computed(() => {
 .tool-call-part {
     border-radius: 6px;
     overflow: hidden;
-    font-size: 12px;
+    font-size: var(--font-size-xs);
 }
 
 .tool-call-part--interrupted {
@@ -203,12 +203,12 @@ const durationText = computed(() => {
 }
 
 .tool-call-part__icon.is-running {
-    animation: tool-call-pulse 1.6s ease-in-out infinite;
+    animation: tool-call-pulse 1.6s var(--ease-pulse) infinite;
 }
 
 .tool-call-part__icon.is-interrupted {
     color: var(--el-color-warning);
-    animation: tool-call-pulse 1.6s ease-in-out infinite;
+    animation: tool-call-pulse 1.6s var(--ease-pulse) infinite;
 }
 
 /* 执行中标题提亮一档（isRunning 分层） */
@@ -230,14 +230,14 @@ const durationText = computed(() => {
     padding: 2px 6px;
     border: 1px solid;
     border-radius: 4px;
-    font-size: 10px;
+    font-size: var(--font-size-xs);
     font-weight: 500;
     line-height: 1;
 }
 
 .tool-call-part__duration {
     flex-shrink: 0;
-    font-size: 11px;
+    font-size: var(--font-size-xs);
     color: var(--app-text-meta);
     font-variant-numeric: tabular-nums;
 }
@@ -254,7 +254,7 @@ const durationText = computed(() => {
 
 .tool-call-part__label {
     /* 10px 低于可读下限且 placeholder 灰在白底只 2.30:1；提到 11px + 可读元信息档 */
-    font-size: 11px;
+    font-size: var(--font-size-xs);
     font-weight: 500;
     color: var(--app-text-meta);
 }
@@ -265,7 +265,7 @@ const durationText = computed(() => {
     border: 1px solid color-mix(in srgb, var(--el-color-primary) 20%, transparent);
     border-radius: 8px;
     background: color-mix(in srgb, var(--el-color-primary) 6%, transparent);
-    font-size: 11px;
+    font-size: var(--font-size-xs);
     line-height: 1.55;
     color: var(--el-text-color-regular);
     word-break: break-all;
@@ -285,7 +285,7 @@ const durationText = computed(() => {
     max-height: 160px;
     overflow-y: auto;
     overflow-x: hidden;
-    font-size: 11px;
+    font-size: var(--font-size-xs);
     line-height: 1.55;
     white-space: pre-wrap;
     word-break: break-all;

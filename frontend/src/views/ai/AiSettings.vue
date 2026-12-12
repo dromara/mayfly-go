@@ -371,7 +371,7 @@ onMounted(load);
 :deep(.el-form-item__content) .form-tip {
   width: 100%;
   margin-top: 2px;
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   line-height: 1.6;
   color: var(--el-text-color-secondary);
 }
@@ -379,7 +379,7 @@ onMounted(load);
 /* 分组级说明（如热生效口径）：贴在分组标题下方，不占用表单项宽度 */
 .section-tip {
   margin: -4px 0 12px;
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   line-height: 1.6;
   color: var(--el-text-color-secondary);
 }

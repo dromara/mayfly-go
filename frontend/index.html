@@ -1,8 +1,6 @@
 <!DOCTYPE html>
 <html lang="zh_CN">
 
-<app-config />
-
 <head>
     <base href="/" />
     <meta charset="UTF-8" />
@@ -23,6 +21,10 @@
     <div id="app"></div>
     <script type="application/javascript" src="/config.js"></script>
     <script type="module" src="/src/main.ts"></script>
+    <!-- 配置占位符必须在 body 末尾且保持自闭合字面（后端按字面替换注入）：
+         放在 head 前时自闭合自定义标签会把 head 内容（含层序锚点）解析进 body，dev 下锚点失效；
+         放 body 末尾则 dev 不吞兄弟节点，生产注入的 classic script 仍先于 deferred module 执行 -->
+    <app-config />
 </body>
 
 </html>

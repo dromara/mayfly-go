@@ -207,12 +207,12 @@ defineExpose({
 }
 .approval-mode .mode-label {
   margin-bottom: 6px;
-  font-size: 13px;
+  font-size: var(--font-size-sm);
   color: var(--el-text-color-regular);
 }
 .approval-mode .mode-issues {
   margin-top: 6px;
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   color: var(--el-color-danger);
 }
 </style>

@@ -1,7 +1,7 @@
 <template>
     <el-dialog v-model="visible" width="72%" top="6vh" :title="$t('mongo.aggTitle', { ns })" destroy-on-close :close-on-click-modal="false" @closed="reset">
         <div class="flex flex-col gap-2">
-            <span class="text-[13px] text-gray-500">{{ $t('mongo.aggTip') }}</span>
+            <span class="text-sm text-muted-foreground">{{ $t('mongo.aggTip') }}</span>
             <monaco-editor v-model="aggState.pipelineText" language="json" height="240px" />
 
             <div class="flex flex-wrap items-center gap-3">
@@ -11,7 +11,7 @@
                 <el-button type="primary" icon="video-play" :loading="aggState.loading" :disabled="!target" @click="onRun">
                     {{ $t('mongo.run') }}
                 </el-button>
-                <span v-if="result" class="text-[13px] text-gray-500">{{ resultStatus }}</span>
+                <span v-if="result" class="text-sm text-muted-foreground">{{ resultStatus }}</span>
             </div>
 
             <el-alert v-if="aggState.error" :title="aggState.error" type="error" show-icon :closable="false" />
@@ -22,7 +22,7 @@
         </div>
 
         <template #footer>
-            <span class="text-[12px] text-gray-400">{{ $t('mongo.aggLimitTip') }}</span>
+            <span class="text-xs text-muted-foreground">{{ $t('mongo.aggLimitTip') }}</span>
         </template>
     </el-dialog>
 </template>

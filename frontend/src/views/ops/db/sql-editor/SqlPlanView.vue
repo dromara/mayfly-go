@@ -1,6 +1,6 @@
 <template>
     <div class="sql-plan-view">
-        <div class="mb-2 break-all rounded bg-[var(--el-fill-color-light)] px-2 py-1 font-mono text-[12px]">{{ plan.sql }}</div>
+        <div class="mb-2 break-all rounded bg-[var(--el-fill-color-light)] px-2 py-1 font-mono text-xs">{{ plan.sql }}</div>
 
         <!-- 拿不到计划就明说：画一张空图或只列 0 个节点，会被读成「这条语句没有扫描」 -->
         <el-alert v-if="plan.note" type="warning" :title="plan.note" :closable="false" show-icon />
@@ -12,11 +12,11 @@
                 <el-tag v-if="result.usedIndexes?.length" size="small" type="success">
                     {{ $t('db.planUsedIndexes', { indexes: result.usedIndexes.join(', ') }) }}
                 </el-tag>
-                <span class="text-[12px] text-gray-400">{{ $t('db.planNotExecuted') }}</span>
+                <span class="text-xs text-muted-foreground">{{ $t('db.planNotExecuted') }}</span>
             </div>
 
             <!-- 平铺不是「都是叶子」，而是该方言没给出父子关系：不说明就会被当成一棵单链树 -->
-            <div v-if="!hasTree && nodes.length > 1" class="mb-1 text-[12px] text-gray-400">{{ $t('db.planFlatHint') }}</div>
+            <div v-if="!hasTree && nodes.length > 1" class="mb-1 text-xs text-muted-foreground">{{ $t('db.planFlatHint') }}</div>
 
             <div class="plan-nodes">
                 <div
@@ -34,7 +34,7 @@
                 </div>
             </div>
 
-            <div v-for="warn in result.warnings ?? []" :key="warn" class="mt-1 text-[12px] text-[var(--el-color-warning)]">{{ warn }}</div>
+            <div v-for="warn in result.warnings ?? []" :key="warn" class="mt-1 text-xs text-[var(--el-color-warning)]">{{ warn }}</div>
         </template>
 
         <el-empty v-else :description="$t('db.planNone')" :image-size="60" />
@@ -86,7 +86,7 @@ function rowText(rows: number): string {
   gap: 8px;
   padding: 3px 8px;
   border-bottom: 1px solid var(--el-border-color-lighter);
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   line-height: 18px;
   background-color: color-mix(in srgb, var(--el-color-primary) calc(var(--plan-heat, 0) * 14%), transparent);
 }

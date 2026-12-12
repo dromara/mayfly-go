@@ -85,7 +85,7 @@ defineEmits<{
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  font-size: 12px;
+  font-size: var(--font-size-xs);
 }
 
 /* 列表随内容高度：待办条目少时卡片就矮，并在左列下方接快捷入口，不再靠空白撑满 */
@@ -150,7 +150,7 @@ defineEmits<{
 }
 
 .feed-item__title {
-  font-size: 13px;
+  font-size: var(--font-size-sm);
   font-weight: 500;
   color: var(--el-text-color-primary);
   overflow: hidden;
@@ -159,8 +159,8 @@ defineEmits<{
 }
 
 .feed-item__meta {
-  font-size: 11px;
-  color: var(--el-text-color-placeholder);
+  font-size: var(--font-size-xs);
+  color: var(--app-text-meta);
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -178,8 +178,8 @@ defineEmits<{
 }
 
 .feed-item__time {
-  font-size: 11px;
-  color: var(--el-text-color-placeholder);
+  font-size: var(--font-size-xs);
+  color: var(--app-text-meta);
   font-variant-numeric: tabular-nums;
 }
 
@@ -188,7 +188,7 @@ defineEmits<{
   align-items: center;
   gap: 2px;
   padding-left: 2px;
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   font-weight: 500;
   color: var(--el-color-primary);
 }
@@ -204,7 +204,7 @@ defineEmits<{
   height: 14px;
   border-radius: 6px;
   background: var(--el-fill-color);
-  animation: feed-pulse 1.2s ease-in-out infinite;
+  animation: feed-pulse 1.2s var(--ease-pulse) infinite;
 }
 .feed-skeleton__row:nth-child(2n) {
   width: 72%;
@@ -219,7 +219,7 @@ defineEmits<{
   justify-content: center;
   gap: 10px;
   padding: 36px 20px;
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   color: var(--el-text-color-secondary);
 }
 

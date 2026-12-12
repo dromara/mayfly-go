@@ -233,12 +233,12 @@ const onSelectChange = (value: unknown) => {
   width: 100%;
 }
 .policy-value-editor .editor-hint {
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   color: var(--el-text-color-secondary);
   white-space: nowrap;
 }
 .policy-value-editor .range-sep {
   color: var(--el-text-color-secondary);
-  font-size: 12px;
+  font-size: var(--font-size-xs);
 }
 </style>

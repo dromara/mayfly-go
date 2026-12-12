@@ -123,7 +123,7 @@ const onClick = () => {
 }
 
 .stat-tile__label {
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   color: var(--el-text-color-secondary);
   overflow: hidden;
   white-space: nowrap;
@@ -132,7 +132,7 @@ const onClick = () => {
 
 .stat-tile__value {
   margin-top: 2px;
-  font-size: 26px;
+  font-size: var(--font-size-3xl);
   font-weight: 700;
   line-height: 1.15;
   font-variant-numeric: tabular-nums;
@@ -141,9 +141,9 @@ const onClick = () => {
 
 .stat-tile__hint {
   margin-top: 2px;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   line-height: 1.4;
-  color: var(--el-text-color-placeholder);
+  color: var(--app-text-meta);
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -155,7 +155,7 @@ const onClick = () => {
   height: 24px;
   border-radius: 6px;
   background: var(--el-fill-color);
-  animation: stat-tile-pulse 1.2s ease-in-out infinite;
+  animation: stat-tile-pulse 1.2s var(--ease-pulse) infinite;
 }
 
 .stat-tile__arrow {

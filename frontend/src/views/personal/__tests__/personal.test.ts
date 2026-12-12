@@ -28,12 +28,7 @@ vi.mock('../api', () => ({
 import zhCommon from '@/i18n/zh-cn/common';
 import Personal from '../index.vue';
 
-const createTestI18n = () =>
-    createI18n({
-        legacy: false,
-        locale: 'zh-cn',
-        messages: { 'zh-cn': zhCommon },
-    });
+const createTestI18n = () => createI18n({ missingWarn: false, fallbackWarn: false, legacy: false, locale: 'zh-cn', messages: { 'zh-cn': zhCommon } });
 
 describe('个人中心', () => {
     const mountPage = async () => {

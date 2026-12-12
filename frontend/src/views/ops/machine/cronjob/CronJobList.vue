@@ -152,9 +152,3 @@ const search = async () => {
     dataTableRef.value?.search();
 };
 </script>
-
-<style>
-.el-dialog__body {
-    padding: 2px 2px;
-}
-</style>

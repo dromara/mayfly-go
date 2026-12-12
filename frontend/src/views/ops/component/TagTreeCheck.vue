@@ -35,7 +35,7 @@
                             :color="EnumValue.getEnumByValue(TagResourceTypeEnum, data.type)?.extra.iconColor"
                         />
 
-                        <span class="text-[13px]! ml-1">
+                        <span class="text-sm! ml-1">
                             {{ data.name }}
                             <el-tag v-if="data.children !== null" size="small">{{ data.children.length }} </el-tag>
                         </span>

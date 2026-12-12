@@ -67,6 +67,8 @@ const TagCodePathStub = defineComponent({
 });
 
 const i18n = createI18n({
+    missingWarn: false,
+    fallbackWarn: false,
     legacy: false,
     globalInjection: true,
     locale: 'zh-cn',
@@ -150,7 +152,14 @@ describe('同步与迁移列表资源路径展示', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         document.body.replaceChildren();
-        Object.assign(transferRow, { mode: 1, targetFileDbType: '', targetDbCode: 'target-code', targetDbId: 12, targetDbName: 'target_db', targetDbType: 'pgsql' });
+        Object.assign(transferRow, {
+            mode: 1,
+            targetFileDbType: '',
+            targetDbCode: 'target-code',
+            targetDbId: 12,
+            targetDbName: 'target_db',
+            targetDbType: 'pgsql',
+        });
         apiMocks.syncTasks.mockResolvedValue({ list: [syncRow], total: 1 });
         apiMocks.transferTasks.mockResolvedValue({ list: [transferRow], total: 1 });
     });

@@ -14,7 +14,7 @@
                 body-class="flex min-h-0 flex-1 flex-col overflow-hidden!"
             >
                 <template #header>
-                    <div class="terminal-title-wrapper flex justify-between text-[16px]">
+                    <div class="terminal-title-wrapper flex justify-between text-lg">
                         <!-- 左侧 -->
                         <div class="title-left-fixed">
                             <!-- title信息 -->
@@ -26,7 +26,7 @@
                         </div>
 
                         <!-- 右侧 -->
-                        <div class="title-right-fixed flex items-center text-[20px] text-end">
+                        <div class="title-right-fixed flex items-center text-dense text-end">
                             <el-popconfirm @confirm="reConnect(openTerminal.terminalId)" :title="$t('components.terminal.connConfirm')">
                                 <template #reference>
                                     <div class="mr-4 cursor-pointer">
@@ -93,7 +93,7 @@
             <el-card
                 v-for="minimizeTerminal of minimizeTerminals"
                 :key="minimizeTerminal.terminalId"
-                :class="`terminal-minimize-item m-px min-w-[120px] cursor-pointer rounded-[4px] ${minimizeTerminal.styleClass}`"
+                :class="`terminal-minimize-item m-px min-w-[120px] cursor-pointer rounded-[var(--el-border-radius-base)] ${minimizeTerminal.styleClass}`"
                 size="small"
                 @click="maximize(minimizeTerminal.terminalId)"
             >

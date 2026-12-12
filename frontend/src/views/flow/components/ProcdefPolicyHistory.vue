@@ -97,7 +97,7 @@ watch(() => [props.procdefId, props.schema], load, { immediate: true });
 }
 
 .history-title {
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   color: var(--el-text-color-secondary);
 }
 
@@ -113,14 +113,14 @@ watch(() => [props.procdefId, props.schema], load, { immediate: true });
   margin-bottom: 4px;
 }
 .history-item .item-who {
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   color: var(--el-text-color-secondary);
 }
 .history-item .item-lines {
   margin: 0;
   padding-left: 0;
   list-style: none;
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   line-height: 20px;
 }
 .history-item .diff-text {

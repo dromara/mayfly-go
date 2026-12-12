@@ -163,7 +163,7 @@ const hasRunningConv = computed(() => chatStore.conversations.some((conv) => cha
     border-radius: 9999px;
     background: var(--el-color-success);
     box-shadow: 0 0 0 2px var(--el-color-primary);
-    animation: ai-fab-dot-pulse 2s ease-in-out infinite;
+    animation: ai-fab-dot-pulse 2s var(--ease-pulse) infinite;
 }
 
 @keyframes ai-fab-dot-pulse {
@@ -218,7 +218,7 @@ const hasRunningConv = computed(() => chatStore.conversations.some((conv) => cha
     align-items: center;
     gap: 8px;
     margin: 0;
-    font-size: 14px;
+    font-size: var(--font-size-base);
     font-weight: 600;
     color: var(--el-text-color-primary);
 }

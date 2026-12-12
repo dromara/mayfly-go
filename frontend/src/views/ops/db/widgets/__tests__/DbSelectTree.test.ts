@@ -34,8 +34,10 @@ const ResourceSelectStub = defineComponent({
     },
 });
 
-const i18n = createI18n({ legacy: false, locale: 'zh-cn', messages: { 'zh-cn': {} } });
-const mountTree = (props: { dbId?: number; dbName?: string; instanceId?: number; code?: string; databaseOnly?: boolean; nodeKey?: string; nodeLabel?: string } = {}) =>
+const i18n = createI18n({ missingWarn: false, fallbackWarn: false, legacy: false, locale: 'zh-cn', messages: { 'zh-cn': {} } });
+const mountTree = (
+    props: { dbId?: number; dbName?: string; instanceId?: number; code?: string; databaseOnly?: boolean; nodeKey?: string; nodeLabel?: string } = {}
+) =>
     mount(DbSelectTree, {
         props,
         global: {

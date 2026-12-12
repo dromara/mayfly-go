@@ -288,7 +288,7 @@ const onDelete = async () => {
 }
 
 .field-tip {
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   line-height: 18px;
   color: var(--el-text-color-secondary);
 }
@@ -301,18 +301,18 @@ const onDelete = async () => {
 }
 
 .condition-tip {
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   color: var(--el-text-color-secondary);
   line-height: 18px;
 }
 
 .condition-issues {
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   color: var(--el-color-danger);
 }
 
 .rule-preview {
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   color: var(--el-text-color-secondary);
 }
 </style>

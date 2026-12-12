@@ -507,7 +507,7 @@ defineExpose({ init, close, focus, fitAll, fitTerminal: fitAll, getStatus, split
   gap: 8px;
   height: 24px;
   padding: 0 8px;
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   color: var(--el-text-color-regular);
   background: var(--el-fill-color-light);
   border-bottom: 1px solid var(--el-border-color-lighter);

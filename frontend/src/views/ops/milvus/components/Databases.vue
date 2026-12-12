@@ -1,5 +1,5 @@
 <template>
-    <div class="component-container">
+    <div class="component-container gap-[8px]">
         <data-table :data="dbs" :pageable="false" :columns="columns" :card="false">
             <template #tableHeader>
                 <el-button size="small" type="primary" @click="handleCreate" icon="plus">{{ $t('milvus.createDatabase') }}</el-button>
@@ -197,11 +197,3 @@ watch([() => props.milvusId, () => milvusStore.authCertName], () => {
 onMounted(loadList);
 </script>
 
-<style scoped>
-.component-container {
-    height: 100%;
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-}
-</style>

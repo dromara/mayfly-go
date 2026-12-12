@@ -21,7 +21,25 @@ vi.mock('@/common/sysconfig', () => ({
 }));
 
 const SRC = join(process.cwd(), 'src');
+const ROOT = process.cwd();
 const read = (path: string) => readFileSync(join(SRC, path), 'utf8');
+const readRoot = (path: string) => readFileSync(join(ROOT, path), 'utf8');
+
+/**
+ * 平台大量部署在内网/离线环境，任何指向公网的资源都是首屏白等到连接超时的来源（入口 CSS 曾
+ * `@import` Google Fonts 的 Geist，而该字体系零消费）。下面两个 helper 是「会不会发请求」的判据，
+ * 与 docs/frontend/style.md 的内网约束、scripts/check-css-budget.mjs 的产物门禁同一口径。
+ */
+const refHost = (ref: string) => ref.replace(/^(?:https?:)?\/\//i, '').split(/[/?#]/)[0].toLowerCase();
+// XML/SVG 命名空间只是标识符，浏览器不会去取，白名单只放这类常量主机。
+const NAMESPACE_HOSTS = /^(?:[\w.-]+\.)?w3\.org|purl\.org|schemas\.[\w.-]+$/;
+
+function externalRefs(content: string) {
+    const refs: string[] = [];
+    for (const match of content.matchAll(/url\(\s*["']?([^"')]+)/gi)) refs.push(match[1]);
+    for (const match of content.matchAll(/@import\s+(?:url\(\s*)?["']([^"']+)["']/gi)) refs.push(match[1]);
+    return [...new Set(refs)].filter((ref) => /^(?:https?:)?\/\//i.test(ref) && !NAMESPACE_HOSTS.test(refHost(ref)));
+}
 
 function sourceFiles(dir: string, pattern = /\.(vue|css|scss)$/): string[] {
     return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
@@ -105,13 +123,146 @@ describe('样式源码不变量', () => {
         expect(htmlOrderIndex, 'HTML 必须提供全局 layer 锚点').toBeGreaterThanOrEqual(0);
         expect(firstLinkIndex, 'HTML 应包含 favicon 或注入的 stylesheet 链接').toBeGreaterThanOrEqual(0);
         expect(htmlOrderIndex, 'HTML layer 锚点必须早于所有注入链接').toBeLessThan(firstLinkIndex);
+        // 自闭合 app-config 占位若在 head 前，解析器会把 head 内容（含锚点）吞进 body，dev 下锚点失效
+        const appConfigIndex = html.indexOf('<app-config');
+        expect(appConfigIndex, 'index.html 必须保留后端注入占位').toBeGreaterThanOrEqual(0);
+        expect(appConfigIndex, 'app-config 占位必须在 body 内（head 前会吞掉层序锚点）').toBeGreaterThan(html.indexOf('<body>'));
     });
 
-    it('辅助字号必须锚定 px：根字号 14px 会把 rem 型 utility 整体缩水 12.5%', () => {
+    it('EP 与主题默认规则同处 components 层，utility 覆盖不再依赖 !', () => {
+        const el = read('theme/element-layer.css');
+        expect(el).toContain("@import 'element-plus/dist/index.css' layer(components);");
+        expect(el).toContain("@import 'element-plus/theme-chalk/dark/css-vars.css' layer(components);");
+        // 本文件是全站首个含层 stylesheet：不自带顺序声明时 components 抢首建序，base 反压归零边框/内边距
+        const elOrder = el.indexOf('@layer theme, base, components, utilities;');
+        expect(elOrder, 'element-layer.css 必须自带完整层序声明').toBeGreaterThanOrEqual(0);
+        expect(elOrder, '层序声明必须先于 EP @import').toBeLessThan(el.indexOf('@import'));
+        const main = read('main.ts');
+        expect(main).toContain("import '@/theme/element-layer.css';");
+        expect(main, '裸 EP import 无法声明 layer，必须走 element-layer.css').not.toContain("import 'element-plus/dist/index.css';");
+        const theme = read('theme/index.css');
+        // 布局与 EP 覆盖规则入层；纯 token 块保持未分层（首屏兜底/玻璃映射不受层序反压）
+        expect(theme).toMatch(/@layer components \{\s*html,\s*body,\s*#app \{/);
+        expect(theme).toMatch(/^:root \{/m);
+        expect(theme).toMatch(/^body\.glass-mode \{\n\s+--bg-main-color:/m);
+        expect(read('theme/common/ops-toolbar.css')).toMatch(/^@layer components \{/);
+    });
+
+    it('ER 图配色与呼吸曲线走单源 token，不再散落字面量', () => {
+        expect(stripComments(read('views/ops/db/table-editor/ErDiagram.vue'))).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
+        expect(read('theme/index.css')).toContain('--ease-pulse:');
+        for (const file of sourceFiles(SRC)) {
+            expect(stripComments(readFileSync(file, 'utf8')), `${file} 残留 ease-in-out 字面量`).not.toContain('ease-in-out');
+        }
+    });
+
+    it('theme 过渡不用 all 与裸 ease：收窄到实际变化属性，缓动走单源 token', () => {
+        const theme = stripComments(read('theme/index.css'));
+        expect(theme, 'transition:all 会连带布局属性产生意外动画').not.toMatch(/transition:\s*all\b/);
+        // 菜单 hover 有 translateX(2px) 滑入：过渡列表漏 transform 会让滑入变瞬跳（观感回归）
+        expect(theme, '菜单过渡列表须含 transform，否则 hover 滑入瞬跳').toMatch(
+            /\.el-menu-item,\s*\.el-sub-menu__title \{[^}]*transform 0\.2s var\(--ease-out-quart\)/
+        );
+        expect(theme, '裸 ease 关键字绕过缓动单源').not.toMatch(/\d(?:m?s)\s+ease\b/);
+    });
+
+    it('首页悬浮资源卡 chrome 单源在 Base.vue components 层，8 个消费者不得重复类串', () => {
+        const base = read('views/home/resources/Base.vue');
+        expect(base).toMatch(/@layer components \{[\s\S]*\.resource-item-card/);
+        for (const f of ['Database', 'Redis', 'Mongo', 'Milvus', 'Machine', 'Kafka', 'ES', 'Docker']) {
+            const src = read(`views/home/resources/${f}.vue`);
+            expect(src, `${f} 须消费单源类`).toContain('class="resource-item-card"');
+            expect(src, `${f} 不得内联 chrome 类串`).not.toContain('hover:shadow-[0_2px_8px');
+        }
+    });
+
+    it('不得残留零编译的死类与零消费字体 token（cn-* 前缀类在本项目无 prefix 配置，从未编译出规则）', () => {
+        for (const file of sourceFiles(SRC)) {
+            const src = readFileSync(file, 'utf8');
+            for (const dead of ['cn-font-heading', 'cn-menu-translucent', 'cn-rtl-flip']) {
+                expect(src, `${file} 残留死类 ${dead}`).not.toContain(dead);
+            }
+        }
+        expect(read('theme/tailwind.css'), '--font-heading 零消费').not.toContain('--font-heading');
+    });
+
+    it('数据网格文字不得消费 info-light-3（压白底 2.1:1 / 暗底 2.9:1 不达 AA）；类型下标钉 8px + info-light-3 浅灰观感例外', () => {
+        // 类型下标钉 8px + info-light-3 浅灰观感例外：勿按对比度计算值加深/放大
+        expect(read('views/ops/db/data-grid/DbTableDataHeader.vue'), '类型下标须保持 8px 上标（勿自行放大）').toContain('text-[8px]!');
+        const data = stripComments(read('views/ops/db/data-grid/DbTableData.vue'));
+        expect(data, '类型下标须保持 info-light-3 浅灰字色（勿自行加深）').toContain(
+            '.db-table-data .column-type {\n  color: var(--el-color-info-light-3);',
+        );
+        expect(data.match(/info-light-3/g) ?? [], 'info-light-3 仅允许 .column-type 观感例外一处').toHaveLength(1);
+        // NULL 占位符钉 info-light-5 浅灰：占位须与真实值一眼可辨，同色会被误读成 "NULL" 字符串数据；
+        // 网格与行详情两处同口径
+        expect(data, '网格 NULL 占位须保持 info-light-5 浅灰（勿改回 meta/常规字色）').toContain('class="text-(--el-color-info-light-5)"');
+        expect(
+            stripComments(read('views/ops/db/data-grid/DbTableRowDetail.vue')),
+            '行详情 NULL 占位须保持 info-light-5 浅灰（勿改回 meta/常规字色）',
+        ).toContain('.row-detail__null {\n  color: var(--el-color-info-light-5);\n}');
+        for (const f of ['views/ops/db/data-grid/DbTableDataHeader.vue', 'views/ops/db/data-grid/DbTableDataOp.vue']) {
+            expect(stripComments(read(f)), `${f} 残留 info-light-3 文字色`).not.toContain('info-light-3');
+        }
+        const fi = stripComments(read('components/file/FileInfo.vue'));
+        expect(fi, 'FileInfo 不得硬编码灰字').not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
+        expect(fi, '文件大小后缀属 meta 文字，须走 xs 档（12px，不低于可读下限）').toContain('font-size: var(--font-size-xs)');
+    });
+
+    it('内网可部署：样式源码不得引用任何外部资源（Geist 曾以 @import 阻塞首屏且零消费）', () => {
+        for (const file of sourceFiles(SRC)) {
+            const refs = externalRefs(stripComments(readFileSync(file, 'utf8')));
+            expect(refs, `${file} 引用外部资源: ${refs.join(', ')}`).toEqual([]);
+        }
+    });
+
+    it('内网可部署：@font-face 只能指向仓库内字体或 data URI，字体需求走 assets/font 自托管', () => {
+        for (const file of sourceFiles(SRC)) {
+            for (const block of stripComments(readFileSync(file, 'utf8')).matchAll(/@font-face\s*\{[^}]*\}/g)) {
+                for (const url of block[0].matchAll(/url\(\s*["']?([^"')]+)/gi)) {
+                    expect(url[1], `${file} 的 @font-face 指向 ${url[1]}`).not.toMatch(/^(?:https?:)?\/\//i);
+                }
+            }
+        }
+    });
+
+    it('内网可部署：index.html 的 link/script 必须同源，字体与图标一律本地打包', () => {
+        const html = readRoot('index.html').replace(/<!--[\s\S]*?-->/g, '');
+        const refs = [...html.matchAll(/<(?:link|script)\b[^>]*?\b(?:href|src)=["']([^"']+)["']/gi)]
+            .map((match) => match[1])
+            .filter((ref) => /^(?:https?:)?\/\//i.test(ref) && !NAMESPACE_HOSTS.test(refHost(ref)));
+        expect(refs, `index.html 外链: ${refs.join(', ')}`).toEqual([]);
+    });
+
+    it('内网可部署：不得引入运行时需联网拉取的字体系依赖', () => {
+        const deps = Object.keys(JSON.parse(readRoot('package.json')).dependencies ?? {});
+        const offenders = deps.filter((name) => /fontsource|typeface|^geist$|@next\/font/i.test(name));
+        expect(offenders, `存在外部字体系依赖: ${offenders.join(', ')}`).toEqual([]);
+    });
+
+    it('虚拟表格空态走 #empty 覆盖层插槽：行内 el-empty 会被固定行高裁切到不可见', () => {
+        const vt = stripComments(read('components/virtual-table/VirtualTable.vue'));
+        expect(vt, '空态覆盖层缺失').toContain('virtual-table__empty');
+        expect(vt, '空态判据须与占位行同源').toContain('props.data.length === 0 && props.columns.length > 0');
+        expect(vt, '空态不得拦截表格交互').toContain('pointer-events: none');
+        for (const f of ['views/ops/db/data-grid/DbTableData.vue', 'views/ops/es/component/EsIndexData.vue']) {
+            const src = stripComments(read(f));
+            expect(src, `${f} 须提供 #empty 插槽`).toContain('<template #empty>');
+            expect(src, `${f} 占位行不得内联空态`).toMatch(/__vt_empty_spacer__" class="table-data-cell"><\/div>/);
+        }
+    });
+
+    it('字号 utility 只能别名到 --font-size-* 像素档：根字号 14px 会把 rem 型 utility 整体缩水 12.5%', () => {
         const theme = read('theme/tailwind.css');
+        const tokens = read('theme/index.css');
         // 真机实测：未锚定前 text-xs 渲染 10.5px、text-sm 渲染 12.25px（数据列与说明文字低于可读下限）
-        expect(theme).toMatch(/--text-xs:\s*12px\s*;/);
-        expect(theme).toMatch(/--text-sm:\s*14px\s*;/);
+        for (const tier of ['2xs', 'xs', 'sm', 'base', 'lg', 'xl', 'dense', '2xl', '3xl', '4xl']) {
+            expect(theme, `text-${tier} 必须别名到像素档真源，不得在 tailwind.css 另写一份像素值`).toMatch(
+                new RegExp(`--text-${tier}:\\s*var\\(--font-size-${tier}\\)\\s*;`)
+            );
+        }
+        expect(tokens).toMatch(/--font-size-xs:\s*12px\s*;/);
+        expect(tokens).toMatch(/--font-size-sm:\s*13px\s*;/);
         // 行高同批锚定，否则 rem 行高会被同一根字号再缩一次
         expect(theme).toMatch(/--text-xs--line-height:\s*16px\s*;/);
         expect(theme).toMatch(/--text-sm--line-height:\s*20px\s*;/);
@@ -122,8 +273,8 @@ describe('样式源码不变量', () => {
             ['views/ops/machine/SshTerminalPage.vue', ['terminal-wrapper h-full min-h-0']],
             ['views/ops/machine/RdpTerminalPage.vue', ['terminal-wrapper h-full min-h-0']],
             ['components/auto-form/AutoFormDrawer.vue', ['auto-form-drawer__form w-full', 'flex justify-end gap-[10px]']],
-            ['components/monaco/MonacoEditorDialog.vue', ['text-[9pt] font-semibold', 'flex justify-end gap-[10px] py-[10px]']],
-            ['components/terminal/TerminalDialog.vue', ['terminal-title-wrapper flex justify-between text-[16px]', 'absolute bottom-4 right-4 z-10 flex flex-wrap-reverse justify-end']],
+            ['components/monaco/MonacoEditorDialog.vue', ['text-xs font-semibold', 'flex justify-end gap-[10px] py-[10px]']],
+            ['components/terminal/TerminalDialog.vue', ['terminal-title-wrapper flex justify-between text-lg', 'absolute bottom-4 right-4 z-10 flex flex-wrap-reverse justify-end']],
             ['views/agentops/RunDetailDrawer.vue', ['agentops-run-detail__transcript flex h-full min-h-0 flex-col', 'agentops-run-md block max-h-[320px] overflow-auto']],
             ['views/ops/es/component/EsDashboard.vue', ['es-dashboard-tabs h-full flex flex-col', 'es-dashboard-pane h-full min-h-0 overflow-auto']],
             ['views/ops/mq/kafka/resource/KafkaOp.vue', ['class="h-full flex flex-col"']],
@@ -288,10 +439,10 @@ describe('样式源码不变量', () => {
     it('语义 z-index 令牌必须同时有声明与消费者，避免再造死 token', () => {
         const tokens = read('theme/index.css');
         const consumers = files.map((file) => readFileSync(file, 'utf8')).join('\n');
-        for (const token of ['--z-float', '--z-fullscreen', '--z-floating-panel', '--z-window', '--z-modal-backdrop', '--z-toast', '--z-tooltip']) {
+        for (const token of ['--z-float', '--z-fullscreen', '--z-floating-panel', '--z-window', '--z-modal-backdrop', '--z-toast', '--z-tooltip', '--z-progress', '--z-loading']) {
             expect(tokens, `${token} 未声明`).toContain(`${token}:`);
         }
-        for (const token of ['--z-float', '--z-fullscreen', '--z-floating-panel', '--z-window', '--z-modal-backdrop', '--z-toast', '--z-tooltip']) {
+        for (const token of ['--z-float', '--z-fullscreen', '--z-floating-panel', '--z-window', '--z-modal-backdrop', '--z-toast', '--z-tooltip', '--z-progress', '--z-loading']) {
             expect(consumers, `${token} 没有消费者`).toContain(`var(${token})`);
         }
     });
@@ -364,5 +515,127 @@ describe('可读色阶与元信息档', () => {
             return /(?:^|[\s{;])color:\s*var\(--el-color-primary[,)]/.test(source) || source.includes("text: 'var(--el-color-primary)'");
         });
         expect(offenders, `以下文件仍把主色直接当文字色: ${offenders.join(', ')}`).toEqual([]);
+    });
+});
+
+describe('第三轮治理守卫：作用域 / 单源 / 字号 token / 弹层覆盖', () => {
+    it('非 scoped 样式块内禁止 :deep()：非 scoped 块不做 :deep 转换，整条规则会被浏览器丢弃', () => {
+        for (const file of sourceFiles(SRC, /\.vue$/)) {
+            const src = readFileSync(file, 'utf8');
+            const blocks = src.match(/<style(?![^>]*scoped)[^>]*>[\s\S]*?<\/style>/g) || [];
+            for (const block of blocks) {
+                expect(stripComments(block), `${file} 非 scoped 块内出现 :deep()`).not.toContain(':deep(');
+            }
+        }
+    });
+
+    it('字号走 --font-size-* token：裸 font-size 像素/pt/rem 与任意值字号类零残留（8px 上标观感例外除外）', () => {
+        for (const file of sourceFiles(SRC)) {
+            let src = stripComments(readFileSync(file, 'utf8'));
+            if (file.endsWith('DbTableDataHeader.vue')) {
+                expect(src, '8px 上标观感例外写法丢失').toContain('text-[8px]!');
+                src = src.split('text-[8px]!').join('');
+            }
+            expect(src, `${file} 残留裸 font-size 像素值`).not.toMatch(/(?<!-)font-size:\s*\d+(\.\d+)?(px|pt|rem)/);
+            expect(src, `${file} 残留任意值字号类`).not.toMatch(/text-\[\d+(\.\d+)?(px|pt|rem)\]/);
+        }
+        // 微型标注档（观感例外）单源：token 定义 + 别名 + 消费点双向钉死，防丢失或上提 xs
+        expect(read('theme/index.css')).toContain('--font-size-2xs: 10px;');
+        expect(read('theme/tailwind.css')).toContain('--text-2xs: var(--font-size-2xs);');
+        expect(read('views/ops/resource/tree/TreeNodeRow.vue').match(/text-2xs text-gray-400/g)).toHaveLength(2);
+        expect(read('views/ops/resource/tree/TreeFindBar.vue').match(/font-size: var\(--font-size-2xs\)/g)).toHaveLength(2);
+        expect(read('views/ops/resource/TreeTypeFilter.vue')).toContain('text-2xs ml-0.5');
+        expect(read('theme/index.css')).toContain('--font-size-xs: 12px;');
+        expect(read('theme/index.css')).toContain('--font-size-dense: 20px;');
+        expect(read('theme/tailwind.css')).toContain('--text-xs: var(--font-size-xs);');
+    });
+
+    it('组件容器语汇单源在 theme/common/component-container.css，消费者不得再复制布局规则', () => {
+        const single = read('theme/common/component-container.css');
+        expect(single).toMatch(/@layer components \{[\s\S]*\.component-container \{/);
+        for (const f of [
+            'views/ops/milvus/components/Users',
+            'views/ops/milvus/components/Roles',
+            'views/ops/milvus/components/Databases',
+            'views/ops/milvus/components/PrivilegeGroups',
+            'views/ops/milvus/components/ResourceGroups',
+            'views/ops/milvus/components/Partitions',
+            'views/ops/milvus/components/Collections',
+            'views/ops/docker/container/ContainerList',
+            'views/ops/docker/image/ImageList',
+            'views/ai/integration/PluginManagement',
+        ]) {
+            const src = stripComments(read(`${f}.vue`));
+            expect(src, `${f} 不得再定义 .component-container 自身的布局规则`).not.toMatch(/\.component-container\s*\{/);
+            expect(src, `${f} 须消费单源类`).toContain('component-container');
+        }
+    });
+
+    it('菜单色走 --app-menu-* token（明暗成对），不得再出现硬编码菜单色', () => {
+        const theme = stripComments(read('theme/index.css'));
+        for (const token of ['--app-menu-text', '--app-menu-surface', '--app-menu-hover-bg']) {
+            const hits = theme.match(new RegExp(`${token}:`, 'g')) || [];
+            expect(hits.length, `${token} 必须在亮色与暗色各声明一次`).toBe(2);
+        }
+        expect(theme, '菜单文字色不得再硬编码').not.toMatch(/color:\s*#(5a5a5a|b2b2b2)\b/);
+        expect(theme, '菜单表面/悬浮底色不得再硬编码').not.toMatch(/background(-color)?:\s*#(fafafa|1f1f1f|2c2c2c)\b/);
+    });
+
+    it('不得再出现未限定前缀的全局 .el-dialog__body 覆盖（曾泄漏成全站弹窗内边距）', () => {
+        for (const file of sourceFiles(SRC)) {
+            const src = stripComments(readFileSync(file, 'utf8'));
+            const hits = src.match(/^[^\n{]*\.el-dialog__body\s*\{/gm) || [];
+            for (const hit of hits) {
+                expect(hit, `${file} 出现未限定前缀的 .el-dialog__body 覆盖`).toMatch(/\.[a-z][\w-]*\s+\.el-dialog__body/);
+            }
+        }
+    });
+
+    it('全局（非 scoped）样式块不得用裸 .el-* 单类起手：跨组件泄漏面必须带自有类前缀', () => {
+        const offenders: string[] = [];
+        for (const file of sourceFiles(SRC, /\.vue$/)) {
+            const src = readFileSync(file, 'utf8');
+            for (const block of src.match(/<style(?![^>]*scoped)[^>]*>[\s\S]*?<\/style>/g) || []) {
+                for (const m of stripComments(block).matchAll(/([^{}@]+)\{([^{}]*)\}/g)) {
+                    for (const raw of m[1].split(',')) {
+                        // 首段是「单个 .el-* 类」= 全站泄漏面；复合类（.el-row.tag-path-line）与自有类前缀都算已限定
+                        const head = raw
+                            .replace(/::?[a-z-]+(\([^)]*\))?/g, '')
+                            .split(/[\s>+~]+/)
+                            .map((x) => x.trim())
+                            .filter(Boolean)[0];
+                        if (head && /^\.el-[\w-]+$/.test(head)) offenders.push(`${file} :: ${raw.trim()}`);
+                    }
+                }
+            }
+        }
+        expect(offenders, `以下全局选择器缺少自有类前缀，会泄漏到其它页面: ${offenders.join(', ')}`).toEqual([]);
+    });
+
+    it('z-index 只认 --z-* 语义标尺，不得再写三位以上裸数字（局部小值 0/1/-1 属层叠局部，允许）', () => {
+        const offenders: string[] = [];
+        for (const file of sourceFiles(SRC, /\.(vue|css|ts|tsx)$/)) {
+            const src = stripComments(readFileSync(file, 'utf8'));
+            for (const m of src.matchAll(/z-?[Ii]ndex[:=]\s*["']?(-?\d{3,})/g)) {
+                offenders.push(`${file} :: z-index ${m[1]}`);
+            }
+        }
+        expect(offenders, `z-index 魔法值须收进 theme 的 --z-* 语义标尺: ${offenders.join(', ')}`).toEqual([]);
+    });
+});
+
+describe('工具链校准守卫：IntelliSense 根字号与测试全局注册', () => {
+    it('tailwindCSS.rootFontSize 与 --font-size-base 同源，否则 canonical 建议按 16px 误报', () => {
+        // 根字号 14px 下 rem 档运行时 ×0.875（gap-2=7px）；IntelliSense 默认 16px 会把
+        // gap-[8px] 等精确任意值误报为可 canonical 化，校准键必须跟随主题真源
+        const base = read('theme/index.css').match(/--font-size-base:\s*(\d+)px/)?.[1];
+        expect(base, 'theme/index.css 应声明 --font-size-base').toBeTruthy();
+        // 工作区根 settings.json 带 // 注释（JSONC），先剥整行注释再解析
+        const settings = JSON.parse(readRoot('../.vscode/settings.json').replace(/^\s*\/\/.*$/gm, ''));
+        expect(String(settings['tailwindCSS.rootFontSize'])).toBe(base);
+    });
+
+    it('vitest 全局注册镜像不得静默摘除（未解析组件/指令警告会回潮）', () => {
+        expect(readRoot('vitest.config.ts')).toContain("setupFiles: ['./src/__tests__/setupGlobals.ts']");
     });
 });

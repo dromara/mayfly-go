@@ -122,7 +122,7 @@ defineExpose({ getContent });
 .format-viewer-container .size-text {
   color: var(--el-text-color-secondary);
   font-family: var(--el-font-family-mono, ui-monospace, monospace);
-  font-size: 12px;
+  font-size: var(--font-size-xs);
 }
 
 .format-viewer-container .text-formated-container {
@@ -146,6 +146,6 @@ defineExpose({ getContent });
 }
 
 .format-viewer-container .el-textarea .el-textarea__inner {
-  font-size: 14px;
+  font-size: var(--font-size-base);
 }
 </style>

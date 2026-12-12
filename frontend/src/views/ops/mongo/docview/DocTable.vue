@@ -13,7 +13,7 @@
                 <el-checkbox-group :model-value="pinned" class="column-picker" @change="onPinnedChange">
                     <el-checkbox v-for="column in pickerColumns" :key="column.key" :value="column.key">
                         <span class="font-mono">{{ column.key }}</span>
-                        <span class="ml-1 text-[12px] text-gray-400">{{ column.kinds.join('/') }} · {{ Math.round(column.coverage * 100) }}%</span>
+                        <span class="ml-1 text-xs text-muted-foreground">{{ column.kinds.join('/') }} · {{ Math.round(column.coverage * 100) }}%</span>
                     </el-checkbox>
                 </el-checkbox-group>
             </el-popover>
@@ -53,7 +53,7 @@
                         </el-link>
                         <span v-else class="font-mono truncate">{{ idText(row) || $t('mongo.noId') }}</span>
                     </span>
-                    <span v-else-if="isMissing(row, column.key)" class="text-gray-300">—</span>
+                    <span v-else-if="isMissing(row, column.key)" class="text-muted-foreground">—</span>
                     <span v-else class="font-mono">{{ displayCell(columnValue(row, column.key)) }}</span>
                 </template>
             </el-table-column>
@@ -72,7 +72,7 @@
 
             <template #empty>
                 <!-- 查询无结果与聚合无结果不是同一件事，前者要提示改条件 -->
-                <span class="text-[13px] text-gray-400">{{ $t(readonly ? 'mongo.noResult' : 'mongo.noMatchedDoc') }}</span>
+                <span class="text-sm text-muted-foreground">{{ $t(readonly ? 'mongo.noResult' : 'mongo.noMatchedDoc') }}</span>
             </template>
         </el-table>
     </div>
@@ -270,7 +270,7 @@ function onSelectionChange(docs: MongoDoc[]) {
     单元格与量宽探针共用的字体契约：字号与字族只在这一处定义，
     量宽从探针的计算样式读取，因此「量出来的」与「渲染出来的」不可能分叉。
   */
-  --doc-cell-font-size: 12px;
+  --doc-cell-font-size: var(--font-size-xs);
   --doc-cell-font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 .doc-table :deep(.el-table) {
@@ -304,7 +304,7 @@ function onSelectionChange(docs: MongoDoc[]) {
   border-radius: 3px;
   background: var(--el-color-warning-light-9);
   color: var(--el-color-warning-dark-2);
-  font-size: 10px;
+  font-size: var(--font-size-xs);
   line-height: 14px;
 }
 .doc-table .th-kind {
@@ -312,7 +312,7 @@ function onSelectionChange(docs: MongoDoc[]) {
   border-radius: 999px;
   background: var(--el-color-warning-light-9);
   color: var(--el-color-warning-dark-2);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   line-height: 15px;
 }
 .doc-table .column-picker {

@@ -117,6 +117,10 @@ export default {
         unknown: 'Unknown',
     },
     layout: {
+        link: {
+            opened: 'Page "{title}" has been opened in a new window',
+            go: 'Go to full page',
+        },
         user: {
             title0: 'Component size',
             langSwitch: 'Language switching',
@@ -303,6 +307,9 @@ export default {
         thirdPartyLogin: 'Third Party login',
         ldapLogin: 'LDAP Login',
         login: 'Login',
+        getCode: 'Get code',
+        mobilePlaceholder: 'Enter mobile number',
+        captchaPlaceholder: 'Enter verification code',
         loginFailTip: 'Tip: If you fail to log in more than {loginFailCount} times, you will not be allowed to log in again for {loginFailMin} minutes',
         loginSuccessTip: 'welcome back!',
         changePassword: 'Change Password',
@@ -315,6 +322,7 @@ export default {
         enterOtpCodeTip: 'Enter the authorization code shown in the Token APP',
         updateBasicInfo: 'Modifying basic information',
         name: 'Name',
+        rightsReserved: 'All rights reserved.',
     },
     components: {
         af: {
@@ -500,6 +508,16 @@ export default {
             finished: 'Finished',
             streaming: 'Streaming',
             totalLines: 'lines',
+        },
+
+        // Guided empty states for the generic tab container and resource ops page
+        tabsEmpty: {
+            title: 'No open tabs',
+            desc: 'Select a node in the resource tree to open its operation panel',
+        },
+        resourceOpEmpty: {
+            title: 'No resource opened',
+            desc: 'Expand a tag on the left and select a resource to open its operation panel',
         },
 
         // System message notifications

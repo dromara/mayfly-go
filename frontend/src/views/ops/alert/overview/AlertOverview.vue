@@ -478,11 +478,10 @@ onBeforeUnmount(() => {
 }
 .alert-overview .stat-card {
   background: var(--el-bg-color);
-  border-radius: 8px;
+  border: 1px solid var(--el-border-color-light);
+  border-radius: var(--el-border-radius-base);
   padding: 20px 16px;
   text-align: center;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
-  transition: all 0.2s ease-out;
   margin-bottom: 16px;
   width: 100%;
   display: flex;
@@ -491,50 +490,47 @@ onBeforeUnmount(() => {
   align-items: center;
   min-height: 90px;
 }
-.alert-overview .stat-card:hover {
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
-  transform: translateY(-2px);
-}
 .alert-overview .stat-card .stat-value {
-  font-size: 28px;
+  font-size: var(--font-size-3xl);
   font-weight: 600;
   line-height: 1.3;
 }
 .alert-overview .stat-card .stat-label {
-  font-size: 13px;
-  color: var(--el-text-color-secondary);
+  font-size: var(--font-size-sm);
+  color: var(--app-text-meta);
   margin-top: 6px;
 }
+/* 状态计数走可读语义色阶：EP 中阶色压白底仅 2.2~2.9:1，大号字也不达 3:1 */
 .alert-overview .stat-card.firing .stat-value {
-  color: var(--el-color-danger);
+  color: var(--app-color-danger-readable);
 }
 .alert-overview .stat-card.acknowledged .stat-value {
-  color: var(--el-color-warning);
+  color: var(--app-color-warning-readable);
 }
 .alert-overview .stat-card.recovered .stat-value {
-  color: var(--el-color-success);
+  color: var(--app-color-success-readable);
 }
 .alert-overview .stat-card.closed .stat-value {
-  color: var(--el-text-color-secondary);
+  color: var(--app-text-meta);
 }
 .alert-overview .stat-card.mttr .stat-value {
-  color: var(--el-color-primary);
+  color: var(--app-color-primary-readable);
 }
 .alert-overview .stat-card.today .stat-value {
-  color: var(--el-color-info);
+  color: var(--app-text-meta);
 }
 .alert-overview .overview-card {
   background: var(--el-bg-color);
-  border-radius: 8px;
+  border: 1px solid var(--el-border-color-light);
+  border-radius: var(--el-border-radius-base);
   padding: 20px;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
   margin-bottom: 16px;
   width: 100%;
   display: flex;
   flex-direction: column;
 }
 .alert-overview .overview-card .card-title {
-  font-size: 14px;
+  font-size: var(--font-size-base);
   font-weight: 500;
   color: var(--el-text-color-primary);
   margin: 0 0 16px 0;
@@ -551,13 +547,13 @@ onBeforeUnmount(() => {
 }
 .alert-overview .stats-grid .stat-item .stat-num {
   display: block;
-  font-size: 24px;
+  font-size: var(--font-size-2xl);
   font-weight: 600;
   color: var(--el-text-color-primary);
 }
 .alert-overview .stats-grid .stat-item .stat-desc {
   display: block;
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   color: var(--el-text-color-secondary);
   margin-top: 4px;
 }
@@ -567,7 +563,7 @@ onBeforeUnmount(() => {
   border-top: 1px solid var(--el-border-color-lighter);
 }
 .alert-overview .sub-section .sub-title {
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   color: var(--el-text-color-secondary);
   margin-bottom: 12px;
 }
@@ -578,7 +574,7 @@ onBeforeUnmount(() => {
 }
 .alert-overview .priority-bars .priority-bar .priority-label {
   width: 30px;
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   font-weight: 500;
 }
 .alert-overview .priority-bars .priority-bar .bar-container {
@@ -591,14 +587,14 @@ onBeforeUnmount(() => {
 }
 .alert-overview .priority-bars .priority-bar .bar-container .bar-fill {
   height: 100%;
-  background: var(--el-color-primary);
+  background: var(--app-color-primary-readable);
   border-radius: 4px;
-  transition: width 0.3s ease-out;
+  transition: width 0.3s var(--ease-out-quart);
 }
 .alert-overview .priority-bars .priority-bar .bar-count {
   width: 30px;
   text-align: right;
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   color: var(--el-text-color-regular);
 }
 .alert-overview .top-list {
@@ -620,7 +616,7 @@ onBeforeUnmount(() => {
   border-radius: 50%;
   background: var(--el-fill-color);
   color: var(--el-text-color-secondary);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -628,45 +624,45 @@ onBeforeUnmount(() => {
   flex-shrink: 0;
 }
 .alert-overview .top-list .top-item:nth-child(1) .rank {
-  background: var(--el-color-danger-light-7);
-  color: var(--el-color-danger);
+  background: var(--el-color-danger-light-9);
+  color: var(--app-color-danger-readable);
 }
 .alert-overview .top-list .top-item:nth-child(2) .rank {
-  background: var(--el-color-warning-light-7);
-  color: var(--el-color-warning);
+  background: var(--el-color-warning-light-9);
+  color: var(--app-color-warning-readable);
 }
 .alert-overview .top-list .top-item:nth-child(3) .rank {
-  background: var(--el-color-primary-light-7);
-  color: var(--el-color-primary);
+  background: var(--el-color-primary-light-9);
+  color: var(--app-color-primary-readable);
 }
 .alert-overview .top-list .top-item .name {
   flex: 1;
-  font-size: 13px;
+  font-size: var(--font-size-sm);
   color: var(--el-text-color-regular);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .alert-overview .top-list .top-item .count {
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   color: var(--el-text-color-secondary);
   margin-left: 8px;
   flex-shrink: 0;
 }
 .alert-overview .top-list .empty-text {
   text-align: center;
-  color: var(--el-text-color-placeholder);
-  font-size: 13px;
+  color: var(--app-text-meta);
+  font-size: var(--font-size-sm);
   padding: 20px 0;
 }
 .alert-overview .text-success {
-  color: var(--el-color-success) !important;
+  color: var(--app-color-success-readable) !important;
 }
 .alert-overview .text-warning {
-  color: var(--el-color-warning) !important;
+  color: var(--app-color-warning-readable) !important;
 }
 .alert-overview .text-danger {
-  color: var(--el-color-danger) !important;
+  color: var(--app-color-danger-readable) !important;
 }
 .alert-overview .text-muted {
   color: var(--el-text-color-secondary) !important;
@@ -697,17 +693,17 @@ onBeforeUnmount(() => {
   width: 40%;
   min-height: 2px;
   border-radius: 2px 2px 0 0;
-  transition: height 0.3s ease;
+  transition: height 0.3s var(--ease-out-quart);
 }
 .alert-overview .trend-chart .success-bar {
-  background-color: var(--el-color-success);
+  background-color: var(--app-color-success-readable);
 }
 .alert-overview .trend-chart .failed-bar {
-  background-color: var(--el-color-danger);
+  background-color: var(--app-color-danger-readable);
 }
 .alert-overview .trend-chart .trend-label {
-  font-size: 10px;
-  color: var(--el-text-color-placeholder);
+  font-size: var(--font-size-xs);
+  color: var(--app-text-meta);
   margin-top: 4px;
   white-space: nowrap;
   overflow: hidden;
@@ -720,7 +716,7 @@ onBeforeUnmount(() => {
   justify-content: center;
   gap: 16px;
   margin-top: 8px;
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   color: var(--el-text-color-regular);
 }
 .alert-overview .trend-chart .legend-item {
@@ -734,10 +730,10 @@ onBeforeUnmount(() => {
   border-radius: 50%;
 }
 .alert-overview .trend-chart .success-dot {
-  background-color: var(--el-color-success);
+  background-color: var(--app-color-success-readable);
 }
 .alert-overview .trend-chart .failed-dot {
-  background-color: var(--el-color-danger);
+  background-color: var(--app-color-danger-readable);
 }
 .alert-overview .quality-stats .quality-item {
   display: flex;
@@ -750,11 +746,11 @@ onBeforeUnmount(() => {
   border-bottom: none;
 }
 .alert-overview .quality-stats .quality-label {
-  font-size: 13px;
+  font-size: var(--font-size-sm);
   color: var(--el-text-color-regular);
 }
 .alert-overview .quality-stats .quality-value {
-  font-size: 14px;
+  font-size: var(--font-size-base);
   font-weight: 500;
 }
 .alert-overview .fail-reasons-list .fail-reason-item {
@@ -762,7 +758,7 @@ onBeforeUnmount(() => {
   justify-content: space-between;
   align-items: center;
   padding: 4px 0;
-  font-size: 12px;
+  font-size: var(--font-size-xs);
 }
 .alert-overview .fail-reasons-list .fail-reason-text {
   color: var(--el-text-color-regular);
@@ -773,7 +769,7 @@ onBeforeUnmount(() => {
   margin-right: 8px;
 }
 .alert-overview .fail-reasons-list .fail-reason-count {
-  color: var(--el-color-danger);
+  color: var(--app-color-danger-readable);
   font-weight: 500;
   flex-shrink: 0;
 }

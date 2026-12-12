@@ -98,7 +98,7 @@ const selectItem = (index: number) => {
 
 .trigger-menu__empty {
     padding: 8px 12px;
-    font-size: 13px;
+    font-size: var(--font-size-sm);
     /* placeholder 灰在白底只 2.30:1，空态是唯一正文必须可读 */
     color: var(--app-text-meta);
     text-align: center;
@@ -138,7 +138,7 @@ const selectItem = (index: number) => {
     display: flex;
     align-items: center;
     justify-content: center;
-    font-size: 16px;
+    font-size: var(--font-size-lg);
 }
 
 .trigger-menu__item-content {
@@ -147,7 +147,7 @@ const selectItem = (index: number) => {
 }
 
 .trigger-menu__item-label {
-    font-size: 13px;
+    font-size: var(--font-size-sm);
     font-weight: 500;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -155,7 +155,7 @@ const selectItem = (index: number) => {
 }
 
 .trigger-menu__item-desc {
-    font-size: 11px;
+    font-size: var(--font-size-xs);
     /* 副描述是小字正文，placeholder 灰不达 AA */
     color: var(--app-text-meta);
     overflow: hidden;

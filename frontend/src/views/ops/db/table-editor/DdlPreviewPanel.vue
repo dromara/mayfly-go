@@ -98,7 +98,7 @@ function handleFormat() {
 }
 .ddl-preview__title {
   font-weight: 600;
-  font-size: 14px;
+  font-size: var(--font-size-base);
 }
 .ddl-preview__actions {
   display: flex;
@@ -122,7 +122,7 @@ function handleFormat() {
   border-radius: 4px;
   overflow: auto;
   font-family: "Monaco", "Menlo", "Courier New", monospace;
-  font-size: 13px;
+  font-size: var(--font-size-sm);
   line-height: 1.6;
 }
 .ddl-preview__code pre code {

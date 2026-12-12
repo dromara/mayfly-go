@@ -155,7 +155,14 @@ describe('小字号文字不达 AA 的回归防线', () => {
 
     it('行内元信息不写死 Tailwind 灰阶（必须走 token）', () => {
         for (const file of surfaces) {
-            expect(stripAllComments(read(file)), `${file} 使用硬编码 text-gray-*`).not.toMatch(/text-gray-\d{3}/);
+            let src = stripAllComments(read(file));
+            if (file.endsWith('TreeNodeRow.vue')) {
+                // 观感例外：资源树右侧信息区 2xs 档 text-gray-400 微型标注，勿按可读下限加深/放大
+                const exempt = 'text-2xs text-gray-400';
+                expect(src, 'TreeNodeRow 观感例外写法丢失').toContain(exempt);
+                src = src.split(exempt).join('');
+            }
+            expect(src, `${file} 使用硬编码 text-gray-*`).not.toMatch(/text-gray-\d{3}/);
         }
     });
 });

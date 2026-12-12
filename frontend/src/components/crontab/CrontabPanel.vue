@@ -170,13 +170,13 @@ const errorText = computed(() => {
 }
 
 .cron-cell-label {
-    font-size: 11px;
+    font-size: var(--font-size-xs);
     color: var(--el-text-color-secondary);
 }
 
 .cron-cell-value {
     font-family: var(--el-font-family-mono, monospace);
-    font-size: 12px;
+    font-size: var(--font-size-xs);
     word-break: break-all;
 }
 
@@ -185,14 +185,14 @@ const errorText = computed(() => {
     border-radius: 4px;
     background: var(--el-fill-color-light);
     font-family: var(--el-font-family-mono, monospace);
-    font-size: 12px;
+    font-size: var(--font-size-xs);
     text-align: center;
     word-break: break-all;
 }
 
 .cron-preview-title {
     margin-bottom: 4px;
-    font-size: 12px;
+    font-size: var(--font-size-xs);
     color: var(--el-text-color-secondary);
 }
 
@@ -201,7 +201,7 @@ const errorText = computed(() => {
     flex-direction: column;
     gap: 2px;
     font-family: var(--el-font-family-mono, monospace);
-    font-size: 12px;
+    font-size: var(--font-size-xs);
     line-height: 20px;
 }
 </style>

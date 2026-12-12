@@ -2,13 +2,13 @@
     <div class="er-diagram" ref="containerRef">
         <div class="er-diagram__toolbar">
             <el-button-group>
-                <el-button size="small" title="放大（也可 Ctrl/⌘ + 滚轮）" @click="zoomIn">
+                <el-button size="small" :title="$t('db.erZoomInTip')" @click="zoomIn">
                     <el-icon><ZoomIn /></el-icon>
                 </el-button>
-                <el-button size="small" title="缩小（也可 Ctrl/⌘ + 滚轮）" @click="zoomOut">
+                <el-button size="small" :title="$t('db.erZoomOutTip')" @click="zoomOut">
                     <el-icon><ZoomOut /></el-icon>
                 </el-button>
-                <el-button size="small" title="重置视图" @click="resetView">
+                <el-button size="small" :title="$t('db.erResetView')" @click="resetView">
                     <el-icon><Refresh /></el-icon>
                 </el-button>
             </el-button-group>
@@ -50,7 +50,7 @@
                         :y1="rel.y1"
                         :x2="rel.x2"
                         :y2="rel.y2"
-                        :stroke="rel.color"
+                        :style="{ stroke: rel.color }"
                         stroke-width="2"
                         :stroke-dasharray="rel.dashed ? '5,5' : 'none'"
                     />
@@ -71,19 +71,19 @@
                         @pointerleave="scheduleHide"
                     >
                         <!-- 卡片高度固定：字段多的表折叠成「还有 N 个字段」，避免高矮参差 -->
-                        <rect :width="CARD_WIDTH" :height="CARD_HEIGHT" rx="4" fill="white" stroke="#dcdfe6" stroke-width="1" />
+                        <rect :width="CARD_WIDTH" :height="CARD_HEIGHT" rx="4" class="er-diagram__card" stroke-width="1" />
                         <!-- 表头：表名 + 表备注（没有备注时不显示副标题）；表名/备注命中时表头变橙 -->
                         <rect
                             :width="CARD_WIDTH"
                             :height="HEADER_HEIGHT"
                             rx="4"
-                            :fill="isTableMatched(table.name) ? '#f59e0b' : '#409eff'"
+                            :style="{ fill: isTableMatched(table.name) ? 'var(--el-color-warning)' : 'var(--el-color-primary)' }"
                         />
                         <text
                             :x="CARD_WIDTH / 2"
                             :y="hasTableComment(table) ? 16 : 21"
                             text-anchor="middle"
-                            fill="white"
+                            class="er-diagram__card-title"
                             font-size="13"
                             font-weight="600"
                         >
@@ -95,7 +95,7 @@
                             :x="CARD_WIDTH / 2"
                             y="30"
                             text-anchor="middle"
-                            fill="#e6f2ff"
+                            class="er-diagram__card-comment"
                             font-size="10"
                         >
                             <title>{{ table.comment }}</title>
@@ -111,24 +111,31 @@
                             <rect
                                 :width="CARD_WIDTH"
                                 :height="ROW_SLOT"
-                                :fill="row.col && isColumnMatched(table.name, row.col.index) ? '#fff3d6' : rowIdx % 2 === 0 ? '#fafafa' : 'white'"
+                                :style="{
+                                    fill:
+                                        row.col && isColumnMatched(table.name, row.col.index)
+                                            ? 'var(--el-color-warning-light-9)'
+                                            : rowIdx % 2 === 0
+                                              ? 'var(--el-fill-color-lighter)'
+                                              : 'var(--el-bg-color-overlay)',
+                                }"
                             />
                             <template v-if="row.col">
-                                <text x="8" y="17" font-size="12" :fill="row.col.isPrimaryKey ? '#e6a23c' : '#303133'">
+                                <text x="8" y="17" font-size="12" :style="{ fill: row.col.isPrimaryKey ? 'var(--app-color-warning-readable)' : 'var(--el-text-color-primary)' }">
                                     <title>{{ row.col.name }}</title>
                                     {{ row.col.isPrimaryKey ? '🔑 ' : '' }}{{ fitText(row.col.name, PREFIX_WIDTH, 12) }}
                                 </text>
-                                <text :x="CARD_WIDTH - 8" y="17" text-anchor="end" font-size="10" fill="#c0c4cc">
+                                <text :x="CARD_WIDTH - 8" y="17" text-anchor="end" font-size="10" class="er-diagram__type">
                                     <title>{{ row.col.type }}</title>
                                     {{ fitText(row.col.type, TYPE_WIDTH, 10) }}
                                 </text>
-                                <text v-if="hasColumnComment(row.col)" x="8" y="33" font-size="10" fill="#909399">
+                                <text v-if="hasColumnComment(row.col)" x="8" y="33" font-size="10" class="er-diagram__comment">
                                     <title>{{ row.col.comment }}</title>
                                     {{ fitText(row.col.comment, COMMENT_WIDTH, 10) }}
                                 </text>
                             </template>
                             <!-- 折叠行：剩余字段数，悬浮查看完整字段列表 -->
-                            <text v-else x="8" y="24" font-size="11" fill="#909399">
+                            <text v-else x="8" y="24" font-size="11" class="er-diagram__more">
                                 {{ $t('db.erMoreFields', { count: row.more }) }}
                             </text>
                         </g>
@@ -361,7 +368,7 @@ const relations = computed(() => {
                     y1: source.y + CARD_HEIGHT,
                     x2: target.x + CARD_WIDTH / 2,
                     y2: target.y,
-                    color: '#409eff',
+                    color: 'var(--el-color-primary)',
                     dashed: false,
                 });
             });
@@ -674,20 +681,20 @@ onBeforeUnmount(() => {
   width: 230px;
 }
 .er-diagram__count {
-  font-size: 12px;
-  color: #d97706;
+  font-size: var(--font-size-xs);
+  color: var(--app-color-warning-readable);
   white-space: nowrap;
 }
 .er-diagram__hint {
   margin-left: auto;
-  font-size: 12px;
-  color: var(--el-text-color-secondary);
+  font-size: var(--font-size-xs);
+  color: var(--app-text-meta);
 }
 .er-diagram__canvas {
   position: relative;
   flex: 1;
   overflow: hidden;
-  background: #f5f7fa;
+  background: var(--el-fill-color-light);
   cursor: grab;
   user-select: none;
   touch-action: none;
@@ -700,10 +707,10 @@ onBeforeUnmount(() => {
   z-index: 10;
   max-height: 360px;
   overflow: auto;
-  background: white;
+  background: var(--el-bg-color-overlay);
   border: 1px solid var(--el-border-color-light);
-  border-radius: 4px;
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.12);
+  border-radius: var(--el-border-radius-base);
+  box-shadow: var(--shadow-overlay-lift);
   pointer-events: auto;
   overscroll-behavior: contain;
 }
@@ -713,23 +720,23 @@ onBeforeUnmount(() => {
   justify-content: space-between;
   gap: 8px;
   padding: 7px 10px;
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   font-weight: 600;
-  color: #303133;
-  background: #f5f7fa;
+  color: var(--el-text-color-primary);
+  background: var(--el-fill-color-light);
   border-bottom: 1px solid var(--el-border-color-light);
 }
 .er-diagram__popover-more {
   flex: none;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   font-weight: 400;
-  color: #d97706;
+  color: var(--app-color-warning-readable);
 }
 .er-diagram__popover-tablecomment {
   overflow: hidden;
   padding: 5px 10px;
-  font-size: 11px;
-  color: #909399;
+  font-size: var(--font-size-xs);
+  color: var(--app-text-meta);
   text-overflow: ellipsis;
   white-space: nowrap;
   border-bottom: 1px dashed var(--el-border-color-lighter);
@@ -742,24 +749,24 @@ onBeforeUnmount(() => {
   grid-template-columns: 128px 78px 1fr;
   gap: 8px;
   padding: 3px 10px;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   line-height: 16px;
 }
 .er-diagram__popover-name {
   overflow: hidden;
-  color: #303133;
+  color: var(--el-text-color-primary);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .er-diagram__popover-type {
   overflow: hidden;
-  color: #c0c4cc;
+  color: var(--app-text-meta);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .er-diagram__popover-desc {
   overflow: hidden;
-  color: #909399;
+  color: var(--app-text-meta);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -769,24 +776,40 @@ onBeforeUnmount(() => {
   left: 50%;
   transform: translateX(-50%);
   padding: 6px 12px;
-  font-size: 12px;
-  color: var(--el-text-color-secondary);
-  background: white;
+  font-size: var(--font-size-xs);
+  color: var(--app-text-meta);
+  background: var(--el-bg-color-overlay);
   border: 1px solid var(--el-border-color-light);
-  border-radius: 4px;
+  border-radius: var(--el-border-radius-base);
 }
 .er-diagram__table {
   cursor: pointer;
+}
+/* SVG presentation attribute 不吃 var()，卡片/文字配色统一走 class + 主题变量，明暗两主题自动适配 */
+.er-diagram__card {
+  fill: var(--el-bg-color-overlay);
+  stroke: var(--el-border-color);
+}
+.er-diagram__card-title {
+  fill: var(--el-color-white);
+}
+.er-diagram__card-comment {
+  fill: color-mix(in srgb, var(--el-color-white) 85%, var(--el-color-primary));
+}
+.er-diagram__type,
+.er-diagram__comment,
+.er-diagram__more {
+  fill: var(--app-text-meta);
 }
 .er-diagram__table:hover {
   filter: brightness(0.97);
 }
 .er-diagram__table.is-selected rect:first-of-type {
-  stroke: #409eff;
+  stroke: var(--el-color-primary);
   stroke-width: 2;
 }
 .er-diagram__table.is-matched rect:first-of-type {
-  stroke: #f59e0b;
+  stroke: var(--el-color-warning);
   stroke-width: 2;
 }
 .er-diagram__table.is-dimmed {

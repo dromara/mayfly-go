@@ -2,7 +2,7 @@
     <div class="key-meta card p-3!">
         <!-- 第一行：身份。key 名可截断收缩，其余固定宽，保证永远一行 -->
         <div class="flex min-w-0 items-center gap-2">
-            <span class="type-badge shrink-0" :style="{ backgroundColor: viewColor }">{{ typeText }}</span>
+            <span class="type-badge shrink-0" :style="{ '--badge-color': viewColor }">{{ typeText }}</span>
 
             <span class="key-name min-w-0 flex-1 truncate font-mono text-sm font-semibold" :title="keyName">{{ keyName }}</span>
 
@@ -194,9 +194,13 @@ const onCopyKey = async () => {
 <style scoped>
 .type-badge {
     padding: 2px 9px;
-    border-radius: 7px;
-    color: #fff;
-    font-size: 11.5px;
+    border-radius: var(--el-border-radius-base);
+    /* 与树内 type-badge-mini 同源派生：实底+白字在小字号下对比度不足，
+       改薄底+同hue墨字（亮色混墨、暗色混白由 text-color-primary 自动成对） */
+    border: 1px solid color-mix(in srgb, var(--badge-color) 40%, transparent);
+    background-color: color-mix(in srgb, var(--badge-color) 14%, var(--el-bg-color));
+    color: color-mix(in srgb, var(--badge-color) 48%, var(--el-text-color-primary));
+    font-size: var(--font-size-xs);
     font-weight: 600;
     letter-spacing: 0.2px;
     text-transform: capitalize;
@@ -215,7 +219,7 @@ const onCopyKey = async () => {
     border-radius: 999px;
     background-color: var(--el-fill-color-light);
     color: var(--el-text-color-secondary);
-    font-size: 12px;
+    font-size: var(--font-size-xs);
     line-height: 16px;
 }
 

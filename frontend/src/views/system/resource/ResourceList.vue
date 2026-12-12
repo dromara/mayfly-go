@@ -39,7 +39,7 @@
                             <span class="custom-tree-node">
                                 <SvgIcon :name="getMenuIcon(data)" class="mb-0.5!" />
 
-                                <span class="text-[13px]" v-if="data.type === menuTypeValue">
+                                <span class="text-sm" v-if="data.type === menuTypeValue">
                                     <span class="text-primary">【</span>
                                     <span v-if="data.status == 1">{{ $t(data.name) }}</span>
                                     <span v-if="data.status == -1" class="text-warning">{{ $t(data.name) }}</span>
@@ -49,7 +49,7 @@
                                     </el-tag>
                                 </span>
 
-                                <span class="text-[13px]" v-if="data.type === permissionTypeValue">
+                                <span class="text-sm" v-if="data.type === permissionTypeValue">
                                     <span class="text-primary">【</span>
                                     <span :class="data.status == 1 ? 'text-success' : 'text-[var(--el-color-danger)]'">
                                         {{ $t(data.name) }}
@@ -452,16 +452,18 @@ const removeDeafultExpandId = (id: number) => {
   line-height: 35px;
 }
 
-.system-resource-list :deep(.el-tabs) {
+.system-resource-list .el-tabs {
   display: flex;
   flex-direction: column;
 }
-.system-resource-list :deep(.el-tabs__content) {
+.system-resource-list .el-tabs__content {
   flex: 1;
   min-height: 0;
   overflow: hidden;
 }
-.system-resource-list :deep(.el-tab-pane) {
+.system-resource-list .el-tab-pane {
+  display: flex;
+  flex-direction: column;
   height: 100%;
   min-height: 0;
   overflow: auto;

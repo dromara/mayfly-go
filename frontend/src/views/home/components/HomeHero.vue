@@ -149,7 +149,7 @@ const dateText = computed(() => {
 .hero__role {
   max-width: 240px;
   padding: 2px 10px;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   font-weight: 600;
   line-height: 18px;
   color: var(--el-color-primary);
@@ -163,7 +163,7 @@ const dateText = computed(() => {
 
 .hero__subtitle {
   margin: 6px 0 0;
-  font-size: 13px;
+  font-size: var(--font-size-sm);
   color: var(--el-text-color-secondary);
 }
 
@@ -179,8 +179,8 @@ const dateText = computed(() => {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  font-size: 12px;
-  color: var(--el-text-color-placeholder);
+  font-size: var(--font-size-xs);
+  color: var(--app-text-meta);
 }
 
 .hero__side {
@@ -198,7 +198,7 @@ const dateText = computed(() => {
 }
 
 .hero__clock-time {
-  font-size: 30px;
+  font-size: var(--font-size-4xl);
   font-weight: 700;
   letter-spacing: -0.02em;
   font-variant-numeric: tabular-nums;
@@ -207,7 +207,7 @@ const dateText = computed(() => {
 
 .hero__clock-date {
   margin-top: 4px;
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   color: var(--el-text-color-secondary);
 }
 
@@ -230,7 +230,7 @@ const dateText = computed(() => {
     align-items: flex-start;
   }
   .hero__clock-time {
-    font-size: 24px;
+    font-size: var(--font-size-2xl);
   }
 }
 </style>

@@ -1,5 +1,5 @@
 <template>
-    <div class="component-container">
+    <div class="component-container gap-[8px]">
         <!-- 工具栏（批量操作，基于选中行）+ 表格 -->
         <data-table
             :data="privilegeGroups"
@@ -125,11 +125,3 @@ watch(
 );
 </script>
 
-<style scoped>
-.component-container {
-    height: 100%;
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-}
-</style>

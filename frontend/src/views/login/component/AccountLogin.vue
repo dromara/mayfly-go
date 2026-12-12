@@ -45,7 +45,7 @@
                 <el-checkbox v-model="loginForm.ldapLogin" :label="$t('login.ldapLogin')" size="small" />
             </el-form-item>
 
-            <span v-if="showLoginFailTips" style="color: #f56c6c; font-size: 12px">
+            <span v-if="showLoginFailTips" class="text-xs text-destructive-readable">
                 {{
                     $t('login.loginFailTip', {
                         loginFailCount: accountLoginSecurity.loginFailCount,
@@ -55,7 +55,7 @@
             </span>
 
             <el-form-item>
-                <el-button type="primary" class="login-content-submit" round @click="login" :loading="loading.signIn">
+                <el-button type="primary" class="login-content-submit" @click="login" :loading="loading.signIn">
                     <span>{{ $t('login.login') }}</span>
                 </el-button>
             </el-form-item>
@@ -475,27 +475,26 @@ defineExpose({
   width: 100%;
   height: 40px;
   line-height: 40px;
-  background-color: #ffffff;
-  border: 1px solid rgb(220, 223, 230);
-  color: #333;
-  font-size: 16px;
+  background-color: var(--el-bg-color);
+  border: 1px solid var(--el-border-color);
+  color: var(--el-text-color-primary);
+  font-size: var(--font-size-lg);
   font-weight: 700;
   letter-spacing: 5px;
   text-indent: 5px;
   text-align: center;
   cursor: pointer;
-  transition: all ease 0.2s;
+  transition: border-color 0.2s var(--ease-out-quart);
   border-radius: 4px;
   user-select: none;
 }
 .login-content-form .login-content-code .login-content-code-img:hover {
-  border-color: #c0c4cc;
-  transition: all ease 0.2s;
+  border-color: var(--el-border-color-hover);
 }
 .login-content-form .login-content-submit {
   width: 100%;
-  letter-spacing: 2px;
-  font-weight: 300;
+  letter-spacing: 1px;
+  font-weight: 500;
   margin-top: 15px;
 }
 

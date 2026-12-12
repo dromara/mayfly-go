@@ -29,11 +29,8 @@
 
             <!-- DB 特有的单元格渲染（含编辑模式） -->
             <template #cell="{ rowData, column, rowIndex, columnIndex }">
-                <!-- 空数据占位行：VirtualTable 为了「数据为空时表头仍可横向滚动」而注入的一行占位数据，它不是一条记录。
-                     不接住它就把「0 行结果」渲染成一行假的第 1 行空白记录，用户会以为真查到了一条空行（与 ES 数据视图同一口径） -->
-                <div v-if="rowData.__vt_empty_spacer__ && column.key === rowNoColumnKey" class="table-data-cell" style="grid-column: 1 / -1; width: 100%">
-                    <el-empty :description="$t('common.empty')" :image-size="40" />
-                </div>
+                <!-- 空数据占位行：只维持横向滚动；空态由 VirtualTable #empty 插槽铺在 body 区域（行内放置会被固定行高裁切） -->
+                <div v-if="rowData.__vt_empty_spacer__" class="table-data-cell"></div>
 
                 <div v-else-if="!rowData.__vt_empty_spacer__" @contextmenu="onCellContextmenu($event, rowIndex, column, rowData)" class="table-data-cell">
                     <!-- 行号列 -->
@@ -57,13 +54,19 @@
                         </div>
 
                         <div v-else :class="isUpdated(rowIndex, column.key) ? 'update_field_active ml-0.5 mr-0.5' : 'ml-0.5 mr-0.5'">
-                            <span v-if="rowData[column.key!] === null" style="color: var(--el-color-info-light-5)"> NULL </span>
+                            <!-- NULL 占位符浅灰：须与真实值一眼可辨，同色会被误读成 "NULL" 字符串数据 -->
+                            <span v-if="rowData[column.key!] === null" class="text-(--el-color-info-light-5)"> NULL </span>
                             <span v-else :title="String(rowData[column.key!])" class="el-text el-text--small is-truncated">
                                 {{ rowData[column.key!] }}
                             </span>
                         </div>
                     </div>
                 </div>
+            </template>
+
+            <!-- 空态：铺在表头之下的 body 区域，不被固定行高裁切 -->
+            <template #empty>
+                <el-empty :description="$t('common.empty')" :image-size="40" />
             </template>
 
             <!-- 加载覆盖层 -->
@@ -603,7 +606,7 @@ defineExpose({
 }
 .db-table-data .table-column {
   padding: 0 2px;
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   border-right: var(--el-table-border);
 }
 .db-table-data .header-column-title {
@@ -623,12 +626,17 @@ defineExpose({
 .db-table-data .update_field_active {
   background-color: var(--el-color-success-light-3);
 }
+/* 类型下标 8px + info-light-3 浅灰为观感例外：勿按对比度计算值加深或放大 */
 .db-table-data .column-type {
   color: var(--el-color-info-light-3);
   font-weight: bold;
   position: absolute;
   top: -7px;
   padding: 2px;
+}
+/* 列备注走可读 meta 档：info-light-3 压白底仅 2.1:1、暗底 2.9:1，不达 AA */
+.db-table-data .header-column-comment {
+  color: var(--app-text-meta);
 }
 .db-table-data .column-right {
   position: absolute;
@@ -651,7 +659,7 @@ defineExpose({
   background-color: var(--el-fill-color-light);
 }
 .db-table-data .column-sort-order {
-  font-size: 10px;
+  font-size: var(--font-size-xs);
   line-height: 16px;
   color: var(--el-color-primary);
 }

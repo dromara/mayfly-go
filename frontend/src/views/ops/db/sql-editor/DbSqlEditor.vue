@@ -1,5 +1,5 @@
 <template>
-    <div class="h-full flex flex-col">
+    <div class="db-sql-editor h-full flex flex-col">
         <SqlEditorToolbar
             :token="token"
             :upload-url="getUploadSqlFileUrl()"
@@ -831,7 +831,7 @@ defineExpose({
   margin: 0 0 !important;
 }
 .sql-exec-res .el-tabs__item {
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   height: 25px;
   margin: 0px;
   padding: 0 6px !important;
@@ -843,7 +843,7 @@ defineExpose({
  * hover 显示期间解除裁剪，使 tooltip 能悬浮到上层不被裁剪；
  * :has() 仅显示期间精确匹配，且编辑器高度已恰好填满面板（无滚动条），切换不会引起布局抖动。
  */
-.el-splitter-panel:has(.monaco-hover) {
+.db-sql-editor .el-splitter-panel:has(.monaco-hover) {
   overflow: visible;
 }
 </style>

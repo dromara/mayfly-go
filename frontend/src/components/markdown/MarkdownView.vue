@@ -34,7 +34,7 @@ const html = computed(() => renderMarkdown(props.content ?? ''));
     padding: 12px;
     margin: 8px 0;
     overflow-x: auto;
-    font-size: 13px;
+    font-size: var(--font-size-sm);
     line-height: 1.5;
 }
 
@@ -42,7 +42,7 @@ const html = computed(() => renderMarkdown(props.content ?? ''));
     background: var(--el-fill-color-lighter);
     border-radius: 3px;
     padding: 2px 6px;
-    font-size: 13px;
+    font-size: var(--font-size-sm);
     font-family: 'SF Mono', Monaco, 'Cascadia Code', monospace;
 }
 
@@ -86,16 +86,16 @@ const html = computed(() => renderMarkdown(props.content ?? ''));
 }
 
 .markdown-body :deep(h1) {
-    font-size: 18px;
+    font-size: var(--font-size-xl);
 }
 
 .markdown-body :deep(h2) {
-    font-size: 16px;
+    font-size: var(--font-size-lg);
 }
 
 .markdown-body :deep(h3),
 .markdown-body :deep(h4) {
-    font-size: 14px;
+    font-size: var(--font-size-base);
 }
 
 .markdown-body :deep(p) {
@@ -126,7 +126,7 @@ const html = computed(() => renderMarkdown(props.content ?? ''));
     border-collapse: collapse;
     margin: 8px 0;
     width: 100%;
-    font-size: 13px;
+    font-size: var(--font-size-sm);
 }
 
 .markdown-body :deep(th),

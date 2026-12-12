@@ -10,7 +10,7 @@ import { defineComponent, ref } from 'vue';
 import { mount } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import { createI18n } from 'vue-i18n';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useChatCallbacks } from '../stream/useChatCallbacks';
 import { useChatStore } from '../stores/chatStore';
 import { TurnStatus } from '../registries/statuses';
@@ -23,14 +23,17 @@ const CONV_ID = 4200;
 function buildCallbacks() {
     const pinia = createPinia();
     setActivePinia(pinia);
-    const i18n = createI18n({ legacy: false, locale: 'zh', messages: { zh: {} } });
+    const i18n = createI18n({ missingWarn: false, fallbackWarn: false, legacy: false, locale: 'zh', messages: { zh: {} } });
     let callbacks: ReturnType<typeof useChatCallbacks> | undefined;
-    mount(defineComponent({
-        setup() {
-            callbacks = useChatCallbacks(ref(CONV_ID));
-            return () => null;
-        },
-    }), { global: { plugins: [pinia, i18n] } });
+    mount(
+        defineComponent({
+            setup() {
+                callbacks = useChatCallbacks(ref(CONV_ID));
+                return () => null;
+            },
+        }),
+        { global: { plugins: [pinia, i18n] } }
+    );
     return callbacks!;
 }
 
@@ -67,6 +70,8 @@ describe('轮次收尾通知写入时机', () => {
     });
 
     it('红色错误提示只由 error 事件产生，且不受轮次终态影响', () => {
+        // 故意注入的 error 事件会连带产品侧 [ChatStream Error] 日志（固有噪声），静音后断言
+        const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
         const callbacks = buildCallbacks();
         callbacks.onTurnStart('t-err', CONV_ID);
         callbacks.onError('dial tcp connect: connection refused', 'agent');
@@ -77,6 +82,7 @@ describe('轮次收尾通知写入时机', () => {
         expect(list[0].text).toContain('connection refused');
         // 动态错误文案无 i18n 键，渲染回退 text
         expect(list[0].textKey).toBeUndefined();
+        errorSpy.mockRestore();
     });
 
     it('成功收尾不写提示', () => {

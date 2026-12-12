@@ -3,7 +3,7 @@
         <template #header>
             <div class="flex min-w-0 items-center gap-2">
                 <span class="truncate font-mono text-14px font-semibold">{{ ns }}</span>
-                <span class="text-[13px] text-gray-500">{{ $t('mongo.collMeta') }}</span>
+                <span class="text-sm text-muted-foreground">{{ $t('mongo.collMeta') }}</span>
                 <div class="ml-auto flex items-center gap-2">
                     <el-button v-auth="perms.ddlSave" type="primary" size="small" icon="plus" :disabled="!target" @click="openCreate">
                         {{ $t('mongo.createIndex') }}
@@ -15,7 +15,7 @@
             </div>
         </template>
 
-        <div v-if="!target" class="text-[13px] text-gray-400">{{ $t('mongo.selectCollectionTip') }}</div>
+        <div v-if="!target" class="text-sm text-muted-foreground">{{ $t('mongo.selectCollectionTip') }}</div>
         <div v-else class="flex flex-col gap-4">
             <el-alert v-if="state.error" :title="state.error" type="error" show-icon :closable="false" />
 
@@ -64,7 +64,7 @@
                                 {{ $t('mongo.reuseAsTemplate') }}
                             </el-button>
                             <el-tooltip v-if="row.name === ID_INDEX_NAME" :content="$t('mongo.idIndexUndroppable')" placement="top">
-                                <span class="ml-2 text-[13px] text-gray-400">{{ $t('common.delete') }}</span>
+                                <span class="ml-2 text-sm text-muted-foreground">{{ $t('common.delete') }}</span>
                             </el-tooltip>
                             <el-button v-else v-auth="perms.ddlDel" link type="danger" :loading="state.writing" @click="onDropIndex(row)">
                                 {{ $t('common.delete') }}
@@ -72,7 +72,7 @@
                         </template>
                     </el-table-column>
                     <template #empty>
-                        <span class="text-[13px] text-gray-400">{{ $t('mongo.noIndex') }}</span>
+                        <span class="text-sm text-muted-foreground">{{ $t('mongo.noIndex') }}</span>
                     </template>
                 </el-table>
             </div>
@@ -81,7 +81,7 @@
         <!-- 索引定义直接交给 Mongo：选项太多（ttl/partial/sparse/collation/wildcard），逐项做表单必然漏 -->
         <el-dialog v-model="createVisible" width="620px" :title="$t('mongo.createIndex')" :close-on-click-modal="false" append-to-body>
             <div class="flex flex-col gap-2">
-                <span class="text-[13px] text-gray-500">{{ $t('mongo.indexSpecTip') }}</span>
+                <span class="text-sm text-muted-foreground">{{ $t('mongo.indexSpecTip') }}</span>
                 <monaco-editor v-model="specText" language="json" height="320px" />
             </div>
             <template #footer>
@@ -213,7 +213,7 @@ async function onDropIndex(row: MongoIndexInfo) {
 <style scoped>
 .coll-meta .section-title {
   margin-bottom: 8px;
-  font-size: 13px;
+  font-size: var(--font-size-sm);
   font-weight: 600;
   color: var(--el-text-color-primary);
 }

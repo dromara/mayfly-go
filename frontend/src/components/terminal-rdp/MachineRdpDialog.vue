@@ -116,12 +116,12 @@ const handleClose = () => {
 .rdpDialog .terminal-title-wrapper {
   display: flex;
   justify-content: space-between;
-  font-size: 16px;
+  font-size: var(--font-size-lg);
 }
 .rdpDialog .terminal-title-wrapper .title-right-fixed {
   display: flex;
   align-items: center;
-  font-size: 20px;
+  font-size: var(--font-size-dense);
   text-align: end;
 }
 </style>

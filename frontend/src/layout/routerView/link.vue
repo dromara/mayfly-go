@@ -7,10 +7,10 @@
                         class="absolute top-0 left-[50px] w-4 h-24 bg-gradient-to-b from-white/5 via-white/20 to-white/5 transform -rotate-12 animate-pulse"
                     ></span>
                 </i>
-                <div class="mt-4 text-sm text-gray-500 opacity-70 layout-link-msg">页面 "{{ $t(state.title) }}" 已在新窗口中打开</div>
-                <el-button class="mt-8 rounded-full" round size="default" @click="onGotoFullPage">
+                <div class="mt-4 text-sm text-muted-foreground layout-link-msg">{{ $t('layout.link.opened', { title: $t(state.title) }) }}</div>
+                <el-button class="mt-8" size="default" @click="onGotoFullPage">
                     <i class="iconfont icon-lianjie"></i>
-                    <span>立即前往体验</span>
+                    <span>{{ $t('layout.link.go') }}</span>
                 </el-button>
             </div>
         </div>
@@ -51,7 +51,7 @@ watch(
   margin: auto;
 }
 .layout-link-container .layout-link-warp .layout-link-msg {
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   color: var(--next-bg-topBarColor);
   opacity: 0.7;
   margin-top: 15px;

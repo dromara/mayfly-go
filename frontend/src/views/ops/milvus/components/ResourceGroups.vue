@@ -1,5 +1,5 @@
 <template>
-    <div class="component-container">
+    <div class="component-container gap-[8px]">
         <data-table :data="list" :pageable="false" :columns="columns" :card="false">
             <template #tableHeader>
                 <el-button size="small" icon="plus" type="primary" @click="handleCreate">{{ $t('milvus.createResourceGroup') }}</el-button>
@@ -135,11 +135,3 @@ watch([() => props.milvusId, () => milvusStore.authCertName], () => {
 });
 </script>
 
-<style scoped>
-.component-container {
-    height: 100%;
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-}
-</style>

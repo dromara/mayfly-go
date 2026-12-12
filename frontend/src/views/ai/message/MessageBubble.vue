@@ -180,7 +180,7 @@ onBeforeUnmount(() => {
 }
 
 .message-bubble__time {
-    font-size: 11px;
+    font-size: var(--font-size-xs);
     /* 元信息走可读档：--el-text-color-secondary 在白底只有 3.08:1，不达 AA */
     color: var(--app-text-meta);
 }

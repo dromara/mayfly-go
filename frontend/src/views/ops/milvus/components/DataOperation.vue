@@ -899,16 +899,17 @@ watch(
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   line-height: 1.5;
 }
 .cell-value.url-link {
-  color: #409eff;
+  color: var(--app-color-primary-readable);
   cursor: pointer;
   text-decoration: underline;
 }
 .cell-value.url-link:hover {
-  color: #66b1ff;
+  /* 混入墨色而非换浅蓝：亮色更深、暗色更亮，两档都保持可读 */
+  color: color-mix(in srgb, var(--app-color-primary-readable) 85%, var(--el-text-color-primary));
 }
 .cell-value.vector-cell {
   font-family: "Monaco", "Menlo", "Courier New", monospace;
@@ -927,20 +928,20 @@ watch(
 
 .copy-icon {
   cursor: pointer;
-  color: #888;
-  font-size: 14px;
+  color: var(--app-text-meta);
+  font-size: var(--font-size-base);
   padding: 2px;
   transition: color 0.2s;
 }
 .copy-icon:hover {
-  color: #00ff88;
+  color: var(--app-color-success-readable);
 }
 
 .field-label {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 13px;
+  font-size: var(--font-size-sm);
   font-weight: 500;
 }
 
@@ -972,11 +973,11 @@ watch(
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  font-size: 13px;
+  font-size: var(--font-size-sm);
 }
 
 .field-icon {
-  font-size: 14px;
+  font-size: var(--font-size-base);
   flex-shrink: 0;
 }
 
@@ -998,7 +999,7 @@ watch(
   display: flex;
   align-items: center;
   gap: 4px;
-  font-size: 13px;
+  font-size: var(--font-size-sm);
 }
 
 .pagination-controls {
@@ -1011,12 +1012,12 @@ watch(
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 13px;
+  font-size: var(--font-size-sm);
 }
 
 .import-dialog-content .import-description {
-  color: #909399;
-  font-size: 14px;
+  color: var(--app-text-meta);
+  font-size: var(--font-size-base);
   line-height: 1.6;
   margin-bottom: 20px;
 }
@@ -1025,8 +1026,8 @@ watch(
 }
 .import-dialog-content .import-field .field-label {
   display: block;
-  font-size: 14px;
-  color: #606266;
+  font-size: var(--font-size-base);
+  color: var(--el-text-color-regular);
   margin-bottom: 8px;
   font-weight: 500;
 }
@@ -1035,7 +1036,7 @@ watch(
   gap: 12px;
   margin-top: 24px;
   padding-top: 20px;
-  border-top: 1px solid #e4e7ed;
+  border-top: 1px solid var(--el-border-color-light);
 }
 .import-dialog-content .import-download-buttons .el-button {
   flex: 1;
@@ -1043,19 +1044,19 @@ watch(
 .import-dialog-content .import-download-options {
   margin-top: 20px;
   padding-top: 20px;
-  border-top: 1px solid #e4e7ed;
+  border-top: 1px solid var(--el-border-color-light);
 }
 .import-dialog-content .import-download-options .field-label {
   display: block;
-  font-size: 14px;
-  color: #606266;
+  font-size: var(--font-size-base);
+  color: var(--el-text-color-regular);
   margin-bottom: 12px;
   font-weight: 500;
 }
 .import-dialog-content .import-download-options .download-hint {
   margin-top: 8px;
-  font-size: 12px;
-  color: #909399;
+  font-size: var(--font-size-xs);
+  color: var(--app-text-meta);
 }
 
 .dialog-footer {

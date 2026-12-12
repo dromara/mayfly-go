@@ -19,7 +19,8 @@
                         :icon="item.icon"
                         :disabled="isActionBlocked(item, data)"
                     >
-                        <span :class="item.type === 'danger' ? 'text-red-500' : ''">{{ actionLabel(item, data) }}</span>
+                        <!-- 菜单 teleport 到 body，scoped 类够不着：危险项字色走内联 token（明暗自适应） -->
+                        <span :style="item.type === 'danger' ? { color: 'var(--app-color-danger-readable)' } : undefined">{{ actionLabel(item, data) }}</span>
                     </el-dropdown-item>
                 </el-dropdown-menu>
             </template>

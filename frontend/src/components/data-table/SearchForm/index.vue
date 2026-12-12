@@ -1,5 +1,5 @@
 <template>
-    <div v-if="items.length" class="search-form">
+    <div v-if="items.length" class="card search-form px-[18px] pt-[18px] pb-0 mb-[10px]">
         <el-form ref="formRef" :model="searchParam" label-width="auto">
             <Grid ref="gridRef" :collapsed="collapsed" :gap="[20, 0]" :cols="searchCol">
                 <GridItem v-for="(item, index) in items" :key="item.prop" v-bind="getResponsive(item)" :index="index">
@@ -94,33 +94,29 @@ const handleItemKeyupEnter = (item: SearchItem) => {
     }
 };
 </script>
-<style>
-.search-form {
-  padding: 18px 18px 0;
-  margin-bottom: 10px;
-  box-sizing: border-box;
-  background-color: var(--el-bg-color);
-  border: 1px solid var(--el-border-color-light);
-  border-radius: 6px;
-  box-shadow: 0 0 12px rgba(0, 0, 0, 0.05);
-}
-.search-form .el-form .el-form-item__content > * {
-  width: 100%;
-}
-.search-form .el-form .el-range-editor.el-input__wrapper {
-  padding: 0 10px;
-}
-.search-form .el-form .el-form-item {
-  margin-bottom: 18px !important;
-}
-.search-form .el-form-item__label::after {
-  content: ":";
-  color: var(--el-text-color-secondary);
-}
-.search-form .operation {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  margin-bottom: 18px;
+<style scoped>
+/* chrome（底/描边/圆角）单源消费 .card，内边距与外边距由模板 utility 覆盖；
+   此处只留 EP 内部穿透与自有 operation 行，入 components 层不压 utility */
+@layer components {
+  .search-form :deep(.el-form .el-form-item__content > *) {
+    width: 100%;
+  }
+  .search-form :deep(.el-form .el-range-editor.el-input__wrapper) {
+    padding: 0 10px;
+  }
+  .search-form :deep(.el-form .el-form-item) {
+    margin-bottom: 18px;
+  }
+  /* 冒号后缀属标签文字的一部分：secondary 灰压白底 3.08:1 不达 AA，走 meta 可读档 */
+  .search-form :deep(.el-form-item__label::after) {
+    content: ':';
+    color: var(--app-text-meta);
+  }
+  .search-form .operation {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    margin-bottom: 18px;
+  }
 }
 </style>

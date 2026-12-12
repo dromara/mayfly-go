@@ -172,7 +172,7 @@ defineExpose({ focus: () => prompt.focus('end'), clear: () => prompt.clear() });
 
 .prompt-editor__body {
     padding: 8px 11px;
-    font-size: 14px;
+    font-size: var(--font-size-base);
     line-height: 1.6;
     /* 高度由内联 style 固定（height prop），内容超出内部滚动 */
     overflow-y: auto;

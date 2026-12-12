@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { getContributor, registerContributor } from '../registry';
+import { getContributor, registerContributor, resetContributorsForTest } from '../registry';
 import { LOADING_KIND, type TreeNodeData } from '../types';
 import { useLazyTree } from '../useLazyTree';
 
@@ -17,6 +17,8 @@ const setupContributors = () => {
 };
 
 beforeEach(() => {
+    // 注册表是模块级单例：先清空再注册，避免跨用例重复注册触发 [dev-registration] 告警
+    resetContributorsForTest();
     setupContributors();
 });
 
@@ -440,7 +442,6 @@ describe('tree/useLazyTree 懒加载水合层', () => {
     });
 
     it('折叠父节点同时收起后代展开态（防 TreeV2 setExpandedKeys 经后代链复活祖先）', async () => {
-        registerContributor({ kind: 'sub', hasChildren: true });
         registerContributor({
             kind: 'chain',
             hasChildren: true,
@@ -464,7 +465,6 @@ describe('tree/useLazyTree 懒加载水合层', () => {
     });
 
     it('ensureVisible：逐层水合展开祖先路径使目标可见', async () => {
-        registerContributor({ kind: 'mid', hasChildren: true });
         registerContributor({
             kind: 'top',
             hasChildren: true,

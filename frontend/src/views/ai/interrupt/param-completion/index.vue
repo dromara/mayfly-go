@@ -193,7 +193,7 @@ const handleCancel = () => {
 }
 
 .param-completion-interrupt__desc {
-    font-size: 13px;
+    font-size: var(--font-size-sm);
     font-weight: 500;
 }
 
@@ -206,7 +206,7 @@ const handleCancel = () => {
 }
 
 .param-completion-interrupt__tool-name {
-    font-size: 12px;
+    font-size: var(--font-size-xs);
     color: var(--el-text-color-secondary);
 }
 
@@ -218,8 +218,8 @@ const handleCancel = () => {
 
 .param-completion-interrupt__unsupported {
     text-align: center;
-    font-size: 12px;
-    color: var(--el-text-color-placeholder);
+    font-size: var(--font-size-xs);
+    color: var(--app-text-meta);
     padding: 8px 0;
 }
 

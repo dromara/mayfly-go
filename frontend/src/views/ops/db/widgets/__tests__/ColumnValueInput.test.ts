@@ -21,7 +21,7 @@ import ColumnValueInput from '../ColumnValueInput.vue';
  * JSON 值必须先美化再交给编辑器（否则一行几 KB 的 JSON 只能在单行里左右拖）。
  */
 
-const i18n = createI18n({ legacy: false, locale: 'en', messages: { en: {} } });
+const i18n = createI18n({ missingWarn: false, fallbackWarn: false, legacy: false, locale: 'en', messages: { en: {} } });
 
 function mountInput(props: Record<string, unknown>) {
     return mount(ColumnValueInput, {

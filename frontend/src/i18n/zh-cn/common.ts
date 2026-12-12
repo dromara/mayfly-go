@@ -116,6 +116,10 @@ export default {
         unknown: '未知',
     },
     layout: {
+        link: {
+            opened: '页面 "{title}" 已在新窗口中打开',
+            go: '立即前往体验',
+        },
         user: {
             title0: '组件大小',
             langSwitch: '语言切换',
@@ -312,6 +316,9 @@ export default {
         thirdPartyLogin: '第三方登录',
         ldapLogin: 'LDAP 登录',
         login: '登 录',
+        getCode: '获取验证码',
+        mobilePlaceholder: '请输入手机号',
+        captchaPlaceholder: '请输入验证码',
         loginFailTip: '提示：登录失败超过{loginFailCount}次后将被限制{loginFailMin}分钟内不可再次登录',
         loginSuccessTip: '欢迎回来！',
         changePassword: '修改密码',
@@ -324,6 +331,7 @@ export default {
         enterOtpCodeTip: '请输入令牌APP中显示的授权码',
         updateBasicInfo: '修改基本信息',
         name: '姓名',
+        rightsReserved: '保留所有权利。',
     },
     components: {
         af: {
@@ -508,6 +516,16 @@ export default {
             finished: '已完成',
             streaming: '实时流',
             totalLines: '行',
+        },
+
+        // 通用标签容器与资源操作页的引导空态
+        tabsEmpty: {
+            title: '暂无打开的标签',
+            desc: '点击左侧资源树节点，打开对应的操作面板',
+        },
+        resourceOpEmpty: {
+            title: '尚未打开资源',
+            desc: '展开左侧标签并点击资源节点，打开对应的操作面板',
         },
 
         // 系统消息通知

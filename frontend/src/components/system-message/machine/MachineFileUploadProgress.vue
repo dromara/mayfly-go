@@ -6,7 +6,7 @@
 
         <!-- 文件路径 -->
         <div v-if="progress.path" class="mb-3 px-1">
-            <span class="text-xs text-gray-500 dark:text-gray-400 truncate block" :title="progress.path">
+            <span class="text-xs text-muted-foreground truncate block" :title="progress.path">
                 {{ progress.path }}
             </span>
         </div>
@@ -42,7 +42,7 @@
         <!-- 详细信息 -->
         <div class="bg-gray-50 dark:bg-gray-800 rounded-md px-3 py-2">
             <div class="flex items-center justify-between text-xs gap-4">
-                <span class="flex items-center gap-1.5 text-gray-600 dark:text-gray-400 font-medium">
+                <span class="flex items-center gap-1.5 text-gray-600 dark:text-muted-foreground font-medium">
                     <SvgIcon name="Files" :size="14" />
                     {{ $t('components.terminal.machineFileUpload.totalSize') }}
                     <span class="font-mono font-semibold text-gray-800 dark:text-gray-200">
@@ -50,7 +50,7 @@
                     </span>
                 </span>
 
-                <span class="flex items-center gap-1.5 text-gray-600 dark:text-gray-400 font-medium">
+                <span class="flex items-center gap-1.5 text-gray-600 dark:text-muted-foreground font-medium">
                     <SvgIcon name="Upload" :size="14" />
                     {{ $t('components.terminal.machineFileUpload.uploaded') }}
                     <span class="font-mono font-semibold text-gray-800 dark:text-gray-200">
@@ -58,7 +58,7 @@
                     </span>
                 </span>
 
-                <span class="flex items-center gap-1.5 text-gray-600 dark:text-gray-400 font-medium">
+                <span class="flex items-center gap-1.5 text-gray-600 dark:text-muted-foreground font-medium">
                     <SvgIcon name="Odometer" :size="14" />
                     {{ $t('components.terminal.machineFileUpload.speed') }}
                     <span class="font-mono font-semibold text-primary">

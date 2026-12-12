@@ -1,6 +1,6 @@
 <template>
     <el-form-item :label="props.label">
-        <el-select style="width: 100%" v-model="procdefKey" filterable placeholder="绑定流程则开启对应审批流程" v-bind="$attrs" clearable>
+        <el-select style="width: 100%" v-model="procdefKey" filterable :placeholder="$t('flow.bindProcdefPlaceholder')" v-bind="$attrs" clearable>
             <el-option v-for="item in procdefs" :key="item.defKey" :label="`${item.defKey} [${item.name}]`" :value="item.defKey"> </el-option>
         </el-select>
     </el-form-item>

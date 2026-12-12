@@ -47,6 +47,6 @@ const pairs = computed(() => parseLabelPairs(props.labels));
   cursor: default;
 }
 .label-tags__empty {
-  color: var(--el-text-color-placeholder);
+  color: var(--app-text-meta);
 }
 </style>

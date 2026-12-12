@@ -131,11 +131,13 @@ defineExpose({ open });
   border: 1px solid var(--el-border-color-light);
   border-radius: 6px;
   cursor: pointer;
-  transition: all 0.2s;
+  transition:
+    border-color 0.2s var(--ease-out-quart),
+    box-shadow 0.2s var(--ease-out-quart);
 }
 .template-selector__item:hover {
   border-color: var(--el-color-primary);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+  box-shadow: var(--shadow-hover-lift);
 }
 .template-selector__item.is-active {
   border-color: var(--el-color-primary);
@@ -149,21 +151,21 @@ defineExpose({ open });
 }
 .template-selector__item-name {
   font-weight: 600;
-  font-size: 14px;
+  font-size: var(--font-size-base);
 }
 .template-selector__item-desc {
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   color: var(--el-text-color-secondary);
   margin-bottom: 8px;
 }
 .template-selector__item-meta {
   display: flex;
   gap: 12px;
-  font-size: 12px;
-  color: var(--el-text-color-placeholder);
+  font-size: var(--font-size-xs);
+  color: var(--app-text-meta);
 }
 .template-selector__preview h4 {
   margin: 0 0 12px;
-  font-size: 14px;
+  font-size: var(--font-size-base);
 }
 </style>

@@ -42,7 +42,7 @@ const compressed = computed(() => formatTokenCount(props.compressedTokens));
     align-items: center;
     gap: 6px;
     padding: 4px 0;
-    font-size: 12px;
+    font-size: var(--font-size-xs);
     /* 这一段的标题与计数都是正文元信息，placeholder 灰在白底只 2.30:1 */
     color: var(--app-text-meta);
 }

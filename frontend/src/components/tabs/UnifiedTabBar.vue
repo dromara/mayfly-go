@@ -124,7 +124,7 @@ const onMiddleClose = (tab: TabItem) => {
     border-right: 1px solid var(--el-border-color-lighter);
     background: transparent;
     color: var(--el-text-color-secondary);
-    font-size: 12px;
+    font-size: var(--font-size-xs);
     line-height: 1;
     white-space: nowrap;
     flex-shrink: 0;

@@ -90,7 +90,7 @@ defineExpose({
 }
 
 .generic-param-input__hint {
-    font-size: 12px;
+    font-size: var(--font-size-xs);
     color: var(--el-text-color-secondary);
     margin-bottom: 8px;
 }

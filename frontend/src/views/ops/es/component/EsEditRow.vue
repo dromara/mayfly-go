@@ -152,7 +152,7 @@ const onSaveDoc = async () => {
 .es-edit-label {
   width: 40px;
   text-align: right;
-  font-size: 14px;
+  font-size: var(--font-size-base);
   color: var(--el-text-color-regular);
   flex-shrink: 0;
 }

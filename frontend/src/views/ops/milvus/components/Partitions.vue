@@ -1,5 +1,5 @@
 <template>
-    <div class="component-container">
+    <div class="component-container gap-[8px]">
         <el-space>
             <el-select size="small" v-model="selectedCollection" style="min-width: 200px" @change="loadList" filterable clearable :teleported="false">
                 <el-option v-for="item in collections" :key="item" :label="item" :value="item" />
@@ -121,16 +121,3 @@ watch([() => props.milvusId, () => milvusStore.authCertName], () => {
 });
 </script>
 
-<style scoped>
-.component-container {
-    height: 100%;
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-}
-
-.component-container :deep(.el-table) {
-    flex: 1;
-    min-height: 0;
-}
-</style>

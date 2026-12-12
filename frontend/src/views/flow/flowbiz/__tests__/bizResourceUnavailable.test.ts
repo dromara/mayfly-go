@@ -29,6 +29,8 @@ vi.mock('@/views/ops/tag/api', () => ({
 const { default: RedisRunCmdBiz } = await import('@/views/flow/flowbiz/redis/RedisRunCmdBiz.vue');
 
 const i18n = createI18n({
+    missingWarn: false,
+    fallbackWarn: false,
     legacy: false,
     locale: 'zh',
     messages: { zh: { flow: { resourceUnavailable: unavailableHint }, common: { tag: '标签', code: '标识', name: '名称' } } },

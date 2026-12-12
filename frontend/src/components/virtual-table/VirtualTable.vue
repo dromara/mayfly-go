@@ -14,6 +14,11 @@
                 <slot name="overlay" />
             </template>
         </component>
+        <!-- 空态覆盖层：占位行只负责维持横向滚动，el-table-v2 固定行高会把行内空态裁切到不可见，
+             故空态统一铺在表头之下的 body 区域；不铺底色，保持清透档壁纸直透 -->
+        <div v-if="isEmpty && $slots.empty" class="virtual-table__empty" :style="{ top: `${headerHeight ?? 30}px` }">
+            <slot name="empty" />
+        </div>
     </div>
 </template>
 
@@ -25,8 +30,8 @@
  *   ✅ 容器尺寸管理（ResizeObserver）
  *   ✅ 适配器渲染（引擎可替换）
  *   ✅ 加载覆盖层（loading overlay）
- *   ✅ 空数据占位行（维持横向滚动能力）
- *   ✅ 插槽透传（header / cell / overlay 由消费者自行实现）
+ *   ✅ 空数据占位行（维持横向滚动能力）+ 空态覆盖层（#empty 插槽，不被固定行高裁切）
+ *   ✅ 插槽透传（header / cell / overlay / empty 由消费者自行实现）
  *
  *   ❌ 不包含：右键菜单（业务层通过 cell slot 自行处理）
  *   ❌ 不包含：行选择（业务层通过 composable + cell slot 自行处理）
@@ -82,6 +87,9 @@ const emit = defineEmits<{
 // ==================== 适配器 ====================
 
 const adapter = computed(() => props.adapter ?? defaultAdapter);
+
+/** 空数据且存在列：与 adapterProps 注入占位行同一判据，驱动空态覆盖层 */
+const isEmpty = computed(() => props.data.length === 0 && props.columns.length > 0);
 
 // ==================== 容器尺寸 ====================
 
@@ -159,5 +167,17 @@ defineExpose({
 .virtual-table__inner {
   border-left: var(--el-table-border);
   border-top: var(--el-table-border);
+}
+.virtual-table__empty {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: auto;
+  /* 空态无交互，事件穿透到下方表格，横向滚动/右键不受影响 */
+  pointer-events: none;
 }
 </style>

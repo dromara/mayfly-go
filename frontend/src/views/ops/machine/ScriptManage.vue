@@ -48,14 +48,14 @@
         />
 
         <el-dialog :title="$t('machine.execResult')" v-model="resultDialog.visible" width="50%">
-            <div style="white-space: pre-line; padding: 10px; color: #000000">
+            <div style="white-space: pre-line; padding: 10px">
                 <el-input v-model="resultDialog.result" :rows="20" type="textarea" />
             </div>
         </el-dialog>
 
         <el-dialog
             v-if="terminalDialog.visible"
-            title="Terminal"
+            :title="$t('machine.terminal')"
             v-model="terminalDialog.visible"
             width="80%"
             :close-on-click-modal="false"

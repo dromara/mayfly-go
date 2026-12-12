@@ -58,7 +58,7 @@
         <!-- 结构化 segments：芯片段渲染 InlineChip（InlineContentRenderer）；
              后端 buildUserSegments 保证用户消息恒有 segments（无芯片时为单条 input_text 段）；
              纯图片消息无文本段，不渲染空内容区 -->
-        <BubbleContent v-if="hasBubbleText" class="text-[14px] leading-[1.6]">
+        <BubbleContent v-if="hasBubbleText" class="text-base leading-[1.6]">
             <template v-for="(seg, i) in segments" :key="i">
                 <InlineChip v-if="getChipType(seg.type)" :segment="seg" />
                 <!-- 图片段不在此渲染：转为缩略图卡片进上方卡片区（与附件卡片同形态） -->
@@ -236,7 +236,7 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onDocumentPoin
     border-radius: 8px;
     background: var(--el-fill-color-light);
     font-family: var(--el-font-family-mono, ui-monospace, monospace);
-    font-size: 12px;
+    font-size: var(--font-size-xs);
     line-height: 1.6;
     white-space: pre-wrap;
     word-break: break-all;

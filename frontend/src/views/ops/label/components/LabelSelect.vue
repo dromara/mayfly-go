@@ -199,9 +199,9 @@ const getTagStyle = (label: LabelSelectValue): Record<string, string> => {
     if (!color) {
         // 标签不存在或无颜色定义，使用默认灰色
         return {
-            backgroundColor: '#f5f7fa',
-            borderColor: '#dcdfe6',
-            color: '#909399',
+            backgroundColor: 'var(--el-fill-color-light)',
+            borderColor: 'var(--el-border-color)',
+            color: 'var(--el-text-color-regular)',
         };
     }
     return {
@@ -259,10 +259,10 @@ const removeLabel = (index: number) => {
 .label-tag {
   margin: 0;
   font-weight: 500;
-  transition: all 0.2s ease-out;
+  transition: box-shadow 0.2s var(--ease-out-quart);
 }
 .label-tag:hover {
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+  box-shadow: var(--shadow-hover-lift);
 }
 .label-tag :deep(.el-tag__close) {
   margin-left: 4px;
@@ -297,15 +297,15 @@ const removeLabel = (index: number) => {
   align-items: center;
   padding: 8px 12px;
   background-color: var(--el-fill-color-lighter);
-  font-size: 12px;
+  font-size: var(--font-size-xs);
 }
 
 .stats-text {
-  color: var(--el-text-color-secondary);
+  color: var(--app-text-meta);
 }
 
 .stats-selected {
-  color: var(--el-color-primary);
+  color: var(--app-color-primary-strong);
   font-weight: 500;
 }
 
@@ -330,7 +330,7 @@ const removeLabel = (index: number) => {
 }
 
 .group-key {
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   font-weight: 600;
   color: var(--el-text-color-primary);
   text-transform: uppercase;
@@ -346,21 +346,18 @@ const removeLabel = (index: number) => {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 8px 12px 8px 20px;
+  padding: 8px 12px;
   cursor: pointer;
-  transition: all 0.15s ease-out;
-  border-left: 2px solid transparent;
+  transition: background-color 0.15s var(--ease-out-quart);
 }
 .label-item:hover {
   background-color: var(--el-fill-color-light);
-  border-left-color: var(--el-color-primary);
 }
 .label-item.selected {
   background-color: var(--el-color-primary-light-9);
-  border-left-color: var(--el-color-primary);
 }
 .label-item.selected .value-name {
-  color: var(--el-color-primary);
+  color: var(--app-color-primary-strong);
   font-weight: 600;
 }
 
@@ -381,12 +378,12 @@ const removeLabel = (index: number) => {
 
 .value-name {
   font-weight: 500;
-  font-size: 13px;
+  font-size: var(--font-size-sm);
 }
 
 .value-desc {
   color: var(--el-text-color-secondary);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -400,12 +397,12 @@ const removeLabel = (index: number) => {
 
 .check-icon {
   color: var(--el-color-primary);
-  font-size: 14px;
+  font-size: var(--font-size-base);
 }
 
 .add-hint {
-  color: var(--el-text-color-placeholder);
-  font-size: 12px;
+  color: var(--app-text-meta);
+  font-size: var(--font-size-xs);
   opacity: 0;
   transition: opacity 0.15s ease-out;
 }
@@ -420,11 +417,11 @@ const removeLabel = (index: number) => {
   gap: 8px;
   padding: 32px;
   color: var(--el-text-color-secondary);
-  font-size: 13px;
+  font-size: var(--font-size-sm);
 }
 
 .empty-icon {
-  font-size: 24px;
+  font-size: var(--font-size-2xl);
   opacity: 0.5;
 }
 

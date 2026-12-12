@@ -64,12 +64,12 @@ const handleConfirm = () => {
 }
 
 .reject-reason__title {
-    font-size: 13px;
+    font-size: var(--font-size-sm);
     font-weight: 500;
 }
 
 .reject-reason__error {
-    font-size: 12px;
+    font-size: var(--font-size-xs);
     color: var(--el-color-danger);
 }
 

@@ -2,7 +2,7 @@
     <el-dialog v-model="visible" :title="$t('machine.batchFile')" width="720px" :close-on-click-modal="false">
         <!-- 已选机器 -->
         <div class="mb-2">
-            <div class="mb-1 text-xs text-gray-400">{{ $t('machine.batchSelectedMachines') }}({{ machines.length }})</div>
+            <div class="mb-1 text-xs text-muted-foreground">{{ $t('machine.batchSelectedMachines') }}({{ machines.length }})</div>
             <el-tag v-for="m in machines" :key="m.id" class="ml-0.5" size="small">{{ m.name }}</el-tag>
         </div>
 
@@ -14,7 +14,7 @@
         </div>
 
         <el-input v-model="remotePath" :disabled="running" :placeholder="$t('machine.remotePathPlaceholder')" class="mb-1" />
-        <div class="mt-1 text-xs text-gray-400">{{ $t('machine.batchFileTips') }}</div>
+        <div class="mt-1 text-xs text-muted-foreground">{{ $t('machine.batchFileTips') }}</div>
 
         <div class="mt-2">
             <el-button type="primary" :disabled="!file || !remotePath.trim()" :loading="running" @click="onDispatch">

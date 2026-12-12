@@ -4,7 +4,7 @@
             <el-button size="small" :loading="state.loading" icon="Refresh" @click="refresh">{{ t('common.refresh') }}</el-button>
             <el-tag size="small" type="info" effect="plain">{{ t('db.sessionContextDb') }}：{{ dbName }}</el-tag>
             <el-switch v-if="state.tab === 'sessions'" v-model="state.autoRefresh" size="small" :active-text="t('db.sessionAutoRefresh')" />
-            <span class="text-[12px] text-gray-400">{{ t('db.sessionUpdatedAt', { time: state.updatedAt }) }}</span>
+            <span class="text-xs text-muted-foreground">{{ t('db.sessionUpdatedAt', { time: state.updatedAt }) }}</span>
         </div>
 
         <el-tabs v-model="state.tab" class="session-tabs flex-1 min-h-0 flex flex-col">
@@ -37,7 +37,7 @@
                             </template>
                         </el-table-column>
                         <template #empty>
-                            <span class="text-[12px] text-gray-400">{{ state.unsupported ? t('db.sessionUnsupported') : t('db.sessionEmpty') }}</span>
+                            <span class="text-xs text-muted-foreground">{{ state.unsupported ? t('db.sessionUnsupported') : t('db.sessionEmpty') }}</span>
                         </template>
                     </el-table>
                 </div>
@@ -68,7 +68,7 @@
                             </template>
                         </el-table-column>
                         <template #empty>
-                            <span class="text-[12px] text-gray-400">{{ state.slowError ? t('db.slowUnavailable') : t('db.slowEmpty') }}</span>
+                            <span class="text-xs text-muted-foreground">{{ state.slowError ? t('db.slowUnavailable') : t('db.slowEmpty') }}</span>
                         </template>
                     </el-table>
                 </div>
@@ -83,7 +83,7 @@
                             <template #default="{ row }">
                                 <div class="flex flex-col">
                                     <span>{{ row.waitSessionId }} · {{ row.waitUser || '-' }} · {{ formatElapsed(row.waitMs) }}</span>
-                                    <span class="text-[11px] text-gray-400">{{ truncate(row.waitQuery) }}</span>
+                                    <span class="text-xs text-muted-foreground">{{ truncate(row.waitQuery) }}</span>
                                 </div>
                             </template>
                         </el-table-column>
@@ -91,7 +91,7 @@
                             <template #default="{ row }">
                                 <div class="flex flex-col">
                                     <span>{{ row.blockSessionId }} · {{ row.blockUser || '-' }}</span>
-                                    <span class="text-[11px] text-gray-400">{{ truncate(row.blockQuery) }}</span>
+                                    <span class="text-xs text-muted-foreground">{{ truncate(row.blockQuery) }}</span>
                                 </div>
                             </template>
                         </el-table-column>
@@ -112,7 +112,7 @@
                             </template>
                         </el-table-column>
                         <template #empty>
-                            <span class="text-[12px] text-gray-400">{{ state.lockError ? t('db.lockUnavailable') : t('db.lockEmpty') }}</span>
+                            <span class="text-xs text-muted-foreground">{{ state.lockError ? t('db.lockUnavailable') : t('db.lockEmpty') }}</span>
                         </template>
                     </el-table>
                 </div>
@@ -127,12 +127,12 @@
                         <el-select v-model="state.metricMinutes" size="small" class="w-36!" @change="loadMetrics">
                             <el-option v-for="item in rangeOptions" :key="item.value" :label="t(item.label)" :value="item.value" />
                         </el-select>
-                        <span class="text-xs text-gray-400">{{ t('db.metricSampleTip') }}</span>
+                        <span class="text-xs text-muted-foreground">{{ t('db.metricSampleTip') }}</span>
                     </div>
                     <el-alert v-if="state.metricError" :title="state.metricError" type="info" :closable="false" show-icon class="flex-shrink-0" />
                     <div v-loading="state.metricLoading" class="flex-1 min-h-0">
                         <ECharts v-if="metricOption" :option="metricOption" height="360" />
-                        <div v-else class="h-full flex items-center justify-center text-xs text-gray-400">{{ t('db.metricEmpty') }}</div>
+                        <div v-else class="h-full flex items-center justify-center text-xs text-muted-foreground">{{ t('db.metricEmpty') }}</div>
                     </div>
                 </div>
             </el-tab-pane>
@@ -162,7 +162,7 @@
                                 {{ state.recovery.retention }}
                             </el-descriptions-item>
                         </el-descriptions>
-                        <div class="mt-2 text-xs text-gray-400">{{ t('db.recoveryTip') }}</div>
+                        <div class="mt-2 text-xs text-muted-foreground">{{ t('db.recoveryTip') }}</div>
                     </template>
                 </div>
             </el-tab-pane>
@@ -172,7 +172,7 @@
                     <el-alert v-if="state.accountsError" :title="state.accountsError" type="warning" :closable="false" show-icon />
                     <template v-else-if="state.accounts">
                         <div class="flex items-center gap-2 flex-shrink-0">
-                            <span class="text-xs text-gray-500">{{ t('db.accountTotal', { total: state.accounts.accounts.length }) }}</span>
+                            <span class="text-xs text-muted-foreground">{{ t('db.accountTotal', { total: state.accounts.accounts.length }) }}</span>
                             <el-tag v-if="highRisks.length" type="danger" size="small">{{ t('db.accountRiskHighCount', { count: highRisks.length }) }}</el-tag>
                             <el-tag v-if="warnRisks.length" type="warning" size="small">{{ t('db.accountRiskWarnCount', { count: warnRisks.length }) }}</el-tag>
                         </div>

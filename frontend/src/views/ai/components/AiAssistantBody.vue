@@ -213,6 +213,6 @@ onActivated(() => {
     display: flex;
     align-items: center;
     justify-content: center;
-    color: var(--el-text-color-placeholder);
+    color: var(--app-text-meta);
 }
 </style>

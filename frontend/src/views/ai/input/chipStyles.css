@@ -15,7 +15,7 @@
   border: 1px solid var(--el-color-primary-light-7);
   border-radius: 12px;
   padding: 1px 8px;
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   /* 紧凑行高：编辑器 1.6 的行高会把 12px 文字撑成 19.2px 行盒，药丸高到 23px 后
      随基线对齐整体下坠，观感“比文本低”；固定 1 使药丸贴着文字基线 */
   line-height: 1;

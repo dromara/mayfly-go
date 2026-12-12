@@ -219,8 +219,8 @@ const removeItem = (index: number) => {
   margin-left: auto;
 }
 .policy-condition-tree .group-label {
-  font-size: 12px;
-  color: var(--el-text-color-secondary);
+  font-size: var(--font-size-xs);
+  color: var(--app-text-meta);
 }
 .policy-condition-tree .logic-select {
   width: 130px;
@@ -231,11 +231,12 @@ const removeItem = (index: number) => {
   gap: 6px;
   padding-left: 14px;
   margin-left: 4px;
-  border-left: 2px solid var(--el-color-primary-light-7);
+  /* 嵌套导轨用中性发丝线：彩色单侧粗条属反面清单，层级靠缩进+中性轨表达 */
+  border-left: 1px solid var(--el-border-color);
 }
 .policy-condition-tree .group-empty {
-  font-size: 12px;
-  color: var(--el-text-color-placeholder);
+  font-size: var(--font-size-xs);
+  color: var(--app-text-meta);
 }
 .policy-condition-tree .group-actions {
   display: flex;
@@ -249,7 +250,7 @@ const removeItem = (index: number) => {
 .policy-condition-tree .segment-remark {
   float: right;
   margin-left: 12px;
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   color: var(--el-text-color-secondary);
 }
 .policy-condition-tree .condition-row {

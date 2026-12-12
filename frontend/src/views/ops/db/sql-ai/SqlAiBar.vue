@@ -17,7 +17,7 @@
             >
                 {{ t(item.titleKey) }}
             </button>
-            <span class="ml-auto text-xs text-gray-400">{{ t('db.draft.barMaterial', { selection: materials.selection.length, statement: materials.statement.length }) }}</span>
+            <span class="ml-auto text-xs text-muted-foreground">{{ t('db.draft.barMaterial', { selection: materials.selection.length, statement: materials.statement.length }) }}</span>
             <!-- 常驻关闭入口：Esc 已经与焦点无关，但鼠标用户需要一个看得见的「不要了」 -->
             <button type="button" class="bar-close" :title="t('common.close')" @click="onClose">
                 <SvgIcon name="Close" class="text-xs" />
@@ -37,15 +37,15 @@
         />
 
         <!-- 键位说明常驻：浮层没有按钮之外的第二个入口，忘了键位就等于卡在原地 -->
-        <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-400">
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
             <span>{{ t('db.draft.barKeys') }}</span>
             <el-checkbox v-model="includePlans" size="small" :label="t('db.draft.includePlans')" />
-            <span v-if="zeroInputReady" class="text-blue-500">{{ t('db.draft.barZeroInput') }}</span>
+            <span v-if="zeroInputReady" class="text-primary-readable">{{ t('db.draft.barZeroInput') }}</span>
         </div>
 
         <!-- 注释补全开关：工具条上不常驻，因为它是「不打字也会扣模型费」的唯一入口，
              默认关闭、需要显式打开；放在面板底部是因为这里就是 AI 偏好的家 -->
-        <div class="flex items-center gap-2 text-xs text-gray-400">
+        <div class="flex items-center gap-2 text-xs text-muted-foreground">
             <el-switch :model-value="inlineDraft" size="small" @update:model-value="emits('update:inlineDraft', $event === true)" />
             <span>{{ t('db.draft.inlineToggle') }}</span>
             <el-tooltip :show-after="600" effect="dark" :content="t('db.draft.inlineTip')" placement="top">
@@ -60,12 +60,12 @@
 
         <!-- 最近使用：同一库里的需求高度重复，复用比重新打字快 -->
         <div v-if="recentPrompts.length" class="flex flex-wrap items-center gap-1">
-            <span class="text-xs text-gray-400">{{ t('db.draft.barRecent') }}</span>
+            <span class="text-xs text-muted-foreground">{{ t('db.draft.barRecent') }}</span>
             <button v-for="item in recentPrompts" :key="item" type="button" class="soft-chip" @click="onPickPrompt(item)">{{ item }}</button>
         </div>
 
         <!-- 等待反馈：一次生成要经过「找表 → 生成 → 校验」，只转圈用户不知道在等什么、也不知道能否中断 -->
-        <div v-if="draft.state.loading" class="flex items-center gap-2 text-xs text-gray-500">
+        <div v-if="draft.state.loading" class="flex items-center gap-2 text-xs text-muted-foreground">
             <SvgIcon class="is-loading" name="Loading" />
             <span>{{ t('db.draft.loadingHint', { seconds: elapsed }) }}</span>
             <el-button link type="primary" size="small" @click="onCancelWaiting">{{ t('common.cancel') }}</el-button>
@@ -80,7 +80,7 @@
                     {{ t(`db.draft.verification_${draft.state.result.verification}`) }}
                 </el-tag>
                 <el-tag type="info" size="small" disable-transitions>{{ draft.state.result.dialect }}</el-tag>
-                <span class="text-xs text-gray-500">
+                <span class="text-xs text-muted-foreground">
                     {{ t('db.draft.calls', { repairs: draft.state.result.repairs, tokens: draft.state.result.usage?.totalTokens ?? 0 }) }}
                 </span>
             </div>
@@ -89,12 +89,12 @@
             <div v-if="prose" class="max-h-40 overflow-auto whitespace-pre-wrap break-words rounded border p-2 text-xs leading-5">{{ prose }}</div>
             <pre v-else-if="adoptText" class="max-h-40 overflow-auto whitespace-pre-wrap break-all rounded border p-2 font-mono text-xs leading-5">{{ adoptText }}</pre>
 
-            <div v-for="warning in draft.state.result.warnings ?? []" :key="warning" class="text-xs text-orange-500">{{ warning }}</div>
+            <div v-for="warning in draft.state.result.warnings ?? []" :key="warning" class="text-xs text-warning-readable">{{ warning }}</div>
             <!-- 校验只覆盖表列存在与权限，覆盖不到取值语义；结论标签不能替代业务确认 -->
-            <div v-if="draft.state.result.verification !== ''" class="text-xs text-gray-400">{{ t('db.draft.verificationScopeTip') }}</div>
+            <div v-if="draft.state.result.verification !== ''" class="text-xs text-muted-foreground">{{ t('db.draft.verificationScopeTip') }}</div>
 
             <div class="flex items-center justify-between gap-2">
-                <span class="text-xs text-gray-400">{{ t('db.draft.noExecuteTip') }}</span>
+                <span class="text-xs text-muted-foreground">{{ t('db.draft.noExecuteTip') }}</span>
                 <div class="flex items-center gap-2">
                     <el-button size="small" @click="emits('detail')">{{ t('db.draft.barDetail') }}</el-button>
                     <el-button v-if="canAdopt" size="small" type="primary" plain @click="onAdopt">{{ t('db.draft.barAdopt') }}</el-button>
@@ -329,7 +329,7 @@ watch(
     padding: 2px 10px;
     border: 1px solid var(--el-border-color);
     border-radius: 999px;
-    font-size: 12px;
+    font-size: var(--font-size-xs);
     line-height: 18px;
     color: var(--el-text-color-regular);
     background: transparent;
@@ -368,7 +368,7 @@ watch(
 .soft-chip {
     padding: 1px 8px;
     border-radius: 4px;
-    font-size: 12px;
+    font-size: var(--font-size-xs);
     line-height: 18px;
     color: var(--el-text-color-secondary);
     background: var(--el-fill-color-light);

@@ -1,5 +1,5 @@
 <template>
-    <div class="component-container">
+    <div class="component-container gap-[8px]">
         <data-table :data="list" :pageable="false" :columns="columns" :card="false">
             <template #tableHeader>
                 <el-space>
@@ -325,15 +325,9 @@ watch([() => props.milvusId, () => milvusStore.authCertName], async () => {
 </script>
 
 <style scoped>
-.component-container {
-    height: 100%;
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-}
 
 pre {
-    background: #f5f7fa;
+    background: var(--el-fill-color-light);
     padding: 15px;
     border-radius: 4px;
     max-height: 500px;
@@ -353,6 +347,6 @@ pre {
 
 .add-alias-btn {
     padding: 0 4px;
-    font-size: 12px;
+    font-size: var(--font-size-xs);
 }
 </style>

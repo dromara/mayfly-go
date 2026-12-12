@@ -130,7 +130,7 @@ defineExpose({ open });
   position: absolute;
   top: 60px;
   right: 20px;
-  z-index: 1200;
+  z-index: var(--z-float);
   width: 270px;
 }
 #search-card .search-input {

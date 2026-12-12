@@ -3,20 +3,20 @@
         <div v-loading="loading" class="min-h-32">
             <el-alert v-if="state.error" :title="state.error" type="error" :closable="false" show-icon />
             <template v-else-if="state.result">
-                <div v-if="!state.result.findings.length" class="py-6 text-center text-sm text-gray-500">
+                <div v-if="!state.result.findings.length" class="py-6 text-center text-sm text-muted-foreground">
                     <el-result icon="success" :title="t('db.ddlPrecheckClean')" />
                 </div>
                 <template v-else>
-                    <div class="mb-2 text-xs text-gray-500">{{ t('db.ddlPrecheckSummary', { danger: dangerCount, warn: warnCount }) }}</div>
+                    <div class="mb-2 text-xs text-muted-foreground">{{ t('db.ddlPrecheckSummary', { danger: dangerCount, warn: warnCount }) }}</div>
                     <div v-for="(finding, index) in state.result.findings" :key="index" class="mb-2 flex items-start gap-2">
                         <el-tag :type="tagType(finding.level)" size="small" disable-transitions>{{ t(`db.ddlRiskLevel_${finding.level}`) }}</el-tag>
                         <div class="text-sm">
                             <span>{{ findingText(finding) }}</span>
-                            <span v-if="finding.table" class="ml-1 text-xs text-gray-400">({{ finding.table }})</span>
+                            <span v-if="finding.table" class="ml-1 text-xs text-muted-foreground">({{ finding.table }})</span>
                         </div>
                     </div>
                     <el-divider />
-                    <div class="text-xs text-gray-500 mb-1">{{ t('db.ddlPrecheckTables') }}</div>
+                    <div class="text-xs text-muted-foreground mb-1">{{ t('db.ddlPrecheckTables') }}</div>
                     <el-table :data="state.result.tables" size="small" border max-height="200">
                         <el-table-column prop="name" :label="t('db.tableName')" min-width="160" />
                         <el-table-column prop="rows" :label="t('db.ddlTableRows')" width="110" />

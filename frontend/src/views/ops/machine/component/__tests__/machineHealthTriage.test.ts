@@ -12,7 +12,7 @@ import ElementPlus from 'element-plus';
 import { createI18n } from 'vue-i18n';
 
 // i18n 用空字典：t() 原样返回 key，断言直接针对键名，改文案不会误伤判据
-const i18n = createI18n({ legacy: false, locale: 'en', messages: { en: {} } });
+const i18n = createI18n({ missingWarn: false, fallbackWarn: false, legacy: false, locale: 'en', messages: { en: {} } });
 
 const ROWS = [
     {

@@ -195,7 +195,7 @@ const handleClose = () => {
   position: fixed;
   inset: 0;
   z-index: var(--z-window);
-  background: #1e1e1e;
+  background: var(--app-player-bg);
   display: flex;
   flex-direction: column;
 }
@@ -205,14 +205,14 @@ const handleClose = () => {
   align-items: center;
   justify-content: space-between;
   padding: 8px 16px;
-  background: #2d2d2d;
-  color: #e0e0e0;
+  background: var(--app-player-bg-elevated);
+  color: var(--app-player-ink);
   flex-shrink: 0;
-  border-bottom: 1px solid #3d3d3d;
+  border-bottom: 1px solid var(--app-player-border);
 }
 
 .rec-player__title {
-  font-size: 14px;
+  font-size: var(--font-size-base);
   font-weight: 500;
 }
 

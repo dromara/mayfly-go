@@ -36,7 +36,7 @@ export default {
   border-top: 1px solid var(--el-border-color-light);
 }
 .layout-footer .layout-footer-warp {
-  font-size: 14px;
+  font-size: var(--font-size-base);
   color: var(--el-text-color-secondary);
   text-decoration: none;
   letter-spacing: 0.5px;

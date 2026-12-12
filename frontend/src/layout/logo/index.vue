@@ -41,9 +41,9 @@ const onThemeConfigChange = () => {
   box-shadow: rgba(0, 21, 41, 0.02) 0px 1px 4px;
   /* 主色作为文字使用：#409eff 在白底只有 2.78:1，走可读档（浅蓝底上 4.72:1） */
   color: var(--app-color-primary-readable);
-  font-size: 16px;
+  font-size: var(--font-size-lg);
   cursor: pointer;
-  animation: logoAnimation 0.3s ease-in-out;
+  animation: logoAnimation 0.3s var(--ease-out-quart);
 }
 .layout-logo:hover span {
   /* hover 不能往浅走（light-2 会把对比度再拉低一档），取更深的激活档 */
@@ -64,7 +64,7 @@ const onThemeConfigChange = () => {
 
 /* 版本号角标：原先是内联 style + 硬编码 goldenrod（白底 2.24:1，且绕开 token 体系） */
 .logo-version {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--app-color-warning-readable);
 }
 
@@ -73,7 +73,7 @@ const onThemeConfigChange = () => {
   height: 50px;
   display: flex;
   cursor: pointer;
-  animation: logoAnimation 0.3s ease-in-out;
+  animation: logoAnimation 0.3s var(--ease-out-quart);
   justify-content: center;
   align-items: center;
 }
@@ -82,6 +82,6 @@ const onThemeConfigChange = () => {
   height: 24px;
 }
 .layout-logo-size:hover img {
-  animation: logoAnimation 0.3s ease-in-out;
+  animation: logoAnimation 0.3s var(--ease-out-quart);
 }
 </style>

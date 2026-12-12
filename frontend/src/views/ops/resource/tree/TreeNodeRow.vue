@@ -48,10 +48,9 @@
                 </el-dropdown>
             </span>
 
-            <!-- 右侧信息区：角标 + suffix（凭证账号@主机、key 数量等），右对齐（字体样式对齐旧 BaseTreeNode）；
-                 字号/颜色取元信息档：原先 text-gray-400 硬编码在浅底只≈ 2.5:1，10px 也低于可读下限 -->
-            <span v-else class="ml-auto flex items-center gap-1 min-w-0 shrink-0 pr-2 text-[11px] text-[var(--app-text-meta)]">
-                <span v-if="data.badge" class="text-[11px] text-[var(--app-text-meta)] shrink-0">{{ data.badge }}</span>
+            <!-- 右侧信息区：角标 + suffix（凭证账号@主机、key 数量等）；2xs 档浅灰微型标注为观感例外，勿按可读下限加深/放大 -->
+            <span v-else class="ml-auto flex items-center gap-1 min-w-0 shrink-0 pr-2 text-2xs text-gray-400">
+                <span v-if="data.badge" class="text-2xs text-gray-400 shrink-0">{{ data.badge }}</span>
                 <slot name="suffix" :data="data" />
             </span>
         </Transition>

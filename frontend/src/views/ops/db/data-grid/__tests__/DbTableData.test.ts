@@ -20,7 +20,7 @@ vi.mock('@/views/ops/db/db', () => ({
     DbThemeConfig: { showColumnComment: false },
 }));
 
-const i18n = createI18n({ legacy: false, locale: 'en', messages: { en: {} } });
+const i18n = createI18n({ missingWarn: false, fallbackWarn: false, legacy: false, locale: 'en', messages: { en: {} } });
 
 // 只关心遮罩插槽是否随 loading 出现：真 VirtualTable 需要尺寸测量环境，Stub 掉只保留 overlay 语义
 const VirtualTableStub = defineComponent({

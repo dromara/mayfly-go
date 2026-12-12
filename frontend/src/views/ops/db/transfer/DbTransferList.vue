@@ -55,7 +55,7 @@
             <!-- 迁移范围：全部表 / N 张表（悬停看表名清单）/ 未设置，用普通文本而非 tag，避免被当成状态标签 -->
             <template #checkedKeys="{ data }">
                 <span v-if="isAllTables(data.checkedKeys)" class="block truncate">{{ $t('db.allTable') }}</span>
-                <span v-else-if="!transferTables(data.checkedKeys).length" class="block truncate text-red-500">{{ $t('db.pleaseSetting') }}</span>
+                <span v-else-if="!transferTables(data.checkedKeys).length" class="block truncate text-destructive-readable">{{ $t('db.pleaseSetting') }}</span>
                 <el-tooltip v-else :content="transferTablesTip(data.checkedKeys)">
                     <span class="block truncate">{{ $t('db.transferTablesCount', { count: transferTables(data.checkedKeys).length }) }}</span>
                 </el-tooltip>

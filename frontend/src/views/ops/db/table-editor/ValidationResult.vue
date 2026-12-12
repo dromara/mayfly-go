@@ -175,18 +175,18 @@ const summary = computed(() => {
   margin-bottom: 6px;
 }
 .validation-result__item-location {
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   color: var(--el-text-color-secondary);
 }
 .validation-result__item-message {
-  font-size: 13px;
+  font-size: var(--font-size-sm);
   margin-bottom: 4px;
 }
 .validation-result__item-suggestion {
   display: flex;
   align-items: center;
   gap: 4px;
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   color: var(--el-color-primary);
   margin-top: 4px;
 }

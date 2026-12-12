@@ -19,7 +19,14 @@ import type { PolicyScenario, RuleNode } from '@/components/policy-builder';
 
 vi.mock('@/i18n', () => ({ i18n: { global: { t: (key: string) => key } } }));
 
-const i18n = createI18n({ legacy: false, globalInjection: true, locale: 'zh-cn', messages: { 'zh-cn': { ...zhCommon, ...zhFlow } } });
+const i18n = createI18n({
+    missingWarn: false,
+    fallbackWarn: false,
+    legacy: false,
+    globalInjection: true,
+    locale: 'zh-cn',
+    messages: { 'zh-cn': { ...zhCommon, ...zhFlow } },
+});
 
 function conditionScenario(): PolicyScenario {
     return {

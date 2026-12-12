@@ -419,9 +419,9 @@ const ctx = useCollectionFormInject();
   padding: 8px 12px;
   border-radius: 4px;
   cursor: pointer;
-  transition: all 0.2s;
+  transition: background-color 0.2s var(--ease-out-quart);
   background: var(--el-fill-color-lighter);
-  font-size: 13px;
+  font-size: var(--font-size-sm);
   margin-top: 8px;
 }
 
@@ -432,7 +432,7 @@ const ctx = useCollectionFormInject();
 .index-list-tab.active {
   background: var(--el-color-primary-light-9);
   border: 1px solid var(--el-color-primary-light-5);
-  color: var(--el-color-primary);
+  color: var(--app-color-primary-strong);
 }
 
 .index-list-tab .delete-icon {
@@ -453,7 +453,7 @@ const ctx = useCollectionFormInject();
 /* 表单提示 */
 
 .form-tip {
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   color: var(--el-text-color-secondary);
   line-height: 1.5;
   margin-top: 4px;

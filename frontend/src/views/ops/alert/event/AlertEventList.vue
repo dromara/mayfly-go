@@ -251,41 +251,37 @@ const onDelete = async (row: AlertEventVO) => {
 }
 
 .stat-card {
-  background: #fff;
-  border-radius: 8px;
+  background: var(--el-bg-color);
+  border: 1px solid var(--el-border-color-light);
+  border-radius: var(--el-border-radius-base);
   padding: 20px 16px;
   text-align: center;
-  box-shadow: 0 2px 12px 0 rgba(0, 0, 0, 0.06);
-  transition: all 0.3s;
-}
-.stat-card:hover {
-  box-shadow: 0 4px 16px 0 rgba(0, 0, 0, 0.1);
-  transform: translateY(-2px);
 }
 .stat-card .stat-value {
-  font-size: 32px;
+  font-size: var(--font-size-4xl);
   font-weight: 700;
   line-height: 1.2;
 }
 .stat-card .stat-label {
-  font-size: 13px;
-  color: #909399;
+  font-size: var(--font-size-sm);
+  color: var(--app-text-meta);
   margin-top: 6px;
 }
 
+/* 状态计数走可读语义色阶：EP 中阶色压白底仅 2.2~2.9:1，大号字也不达 3:1 */
 .firing .stat-value {
-  color: #f56c6c;
+  color: var(--app-color-danger-readable);
 }
 
 .acknowledged .stat-value {
-  color: #e6a23c;
+  color: var(--app-color-warning-readable);
 }
 
 .recovered .stat-value {
-  color: #67c23a;
+  color: var(--app-color-success-readable);
 }
 
 .closed .stat-value {
-  color: #909399;
+  color: var(--app-text-meta);
 }
 </style>

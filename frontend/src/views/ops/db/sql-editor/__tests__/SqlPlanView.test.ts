@@ -15,7 +15,7 @@ import SqlPlanView from '../SqlPlanView.vue';
  */
 
 // 空字典：t() 原样返回键名，断言直接针对键，改文案不会误伤判据
-const i18n = createI18n({ legacy: false, locale: 'en', messages: { en: {} } });
+const i18n = createI18n({ missingWarn: false, fallbackWarn: false, legacy: false, locale: 'en', messages: { en: {} } });
 
 function mountView(plan: SqlExplainPlan) {
     return mount(SqlPlanView, { props: { plan }, global: { plugins: [i18n, ElementPlus] } });

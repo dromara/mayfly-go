@@ -16,7 +16,7 @@
         <template #default="{ data }">
             <span class="custom-tree-node">
                 <SvgIcon :name="EnumValue.getEnumByValue(TagResourceTypeEnum, data.type)?.extra.icon" class="mr-0.5" />
-                <span style="font-size: 13px">
+                <span style="font-size: var(--font-size-sm)">
                     {{ data.name }}
                     <el-tag v-if="data.children !== null" size="small">{{ data.children.length }}</el-tag>
                 </span>

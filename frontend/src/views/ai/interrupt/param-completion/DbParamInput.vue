@@ -121,7 +121,7 @@ defineExpose({
 }
 
 .db-param-input__hint {
-    font-size: 12px;
+    font-size: var(--font-size-xs);
     color: var(--el-text-color-secondary);
     margin-bottom: 8px;
 }
@@ -145,12 +145,12 @@ defineExpose({
 }
 
 .db-param-input__detail-name {
-    font-size: 13px;
+    font-size: var(--font-size-sm);
     font-weight: 500;
 }
 
 .db-param-input__detail-meta {
-    font-size: 12px;
+    font-size: var(--font-size-xs);
     color: var(--el-text-color-secondary);
     margin-top: 2px;
 }

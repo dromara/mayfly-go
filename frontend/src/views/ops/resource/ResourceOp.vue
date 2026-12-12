@@ -44,7 +44,7 @@
                         <div
                             v-for="tab in resourceTabs"
                             :key="tab.key"
-                            class="group flex items-center gap-1 px-2.5 py-1 rounded cursor-pointer text-sm whitespace-nowrap shrink-0 transition-all duration-200 ease-in-out"
+                            class="group flex items-center gap-1 px-2.5 py-1 rounded cursor-pointer text-sm whitespace-nowrap shrink-0 transition-all duration-200 ease-out"
                             :class="[
                                 activeResourceOpTabKey === tab.key
                                     ? 'text-(--el-color-primary) bg-(--el-color-primary-light-9) border border-(--el-color-primary-light-5)'
@@ -68,19 +68,19 @@
                             <!-- 激活的tab：始终显示所有按钮 -->
                             <span v-if="activeResourceOpTabKey === tab.key" class="inline-flex items-center gap-0.5 ml-1 shrink-0">
                                 <span
-                                    class="w-4 h-4 flex items-center justify-center rounded shrink-0 cursor-pointer transition-all duration-200 ease-in-out hover:bg-(--el-color-info-light-7)"
+                                    class="w-4 h-4 flex items-center justify-center rounded shrink-0 cursor-pointer transition-all duration-200 ease-out hover:bg-(--el-color-info-light-7)"
                                     @click.stop="refreshTab(tab.key)"
                                 >
                                     <SvgIcon name="RefreshRight" class="text-(--el-text-color-secondary) hover:text-(--el-text-color-primary)" />
                                 </span>
                                 <span
-                                    class="w-4 h-4 flex items-center justify-center rounded shrink-0 cursor-pointer transition-all duration-200 ease-in-out hover:bg-(--el-color-info-light-7)"
+                                    class="w-4 h-4 flex items-center justify-center rounded shrink-0 cursor-pointer transition-all duration-200 ease-out hover:bg-(--el-color-info-light-7)"
                                     @click.stop="closeTab(tab.key)"
                                 >
-                                    <SvgIcon name="Close" class="text-(--el-text-color-secondary) hover:text-(--el-text-color-primary) text-[12px]!" />
+                                    <SvgIcon name="Close" class="text-(--el-text-color-secondary) hover:text-(--el-text-color-primary) text-xs!" />
                                 </span>
                                 <span
-                                    class="w-4 h-4 flex items-center justify-center rounded shrink-0 cursor-pointer transition-all duration-200 ease-in-out hover:bg-(--el-color-info-light-7)"
+                                    class="w-4 h-4 flex items-center justify-center rounded shrink-0 cursor-pointer transition-all duration-200 ease-out hover:bg-(--el-color-info-light-7)"
                                     @click.stop="toggleFullscreen"
                                 >
                                     <SvgIcon
@@ -94,18 +94,24 @@
                             <!-- 非激活的tab：悬浮时只显示关闭按钮 -->
                             <span
                                 v-else
-                                class="inline-flex items-center gap-0.5 h-4.5 max-w-0 overflow-hidden opacity-0 shrink-0 transition-all duration-300 ease-in-out group-hover:max-w-5 group-hover:ml-1 group-hover:opacity-100"
+                                class="inline-flex items-center gap-0.5 h-4.5 max-w-0 overflow-hidden opacity-0 shrink-0 transition-all duration-300 ease-out group-hover:max-w-5 group-hover:ml-1 group-hover:opacity-100"
                             >
                                 <span
-                                    class="w-4 h-4 flex items-center justify-center rounded shrink-0 cursor-pointer transition-all duration-200 ease-in-out hover:bg-(--el-color-info-light-7)"
+                                    class="w-4 h-4 flex items-center justify-center rounded shrink-0 cursor-pointer transition-all duration-200 ease-out hover:bg-(--el-color-info-light-7)"
                                     @click.stop="closeTab(tab.key)"
                                 >
-                                    <SvgIcon name="Close" class="text-(--el-text-color-secondary) hover:text-(--el-text-color-primary) text-[12px]!" />
+                                    <SvgIcon name="Close" class="text-(--el-text-color-secondary) hover:text-(--el-text-color-primary) text-xs!" />
                                 </span>
                             </span>
                         </div>
                     </div>
                     <div class="resource-tab-content">
+                        <!-- 未打开任何资源时的引导空态：右栏不再整片空白，告诉用户下一步点哪里 -->
+                        <div v-if="!resourceTabs.length" class="resource-op-empty flex h-full flex-col items-center justify-center gap-2">
+                            <SvgIcon name="Box" :size="36" class="resource-op-empty__icon" />
+                            <span class="resource-op-empty__title">{{ $t('components.resourceOpEmpty.title') }}</span>
+                            <span class="resource-op-empty__desc">{{ $t('components.resourceOpEmpty.desc') }}</span>
+                        </div>
                         <!--
                             所有打开的 tab 常驻挂载，v-show 切换：关闭 tab 即卸载实例（终端连接释放、内存回收）。
                             不能用 keep-alive + 动态 :is：KeepAlive 缓存仅随 include/exclude、max LRU、自身卸载淘汰，
@@ -526,6 +532,20 @@ const onResizeOpPanel = () => {
   min-height: 0;
   overflow: hidden;
   padding: 4px;
+}
+
+/* 引导空态：图标是有意义图形（≥3:1）吃 meta 可读档，不用 placeholder 弱灰 */
+.resource-op-empty__icon {
+  color: var(--app-text-meta);
+}
+.resource-op-empty__title {
+  color: var(--el-text-color-regular);
+  font-size: var(--font-size-base);
+  font-weight: 500;
+}
+.resource-op-empty__desc {
+  color: var(--app-text-meta);
+  font-size: var(--font-size-xs);
 }
 
 /* 悬浮工具行：贴在查找入口左侧（入口占 right:8 的 20px），与它同一套右上角视觉 */

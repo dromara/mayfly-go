@@ -33,7 +33,7 @@
 
         <el-row :gutter="20">
             <el-col :lg="8" :md="8">
-                <span style="font-size: 16px; font-weight: 700">{{ $t('machine.disk') }}</span>
+                <span style="font-size: var(--font-size-lg); font-weight: 700">{{ $t('machine.disk') }}</span>
                 <el-table :data="stats.fSInfos" stripe max-height="250" style="width: 100%" border>
                     <el-table-column prop="mountPoint" :label="$t('machine.mountPoint')" min-width="100" show-overflow-tooltip> </el-table-column>
                     <el-table-column :label="$t('machine.available')" min-width="70" show-overflow-tooltip>
@@ -50,7 +50,7 @@
             </el-col>
 
             <el-col :lg="16" :md="16">
-                <span style="font-size: 16px; font-weight: 700">{{ $t('machine.networkCard') }}</span>
+                <span style="font-size: var(--font-size-lg); font-weight: 700">{{ $t('machine.networkCard') }}</span>
                 <el-table :data="netInter" stripe max-height="250" style="width: 100%" border>
                     <el-table-column prop="name" :label="$t('machine.networkCard')" min-width="120" show-overflow-tooltip></el-table-column>
                     <el-table-column prop="ipv4" label="IPv4" min-width="130" show-overflow-tooltip> </el-table-column>
@@ -71,7 +71,7 @@
 
         <el-divider />
         <div class="mb-2 flex items-center justify-between">
-            <span style="font-size: 16px; font-weight: 700">{{ $t('machine.metricTrend') }}</span>
+            <span style="font-size: var(--font-size-lg); font-weight: 700">{{ $t('machine.metricTrend') }}</span>
             <el-radio-group v-model="state.trendRange" size="small" @change="loadTrend">
                 <el-radio-button value="1h">{{ $t('machine.last1h') }}</el-radio-button>
                 <el-radio-button value="24h">{{ $t('machine.last24h') }}</el-radio-button>

@@ -140,7 +140,7 @@ function onCopy(item: DetailItem) {
   align-items: start;
   padding: 6px 4px;
   border-bottom: 1px solid var(--el-border-color-lighter);
-  font-size: 12px;
+  font-size: var(--font-size-xs);
 }
 
 .row-detail__head {
@@ -165,7 +165,7 @@ function onCopy(item: DetailItem) {
   border-radius: 3px;
   background-color: var(--el-fill-color-light);
   color: var(--el-text-color-secondary);
-  font-size: 10px;
+  font-size: var(--font-size-xs);
   line-height: 1;
   cursor: default;
 }
@@ -186,8 +186,9 @@ function onCopy(item: DetailItem) {
   min-width: 0;
 }
 
+/* NULL 占位符浅灰，与网格同口径：须与真实值一眼可辨 */
 .row-detail__null {
-  color: var(--el-text-color-placeholder);
+  color: var(--el-color-info-light-5);
 }
 
 .row-detail__text {

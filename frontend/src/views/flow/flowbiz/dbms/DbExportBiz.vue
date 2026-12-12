@@ -15,8 +15,8 @@
             <el-button v-if="approved" type="primary" v-auth="'db:data:export'" @click="download">
                 {{ $t('flow.exportDownload') }}
             </el-button>
-            <span v-else class="text-xs text-gray-400">{{ $t('flow.exportNotApproved') }}</span>
-            <span v-if="approved" class="text-xs text-gray-400">{{ $t('flow.exportDownloadHint') }}</span>
+            <span v-else class="text-xs text-muted-foreground">{{ $t('flow.exportNotApproved') }}</span>
+            <span v-if="approved" class="text-xs text-muted-foreground">{{ $t('flow.exportDownloadHint') }}</span>
         </div>
     </div>
 </template>

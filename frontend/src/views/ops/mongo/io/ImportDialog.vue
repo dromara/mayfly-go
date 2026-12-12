@@ -9,7 +9,7 @@
             </div>
 
             <!-- 导入是往集合里加数据，条数与「哪些行没进去」必须先看见再点确认 -->
-            <div v-if="ioState.fileName" class="flex flex-wrap items-center gap-3 text-[13px]">
+            <div v-if="ioState.fileName" class="flex flex-wrap items-center gap-3 text-sm">
                 <span class="font-mono">{{ ioState.fileName }}</span>
                 <el-tag size="small" type="success">{{ $t('mongo.importParsed', { count: ioState.docs.length }) }}</el-tag>
                 <el-tag v-if="ioState.issues.length" size="small" type="warning">
@@ -19,10 +19,10 @@
 
             <div v-if="ioState.issues.length" class="issue-box">
                 <div v-for="issue in visibleIssues" :key="`${issue.at}-${issue.reason}`" class="issue-line">
-                    <span class="text-gray-500">{{ $t('mongo.importLine', { line: issue.at }) }}</span>
+                    <span class="text-muted-foreground">{{ $t('mongo.importLine', { line: issue.at }) }}</span>
                     <span class="ml-2">{{ $t(issueReasonKey(issue)) }}</span>
                 </div>
-                <div v-if="ioState.issues.length > MAX_ISSUE_ROWS" class="issue-line text-gray-400">
+                <div v-if="ioState.issues.length > MAX_ISSUE_ROWS" class="issue-line text-muted-foreground">
                     {{ $t('mongo.importMoreIssues', { count: ioState.issues.length - MAX_ISSUE_ROWS }) }}
                 </div>
             </div>
@@ -36,7 +36,7 @@
                 show-icon
                 :closable="false"
             >
-                <div class="mt-1 text-[12px]">{{ ioState.error }}</div>
+                <div class="mt-1 text-xs">{{ ioState.error }}</div>
             </el-alert>
         </div>
 
@@ -131,7 +131,7 @@ function onClosed() {
   border-radius: 4px;
   background: var(--el-fill-color-light);
   font-family: var(--el-font-family-mono, monospace);
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   line-height: 1.8;
 }
 

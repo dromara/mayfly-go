@@ -667,7 +667,7 @@ defineExpose({ showFileContent, onRefresh: refresh });
     overflow: auto;
     color: var(--el-text-color-regular);
     font-family: var(--font-mono, ui-monospace, monospace);
-    font-size: 12px;
+    font-size: var(--font-size-xs);
     line-height: 1.6;
     white-space: pre-wrap;
     word-break: break-all;

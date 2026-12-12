@@ -137,6 +137,8 @@ export default {
         resourceGroup: 'Resource Group',
         fields: 'Fields',
         field: 'Field',
+        fieldCategory: 'Category',
+        fieldType: 'Type',
         properties: 'Properties',
         dataType: 'Data Type',
         dim: 'Dimension',

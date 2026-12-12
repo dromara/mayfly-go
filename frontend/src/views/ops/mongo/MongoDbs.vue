@@ -6,7 +6,7 @@
                     {{ $t('mongo.createDbAndColl') }}
                 </el-button>
                 <el-button size="small" icon="refresh" :loading="loading" @click="showDatabases">{{ $t('common.refresh') }}</el-button>
-                <span class="text-[12px] text-gray-400">{{ $t('mongo.collLocateTip') }}</span>
+                <span class="text-xs text-muted-foreground">{{ $t('mongo.collLocateTip') }}</span>
             </div>
 
             <!-- 集合就地展开在所属库下面：旧实现是「库弹窗 → 集合弹窗 → 统计弹窗」三层嵌套，
@@ -38,7 +38,7 @@
                                     </template>
                                 </el-table-column>
                                 <template #empty>
-                                    <span class="text-[13px] text-gray-400">{{ $t('mongo.noColl') }}</span>
+                                    <span class="text-sm text-muted-foreground">{{ $t('mongo.noColl') }}</span>
                                 </template>
                             </el-table>
                         </div>
@@ -58,7 +58,7 @@
                     </template>
                 </el-table-column>
                 <template #empty>
-                    <span class="text-[13px] text-gray-400">{{ $t('mongo.noDb') }}</span>
+                    <span class="text-sm text-muted-foreground">{{ $t('mongo.noDb') }}</span>
                 </template>
             </el-table>
         </el-dialog>

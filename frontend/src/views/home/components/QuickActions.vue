@@ -168,7 +168,7 @@ const visibleActions = computed(() => actions.filter((action) => hasPerm(action.
 }
 
 .quick-action__title {
-  font-size: 13px;
+  font-size: var(--font-size-sm);
   font-weight: 600;
   line-height: 1.4;
   color: var(--el-text-color-primary);
@@ -176,9 +176,9 @@ const visibleActions = computed(() => actions.filter((action) => hasPerm(action.
 }
 
 .quick-action__desc {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   line-height: 1.4;
-  color: var(--el-text-color-placeholder);
+  color: var(--app-text-meta);
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -187,7 +187,7 @@ const visibleActions = computed(() => actions.filter((action) => hasPerm(action.
 .quick-action__arrow {
   flex-shrink: 0;
   align-self: center;
-  color: var(--el-text-color-placeholder);
+  color: var(--app-text-meta);
   transition: color 0.2s ease, transform 0.2s ease;
 }
 

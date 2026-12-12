@@ -6,7 +6,7 @@
         </el-row>
 
         <div v-if="progress.path" class="mb-3 px-1">
-            <span class="text-xs text-gray-500 dark:text-gray-400 truncate block" :title="progress.path">
+            <span class="text-xs text-muted-foreground truncate block" :title="progress.path">
                 {{ progress.path }}
             </span>
         </div>
@@ -16,7 +16,7 @@
             <span class="font-semibold text-sm text-gray-700 dark:text-gray-200 truncate flex-1 mr-2" :title="progress.folderName">
                 {{ progress.folderName }}
             </span>
-            <span class="text-xs text-gray-500 dark:text-gray-400 mr-2">
+            <span class="text-xs text-muted-foreground mr-2">
                 {{ progress.uploadedFiles }}/{{ progress.totalFiles }}
                 <span class="ml-1">({{ formatByteSize(progress.uploadedSize) }}/{{ formatByteSize(progress.totalSize) }})</span>
             </span>
@@ -64,13 +64,13 @@
                     <!-- 上传进度或状态 -->
                     <span v-if="file.status === 'uploading'" class="shrink-0 flex items-center gap-1.5">
                         <!-- 文件大小 -->
-                        <span class="text-[10px] text-gray-500 dark:text-gray-400">
+                        <span class="text-xs text-muted-foreground">
                             {{ formatByteSize(file.currentSize) }} / {{ formatByteSize(file.totalSize) }}
                         </span>
                         <!-- 传输速率（speed 已含 /s 后缀，模板不再重复拼接） -->
-                        <span v-if="file.speed" class="text-[10px] text-primary font-semibold"> {{ file.speed }} </span>
+                        <span v-if="file.speed" class="text-xs text-primary font-semibold"> {{ file.speed }} </span>
                         <!-- 进度百分比 -->
-                        <span class="text-[10px] text-primary font-semibold"> {{ file.progress }}% </span>
+                        <span class="text-xs text-primary font-semibold"> {{ file.progress }}% </span>
                     </span>
                     <span v-else-if="file.status === 'complete'" class="text-xs text-success shrink-0">
                         {{ $t('common.complete') }}
@@ -78,7 +78,7 @@
                     <span v-else-if="file.status === 'error'" class="text-xs text-danger shrink-0">
                         {{ $t('common.error') }}
                     </span>
-                    <span v-else class="text-xs text-gray-400 shrink-0">
+                    <span v-else class="text-xs text-muted-foreground shrink-0">
                         {{ $t('machine.waiting') }}
                     </span>
                 </div>

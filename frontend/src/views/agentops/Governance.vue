@@ -177,7 +177,7 @@ const cancelAll = async () => {
 
 .agentops-gov-tip {
   margin-top: 8px;
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   color: var(--el-text-color-secondary);
   line-height: 1.6;
 }

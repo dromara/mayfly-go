@@ -78,7 +78,7 @@ const handleAction = (action: string, payload?: Record<string, unknown>) => {
 }
 
 .generic-interrupt__desc {
-    font-size: 13px;
+    font-size: var(--font-size-sm);
     font-weight: 500;
 }
 

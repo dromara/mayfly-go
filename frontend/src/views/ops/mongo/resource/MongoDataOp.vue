@@ -12,14 +12,14 @@
                 <div class="h-full flex flex-col gap-2">
                     <!-- 集合头部：读数 + 集合级入口。唯一刷新入口在这里，数据区内不再重复 -->
                     <div class="coll-header flex items-center justify-between gap-3 flex-wrap">
-                        <div class="metrics flex items-center gap-4 flex-wrap text-[13px]">
-                            <span class="text-gray-500 font-medium">{{ pane.key }}</span>
+                        <div class="metrics flex items-center gap-4 flex-wrap text-sm">
+                            <span class="text-muted-foreground font-medium">{{ pane.key }}</span>
                             <span v-for="metric in headerMetrics" :key="metric.label" class="metric">
-                                <span class="text-gray-500">{{ metric.label }}</span>
+                                <span class="text-muted-foreground">{{ metric.label }}</span>
                                 <span class="ml-1 font-medium">{{ metric.value }}</span>
                             </span>
                             <el-tooltip v-if="tab.statsError" :content="tab.statsError" placement="top">
-                                <span class="text-yellow-600">{{ $t('mongo.statsUnavailable') }}</span>
+                                <span class="text-warning-readable">{{ $t('mongo.statsUnavailable') }}</span>
                             </el-tooltip>
                             <el-tag v-if="tab.readOnly" size="small" type="info">{{ $t('mongo.readonlyCollection') }}</el-tag>
                         </div>
@@ -65,11 +65,11 @@
                     <!-- 条件条：入口一律带文字并显示当前生效值，每条条件单独可清除 -->
                     <div class="condition-bar flex items-center gap-2 flex-wrap">
                         <el-button class="cond-entry" size="small" icon="filter" @click="openConditionDialog">
-                            <span class="text-gray-500">{{ $t('mongo.condition') }}</span>
+                            <span class="text-muted-foreground">{{ $t('mongo.condition') }}</span>
                         </el-button>
                         <span v-for="chip in chips" :key="chip.name" class="cond-chip">
                             <button type="button" class="chip-text" :title="chip.value" @click="openConditionDialog">
-                                <span class="text-gray-500">{{ $t(CONDITION_LABEL_KEY[chip.name]) }}</span>
+                                <span class="text-muted-foreground">{{ $t(CONDITION_LABEL_KEY[chip.name]) }}</span>
                                 <span class="ml-1 font-medium">{{ chip.value }}</span>
                             </button>
                             <button
@@ -82,7 +82,7 @@
                                 <el-icon><Close /></el-icon>
                             </button>
                         </span>
-                        <span v-if="!chips.length" class="text-[13px] text-gray-400">{{ $t('mongo.noCondition') }}</span>
+                        <span v-if="!chips.length" class="text-sm text-muted-foreground">{{ $t('mongo.noCondition') }}</span>
 
                         <div class="ml-auto flex items-center gap-2">
                             <el-select class="limit-select" :model-value="tab.limit" size="small" @change="onLimitChange">
@@ -143,7 +143,7 @@
                                             <el-link type="primary" underline="never" class="doc-id" :title="idText(doc)" @click="openDetail(doc)">
                                                 {{ idText(doc) || $t('mongo.noId') }}
                                             </el-link>
-                                            <span class="text-[12px] text-gray-400">{{ idKindLabel(doc.idKind) }}</span>
+                                            <span class="text-xs text-muted-foreground">{{ idKindLabel(doc.idKind) }}</span>
                                         </div>
                                         <div class="flex items-center gap-2">
                                             <el-button
@@ -177,7 +177,7 @@
                     <div class="footer-bar flex items-center justify-between gap-2">
                         <div class="flex items-center gap-2">
                             <template v-if="showBatchBar">
-                                <span class="text-[13px] text-gray-500">{{ $t('mongo.pickedCount', { count: selection.selectedCount.value }) }}</span>
+                                <span class="text-sm text-muted-foreground">{{ $t('mongo.pickedCount', { count: selection.selectedCount.value }) }}</span>
                                 <el-button v-auth="perms.dataDel" size="small" type="danger" plain @click="onRemoveSelected">
                                     {{ $t('mongo.deletePicked', { count: selection.selectedCount.value }) }}
                                 </el-button>
@@ -185,11 +185,11 @@
                                     {{ $t('mongo.exportPicked') }}
                                 </el-button>
                             </template>
-                            <span v-else class="text-[13px] text-gray-500">{{ listStatusText }}</span>
+                            <span v-else class="text-sm text-muted-foreground">{{ listStatusText }}</span>
                         </div>
                         <div class="flex items-center gap-2">
                             <el-button size="small" :disabled="tab.page <= 1 || tab.loading" @click="turnPage(-1)">{{ $t('mongo.prevPage') }}</el-button>
-                            <span class="text-[13px]">{{ $t('mongo.pageIndicator', { page: tab.page }) }}</span>
+                            <span class="text-sm">{{ $t('mongo.pageIndicator', { page: tab.page }) }}</span>
                             <el-button size="small" :disabled="!tab.loaded || tab.loading" @click="turnPage(1)">{{ $t('mongo.nextPage') }}</el-button>
                         </div>
                     </div>
@@ -197,7 +197,7 @@
             </template>
 
             <template #empty>
-                <span class="text-gray-400">{{ $t('mongo.selectCollectionTip') }}</span>
+                <span class="text-muted-foreground">{{ $t('mongo.selectCollectionTip') }}</span>
             </template>
         </Tabs>
 
@@ -205,7 +205,7 @@
         <el-dialog v-model="conditionDialog.visible" :title="$t('mongo.condition')" width="620px" :close-on-click-modal="false">
             <div class="flex flex-col gap-3">
                 <div v-for="field in CONDITION_ITEMS" :key="field.key">
-                    <div class="text-[13px] text-gray-500 mb-1">{{ field.label }}</div>
+                    <div class="text-sm text-muted-foreground mb-1">{{ field.label }}</div>
                     <el-input v-model="conditionDialog.draft[field.key]" type="textarea" :rows="field.rows" :placeholder="field.placeholder" class="mono" />
                 </div>
             </div>
@@ -218,7 +218,7 @@
         <!-- 文档详情：字段清单是排查 Mongo 异构数据的主路径，比整段 JSON 更快定位 -->
         <el-drawer v-model="detail.visible" size="46%" :title="$t('mongo.docDetail')" :close-on-click-modal="false">
             <div v-if="detailDoc" class="flex flex-col gap-3">
-                <div class="flex flex-wrap items-center gap-2 text-[13px]">
+                <div class="flex flex-wrap items-center gap-2 text-sm">
                     <el-tag size="small" type="info">{{ idKindLabel(detailDoc.idKind) }}</el-tag>
                     <span class="font-mono">{{ idText(detailDoc) || $t('mongo.noId') }}</span>
                     <el-tag v-if="detailDoc.mode === DOC_MODE_EXT_JSON" size="small" type="warning">BSON</el-tag>
@@ -243,7 +243,7 @@
                     <el-table-column min-width="80" :label="$t('common.type')" prop="kind" />
                     <el-table-column min-width="200" :label="$t('mongo.value')" show-overflow-tooltip>
                         <template #default="{ row }">
-                            <span class="font-mono" :class="{ 'text-yellow-700': row.typed }">{{ row.display }}</span>
+                            <span class="font-mono" :class="{ 'text-warning-readable': row.typed }">{{ row.display }}</span>
                         </template>
                     </el-table-column>
                     <el-table-column min-width="150" :label="$t('common.operation')">
@@ -723,7 +723,7 @@ defineExpose({
   border: 1px solid var(--el-border-color-lighter);
   border-radius: 999px;
   background: var(--el-fill-color-light);
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   line-height: 22px;
 }
 .mongo-data-op .condition-bar .cond-chip .chip-text {
@@ -782,7 +782,7 @@ defineExpose({
   min-width: 0;
   overflow: hidden;
   font-family: var(--el-font-family-mono, monospace);
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -792,7 +792,7 @@ defineExpose({
   max-height: 260px;
   overflow: auto;
   font-family: var(--el-font-family-mono, monospace);
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   line-height: 1.6;
   background: var(--el-fill-color-light);
 }
@@ -806,7 +806,7 @@ defineExpose({
 }
 .mongo-data-op .mono :deep(.el-textarea__inner) {
   font-family: var(--el-font-family-mono, monospace);
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   line-height: 1.7;
 }
 </style>

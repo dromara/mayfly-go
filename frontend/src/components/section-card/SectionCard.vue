@@ -59,7 +59,7 @@ defineProps<{
   align-items: center;
   gap: 8px;
   min-width: 0;
-  font-size: 14px;
+  font-size: var(--font-size-base);
   font-weight: 600;
   color: var(--el-text-color-primary);
 }
@@ -84,7 +84,7 @@ defineProps<{
 .section-card__count {
   flex-shrink: 0;
   padding: 0 7px;
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   font-weight: 600;
   line-height: 18px;
   font-variant-numeric: tabular-nums;

@@ -25,7 +25,7 @@
         </div>
 
         <!-- 成不了图/被上限截断都要说出口，静默画一张局部图是在骗人 -->
-        <div v-if="notice" class="mb-1 text-[12px] text-[var(--el-color-warning)]">{{ notice }}</div>
+        <div v-if="notice" class="mb-1 text-xs text-[var(--el-color-warning)]">{{ notice }}</div>
 
         <ECharts v-if="build && active" :option="build.option" class="sql-result-chart__canvas" />
         <el-empty v-else :description="$t('db.chartNoData')" :image-size="60" />

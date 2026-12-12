@@ -710,10 +710,10 @@ const checkClientWidth = () => {
 </script>
 
 <style scoped>
-::v-deep(.el-drawer) {
+:deep(.el-drawer) {
   --el-drawer-padding-primary: unset !important;
 }
-::v-deep(.el-drawer) .el-drawer__header {
+:deep(.el-drawer) .el-drawer__header {
   padding: 0 15px !important;
   height: 50px;
   display: flex;
@@ -721,13 +721,13 @@ const checkClientWidth = () => {
   margin-bottom: 0 !important;
   border-bottom: 1px solid var(--el-border-color);
 }
-::v-deep(.el-drawer) .el-drawer__body {
+:deep(.el-drawer) .el-drawer__body {
   width: 100%;
   height: 100%;
   overflow: auto;
 }
 
-.layout-breadcrumb-seting-bar ::v-deep(.el-scrollbar__view) {
+.layout-breadcrumb-seting-bar :deep(.el-scrollbar__view) {
   padding: 0 15px;
   overflow-x: hidden !important;
 }
@@ -737,7 +737,7 @@ const checkClientWidth = () => {
 }
 .layout-breadcrumb-seting-bar .layout-breadcrumb-seting-bar-flex-label {
   flex: 1;
-  color: #666666;
+  color: var(--el-text-color-regular);
 }
 .layout-breadcrumb-seting-bar .layout-drawer-content-flex {
   overflow: hidden;
@@ -758,22 +758,22 @@ const checkClientWidth = () => {
   height: 100%;
 }
 .layout-breadcrumb-seting-bar .layout-drawer-content-flex .layout-drawer-content-item .el-container .el-aside-dark {
-  background-color: #b3c0d1;
+  background-color: var(--color-seting-header);
 }
 .layout-breadcrumb-seting-bar .layout-drawer-content-flex .layout-drawer-content-item .el-container .el-aside {
-  background-color: #d3dce6;
+  background-color: var(--color-seting-aside);
 }
 .layout-breadcrumb-seting-bar .layout-drawer-content-flex .layout-drawer-content-item .el-container .el-header {
-  background-color: #b3c0d1;
+  background-color: var(--color-seting-header);
 }
 .layout-breadcrumb-seting-bar .layout-drawer-content-flex .layout-drawer-content-item .el-container .el-main {
-  background-color: #e9eef3;
+  background-color: var(--color-seting-main);
 }
 .layout-breadcrumb-seting-bar .layout-drawer-content-flex .layout-drawer-content-item .el-circular {
   border-radius: 2px;
   overflow: hidden;
   border: 1px solid transparent;
-  transition: all 0.3s ease-in-out;
+  transition: border-color 0.2s var(--ease-out-quart);
 }
 .layout-breadcrumb-seting-bar .layout-drawer-content-flex .layout-drawer-content-item .drawer-layout-active {
   border: 1px solid;
@@ -781,7 +781,7 @@ const checkClientWidth = () => {
 }
 .layout-breadcrumb-seting-bar .layout-drawer-content-flex .layout-drawer-content-item .layout-tips-warp,
 .layout-breadcrumb-seting-bar .layout-drawer-content-flex .layout-drawer-content-item .layout-tips-warp-active {
-  transition: all 0.3s ease-in-out;
+  transition: border-color 0.2s var(--ease-out-quart);
   position: absolute;
   left: 50%;
   top: 50%;
@@ -806,7 +806,7 @@ const checkClientWidth = () => {
   transition: inherit;
   position: relative;
   top: 5px;
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   line-height: 1;
   letter-spacing: 2px;
   white-space: nowrap;
@@ -814,7 +814,7 @@ const checkClientWidth = () => {
   text-align: center;
   transform: rotate(30deg);
   left: -1px;
-  background-color: #e9eef3;
+  background-color: var(--color-seting-main);
   width: 32px;
   height: 17px;
   line-height: 17px;
@@ -829,15 +829,15 @@ const checkClientWidth = () => {
 }
 .layout-breadcrumb-seting-bar .layout-drawer-content-flex .layout-drawer-content-item .layout-tips-warp-active .layout-tips-box .layout-tips-txt {
   color: var(--el-color-primary) !important;
-  background-color: #e9eef3 !important;
+  background-color: var(--color-seting-main) !important;
 }
 .layout-breadcrumb-seting-bar .layout-drawer-content-flex .layout-drawer-content-item:hover .el-circular {
-  transition: all 0.3s ease-in-out;
+  transition: border-color 0.2s var(--ease-out-quart);
   border: 1px solid;
   border-color: var(--el-color-primary);
 }
 .layout-breadcrumb-seting-bar .layout-drawer-content-flex .layout-drawer-content-item:hover .layout-tips-warp {
-  transition: all 0.3s ease-in-out;
+  transition: border-color 0.2s var(--ease-out-quart);
   border-color: var(--el-color-primary);
 }
 .layout-breadcrumb-seting-bar .layout-drawer-content-flex .layout-drawer-content-item:hover .layout-tips-warp .layout-tips-box {
@@ -847,7 +847,7 @@ const checkClientWidth = () => {
 .layout-breadcrumb-seting-bar .layout-drawer-content-flex .layout-drawer-content-item:hover .layout-tips-warp .layout-tips-box .layout-tips-txt {
   transition: inherit;
   color: var(--el-color-primary) !important;
-  background-color: #e9eef3 !important;
+  background-color: var(--color-seting-main) !important;
 }
 .layout-breadcrumb-seting-bar .copy-config {
   margin: 10px 0;
@@ -900,19 +900,19 @@ const checkClientWidth = () => {
   right: -6px;
   width: 16px;
   height: 16px;
-  font-size: 10px;
+  font-size: var(--font-size-xs);
   line-height: 16px;
-  color: #fff;
+  color: var(--el-color-white);
   text-align: center;
   background: var(--el-color-primary);
   border-radius: 50%;
 }
 .layout-breadcrumb-seting-bar .wallpaper-thumb__plus {
-  font-size: 18px;
+  font-size: var(--font-size-xl);
   line-height: 1;
 }
 .layout-breadcrumb-seting-bar .wallpaper-name {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   line-height: 1;
   color: var(--el-text-color-secondary);
 }

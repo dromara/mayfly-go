@@ -6,7 +6,6 @@
                 v-model="isDark"
                 active-action-icon="Moon"
                 inactive-action-icon="Sunny"
-                style="--el-switch-off-color: #c4c9c4; --el-switch-on-color: #2c2c2c"
                 class="dark-icon"
             />
         </div>
@@ -250,6 +249,11 @@ const onLanguageChange = (lang: string) => {
 </script>
 
 <style scoped>
+/* 昼夜开关拟物色：_off 为昼灰、_on 为夜黑，表达开关语义本身，不随主题 token 变化 */
+.dark-icon {
+  --el-switch-off-color: #c4c9c4;
+  --el-switch-on-color: #2c2c2c;
+}
 .layout-navbars-breadcrumb-user {
   display: flex;
   align-items: center;
@@ -280,18 +284,18 @@ const onLanguageChange = (lang: string) => {
 }
 .layout-navbars-breadcrumb-user-icon:hover i {
   display: inline-block;
-  animation: logoAnimation 0.3s ease-in-out;
+  animation: logoAnimation 0.3s var(--ease-out-quart);
 }
-.layout-navbars-breadcrumb-user ::v-deep(.el-dropdown) {
+.layout-navbars-breadcrumb-user :deep(.el-dropdown) {
   color: var(--bg-topBarColor);
 }
-.layout-navbars-breadcrumb-user ::v-deep(.el-badge) {
+.layout-navbars-breadcrumb-user :deep(.el-badge) {
   height: 40px;
   line-height: 40px;
   display: flex;
   align-items: center;
 }
-.layout-navbars-breadcrumb-user ::v-deep(.el-badge__content.is-fixed) {
+.layout-navbars-breadcrumb-user :deep(.el-badge__content.is-fixed) {
   top: 12px;
 }
 </style>

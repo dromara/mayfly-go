@@ -26,7 +26,7 @@ vi.mock('@/common/request', () => ({ default: { request: vi.fn().mockResolvedVal
 vi.mock('@/i18n', () => ({ i18n: { global: { t: (k: string) => k } } }));
 vi.mock('@/components/svg-icon/index.vue', () => ({ default: { template: '<i />' } }));
 
-const i18n = createI18n({ legacy: false, locale: 'en', messages: { en: {} } });
+const i18n = createI18n({ missingWarn: false, fallbackWarn: false, legacy: false, locale: 'en', messages: { en: {} } });
 
 describe('DiskAnalyzeDialog 占比口径', () => {
     it('占比条以数值最大目录为基准（100%），且不存在超过 100% 的行', async () => {
@@ -37,17 +37,19 @@ describe('DiskAnalyzeDialog 占比口径', () => {
             attachTo: document.body,
         });
         await flushPromises();
-        await new Promise(r => setTimeout(r, 100));
+        await new Promise((r) => setTimeout(r, 100));
 
         // 打开时不自动跑采集（避免点开就占一次 SSH），必须显式触发分析
-        const goBtn = [...document.querySelectorAll('button')].find(b => (b.textContent || '').includes('machine.diskAnalyze'));
+        const goBtn = [...document.querySelectorAll('button')].find((b) => (b.textContent || '').includes('machine.diskAnalyze'));
         expect(goBtn, '未找到分析按钮').toBeTruthy();
         goBtn!.click();
         await flushPromises();
-        await new Promise(r => setTimeout(r, 100));
+        await new Promise((r) => setTimeout(r, 100));
 
         // el-dialog 会 teleport 到 body，wrapper.findAll 看不到，需直接查 document
-        const bars = [...document.querySelectorAll('.el-progress-bar__inner')].map(el => parseFloat((el.getAttribute('style') || '').match(/width:\s*([\d.]+)%/)?.[1] ?? 'NaN'));
+        const bars = [...document.querySelectorAll('.el-progress-bar__inner')].map((el) =>
+            parseFloat((el.getAttribute('style') || '').match(/width:\s*([\d.]+)%/)?.[1] ?? 'NaN')
+        );
         expect(bars.length).toBe(NODES.length);
         // 最大目录（/root）应为基准 100%
         expect(bars[0]).toBeCloseTo(100, 1);

@@ -8,7 +8,7 @@
                 </el-button>
             </div>
             <div class="flex items-center">
-                <span class="text-sm text-gray-500 mr-2">{{ $t('common.total') + ` ${groups.length}` }}</span>
+                <span class="text-sm text-muted-foreground mr-2">{{ $t('common.total') + ` ${groups.length}` }}</span>
             </div>
         </div>
 
@@ -57,7 +57,7 @@
                                     <el-tag v-for="p in partitions" :key="p" size="small" class="ml-1" type="info">{{ p }}</el-tag>
                                 </div>
                             </div>
-                            <span v-else class="text-gray-400">-</span>
+                            <span v-else class="text-muted-foreground">-</span>
                         </template>
                     </el-table-column>
                 </el-table>

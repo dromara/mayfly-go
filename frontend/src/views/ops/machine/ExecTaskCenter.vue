@@ -258,7 +258,7 @@ onBeforeUnmount(() => {
     white-space: pre-wrap;
     word-break: break-word;
     font-family: JetBrainsMono, monaco, Consolas, monospace;
-    font-size: 12px;
+    font-size: var(--font-size-xs);
 }
 .task-error {
     color: var(--el-color-danger);

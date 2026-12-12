@@ -90,8 +90,8 @@
                             size="small"
                             :placeholder="$t('db.tlsClientKeyPlaceholder')"
                         />
-                        <div class="text-[12px] text-gray-500">{{ $t('db.tlsKeepExistingHint') }}</div>
-                        <div v-if="form.extra.tlsFingerprint" class="text-[12px] text-gray-500">
+                        <div class="text-xs text-muted-foreground">{{ $t('db.tlsKeepExistingHint') }}</div>
+                        <div v-if="form.extra.tlsFingerprint" class="text-xs text-muted-foreground">
                             {{ $t('db.tlsConfigured', { fingerprint: form.extra.tlsFingerprint }) }}
                         </div>
                     </template>

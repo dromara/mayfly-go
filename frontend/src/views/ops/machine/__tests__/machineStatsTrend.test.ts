@@ -31,23 +31,28 @@ vi.mock('@/components/echarts/ECharts.vue', () => ({
 
 // 指标点与真实回传形态一致：float 是字符串，累计字节也可能是字符串
 const METRIC_ROWS = [
-    { collectTime: '2026-10-06T08:00:00+08:00', cpuUsage: '18.199996948242188', memUsage: '74.2127414324183', diskUsage: '20.483708366554783', netRx: '1000000', netTx: '2000000' },
+    {
+        collectTime: '2026-10-06T08:00:00+08:00',
+        cpuUsage: '18.199996948242188',
+        memUsage: '74.2127414324183',
+        diskUsage: '20.483708366554783',
+        netRx: '1000000',
+        netTx: '2000000',
+    },
     { collectTime: '2026-10-06T08:05:00+08:00', cpuUsage: '33.5', memUsage: '75.5', diskUsage: '21.25', netRx: '1524288', netTx: '2548736' },
 ];
 
 vi.mock('@/views/ops/machine/api', () => ({
     machineApi: {
         stats: {
-            request: vi
-                .fn()
-                .mockResolvedValue({
-                    memInfo: { total: '1691451392', available: '424046592' },
-                    cpu: { idle: '99.5534', iowait: '0.1', user: '0.2', system: '0.1' },
-                    load: { load1: '0.02', load5: '0.09', load10: '0.06' },
-                    // parseNetInter 会对 netIntf 取 Object.keys，缺失会先于取数抛错
-                    netIntf: { eth0: { rx: '1', tx: '2' } },
-                    fsInfos: [],
-                }),
+            request: vi.fn().mockResolvedValue({
+                memInfo: { total: '1691451392', available: '424046592' },
+                cpu: { idle: '99.5534', iowait: '0.1', user: '0.2', system: '0.1' },
+                load: { load1: '0.02', load5: '0.09', load10: '0.06' },
+                // parseNetInter 会对 netIntf 取 Object.keys，缺失会先于取数抛错
+                netIntf: { eth0: { rx: '1', tx: '2' } },
+                fsInfos: [],
+            }),
         },
     },
     metricApi: { range: { request: vi.fn().mockResolvedValue(METRIC_ROWS) }, healthOverview: { request: vi.fn().mockResolvedValue([]) } },
@@ -55,7 +60,7 @@ vi.mock('@/views/ops/machine/api', () => ({
 vi.mock('@/common/request', () => ({ default: { request: vi.fn().mockResolvedValue({}) } }));
 vi.mock('@/i18n', () => ({ i18n: { global: { t: (k: string) => k } } }));
 
-const i18n = createI18n({ legacy: false, locale: 'en', messages: { en: {} } });
+const i18n = createI18n({ missingWarn: false, fallbackWarn: false, legacy: false, locale: 'en', messages: { en: {} } });
 
 describe('MachineStats 指标趋势', () => {
     it('指标字段以字符串回传时，趋势图仍生成数字 series（不静默空白）', async () => {

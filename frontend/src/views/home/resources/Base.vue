@@ -16,7 +16,7 @@
         <div class="resource-popover">
             <div class="flex justify-between items-center mb-3 pb-2 border-b border-(--el-border-color-lighter) font-medium text-sm">
                 <span>{{ resourceLabel }}</span>
-                <span class="text-gray-500">({{ state.total }})</span>
+                <span class="text-muted-foreground">({{ state.total }})</span>
             </div>
 
             <el-scrollbar ref="scrollbarRef" :max-height="180" @scroll="handleScroll">
@@ -29,10 +29,10 @@
                     </div>
 
                     <!-- 加载更多提示 -->
-                    <div v-if="state.hasMore" class="text-center py-3 text-xs text-gray-500">
+                    <div v-if="state.hasMore" class="text-center py-3 text-xs text-muted-foreground">
                         <span class="italic">{{ $t('home.loadMore') }}</span>
                     </div>
-                    <div v-else-if="resources.length > 0" class="text-center py-3 text-xs text-gray-400">
+                    <div v-else-if="resources.length > 0" class="text-center py-3 text-xs text-muted-foreground">
                         <span class="italic">{{ $t('home.loadedAll') }}</span>
                     </div>
                 </div>
@@ -201,7 +201,7 @@ defineExpose({
   border-radius: 14px;
   background: var(--el-fill-color-lighter);
   cursor: pointer;
-  transition: border-color 0.2s ease, background-color 0.2s ease, transform 0.2s ease;
+  transition: border-color 0.2s var(--ease-out-quart), background-color 0.2s var(--ease-out-quart), transform 0.2s var(--ease-out-quart);
 }
 .resource-tile:hover {
   transform: translateY(-1px);
@@ -224,7 +224,7 @@ defineExpose({
 
 /* 名称独占一行：6/12 宽度下 4 列卡片只有 130-220px，横向排布会把 Elasticsearch 这类长名截断 */
 .resource-tile__label {
-  font-size: 13px;
+  font-size: var(--font-size-sm);
   font-weight: 500;
   color: var(--el-text-color-regular);
   overflow: hidden;
@@ -252,7 +252,7 @@ defineExpose({
 }
 
 .resource-tile__value {
-  font-size: 22px;
+  font-size: var(--font-size-2xl);
   font-weight: 700;
   line-height: 1.1;
   font-variant-numeric: tabular-nums;
@@ -262,6 +262,39 @@ defineExpose({
 @media (prefers-reduced-motion: reduce) {
   .resource-tile:hover {
     transform: none;
+  }
+}
+</style>
+
+<style>
+/* 悬浮列表资源卡 chrome 单源：8 个资源包装组件共用，改一处全站生效。
+   插槽内容属消费者作用域，scoped 压不到，故入 components 层；
+   数值为迁移前真机实测的像素等价值（根字号 14px 下 rem 档位的实际渲染值） */
+@layer components {
+  .resource-item-card {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    height: 100%;
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
+    padding: 8.75px;
+    border: 1px solid var(--el-border-color-lighter);
+    border-radius: 6.75px;
+    background: var(--el-bg-color);
+    cursor: pointer;
+    /* 只过渡 hover 实际变化的三个属性，缓动走全站单源 token */
+    transition:
+      border-color 0.2s var(--ease-out-quart),
+      background-color 0.2s var(--ease-out-quart),
+      box-shadow 0.2s var(--ease-out-quart);
+  }
+  .resource-item-card:hover {
+    border-color: var(--el-color-primary-light-7);
+    background: var(--el-fill-color-light);
+    box-shadow: var(--shadow-hover-lift);
   }
 }
 </style>

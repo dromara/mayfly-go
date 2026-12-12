@@ -26,7 +26,7 @@ describe('MonacoEditorDialog 布局契约', () => {
             expect.arrayContaining(['flex', 'min-h-0', 'flex-1', 'flex-col', 'overflow-hidden!'])
         );
         expect(Array.from(document.querySelector('.el-dialog__body .editor')?.classList ?? [])).toEqual(
-            expect.arrayContaining(['min-h-0', 'flex-1', 'text-[9pt]', 'font-semibold'])
+            expect.arrayContaining(['min-h-0', 'flex-1', 'text-xs', 'font-semibold'])
         );
         expect(document.querySelector('.el-dialog__footer .dialog-footer')).not.toBeNull();
         dialog.unmount();
@@ -37,7 +37,7 @@ describe('MonacoEditorDialog 布局契约', () => {
             expect.arrayContaining(['flex', 'min-h-0', 'flex-1', 'flex-col', 'overflow-hidden!'])
         );
         expect(Array.from(document.querySelector('.monaco-editor-drawer .editor')?.classList ?? [])).toEqual(
-            expect.arrayContaining(['min-h-0', 'flex-1', 'text-[9pt]', 'font-semibold'])
+            expect.arrayContaining(['min-h-0', 'flex-1', 'text-xs', 'font-semibold'])
         );
         expect(Array.from(document.querySelector('.monaco-editor-drawer .el-drawer__footer > div')?.classList ?? [])).toEqual(
             expect.arrayContaining(['flex', 'justify-end', 'gap-[10px]', 'py-[10px]'])

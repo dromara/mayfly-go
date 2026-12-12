@@ -19,7 +19,11 @@ const mountActions = (permissions: string[]) => {
 
     return mount(QuickActions, {
         global: {
-            plugins: [pinia, createI18n({ legacy: false, locale: 'zh-cn', messages: { 'zh-cn': zhHome } }), ElementPlus],
+            plugins: [
+                pinia,
+                createI18n({ missingWarn: false, fallbackWarn: false, legacy: false, locale: 'zh-cn', messages: { 'zh-cn': zhHome } }),
+                ElementPlus,
+            ],
             mocks: { $t: (key: string) => key },
         },
     });

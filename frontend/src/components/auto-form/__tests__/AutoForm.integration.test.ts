@@ -36,6 +36,8 @@ vi.mock('@/i18n', () => ({
 vi.mock('@/common/request', () => ({ default: { request: vi.fn().mockResolvedValue([]) } }));
 
 const i18n = createI18n({
+    missingWarn: false,
+    fallbackWarn: false,
     legacy: false,
     locale: 'en',
     messages: {
@@ -595,6 +597,8 @@ describe('AutoFormDialog 回填与确认流程', () => {
     });
 
     it('confirmApi 提交失败：弹窗保留供修改重提，按钮恢复，submitted 不触发', async () => {
+        // 故意构造的提交失败会连带产品侧 [auto-form] confirmApi submit failed 日志（固有噪声），静音后断言
+        const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
         const confirmApi = vi.fn().mockRejectedValue(new Error('save failed'));
         const wrapper = mountDialog({ visible: false, data: null, items: [{ prop: 'name', type: 'input', defaultValue: 'x' }] as AutoFormItem[], confirmApi });
         await flushPromises();
@@ -612,6 +616,7 @@ describe('AutoFormDialog 回填与确认流程', () => {
         await retryBtn.trigger('click');
         await flushPromises();
         expect(confirmApi).toHaveBeenCalledTimes(2);
+        errorSpy.mockRestore();
     });
 
     it('confirmApi 抽屉统一提交：成功后触发 submitted 并关闭抽屉', async () => {
@@ -698,8 +703,12 @@ describe('AutoFormDrawer', () => {
         await flushPromises();
 
         expect(document.querySelector('.auto-form-drawer')?.classList.contains('auto-form-drawer--fill-body')).toBe(true);
-        expect(Array.from(document.querySelector('.el-drawer__body')?.classList ?? [])).toEqual(expect.arrayContaining(['flex', 'min-h-0', 'flex-1', 'flex-col', 'overflow-hidden!']));
-        expect(Array.from(document.querySelector('.auto-form-drawer__form')?.classList ?? [])).toEqual(expect.arrayContaining(['w-full', 'flex', 'flex-1', 'min-h-0', 'flex-col']));
+        expect(Array.from(document.querySelector('.el-drawer__body')?.classList ?? [])).toEqual(
+            expect.arrayContaining(['flex', 'min-h-0', 'flex-1', 'flex-col', 'overflow-hidden!'])
+        );
+        expect(Array.from(document.querySelector('.auto-form-drawer__form')?.classList ?? [])).toEqual(
+            expect.arrayContaining(['w-full', 'flex', 'flex-1', 'min-h-0', 'flex-col'])
+        );
         expect(document.querySelector('.el-row.is-fill-row')).not.toBeNull();
         expect(document.querySelector('.el-col.is-fill')).not.toBeNull();
         expect(document.querySelector('.el-form-item.is-fill')).not.toBeNull();
@@ -712,7 +721,10 @@ describe('AutoFormDrawer', () => {
             props: {
                 visible: true,
                 fillBody: true,
-                items: [{ prop: 'name', type: 'input' }, { prop: 'panel', type: 'custom', fill: true }] as AutoFormItem[],
+                items: [
+                    { prop: 'name', type: 'input' },
+                    { prop: 'panel', type: 'custom', fill: true },
+                ] as AutoFormItem[],
             },
             slots: { panel: '<div class="fill-panel" />' },
             attachTo: document.body,

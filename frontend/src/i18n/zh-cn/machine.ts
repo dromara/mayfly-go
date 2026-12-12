@@ -24,6 +24,7 @@ export default {
         newOpenTabTerminalTips: '按住ctrl则为新标签打开',
         newTab: '新窗口',
         openTerminal: '打开终端',
+        terminal: '终端',
         newTabOpenTerminal: '打开终端(新窗口)',
         fileManage: '文件管理',
         fileTabPrefix: '文件-',

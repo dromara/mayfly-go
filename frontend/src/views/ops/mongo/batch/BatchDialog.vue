@@ -14,10 +14,10 @@
             <!-- 影响面必须先被数字看见：一个写错的 filter 会静默改掉整个集合且无法回退 -->
             <div class="flex flex-wrap items-center gap-3">
                 <el-button :loading="batchState.previewing" :disabled="!target" @click="onPreview">{{ $t('mongo.batchPreview') }}</el-button>
-                <span v-if="batchState.previewed !== null" class="text-[13px]">
+                <span v-if="batchState.previewed !== null" class="text-sm">
                     {{ $t('mongo.batchHit', { count: batchState.previewed }) }}
                 </span>
-                <span v-else class="text-[13px] text-gray-500">{{ $t('mongo.batchNotPreviewed') }}</span>
+                <span v-else class="text-sm text-muted-foreground">{{ $t('mongo.batchNotPreviewed') }}</span>
             </div>
 
             <div v-if="batchState.mode === 'update'">
@@ -134,13 +134,13 @@ async function onSubmit() {
 <style scoped>
 .field-label {
   margin-bottom: 4px;
-  font-size: 13px;
+  font-size: var(--font-size-sm);
   color: var(--el-text-color-secondary);
 }
 
 .mono :deep(.el-textarea__inner) {
   font-family: var(--el-font-family-mono, monospace);
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   line-height: 1.7;
 }
 </style>

@@ -44,7 +44,23 @@ describe('主题作用域与动效降级', () => {
         expect(history).toContain('var(--app-color-success-readable)');
         expect(history).not.toMatch(/color:\s*var\(--el-color-(success|danger|warning)\)/);
 
-        for (const file of ['src/views/ops/db/table-editor/ValidationResult.vue', 'src/views/ops/milvus/components/SystemInfo.vue']) {
+        // 概览页 mttr/today 两张统计卡曾漏改：主色中阶 28px 大字压白底仅 2.72:1，连大字 3:1 都不达
+        const overview = readFileSync(join(process.cwd(), 'src/views/ops/alert/overview/AlertOverview.vue'), 'utf8');
+        expect(overview).toContain('.stat-card.mttr .stat-value {\n  color: var(--app-color-primary-readable);');
+        expect(overview).not.toMatch(/\.stat-card\.(mttr|today) \.stat-value \{\s*color: var\(--el-color-(primary|info)\)/);
+        // 概览页文字色（统计数/排名徽章/失败计数）不得用 EP 中阶语义色；图表条形 background 填充属数据语义，不在此列
+        expect(overview).not.toMatch(/[^-]color:\s*var\(--el-color-(success|warning|danger|primary)\)/);
+        expect(overview).toContain('.alert-overview .text-success {\n  color: var(--app-color-success-readable) !important;');
+        expect(overview).toContain('.alert-overview .text-danger {\n  color: var(--app-color-danger-readable) !important;');
+        // 图形元素（趋势条/legend 点/优先级条）需 ≥3:1，中阶 EP 色压白底仅 2.2~2.8:1；时间轴标签走 xs 档（12px）+ meta 定档
+        expect(overview).not.toMatch(/background(-color)?:\s*var\(--el-color-(success|danger|primary)\)/);
+        expect(overview).toContain('.alert-overview .trend-chart .trend-label {\n  font-size: var(--font-size-xs);\n  color: var(--app-text-meta);');
+
+        for (const file of [
+            'src/views/ops/db/table-editor/ValidationResult.vue',
+            'src/views/ops/milvus/components/SystemInfo.vue',
+            'src/views/ops/label/components/LabelSelect.vue',
+        ]) {
             const text = readFileSync(join(process.cwd(), file), 'utf8');
             // 单侧色条是项目 UI 规范点名的反面样式，且只给一侧上颜色在暗色下更像残缺
             expect(text, `${file} 又用回了单侧色条`).not.toMatch(/border-left:\s*\d+px\s+solid/);
@@ -61,10 +77,10 @@ describe('主题作用域与动效降级', () => {
 
     it('弹窗动画不整体过渡 all，且提供 reduced-motion 降级', () => {
         // 不得再用 `transition: all`（会把布局属性一起动画），只允许 opacity/transform 参与
-        expect(css).not.toMatch(/\.dialog-bounce[^{]*\{[^}]*transition:[^;]*\ball\b/);
-        expect(css).toMatch(/transition:\s*\n?\s*opacity 0\.2s ease,\s*\n?\s*transform 0\.24s/);
-        // 过冲曲线保留在 transform 上（是刻意的质感），但必须留减少动效分支
+        expect(css).not.toMatch(/\.dialog-scale[^{]*\{[^}]*transition:[^;]*\ball\b/);
+        expect(css).toMatch(/opacity 0\.2s var\(--ease-out-quart\),\s*\n?\s*transform 0\.24s var\(--ease-out-quart\)/);
+        // 弹跳/过冲曲线违反统一缓动语言（指数 ease-out），不得复活
+        expect(css).not.toMatch(/cubic-bezier\(0\.175,\s*0\.885,\s*0\.32,\s*1\.275\)/);
         expect(css).toMatch(/prefers-reduced-motion/);
-        expect(css).toMatch(/cubic-bezier\(0\.175,\s*0\.885,\s*0\.32,\s*1\.275\)/);
     });
 });

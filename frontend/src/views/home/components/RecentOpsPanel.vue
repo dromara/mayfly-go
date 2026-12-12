@@ -112,8 +112,8 @@ defineEmits<{
 .op-item__time {
   flex-shrink: 0;
   width: 82px;
-  font-size: 11px;
-  color: var(--el-text-color-placeholder);
+  font-size: var(--font-size-xs);
+  color: var(--app-text-meta);
   font-variant-numeric: tabular-nums;
 }
 
@@ -128,7 +128,7 @@ defineEmits<{
   align-items: center;
   gap: 2px;
   flex-shrink: 0;
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   font-weight: 500;
   color: var(--el-color-primary);
 }
@@ -144,7 +144,7 @@ defineEmits<{
   height: 14px;
   border-radius: 6px;
   background: var(--el-fill-color);
-  animation: feed-pulse 1.2s ease-in-out infinite;
+  animation: feed-pulse 1.2s var(--ease-pulse) infinite;
 }
 .feed-skeleton__row:nth-child(2n) {
   width: 78%;
@@ -159,7 +159,7 @@ defineEmits<{
   justify-content: center;
   gap: 10px;
   padding: 36px 20px;
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   color: var(--el-text-color-secondary);
 }
 

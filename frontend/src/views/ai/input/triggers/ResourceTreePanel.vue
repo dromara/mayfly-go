@@ -225,7 +225,7 @@ const onNodeClick = (node: TreeNode) => {
   /* 行高/行数为变量时头尾两段不能被 flex 压扁，收缩全给树区 */
   flex-shrink: 0;
   padding: 2px 12px 6px;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   font-weight: 500;
   /* secondary 在浅底只有 3.08:1；标题靠字重与位置拉开层级，不靠压浅 */
   color: var(--app-text-meta);
@@ -243,7 +243,7 @@ const onNodeClick = (node: TreeNode) => {
 .resource-tree-panel__tip {
   flex-shrink: 0;
   padding: 4px 12px 2px;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   /* placeholder 在浅底只有 2.30:1，而且 10px 已低到可读下限以下 */
   color: var(--app-text-meta);
   border-top: 1px solid var(--el-border-color-lighter);
@@ -253,11 +253,11 @@ const onNodeClick = (node: TreeNode) => {
   flex-direction: column;
   align-items: center;
   gap: 4px;
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   color: var(--app-text-meta);
 }
 .resource-tree-panel__empty-hint {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--app-text-meta);
 }
 /* 选择场景的可点性必须可见：分组/资源行只负责展开收起（确实会响应点击，所以不是禁用态），

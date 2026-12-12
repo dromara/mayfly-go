@@ -31,20 +31,19 @@ const asColumnSql = (dialect: DbDialect): ColumnSqlCapable => {
     return candidate as ColumnSqlCapable;
 };
 
-const col = (partial: Partial<ColumnDefinition>): ColumnDefinition =>
-    ({
-        name: 'c',
-        oldName: 'c',
-        type: 'varchar',
-        length: '',
-        numScale: '',
-        nullable: true,
-        isPrimaryKey: false,
-        autoIncrement: false,
-        comment: '',
-        value: '',
-        ...partial,
-    }) as ColumnDefinition;
+const col = (partial: Partial<ColumnDefinition>): ColumnDefinition => ({
+    name: 'c',
+    oldName: 'c',
+    type: 'varchar',
+    length: '',
+    numScale: '',
+    nullable: true,
+    isPrimaryKey: false,
+    autoIncrement: false,
+    comment: '',
+    value: '',
+    ...partial,
+});
 
 describe('类型表达式插值', () => {
     const pg = asColumnSql(getDbDialect(DbType.postgres));

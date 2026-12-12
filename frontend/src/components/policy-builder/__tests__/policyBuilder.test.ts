@@ -46,7 +46,14 @@ vi.mock('@/i18n', () => ({ i18n: { global: { t: (key: string) => key } } }));
  */
 vi.mock('@/views/ops/resource/resource', () => ({ loadResourceTags: async () => [] }));
 
-const i18n = createI18n({ legacy: false, globalInjection: true, locale: 'zh-cn', messages: { 'zh-cn': { ...zhCommon, ...zhFlow } } });
+const i18n = createI18n({
+    missingWarn: false,
+    fallbackWarn: false,
+    legacy: false,
+    globalInjection: true,
+    locale: 'zh-cn',
+    messages: { 'zh-cn': { ...zhCommon, ...zhFlow } },
+});
 
 const BIZ = 'db_sql_exec_flow';
 

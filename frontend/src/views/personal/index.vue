@@ -309,7 +309,7 @@ const unbindOAuth2 = async () => {
 
 .profile-card__name {
   margin: 14px 0 0;
-  font-size: 20px;
+  font-size: var(--font-size-dense);
   font-weight: 700;
   line-height: 1.3;
   letter-spacing: -0.01em;
@@ -318,7 +318,7 @@ const unbindOAuth2 = async () => {
 
 .profile-card__account {
   margin-top: 4px;
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   color: var(--el-text-color-secondary);
 }
 
@@ -332,7 +332,7 @@ const unbindOAuth2 = async () => {
 
 .role-pill {
   padding: 2px 10px;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   font-weight: 600;
   line-height: 18px;
   color: var(--el-color-primary);
@@ -347,8 +347,8 @@ const unbindOAuth2 = async () => {
 }
 
 .profile-card__empty {
-  font-size: 12px;
-  color: var(--el-text-color-placeholder);
+  font-size: var(--font-size-xs);
+  color: var(--app-text-meta);
 }
 
 .profile-card__divider {
@@ -371,7 +371,7 @@ const unbindOAuth2 = async () => {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  font-size: 12px;
+  font-size: var(--font-size-xs);
 }
 .meta-row dt {
   display: inline-flex;
@@ -392,7 +392,7 @@ const unbindOAuth2 = async () => {
 }
 
 .meta-row__hint {
-  color: var(--el-text-color-placeholder);
+  color: var(--app-text-meta);
   cursor: help;
 }
 
@@ -406,16 +406,16 @@ const unbindOAuth2 = async () => {
 
 .security-block__title {
   margin: 0;
-  font-size: 14px;
+  font-size: var(--font-size-base);
   font-weight: 600;
   color: var(--el-text-color-primary);
 }
 
 .security-block__desc {
   margin: 6px 0 0;
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   line-height: 1.5;
-  color: var(--el-text-color-placeholder);
+  color: var(--app-text-meta);
 }
 
 .pwd-form__grid {
@@ -440,15 +440,15 @@ const unbindOAuth2 = async () => {
 }
 
 .oauth-block__title {
-  font-size: 13px;
+  font-size: var(--font-size-sm);
   font-weight: 600;
   color: var(--el-text-color-primary);
 }
 
 .oauth-block__desc {
   margin-top: 4px;
-  font-size: 12px;
-  color: var(--el-text-color-placeholder);
+  font-size: var(--font-size-xs);
+  color: var(--app-text-meta);
 }
 
 .oauth-block__side {
@@ -461,7 +461,7 @@ const unbindOAuth2 = async () => {
 .status-pill {
   --pill-tone: var(--el-color-success);
   padding: 2px 10px;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   font-weight: 600;
   line-height: 18px;
   color: var(--pill-tone);

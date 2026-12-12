@@ -16,7 +16,7 @@
             <el-descriptions-item :span="1" label="DB">{{ state.db }}</el-descriptions-item>
 
             <el-descriptions-item :span="3" :label="$t('flow.runCmd')">
-                <el-input type="textarea" disabled v-model="cmd" rows="5" />
+                <el-input type="textarea" disabled v-model="cmd" :rows="5" />
             </el-descriptions-item>
         </el-descriptions>
 

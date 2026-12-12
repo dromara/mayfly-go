@@ -235,9 +235,15 @@
                             </template>
                         </el-table-column>
                     </template>
-                    <!-- 空态由页面自己说明：列表类界面的「暂无数据」不告诉用户这里能放什么、去哪儿创建 -->
+                    <!-- 空态由页面自己说明：列表类界面的「暂无数据」不告诉用户这里能放什么、去哪儿创建；
+                         默认档给图标+主文案的结构化空态（页面可用 #empty 插槽换带引导的版本） -->
                     <template #empty>
-                        <slot name="empty">{{ $t('common.empty') }}</slot>
+                        <slot name="empty">
+                            <div class="dt-empty">
+                                <SvgIcon name="Box" :size="28" class="dt-empty__icon" />
+                                <span class="dt-empty__text">{{ $t('common.empty') }}</span>
+                            </div>
+                        </slot>
                     </template>
                 </el-table>
             </div>
@@ -516,6 +522,23 @@ defineExpose({
 
 .data-table__toolbar {
   margin-bottom: 12px;
+}
+
+/* 默认空态：图标+主文案居中成组，替代 EP 默认的一行小字；
+   图标是有意义图形（≥3:1），吃 meta 可读档而非 placeholder 弱灰 */
+.dt-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 32px 0;
+}
+.dt-empty__icon {
+  color: var(--app-text-meta);
+}
+.dt-empty__text {
+  color: var(--el-text-color-regular);
+  font-size: var(--font-size-sm);
 }
 
 :deep(th.el-table__cell) {

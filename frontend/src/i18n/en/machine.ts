@@ -23,6 +23,7 @@ export default {
         newOpenTabTerminalTips: 'Hold down ctrl to open a new TAB',
         newTab: 'New TAB',
         openTerminal: 'Open Terminal',
+        terminal: 'Terminal',
         newTabOpenTerminal: 'Open Terminal(New TAB)',
         fileManage: 'File Manage',
         fileTabPrefix: 'File-',

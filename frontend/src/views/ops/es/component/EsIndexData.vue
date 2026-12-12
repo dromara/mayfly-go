@@ -75,10 +75,8 @@
 
                 <!-- ES 特有的单元格渲染 -->
                 <template #cell="{ rowData, column, rowIndex }">
-                    <!-- 空数据占位行：显示 empty 提示 -->
-                    <div v-if="rowData.__vt_empty_spacer__ && column.key === '_table_index'" style="grid-column: 1 / -1; width: 100%">
-                        <el-empty :description="t('common.empty')" :image-size="40" />
-                    </div>
+                    <!-- 空数据占位行：只维持横向滚动；空态由 VirtualTable #empty 插槽铺在 body 区域（行内放置会被固定行高裁切） -->
+                    <div v-if="rowData.__vt_empty_spacer__" class="table-data-cell"></div>
                     <div v-else-if="column.key === '_table_index'" class="table-data-cell">
                         <span class="el-text el-text--small is-truncated">
                             {{ rowIndex + 1 + state.currentFrom }}
@@ -90,11 +88,16 @@
                         </span>
                     </div>
                     <div v-else @contextmenu="dataContextmenuClick($event, rowIndex, column as EsColumn, rowData as EsDoc)" class="table-data-cell">
-                        <span v-if="rowData[(column as EsColumn).dataKey || column.key] === null" style="color: var(--el-color-info-light-5)"> NULL </span>
+                        <span v-if="rowData[(column as EsColumn).dataKey || column.key] === null" class="text-(--app-text-meta)"> NULL </span>
                         <span v-else :title="String(rowData[(column as EsColumn).dataKey || column.key])" class="el-text el-text--small is-truncated">
                             {{ rowData[(column as EsColumn).dataKey || column.key] }}
                         </span>
                     </div>
+                </template>
+
+                <!-- 空态：铺在表头之下的 body 区域，不被固定行高裁切 -->
+                <template #empty>
+                    <el-empty :description="t('common.empty')" :image-size="40" />
                 </template>
 
                 <!-- 加载覆盖层 -->
@@ -374,7 +377,7 @@ defineExpose({
 }
 .es-table-data .es-table-column {
   padding: 0 2px;
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   border-right: var(--el-table-border);
 }
 .es-table-data .header-column-title {

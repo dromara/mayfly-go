@@ -44,6 +44,10 @@ function initI18n() {
         missingWarn: false,
         silentFallbackWarn: true,
         fallbackWarn: false,
+        // i18n 文案均经 {{ }} 文本渲染（v-html 消费点只有 markdown/日志高亮/图标，不接 i18n 文案），
+        // msg.msgTmplTooltip 里的 <br/> 是有意展示的字面量；intlify 的 HTML 建议警告对原始串检测
+        // （字面量插值也压不掉），对本项目属误报，关闭
+        warnHtmlMessage: false,
         locale: globalI18n,
         fallbackLocale: 'zh-cn',
         messages,

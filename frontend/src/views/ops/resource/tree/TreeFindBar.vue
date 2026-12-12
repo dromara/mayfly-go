@@ -25,7 +25,7 @@
         <span v-if="query && countReady" class="tree-find-count shrink-0" :title="$t('tag.treeFindNavTip')">{{ countText }}</span>
 
         <button type="button" class="tree-find-close" :aria-label="$t('tag.treeFindClose')" :title="$t('tag.treeFindClose')" @click="emit('collapse')">
-            <SvgIcon name="Close" class="text-[12px]" />
+            <SvgIcon name="Close" class="text-xs" />
         </button>
     </div>
 </template>
@@ -168,7 +168,7 @@ defineExpose({ focusInput: () => inputRef.value?.focus() });
   max-width: 6em;
   padding: 0 5px;
   overflow: hidden;
-  font-size: 11px;
+  font-size: var(--font-size-2xs);
   color: var(--el-color-primary);
   background: var(--el-color-primary-light-9);
   border-radius: 8px;
@@ -178,7 +178,7 @@ defineExpose({ focusInput: () => inputRef.value?.focus() });
 }
 
 .tree-find-count {
-  font-size: 11px;
+  font-size: var(--font-size-2xs);
   color: var(--el-text-color-secondary);
   font-variant-numeric: tabular-nums;
 }

@@ -1,14 +1,14 @@
 <template>
     <el-dialog v-model="visible" :title="$t('db.sensitive.title')" width="820px" append-to-body destroy-on-close>
         <div class="flex flex-col gap-2">
-            <div class="text-xs text-gray-400">{{ $t('db.sensitive.tip') }}</div>
+            <div class="text-xs text-muted-foreground">{{ $t('db.sensitive.tip') }}</div>
 
             <div class="flex items-center gap-2">
                 <el-switch v-model="unprotectedOnly" :active-text="$t('db.sensitive.unprotectedOnly')" />
-                <span class="text-xs text-gray-400">
+                <span class="text-xs text-muted-foreground">
                     {{ $t('db.sensitive.scanned', { scanned: result.scannedTables, total: result.totalTables }) }}
                 </span>
-                <span v-if="result.truncated" class="text-xs text-orange-500">{{ $t('db.sensitive.truncated') }}</span>
+                <span v-if="result.truncated" class="text-xs text-warning-readable">{{ $t('db.sensitive.truncated') }}</span>
             </div>
 
             <el-table v-loading="loading" :data="visibleFindings" size="small" border max-height="360" :empty-text="$t('db.sensitive.empty')">
@@ -37,7 +37,7 @@
                         <el-button v-if="!scope.row.protected" link type="primary" :loading="savingKey === keyOf(scope.row)" @click="protect(scope.row)">
                             {{ $t('db.sensitive.protect') }}
                         </el-button>
-                        <span v-else class="text-xs text-gray-400">{{ $t('db.sensitive.alreadyProtected') }}</span>
+                        <span v-else class="text-xs text-muted-foreground">{{ $t('db.sensitive.alreadyProtected') }}</span>
                     </template>
                 </el-table-column>
             </el-table>

@@ -69,6 +69,12 @@ export function getContributor(kind: NodeKind): TreeContributor | undefined {
     return contributors.get(kind);
 }
 
+/** 测试辅助：清空注册表（与 commands.resetCommandsForTest 同一惯用法，避免夹具重复注册触发 dev 告警） */
+export function resetContributorsForTest() {
+    contributors.clear();
+    resourceTypeIndex.clear();
+}
+
 export function getRootContributor(resourceType: number | string): TreeContributor | undefined {
     const kind = resourceTypeIndex.get(String(resourceType));
     return kind ? contributors.get(kind) : undefined;

@@ -389,8 +389,8 @@ const navigateToResource = (codePath: string) => {
 }
 
 .home-panel-hint {
-  font-size: 11px;
-  color: var(--el-text-color-placeholder);
+  font-size: var(--font-size-xs);
+  color: var(--app-text-meta);
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;

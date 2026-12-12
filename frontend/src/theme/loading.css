@@ -5,7 +5,7 @@
   width: 100vw;
   height: 100vh;
   background: linear-gradient(135deg, #f5f7fa 0%, #e4edf5 100%);
-  z-index: 999999;
+  z-index: var(--z-loading);
   overflow: hidden;
   margin: 0;
   padding: 0;

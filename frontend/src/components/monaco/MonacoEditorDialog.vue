@@ -12,7 +12,7 @@
             <monaco-editor
                 ref="editorRef"
                 :height="props.height || '100%'"
-                class="editor min-h-0 flex-1 text-[9pt] font-semibold"
+                class="editor min-h-0 flex-1 text-xs font-semibold"
                 :language="props.language"
                 v-model="modelValue"
                 :options="props.options"
@@ -43,7 +43,7 @@
             <monaco-editor
                 ref="editorRef"
                 :height="props.height || '100%'"
-                class="editor min-h-0 flex-1 text-[9pt] font-semibold"
+                class="editor min-h-0 flex-1 text-xs font-semibold"
                 :language="props.language"
                 v-model="modelValue"
                 :options="props.options"

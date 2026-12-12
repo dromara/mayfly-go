@@ -30,7 +30,7 @@ vi.mock('@/views/ops/tag/api', () => ({
 
 import TagCodePath from '../TagCodePath.vue';
 
-const i18n = createI18n({ legacy: false, locale: 'zh', messages: { zh: {} } });
+const i18n = createI18n({ missingWarn: false, fallbackWarn: false, legacy: false, locale: 'zh', messages: { zh: {} } });
 
 class FakeResizeObserver {
     static callbacks: Array<() => void> = [];

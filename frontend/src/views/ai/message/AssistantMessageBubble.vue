@@ -85,7 +85,7 @@ const renderSegments = computed((): RenderSegment[] => {
     gap: 4px;
     line-height: 1.6;
     word-break: break-word;
-    font-size: 14px;
+    font-size: var(--font-size-base);
     color: var(--el-text-color-primary);
 }
 
@@ -95,7 +95,7 @@ const renderSegments = computed((): RenderSegment[] => {
     align-items: center;
     gap: 6px;
     padding: 4px 0;
-    font-size: 12px;
+    font-size: var(--font-size-xs);
     /* 「已停止生成」是状态结论而不是辅助提示，secondary 在浅底只 3.08:1 */
     color: var(--app-text-meta);
 }
@@ -123,7 +123,7 @@ const renderSegments = computed((): RenderSegment[] => {
     height: 6px;
     border-radius: 50%;
     background: var(--el-text-color-placeholder);
-    animation: assistant-dot-pulse 1.2s ease-in-out infinite;
+    animation: assistant-dot-pulse 1.2s var(--ease-pulse) infinite;
 }
 
 .assistant-message__dot:nth-child(2) {

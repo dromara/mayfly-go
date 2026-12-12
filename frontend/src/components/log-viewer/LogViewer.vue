@@ -416,7 +416,7 @@ defineExpose({
   gap: 8px;
 }
 .log-viewer__match-count {
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   color: var(--el-text-color-secondary);
   padding: 0 8px;
 }
@@ -470,19 +470,19 @@ defineExpose({
   min-width: 50px;
   padding-right: 12px;
   text-align: right;
-  color: var(--el-text-color-placeholder);
+  color: var(--app-text-meta);
   user-select: none;
-  font-size: 12px;
+  font-size: var(--font-size-xs);
 }
 .log-viewer__timestamp {
   min-width: 120px;
   padding-right: 12px;
   color: var(--el-text-color-secondary);
-  font-size: 12px;
+  font-size: var(--font-size-xs);
 }
 .log-viewer__level-icon {
   margin-right: 8px;
-  font-size: 14px;
+  font-size: var(--font-size-base);
 }
 .log-viewer__level-icon.level-debug {
   color: var(--el-text-color-secondary);
@@ -517,7 +517,7 @@ defineExpose({
   padding: 6px 12px;
   background: var(--el-fill-color-lighter);
   border-top: 1px solid var(--el-border-color-lighter);
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   color: var(--el-text-color-secondary);
 }
 .log-viewer__status {

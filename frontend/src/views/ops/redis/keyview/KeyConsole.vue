@@ -235,7 +235,7 @@ const onCopy = async (item: ConsoleEntry) => {
 <style scoped>
 .hint-label {
     color: var(--el-text-color-secondary);
-    font-size: 11px;
+    font-size: var(--font-size-xs);
 }
 
 /* 快捷命令用胶囊：内容是命令文本，等宽字体比按钮底色更能读清参数 */
@@ -246,7 +246,7 @@ const onCopy = async (item: ConsoleEntry) => {
     background-color: var(--el-fill-color-lighter);
     color: var(--el-text-color-regular);
     font-family: var(--el-font-family-mono, ui-monospace, monospace);
-    font-size: 11.5px;
+    font-size: var(--font-size-xs);
     cursor: pointer;
     transition:
         border-color var(--ops-duration) var(--ops-ease),
@@ -271,14 +271,14 @@ const onCopy = async (item: ConsoleEntry) => {
     text-overflow: ellipsis;
     white-space: nowrap;
     font-family: var(--el-font-family-mono, ui-monospace, monospace);
-    font-size: 12.5px;
+    font-size: var(--font-size-sm);
 }
 
 .suggestion-tag {
     margin-left: auto;
     padding: 0 5px;
     border-radius: 4px;
-    font-size: 10.5px;
+    font-size: var(--font-size-xs);
 }
 
 .suggestion-tag--write {

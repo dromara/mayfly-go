@@ -218,18 +218,18 @@ function leaveRawMode() {
   gap: 2px;
 }
 .agentops-matchcond__label {
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   color: var(--el-text-color-secondary);
 }
 .agentops-matchcond__opt-key {
   float: right;
   margin-left: 12px;
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   color: var(--el-text-color-secondary);
 }
 .agentops-matchcond__preview {
   margin-top: 6px;
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   color: var(--el-text-color-secondary);
   word-break: break-all;
 }

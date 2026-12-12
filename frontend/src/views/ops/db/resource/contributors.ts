@@ -34,7 +34,6 @@ import {
     dbNodeParams,
     buildDbNodeKey,
     buildDbResourceNodeKey,
-    getDbOpTabCompInst,
 } from './helpers';
 import { getDbCapabilities } from './composables/useCapabilities';
 
@@ -172,12 +171,11 @@ registerContributor({
     icon: TableIcon,
     releaseOnCollapse: true,
     loadChildren: async (node) => {
-        // 表菜单节点是库粒度：params 形状由上面的 DbKind/DbSchemaKind 生产，此处经访问器单点收窄
+        // 表菜单节点是库粒度：params 形状由上面的 DbKind/DbSchemaKind 生产，此处经访问器单点收窄。
+        // 注意：这里不能顺手 getDbOpTabCompInst——那会作为副作用创建资源级工作区 tab，
+        // 用户只是展开「表」菜单浏览表名，右侧却凭空多出一个「暂无打开的标签」的空工作区。
+        // 表列表直接走 dbApi.tableInfos，与操作面板组件实例无关。
         const params = dbNodeParams(node);
-        const compRef = await getDbOpTabCompInst(params, node.key);
-        if (!compRef) {
-            return [];
-        }
         // 以 limit=阈值+1 做「限量探测」判断表是否过多，不必然全量拉取
         const probe = (await dbApi.tableInfos.request({ id: params.id, db: params.db, limit: DB_TABLE_SEARCH_THRESHOLD + 1 })) ?? [];
         if (probe.length <= DB_TABLE_SEARCH_THRESHOLD) {

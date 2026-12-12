@@ -24,6 +24,8 @@ vi.mock('@/i18n', () => ({ i18n: { global: { t: (key: string) => key } } }));
 vi.mock('@/common/request', () => ({ default: { request: vi.fn().mockResolvedValue([]) } }));
 
 const i18n = createI18n({
+    missingWarn: false,
+    fallbackWarn: false,
     legacy: false,
     globalInjection: true,
     locale: 'en',

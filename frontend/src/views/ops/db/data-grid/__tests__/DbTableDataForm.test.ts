@@ -45,7 +45,7 @@ vi.mock('../widgets/ColumnValueInput.vue', () => ({
     default: { name: 'ColumnValueInput', props: ['modelValue'], template: '<input />' },
 }));
 
-const i18n = createI18n({ legacy: false, locale: 'en', messages: { en: {} } });
+const i18n = createI18n({ missingWarn: false, fallbackWarn: false, legacy: false, locale: 'en', messages: { en: {} } });
 
 function mountDialog(modelValue: Record<string, unknown>) {
     return mount(DbTableDataForm, {

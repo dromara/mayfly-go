@@ -1,5 +1,5 @@
 <template>
-    <div class="component-container">
+    <div class="component-container gap-[8px]">
         <div class="card p-2!">
             <el-row justify="space-between">
                 <el-col :span="16">
@@ -31,7 +31,7 @@
             <el-table-column prop="state" :label="$t('common.status')" :min-width="110">
                 <template #default="{ row }">
                     <el-dropdown @command="handleCommand">
-                        <el-button :type="EnumValue.getEnumByValue(ContainerStateEnum, row.state)?.tag.type" round plain size="small">
+                        <el-button :type="EnumValue.getEnumByValue(ContainerStateEnum, row.state)?.tag.type" plain size="small">
                             {{ $t(EnumValue.getLabelByValue(ContainerStateEnum, row.state)) || '-' }}
                             <SvgIcon class="ml-1" :name="EnumValue.getEnumByValue(ContainerStateEnum, row.state)?.extra.icon" />
                         </el-button>
@@ -76,22 +76,22 @@
 
                                 <el-row>
                                     <el-col :span="12">
-                                        <el-statistic :title="$t('CPU使用')" :value="row.stats.cpuTotalUsage" :formatter="formatCpuValue" :precision="2">
+                                        <el-statistic :title="$t('docker.cpuUsage')" :value="row.stats.cpuTotalUsage" :formatter="formatCpuValue" :precision="2">
                                         </el-statistic>
                                     </el-col>
                                     <el-col :span="12">
-                                        <el-statistic :title="$t('CPU总计')" :value="row.stats.systemUsage" :formatter="formatCpuValue" :precision="2">
+                                        <el-statistic :title="$t('docker.cpuTotal')" :value="row.stats.systemUsage" :formatter="formatCpuValue" :precision="2">
                                         </el-statistic>
                                     </el-col>
                                 </el-row>
 
                                 <el-row>
                                     <el-col :span="12">
-                                        <el-statistic :title="$t('内存使用')" :value="row.stats.memoryUsage" :formatter="formatByteSize" :precision="2">
+                                        <el-statistic :title="$t('docker.memUsage')" :value="row.stats.memoryUsage" :formatter="formatByteSize" :precision="2">
                                         </el-statistic>
                                     </el-col>
                                     <el-col :span="12">
-                                        <el-statistic :title="$t('内存限额')" :value="row.stats.memoryLimit" :formatter="formatByteSize" :precision="2">
+                                        <el-statistic :title="$t('docker.memLimit')" :value="row.stats.memoryLimit" :formatter="formatByteSize" :precision="2">
                                         </el-statistic>
                                     </el-col>
                                 </el-row>
@@ -121,7 +121,7 @@
                 </template>
             </el-table-column>
 
-            <el-table-column prop="status" label="运行时长" :min-width="120"> </el-table-column>
+            <el-table-column prop="status" :label="$t('docker.uptime')" :min-width="120"> </el-table-column>
 
             <el-table-column :label="$t('common.operation')" :min-width="180">
                 <template #default="{ row }">
@@ -368,16 +368,3 @@ function formatCpuValue(t: number) {
 }
 </script>
 
-<style scoped>
-.component-container {
-    height: 100%;
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-}
-
-.component-container :deep(.el-table) {
-    flex: 1;
-    min-height: 0;
-}
-</style>

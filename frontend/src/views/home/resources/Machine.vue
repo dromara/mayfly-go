@@ -9,22 +9,22 @@
         <!-- 自定义列表项 -->
         <template #item="{ resource }">
             <div
-                class="flex flex-col gap-2 h-full w-full p-2.5 border border-[var(--el-border-color-lighter)] rounded-md bg-[var(--el-bg-color)] cursor-pointer transition-all duration-200 min-w-0 max-w-full box-border hover:border-[var(--el-color-primary-light-7)] hover:bg-[var(--el-fill-color-light)] hover:shadow-[0_2px_8px_rgba(0,0,0,0.08)]"
+                class="resource-item-card"
             >
                 <div class="flex items-center justify-between gap-2">
-                    <div class="flex items-center gap-1.5 font-medium text-[13px] text-[var(--el-text-color-primary)] flex-1 min-w-0">
+                    <div class="flex items-center gap-1.5 font-medium text-sm text-[var(--el-text-color-primary)] flex-1 min-w-0">
                         <SvgIcon :name="ResourceTypeEnum.Machine.extra.icon" :size="16" />
                         <span class="overflow-hidden text-ellipsis whitespace-nowrap">{{ resource.name || resource.code }}</span>
                     </div>
                     <el-tag v-if="resource.stat" size="small" type="success">{{ $t('common.online') }}</el-tag>
                     <el-tag v-else size="small" type="danger">{{ $t('common.offline') }}</el-tag>
                 </div>
-                <div class="flex flex-col gap-1.5 text-[12px] text-[var(--el-text-color-secondary)]">
+                <div class="flex flex-col gap-1.5 text-xs text-[var(--el-text-color-secondary)]">
                     <div class="font-['Courier_New',monospace]">{{ resource.ip }}:{{ resource.port }}</div>
                     <div v-if="resource.stat" class="flex flex-col gap-1">
                         <div class="flex gap-2">
                             <span
-                                class="text-[11px] font-medium"
+                                class="text-xs font-medium"
                                 :class="
                                     getCpuUsageClass(100 - resource.stat.cpuIdle) === 'stat-danger'
                                         ? 'text-[var(--el-color-danger)]'
@@ -38,7 +38,7 @@
                         </div>
                         <div class="flex gap-2">
                             <span
-                                class="text-[11px] font-medium"
+                                class="text-xs font-medium"
                                 :class="
                                     getMemUsageClass(resource.stat.memTotal - resource.stat.memAvailable, resource.stat.memTotal) === 'stat-danger'
                                         ? 'text-[var(--el-color-danger)]'
@@ -55,7 +55,7 @@
                         </div>
                         <div v-if="resource.stat.fsInfos && resource.stat.fsInfos.length > 0" class="flex gap-2">
                             <span
-                                class="text-[11px] font-medium"
+                                class="text-xs font-medium"
                                 :class="
                                     getDiskUsageClass(resource.stat.fsInfos) === 'stat-danger'
                                         ? 'text-[var(--el-color-danger)]'
@@ -70,10 +70,10 @@
                             </span>
                         </div>
                         <div v-else-if="resource.stat" class="flex gap-2">
-                            <span class="text-[11px] text-[var(--el-text-color-secondary)]"> DISK: N/A </span>
+                            <span class="text-xs text-[var(--el-text-color-secondary)]"> DISK: N/A </span>
                         </div>
                     </div>
-                    <div v-else class="text-[11px] text-[var(--el-text-color-secondary)]">{{ $t('common.offline') }}</div>
+                    <div v-else class="text-xs text-[var(--el-text-color-secondary)]">{{ $t('common.offline') }}</div>
                 </div>
             </div>
         </template>

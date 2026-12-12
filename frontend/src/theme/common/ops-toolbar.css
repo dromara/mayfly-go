@@ -1,3 +1,4 @@
+@layer components {
 /*
  * 运维类页面工具条语汇（全站共享）：图标工具组 / 底部固定动作条 / 列表尾部 / 读数文案。
  *
@@ -72,7 +73,7 @@
     border: 1px dashed var(--el-border-color) !important;
     border-radius: var(--ops-radius) !important;
     color: var(--el-text-color-secondary) !important;
-    font-size: 12px;
+    font-size: var(--font-size-xs);
     transition:
         border-color var(--ops-duration) var(--ops-ease),
         color var(--ops-duration) var(--ops-ease);
@@ -88,7 +89,7 @@
    secondary 在浅色主题上约 3:1，12px 正文不够 AA */
 .ops-list-status {
     color: var(--el-text-color-regular);
-    font-size: 12px;
+    font-size: var(--font-size-xs);
     white-space: nowrap;
 }
 
@@ -98,4 +99,5 @@
     height: 72vh;
     max-height: 720px;
     min-height: 320px;
+}
 }

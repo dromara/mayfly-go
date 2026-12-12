@@ -710,7 +710,7 @@ defineExpose({
     text-overflow: ellipsis;
     white-space: nowrap;
     font-family: var(--el-font-family-mono, ui-monospace, monospace);
-    font-size: 12.5px;
+    font-size: var(--font-size-sm);
     /* 类型已经由彩色圆点表达，key 名用正文色保证可读性与深浅主题一致 */
     color: var(--el-text-color-primary);
 }
@@ -718,8 +718,8 @@ defineExpose({
 .key-list .node-count {
     margin-left: auto;
     padding-left: 6px;
-    color: var(--el-text-color-placeholder);
-    font-size: 11px;
+    color: var(--app-text-meta);
+    font-size: var(--font-size-xs);
 }
 
 .key-list .node-ttl {
@@ -728,7 +728,7 @@ defineExpose({
     border-radius: 999px;
     background-color: var(--el-color-warning-light-9);
     color: var(--el-color-warning);
-    font-size: 11px;
+    font-size: var(--font-size-xs);
 }
 
 /* 首屏骨架：微光扫过表示在读，比转圈遮罩更贴近列表本身的形状 */
@@ -744,7 +744,7 @@ defineExpose({
     border-radius: 6px;
     background: linear-gradient(90deg, var(--el-fill-color-light) 25%, var(--el-fill-color) 37%, var(--el-fill-color-light) 63%);
     background-size: 400% 100%;
-    animation: key-list-shimmer 1.4s ease-in-out infinite;
+    animation: key-list-shimmer 1.4s var(--ease-pulse) infinite;
 }
 
 /* 降级必须排在上面的动画声明之后：同一特异性靠先后顺序覆盖 */
@@ -759,7 +759,7 @@ defineExpose({
     height: 22px;
     padding: 0 4px;
     color: var(--el-color-danger);
-    font-size: 12px;
+    font-size: var(--font-size-xs);
 }
 
 .key-list .flush-btn:hover {
@@ -771,7 +771,7 @@ defineExpose({
     height: 22px;
     padding: 0 4px;
     color: var(--el-text-color-secondary);
-    font-size: 12px;
+    font-size: var(--font-size-xs);
 }
 
 .key-list .tree-empty {
@@ -781,7 +781,7 @@ defineExpose({
     gap: 2px;
     padding: 28px 0;
     color: var(--el-text-color-secondary);
-    font-size: 12px;
+    font-size: var(--font-size-xs);
 }
 
 @keyframes key-list-shimmer {
@@ -806,9 +806,9 @@ defineExpose({
     border: 1px solid color-mix(in srgb, var(--badge-color) 40%, transparent);
     border-radius: 4px;
     background-color: color-mix(in srgb, var(--badge-color) 14%, var(--el-bg-color));
-    color: color-mix(in srgb, var(--badge-color) 65%, var(--el-text-color-primary));
+    color: color-mix(in srgb, var(--badge-color) 48%, var(--el-text-color-primary));
     font-family: var(--el-font-family-mono, ui-monospace, monospace);
-    font-size: 10px;
+    font-size: var(--font-size-xs);
     font-weight: 700;
     letter-spacing: 0.2px;
     line-height: 13px;

@@ -58,7 +58,7 @@
             <el-table-column :label="$t('machine.lastCollect')" min-width="170">
                 <template #default="{ row }">
                     <span v-if="row.collectTime">{{ formatDate(row.collectTime) }}</span>
-                    <span v-else class="text-xs text-gray-400">{{ $t('machine.healthNoCollection') }}</span>
+                    <span v-else class="text-xs text-muted-foreground">{{ $t('machine.healthNoCollection') }}</span>
                 </template>
             </el-table-column>
             <el-table-column :label="$t('common.operation')" width="100" align="center" fixed="right">
@@ -68,11 +68,11 @@
             </el-table-column>
             <template #expand="{ row }">
                 <div v-if="row.hits?.length" class="px-6 py-2">
-                    <div class="mb-1 text-xs text-gray-500">{{ $t('machine.healthHitTip') }}</div>
+                    <div class="mb-1 text-xs text-muted-foreground">{{ $t('machine.healthHitTip') }}</div>
                     <div v-for="(hit, i) in row.hits" :key="i" class="text-xs leading-6">
                         <el-tag size="small" effect="plain">{{ metricLabel(hit.metric) }}</el-tag>
                         <span class="ml-2 font-mono">{{ `${compareSymbol(hit.compare)} ${fmtNum(hit.threshold)}` }}</span>
-                        <span class="ml-2 text-gray-500">{{ `→ ${fmtNum(hit.current)}` }}</span>
+                        <span class="ml-2 text-muted-foreground">{{ `→ ${fmtNum(hit.current)}` }}</span>
                         <span class="ml-3">{{ hit.ruleName }}</span>
                         <el-tag class="ml-2" size="small" :type="priorityTagType(hit.priority)" effect="light">
                             {{ priorityLabel(hit.priority) }}

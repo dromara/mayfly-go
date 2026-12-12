@@ -131,6 +131,8 @@ describe('MonacoEditorBox', () => {
         }));
         const { default: freshBox } = await import('../MonacoEditorBox');
         const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        // 故意构造的 setup 抛错会连带 Vue 的组件栈 warn（固有噪声），与 error 一并静音
+        const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
 
         const run = () => freshBox({ content: 'z', title: 't', language: 'text' });
         // Vue 是否把组件错误重抛出 render() 由本用例锁定：不重抛则 Box 的清理分支需要改写
@@ -138,6 +140,7 @@ describe('MonacoEditorBox', () => {
         expect(document.getElementById(DIALOG_ID)).toBeNull();
 
         errorSpy.mockRestore();
+        warnSpy.mockRestore();
         vi.doUnmock('../MonacoEditorDialog.vue');
     });
 

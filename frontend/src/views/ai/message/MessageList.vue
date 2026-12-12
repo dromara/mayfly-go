@@ -303,7 +303,7 @@ function tryRestore(frame = 0) {
 
 .message-list__suggestion {
     padding: 6px 14px;
-    font-size: 12px;
+    font-size: var(--font-size-xs);
     line-height: 1.4;
     color: var(--el-text-color-regular);
     background: var(--el-fill-color-lighter);

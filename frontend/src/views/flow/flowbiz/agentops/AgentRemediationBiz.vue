@@ -210,7 +210,7 @@ const paramsText = computed(() => {
   white-space: pre-wrap;
   word-break: break-word;
   font-family: var(--el-font-family-mono, monospace);
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   line-height: 1.6;
 }
 

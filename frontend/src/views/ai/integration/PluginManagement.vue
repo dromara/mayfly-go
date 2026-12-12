@@ -1,5 +1,5 @@
 <template>
-    <div class="component-container card p-2!">
+    <div class="component-container card p-2! overflow-hidden">
         <input ref="zipInputRef" type="file" accept=".zip" class="zip-input" @change="handleImportFile" />
 
         <!-- 统一插件列表：滚动分页 + 搜索（InfiniteCardList + useInfiniteScroll） -->
@@ -213,12 +213,6 @@ const remove = async (item: PluginInstance) => {
 </script>
 
 <style scoped>
-.component-container {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-  overflow: hidden;
-}
 .component-container .zip-input {
   display: none;
 }

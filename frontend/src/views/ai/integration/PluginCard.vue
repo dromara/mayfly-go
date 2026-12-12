@@ -98,7 +98,9 @@ const emit = defineEmits<{
   border: 1px solid var(--el-border-color-light);
   border-radius: 8px;
   cursor: pointer;
-  transition: all 0.2s;
+  transition:
+    border-color 0.2s var(--ease-out-quart),
+    box-shadow 0.2s var(--ease-out-quart);
 }
 .plugin-card:hover {
   border-color: var(--el-color-primary);
@@ -129,14 +131,14 @@ const emit = defineEmits<{
 .plugin-card .card-head .name {
   flex: 1;
   min-width: 0;
-  font-size: 14px;
+  font-size: var(--font-size-base);
   font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .plugin-card .card-desc {
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   color: var(--el-text-color-secondary);
   display: -webkit-box;
   -webkit-line-clamp: 2;
@@ -150,7 +152,7 @@ const emit = defineEmits<{
   gap: 8px;
 }
 .plugin-card .card-meta .code {
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   color: var(--el-text-color-secondary);
   font-family: monospace;
   overflow: hidden;
@@ -158,7 +160,7 @@ const emit = defineEmits<{
   white-space: nowrap;
 }
 .plugin-card .card-meta .version {
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   color: var(--el-text-color-secondary);
 }
 .plugin-card .card-footer {

@@ -44,8 +44,8 @@ const MachineIcon = {
     color: ResourceTypeEnum.Machine.extra.iconColor,
 };
 
-const FileIcon = { name: 'FolderOpened', color: '#E6A23C' };
-const AuthCertIcon = { name: 'Ticket', color: '#409eff' };
+const FileIcon = { name: 'FolderOpened', color: 'var(--el-color-warning)' };
+const AuthCertIcon = { name: 'Ticket', color: 'var(--el-color-primary)' };
 
 /**
  * machine 资源树节点 kind 常量（贡献者协议字符串，跨模块复用如 MachineSelectTree）

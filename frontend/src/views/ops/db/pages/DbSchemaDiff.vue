@@ -45,7 +45,7 @@
         <el-alert v-if="state.errorText" :title="state.errorText" type="error" :closable="false" show-icon class="mb-2" />
 
         <template v-else-if="state.result">
-            <div class="mb-2 text-[12px] text-gray-500">
+            <div class="mb-2 text-xs text-muted-foreground">
                 {{ $t('db.diffCompared', { compared: state.result.compared, diff: state.result.diffTables }) }}
             </div>
             <el-alert v-if="state.result.note" :title="state.result.note" type="warning" :closable="false" show-icon class="mb-2" />
@@ -55,28 +55,28 @@
                 <el-table-column type="expand">
                     <template #default="{ row }">
                         <div class="px-8 py-2">
-                            <div v-for="column in row.columns ?? []" :key="column.column + column.kind" class="text-[12px]">
-                                <span class="text-gray-500">{{ kindText(column.kind) }}</span>
+                            <div v-for="column in row.columns ?? []" :key="column.column + column.kind" class="text-xs">
+                                <span class="text-muted-foreground">{{ kindText(column.kind) }}</span>
                                 <span class="ml-2">{{ column.column }}</span>
                                 <!-- 单侧存在的列只有一侧有值：拼上「→」会渲染出悬空箭头，读起来像截断 -->
-                                <span v-if="column.source && column.target" class="ml-2 text-gray-400">{{ column.source }} → {{ column.target }}</span>
-                                <span v-else class="ml-2 text-gray-400">{{ column.source || column.target }}</span>
+                                <span v-if="column.source && column.target" class="ml-2 text-muted-foreground">{{ column.source }} → {{ column.target }}</span>
+                                <span v-else class="ml-2 text-muted-foreground">{{ column.source || column.target }}</span>
                             </div>
-                            <div v-for="(index, idx) in row.indexes ?? []" :key="'idx-' + idx" class="text-[12px]">
-                                <span class="text-gray-500">{{ kindText(index.kind) }}</span>
+                            <div v-for="(index, idx) in row.indexes ?? []" :key="'idx-' + idx" class="text-xs">
+                                <span class="text-muted-foreground">{{ kindText(index.kind) }}</span>
                                 <span class="ml-2">({{ index.columns }})</span>
-                                <span v-if="index.source && index.target" class="ml-2 text-gray-400">{{ index.source }} → {{ index.target }}</span>
-                                <span v-else class="ml-2 text-gray-400">{{ index.source || index.target }}</span>
+                                <span v-if="index.source && index.target" class="ml-2 text-muted-foreground">{{ index.source }} → {{ index.target }}</span>
+                                <span v-else class="ml-2 text-muted-foreground">{{ index.source || index.target }}</span>
                             </div>
-                            <div v-if="row.primaryKey" class="text-[12px]">
-                                <span class="text-gray-500">{{ kindText(row.primaryKey.kind) }}</span>
-                                <span v-if="row.primaryKey.source && row.primaryKey.target" class="ml-2 text-gray-400"
+                            <div v-if="row.primaryKey" class="text-xs">
+                                <span class="text-muted-foreground">{{ kindText(row.primaryKey.kind) }}</span>
+                                <span v-if="row.primaryKey.source && row.primaryKey.target" class="ml-2 text-muted-foreground"
                                     >{{ row.primaryKey.source }} → {{ row.primaryKey.target }}</span
                                 >
-                                <span v-else class="ml-2 text-gray-400">{{ row.primaryKey.source || row.primaryKey.target }}</span>
+                                <span v-else class="ml-2 text-muted-foreground">{{ row.primaryKey.source || row.primaryKey.target }}</span>
                             </div>
                             <!-- 「比不了」不是差异也不是一致：单独呈现，不混进差异计数 -->
-                            <div v-for="(item, unIdx) in row.unavailable ?? []" :key="'un-' + unIdx" class="text-[12px] text-amber-600">
+                            <div v-for="(item, unIdx) in row.unavailable ?? []" :key="'un-' + unIdx" class="text-xs text-warning-readable">
                                 <span>{{ $t('db.diffUnavailable') }}</span>
                                 <span class="ml-2">{{ aspectText(item.aspect) }}：{{ item.reason }}</span>
                             </div>
@@ -106,7 +106,7 @@
             <el-button size="small" text type="danger" :disabled="!state.baselineRows.length" @click="clearBaseline">
                 {{ $t('db.baselineClear') }}
             </el-button>
-            <span class="text-[12px] text-gray-500">{{ baselineSummary }}</span>
+            <span class="text-xs text-muted-foreground">{{ baselineSummary }}</span>
         </div>
 
         <!-- 覆盖范围被截断时必须常驻：不然下一次「无漂移」会被读成整个库都没变 -->

@@ -33,7 +33,7 @@
             </div>
             <AutoFormControl v-else-if="item.prop" v-model="form[item.prop]" :item="item" :form="form" :readonly="readonly" />
             <!-- 辅助说明（控件下方） -->
-            <div v-if="item.description" class="w-full text-xs text-gray-400 leading-5">{{ $t(item.description) }}</div>
+            <div v-if="item.description" class="w-full text-xs text-muted-foreground leading-5">{{ $t(item.description) }}</div>
         </AFormItem>
     </ACol>
 </template>

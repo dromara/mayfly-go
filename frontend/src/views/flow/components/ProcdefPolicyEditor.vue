@@ -420,13 +420,13 @@ defineExpose<{ validate: () => string | null }>({
   flex-wrap: wrap;
 }
 .procdef-policy-editor .default-label {
-  font-size: 13px;
+  font-size: var(--font-size-sm);
 }
 .procdef-policy-editor .default-select {
   width: 140px;
 }
 .procdef-policy-editor .default-tip {
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   color: var(--el-text-color-secondary);
 }
 .procdef-policy-editor .scenario-card {
@@ -442,7 +442,7 @@ defineExpose<{ validate: () => string | null }>({
   gap: 6px 10px;
 }
 .procdef-policy-editor .scenario-name {
-  font-size: 13px;
+  font-size: var(--font-size-sm);
   font-weight: 600;
   white-space: nowrap;
 }
@@ -459,7 +459,7 @@ defineExpose<{ validate: () => string | null }>({
   min-width: 0;
 }
 .procdef-policy-editor .templates-label {
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   color: var(--el-text-color-secondary);
 }
 .procdef-policy-editor .custom-body {
@@ -474,7 +474,7 @@ defineExpose<{ validate: () => string | null }>({
   margin-bottom: 6px;
 }
 .procdef-policy-editor .part-label {
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   color: var(--el-text-color-secondary);
 }
 .procdef-policy-editor .part-severity {
@@ -482,34 +482,34 @@ defineExpose<{ validate: () => string | null }>({
   margin-left: auto;
 }
 .procdef-policy-editor .unless-empty {
-  font-size: 12px;
-  color: var(--el-text-color-placeholder);
+  font-size: var(--font-size-xs);
+  color: var(--app-text-meta);
 }
 .procdef-policy-editor .simulate-field {
   margin-bottom: 8px;
 }
 .procdef-policy-editor .simulate-label {
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   color: var(--el-text-color-secondary);
   margin-bottom: 4px;
 }
 .procdef-policy-editor .scenario-state,
 .procdef-policy-editor .simulate-unsupported {
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   color: var(--el-text-color-secondary);
 }
 .procdef-policy-editor .policy-summary {
   display: flex;
   align-items: center;
   gap: 10px;
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   color: var(--el-text-color-secondary);
 }
 .procdef-policy-editor .simulate-result {
   margin-top: 10px;
   padding-top: 8px;
   border-top: 1px dashed var(--el-border-color-lighter);
-  font-size: 12px;
+  font-size: var(--font-size-xs);
 }
 .procdef-policy-editor .result-verdict {
   display: flex;
@@ -537,7 +537,7 @@ defineExpose<{ validate: () => string | null }>({
   padding: 1px 6px;
   border-radius: 4px;
   background: var(--el-fill-color-light);
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   overflow-wrap: anywhere;
 }
 .procdef-policy-editor .label-required {
@@ -552,18 +552,18 @@ defineExpose<{ validate: () => string | null }>({
   padding-top: 8px;
 }
 .procdef-policy-editor .preview-title {
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   color: var(--el-text-color-secondary);
   margin-bottom: 4px;
 }
 .procdef-policy-editor .preview-list {
   margin: 0;
   padding-left: 18px;
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   line-height: 20px;
 }
 .procdef-policy-editor .policy-issues {
   color: var(--el-color-danger);
-  font-size: 12px;
+  font-size: var(--font-size-xs);
 }
 </style>

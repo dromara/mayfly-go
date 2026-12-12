@@ -7,7 +7,7 @@
                     v-if="v.meta.loading"
                     :key="`${v.path}-loading`"
                 >
-                    <div class="flex flex-col items-center text-gray-500">
+                    <div class="flex flex-col items-center text-muted-foreground">
                         <i class="el-icon-loading"></i>
                         <div class="mt-2.5 text-sm">loading...</div>
                     </div>

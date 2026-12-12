@@ -117,10 +117,10 @@ onBeforeRouteUpdate((to) => {
   overflow: hidden;
   margin-right: 30px;
 }
-.el-menu-horizontal-warp ::v-deep(.el-scrollbar__bar.is-vertical) {
+.el-menu-horizontal-warp :deep(.el-scrollbar__bar.is-vertical) {
   display: none;
 }
-.el-menu-horizontal-warp ::v-deep(a) {
+.el-menu-horizontal-warp :deep(a) {
   width: 100%;
 }
 .el-menu-horizontal-warp .el-menu.el-menu--horizontal {

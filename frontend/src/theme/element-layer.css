@@ -1,0 +1,16 @@
+/*
+ * Element Plus 样式入层入口。
+ *
+ * 为什么单独一个文件：裸 `import 'element-plus/dist/index.css'` 无法声明 cascade layer，
+ * 而 EP 未分层时会反压 utilities 层——页面想覆盖组件库默认值被迫到处加 `!`。
+ * 把 EP 全量 CSS 与暗色 css-vars 收进 components 层后：
+ *   - theme/index.css 的组件默认规则同层且在其后引入，同特异性靠顺序取胜的关系与入层前完全一致；
+ *   - utilities 层天然压过 EP 与主题默认值，页面覆盖不再需要 `!`（存量 `!` 保留无害）；
+ *   - scoped / feature glass 等未分层规则仍最高优先，按页微调能力不变。
+ * 层序锚点仍在 index.html 的独立 <style>；但本文件是全站首个含层 stylesheet（EP 先于 theme 引入），
+ * 若不自带顺序声明，dev 下 HTML 锚点失效时 components 会抢首建立层序、base 反压 components
+ * （preflight 把边框/内边距归零）。故此处重复声明一次完整层序，幂等且与锚点同值。
+ */
+@layer theme, base, components, utilities;
+@import 'element-plus/dist/index.css' layer(components);
+@import 'element-plus/theme-chalk/dark/css-vars.css' layer(components);

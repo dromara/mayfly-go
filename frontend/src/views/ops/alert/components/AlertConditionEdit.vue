@@ -131,7 +131,7 @@ const removeItem = (index: number) => {
   align-items: center;
 }
 .alert-condition-edit .edit-tip {
-  font-size: 12px;
+  font-size: var(--font-size-xs);
   color: var(--el-text-color-secondary);
   margin-bottom: 8px;
 }

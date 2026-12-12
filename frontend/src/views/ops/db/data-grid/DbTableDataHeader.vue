@@ -22,6 +22,7 @@
                 <span v-if="column.dataTypeSubscript === 'icon-clock'">
                     <SvgIcon :size="9" name="Clock" style="cursor: unset" />
                 </span>
+                <!-- 类型下标 8px 微型上标为观感例外：勿按对比度计算值放大 -->
                 <span class="text-[8px]!" v-else>{{ column.dataTypeSubscript }}</span>
             </div>
 
@@ -33,7 +34,7 @@
                 </div>
 
                 <!-- 字段备注信息 -->
-                <div v-if="showColumnComment" style="color: var(--el-color-info-light-3)" class="text-[10px]! el-text el-text--small is-truncated">
+                <div v-if="showColumnComment" class="header-column-comment text-xs el-text el-text--small is-truncated">
                     {{ column.columnComment }}
                 </div>
             </div>

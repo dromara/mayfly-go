@@ -56,7 +56,7 @@ defineEmits<{
 <style scoped>
 .process-group__unknown {
     padding: 4px 0;
-    font-size: 12px;
+    font-size: var(--font-size-xs);
     color: var(--el-text-color-secondary);
 }
 .process-group-events {
