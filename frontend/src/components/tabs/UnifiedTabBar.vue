@@ -1,6 +1,6 @@
 <template>
     <div ref="tablistRef" class="unified-tab-bar" role="tablist" @keydown="onKeydown">
-        <div class="tab-scroll">
+        <div ref="stripRef" class="tab-scroll" @wheel="onWheel">
             <div
                 v-for="tab in tabs"
                 :key="tab.key"
@@ -28,6 +28,35 @@
             <span class="tab-spacer" aria-hidden="true"></span>
         </div>
 
+        <!--
+            溢出导航：仅在横向确实可滚时出现（不给未溢出的页签条留常驻占位）。
+            鼠标用户没有横向手势，而 macOS 下横向滚动条不占位、几不可见；箭头与总览是两条可达路径。
+            总览列表是「滚到头也找不到那张表」时的兼底：能直接看到全量并跳转。
+        -->
+        <div v-if="overflowing" class="tab-strip-nav">
+            <button
+                type="button"
+                class="tab-strip-nav-btn"
+                :disabled="atStart"
+                :title="$t('components.tabs.scrollPrevious')"
+                :aria-label="$t('components.tabs.scrollPrevious')"
+                @click="scrollStep(-1)"
+            >
+                <el-icon><ArrowLeft /></el-icon>
+            </button>
+            <button
+                type="button"
+                class="tab-strip-nav-btn"
+                :disabled="atEnd"
+                :title="$t('components.tabs.scrollNext')"
+                :aria-label="$t('components.tabs.scrollNext')"
+                @click="scrollStep(1)"
+            >
+                <el-icon><ArrowRight /></el-icon>
+            </button>
+            <TabOverflowMenu :items="tabs" :model-value="modelValue" @activate="(key) => emit('update:modelValue', key)" @close="(key) => emit('close', key)" />
+        </div>
+
         <div v-if="$slots.extra" class="tab-extra">
             <slot name="extra" />
         </div>
@@ -38,9 +67,11 @@
 </template>
 
 <script setup lang="ts">
-import { nextTick, ref } from 'vue';
-import { Close } from '@element-plus/icons-vue';
+import { nextTick, ref, useTemplateRef } from 'vue';
+import { ArrowLeft, ArrowRight, Close } from '@element-plus/icons-vue';
 import { Contextmenu } from '@/components/contextmenu';
+import TabOverflowMenu from './TabOverflowMenu.vue';
+import { useTabStripScroll } from './useTabStripScroll';
 import type { TabBarEmits, TabBarProps, TabItem } from './types';
 import { useTabContextmenu } from './useTabContextmenu';
 
@@ -62,20 +93,47 @@ const onContextmenu = (event: MouseEvent, tab: TabItem) => {
 };
 
 const tablistRef = ref<HTMLElement>();
+const stripRef = useTemplateRef<HTMLElement>('stripRef');
 
-// WAI-ARIA 标签页键盘导航：←/→ 循环切换、Home/End 首尾，并把焦点跟随到目标 tab。
-// 仅当焦点落在某个 tab 上时响应，避免误捕 extra 区输入框等的方向键
+const { overflowing, atStart, atEnd, scrollStep, onWheel } = useTabStripScroll({
+    strip: stripRef,
+    // 两种皮肤的高亮标识不同：自研实现用 .active + aria-selected，此处取语义属性而非样式类
+    activeSelector: '.tab-item[aria-selected="true"]',
+    deps: [() => props.modelValue, () => props.tabs.length],
+});
+
+/**
+ * 标签条键盘导航。
+ *
+ * 方向键：←/→ 循环、Home/End 首尾，焦点跟随到目标页签（仅当焦点在某个 tab 上时响应，
+ * 不误捕 extra 区输入框的方向键）。焦点落在 tab 上时浏览器会把容器滚到可见，所以键盘路径
+ * 「看起来有自动跟随」；程序化激活（点树开页签）不会 focus，必须靠 useTabStripScroll 显式滚入。
+ *
+ * Ctrl/Cmd+PageUp|PageDown：切换相邻页签，到头不循环。不用 Ctrl+Tab 是因为浏览器会吞掉它。
+ */
 const onKeydown = (event: KeyboardEvent) => {
-    const navKeys = ['ArrowLeft', 'ArrowRight', 'Home', 'End'];
-    if (!navKeys.includes(event.key) || !(event.target as HTMLElement).closest('[role="tab"]')) {
+    const onTab = !!(event.target as HTMLElement).closest('[role="tab"]');
+    if (!onTab) {
         return;
     }
-    event.preventDefault();
     const total = props.tabs.length;
     if (!total) {
         return;
     }
     const current = props.tabs.findIndex((tab) => tab.key === props.modelValue);
+    if ((event.ctrlKey || event.metaKey) && (event.key === 'PageDown' || event.key === 'PageUp')) {
+        event.preventDefault();
+        const step = event.key === 'PageDown' ? 1 : -1;
+        const next = Math.min(Math.max(current + step, 0), total - 1);
+        emit('update:modelValue', props.tabs[next].key);
+        nextTick(() => tablistRef.value?.querySelectorAll<HTMLElement>('[role="tab"]')[next]?.focus());
+        return;
+    }
+    const navKeys = ['ArrowLeft', 'ArrowRight', 'Home', 'End'];
+    if (!navKeys.includes(event.key)) {
+        return;
+    }
+    event.preventDefault();
     const next = event.key === 'Home' ? 0 : event.key === 'End' ? total - 1 : event.key === 'ArrowLeft' ? (current - 1 + total) % total : (current + 1) % total;
     emit('update:modelValue', props.tabs[next].key);
     nextTick(() => tablistRef.value?.querySelectorAll<HTMLElement>('[role="tab"]')[next]?.focus());
@@ -105,12 +163,18 @@ const onMiddleClose = (tab: TabItem) => {
     overflow-x: auto;
 }
 
-.tab-scroll::-webkit-scrollbar {
-    height: 3px;
+/*
+ * 不显示原生横向滚动条。页签条目只有 30px 高，而表名在条目里垂直居中——滚动条无论是浮动式
+ * （macOS overlay，自动滚入激活页签时一条灰带正好横扫在字下方）还是占位式（传统滚动条，直接
+ * 吃掉 6px 内容高，把条目底部连底边一起裁掉），观感都是「表名底部被遮挡」。
+ * 溢出的可滚动证据改由箭头 + 总览列表承担（见 .tab-strip-nav，仅在确实溢出时出现），
+ * 滚轮转横向与键盘导航照常可用。
+ */
+.tab-scroll {
+    scrollbar-width: none; /* Firefox */
 }
-.tab-scroll::-webkit-scrollbar-thumb {
-    background: var(--el-border-color-lighter);
-    border-radius: 2px;
+.tab-scroll::-webkit-scrollbar {
+    display: none; /* Chromium / WebKit */
 }
 
 .tab-item {
@@ -125,7 +189,9 @@ const onMiddleClose = (tab: TabItem) => {
     background: transparent;
     color: var(--el-text-color-secondary);
     font-size: var(--font-size-xs);
-    line-height: 1;
+    /* 行盒必须容纳字形下伸部（表名里的 g/y/p）：压成 1 会被标签的 overflow:hidden 切掉底边，
+       且 #label 插槽消费方的自定义文本节点会继承此值，收在这里一处生效 */
+    line-height: normal;
     white-space: nowrap;
     flex-shrink: 0;
     cursor: pointer;
@@ -164,7 +230,6 @@ const onMiddleClose = (tab: TabItem) => {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    line-height: normal;
 }
 
 .tab-close {
@@ -208,5 +273,46 @@ const onMiddleClose = (tab: TabItem) => {
     gap: 4px;
     padding: 0 8px;
     flex-shrink: 0;
+}
+
+.tab-strip-nav {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    padding: 0 2px 0 4px;
+    flex-shrink: 0;
+}
+
+.tab-strip-nav-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 20px;
+    height: 20px;
+    padding: 0;
+    border: none;
+    border-radius: 3px;
+    background: transparent;
+    color: var(--el-text-color-secondary);
+    cursor: pointer;
+    transition:
+        background-color 0.15s var(--ease-out-quart, ease-out),
+        color 0.15s var(--ease-out-quart, ease-out);
+}
+
+.tab-strip-nav-btn:hover:not(:disabled) {
+    background: var(--el-fill-color-dark);
+    color: var(--el-text-color-primary);
+}
+
+.tab-strip-nav-btn:focus-visible {
+    outline: 2px solid var(--el-color-primary-light-5);
+    outline-offset: -2px;
+}
+
+/* 到头时置灰而不是隐藏：保留按钮位宽，不让整条页签条因滚动而左右跳 */
+.tab-strip-nav-btn:disabled {
+    color: var(--el-text-color-disabled);
+    cursor: default;
 }
 </style>

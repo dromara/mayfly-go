@@ -63,6 +63,10 @@ type TagTreeChecker interface {
 	// CanAccessByCode 根据资源类型与资源编号校验当前登录账号是否有权操作该资源
 	// 未获取到登录账号(系统内部任务调用)或管理员账号时不校验
 	CanAccessByCode(ctx context.Context, resourceType int8, resourceCode string) error
+
+	// CanAccessBranchByCode 浏览型鉴权：账号授权路径与资源路径互为前缀即放行
+	// 用于「列出某凭证可达哪些库」这类浏览事实，详见实现处注释
+	CanAccessBranchByCode(ctx context.Context, resourceType int8, resourceCode string) error
 }
 
 // TagTreeManager 标签管理接口：标签及资源标签的保存/更新/删除/关联
@@ -746,6 +750,49 @@ func (p *tagTreeAppImpl) CanAccessByCode(ctx context.Context, resourceType int8,
 		return nil
 	}
 	return p.CanAccess(la.Id, p.ListTagPathByTypeAndCode(resourceType, resourceCode)...)
+}
+
+// CanAccessBranchByCode 浏览型鉴权：账号拥有的授权路径与该资源路径**互为前缀**即放行。
+//
+// 两个方向各自表达一种真实授权形态：
+//   - 授权路径是资源路径的祖先（勾了标签/实例/凭证）：覆盖其下全部资源，与 CanAccessByCode 同义；
+//   - 授权路径是资源路径的后代（只勾了该实例下某个库记录）：这个人本来就在操作这条分支，
+//     让他知道「该凭证能连到哪些库」不会扩大其可操作面——真正碰哪个库仍由库级
+//     CanAccessByCode(TagTypeDb, db.Code) 逐个把关。
+//
+// 只判祖先会让「只授权到库」的账号连库列表都展不开（资源树展开库记录节点就要列一次库名），
+// 表现为「资源分配了却用不了」；而完全不做判定又会退化成「任何登录账号可枚举任意实例的库名」。
+// 写操作与凭证回显一律仍走 CanAccessByCode，不得改用本方法放宽。
+// 未获取到登录账号(系统内部任务调用)或管理员账号时不校验；资源无标签路径时拒绝（fail-closed）。
+func (p *tagTreeAppImpl) CanAccessBranchByCode(ctx context.Context, resourceType int8, resourceCode string) error {
+	la := contextx.GetLoginAccount(ctx)
+	if la == nil || la.Id == consts.AdminId {
+		return nil
+	}
+	resourcePaths := p.ListTagPathByTypeAndCode(resourceType, resourceCode)
+	if len(resourcePaths) == 0 {
+		return errorx.NewBizI(ctx, imsg.ErrNoPermissionOpResource)
+	}
+	if !codePathBranchMatched(p.ListTagByAccountId(la.Id), resourcePaths) {
+		return errorx.NewBizI(ctx, imsg.ErrNoPermissionOpResource)
+	}
+	return nil
+}
+
+// codePathBranchMatched 账号授权路径与资源路径是否互为前缀（任一方向命中即算同一条分支）。
+//
+// 两个方向都不能省：只判「授权覆盖资源」会把只授权到库的人挡在浏览入口外；
+// 只判反向则任何拿到一个库授权的人都能向上枚举整个实例。相似前缀（tag1/ 与 tag12/）
+// 不会误命中，因为路径段以 / 结尾
+func codePathBranchMatched(accountPaths, resourcePaths []string) bool {
+	for _, accountPath := range accountPaths {
+		for _, resourcePath := range resourcePaths {
+			if entity.CodePath(accountPath).CanAccess(resourcePath) || entity.CodePath(resourcePath).CanAccess(accountPath) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // checkTagPathOwner 校验当前登录账号是否拥有指定标签路径的操作权限

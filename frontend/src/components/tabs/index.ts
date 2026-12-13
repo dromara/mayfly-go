@@ -14,5 +14,8 @@ import Tabs from './Tabs.vue';
  */
 export { Tabs };
 export { TabBar } from './tab-bar';
+// 横向页签条的溢出滚动能力：自研皮肤与完全自管页签条的页面（如资源操作页）共用同一实现
+export { useTabStripScroll } from './useTabStripScroll';
+export { default as TabOverflowMenu } from './TabOverflowMenu.vue';
 
 export type { TabItem, TabBarProps, TabBarEmits, TabsEmits } from './types';

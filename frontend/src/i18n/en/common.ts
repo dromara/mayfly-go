@@ -510,6 +510,13 @@ export default {
             totalLines: 'lines',
         },
 
+        // Overflow navigation for the generic tab strip (rendered only when the strip actually scrolls horizontally)
+        tabs: {
+            scrollPrevious: 'Scroll left',
+            scrollNext: 'Scroll right',
+            listAll: 'All tabs',
+        },
+
         // Guided empty states for the generic tab container and resource ops page
         tabsEmpty: {
             title: 'No open tabs',
@@ -518,6 +525,7 @@ export default {
         resourceOpEmpty: {
             title: 'No resource opened',
             desc: 'Expand a tag on the left and select a resource to open its operation panel',
+            actionScope: 'Selected: {label}',
         },
 
         // System message notifications

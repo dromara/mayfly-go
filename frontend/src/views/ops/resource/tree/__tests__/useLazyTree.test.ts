@@ -498,6 +498,25 @@ describe('tree/useLazyTree 懒加载水合层', () => {
         expect(await ensureVisible('nope')).toBe(false);
     });
 
+    // 节点索引是裸 Map（深层响应式无消费者），在树外拿 getNode 回查的调用方只能靠这个版本号感知失效
+    it('版本号：结构变更逐次递增，供树外持有节点引用者判定何时回查', async () => {
+        registerContributor({ kind: 'root', hasChildren: true });
+        const { version, init, setRoot, getNode } = useLazyTree({
+            loadChildren: async () => [],
+            loadRoot: async () => [{ key: 'r1', kind: 'root', label: 'r1' }],
+        });
+
+        const before = version.value;
+        await init();
+        expect(version.value, '根加载完成应推进版本').toBeGreaterThan(before);
+
+        const afterInit = version.value;
+        // 同 key 换成新对象（刷新/重拉就是这种形态）：不推进版本的话，树外旧引用会永远停在游离对象上
+        setRoot([{ key: 'r1', kind: 'root', label: 'r1-new' }]);
+        expect(version.value, '换根必须推进版本').toBeGreaterThan(afterInit);
+        expect(getNode('r1')?.label).toBe('r1-new');
+    });
+
     /** 展开态以水合层的返回值为准（getNode 仅用于断言便捷性） */
     function expandedKeysValue(getNode: (key: string) => TreeNodeData | undefined, key: string) {
         return (getNode(key) as { loaded?: boolean }).loaded === true;

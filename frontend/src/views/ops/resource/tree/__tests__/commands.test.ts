@@ -11,8 +11,19 @@ vi.mock('@/components/contextmenu', async () => {
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { hasPerm } from '@/components/auth/auth';
+
 import type { TreeCommandCtx, TreeNode } from '../types';
-import { findTriggerCommand, registerCommand, registerMenu, resetCommandsForTest, resolveNodeMenu, validateMenuCommands } from '../commands';
+import {
+    findTriggerCommand,
+    registerCommand,
+    registerMenu,
+    registerNodeAction,
+    resetCommandsForTest,
+    resolveNodeActions,
+    resolveNodeMenu,
+    validateMenuCommands,
+} from '../commands';
 
 const makeNode = (kind: string, key = kind, params?: Record<string, unknown>): TreeNode => ({
     key,
@@ -23,13 +34,15 @@ const makeNode = (kind: string, key = kind, params?: Record<string, unknown>): T
 });
 const makeCtx = (node: TreeNode): TreeCommandCtx => ({
     node,
-    tree: { locate: async () => {}, refresh: () => {}, expandNode: async () => {}, getNode: () => undefined, appendChildren: () => {} },
+    tree: { locate: async () => {}, refresh: () => {}, expandNode: async () => {}, getNode: () => undefined, version: 0, appendChildren: () => {} },
 });
 
 describe('tree/commands 命令与菜单注册表', () => {
     beforeEach(() => {
         resetCommandsForTest();
         vi.clearAllMocks();
+        // clearAllMocks 只清调用记录不清实现：某条用例改写过权限实现会前向泄漏给后续用例
+        (hasPerm as ReturnType<typeof vi.fn>).mockImplementation((code: string) => code === 'granted:perm');
     });
 
     it('resolveNodeMenu 只返回挂载到对应 kind 的菜单项', () => {
@@ -117,5 +130,97 @@ describe('tree/commands 命令与菜单注册表', () => {
         registerMenu({ command: 'only.cmd', kinds: ['k'] });
         expect(validateMenuCommands()).toEqual([]);
         expect(warn).not.toHaveBeenCalled();
+    });
+});
+
+/**
+ * 常驻动作注册表（资源空态等不依赖手势的面）。
+ *
+ * 它与菜单同源但渲染点不同，一旦「权限/when 不通过仍返回」或「重复注册累加」，
+ * 用户看到的就是点了没反应的按钮或一排同名按钮，且只在特定节点上出现，很难靠肉眼发现。
+ */
+describe('tree/commands 常驻动作注册表', () => {
+    const api = makeCtx(makeNode('k')).tree;
+
+    beforeEach(() => {
+        resetCommandsForTest();
+        vi.clearAllMocks();
+    });
+
+    it('只返回挂载到当前 kind 的动作，菜单挂载不串用', () => {
+        registerCommand({ id: 'act.menu', txt: 'menu', handler: vi.fn() });
+        registerCommand({ id: 'act.bar', txt: 'bar', handler: vi.fn() });
+        registerMenu({ command: 'act.menu', kinds: ['k1'] });
+        registerNodeAction({ command: 'act.bar', kinds: ['k2'] });
+
+        expect(resolveNodeActions(makeNode('k1'), api).map((c) => c.id)).toEqual([]);
+        expect(resolveNodeActions(makeNode('k2'), api).map((c) => c.id)).toEqual(['act.bar']);
+    });
+
+    it('按 order 排序；未声明 order 的回落到注册序', () => {
+        registerCommand({ id: 'act.a', txt: 'a', handler: vi.fn() });
+        registerCommand({ id: 'act.b', txt: 'b', handler: vi.fn() });
+        registerCommand({ id: 'act.c', txt: 'c', handler: vi.fn() });
+        // 乱序注册仍按 order 落位：声明顺序是 a→b→c，期望顺序是 b→c→a
+        registerNodeAction({ command: 'act.a', kinds: ['k'], order: 3 });
+        registerNodeAction({ command: 'act.b', kinds: ['k'], order: 1 });
+        registerNodeAction({ command: 'act.c', kinds: ['k'], order: 2 });
+        expect(resolveNodeActions(makeNode('k'), api).map((c) => c.id)).toEqual(['act.b', 'act.c', 'act.a']);
+
+        // 不写 order 的项用注册序参与比较，彼此间保持声明顺序
+        resetCommandsForTest();
+        registerCommand({ id: 'act.a', txt: 'a', handler: vi.fn() });
+        registerCommand({ id: 'act.b', txt: 'b', handler: vi.fn() });
+        registerCommand({ id: 'act.c', txt: 'c', handler: vi.fn() });
+        registerNodeAction({ command: 'act.a', kinds: ['k'] });
+        registerNodeAction({ command: 'act.b', kinds: ['k'] });
+        registerNodeAction({ command: 'act.c', kinds: ['k'], order: -1 });
+        expect(resolveNodeActions(makeNode('k'), api).map((c) => c.id)).toEqual(['act.c', 'act.a', 'act.b']);
+    });
+
+    it('权限不足或 when 为假的动作不出现', () => {
+        registerCommand({ id: 'act.denied', txt: 'd', handler: vi.fn() });
+        registerCommand({ id: 'act.hidden', txt: 'h', handler: vi.fn() });
+        registerCommand({ id: 'act.ok', txt: 'o', handler: vi.fn() });
+        registerNodeAction({ command: 'act.denied', kinds: ['k'], permission: 'granted:perm' });
+        registerNodeAction({ command: 'act.hidden', kinds: ['k'], when: () => false });
+        registerNodeAction({ command: 'act.ok', kinds: ['k'] });
+
+        // mock 的 hasPerm 只对 granted:perm 返 true，此处先证「有权时可见」再证「无权时隐藏」
+        expect(resolveNodeActions(makeNode('k'), api).map((c) => c.id)).toEqual(['act.denied', 'act.ok']);
+        (hasPerm as ReturnType<typeof vi.fn>).mockImplementation((code: string) => code !== 'granted:perm');
+        expect(resolveNodeActions(makeNode('k'), api).map((c) => c.id)).toEqual(['act.ok']);
+    });
+
+    it('挂了未注册命令的动作被丢弃，不会渲染一个无内容的按钮', () => {
+        registerNodeAction({ command: 'ghost.action', kinds: ['k'] });
+        expect(resolveNodeActions(makeNode('k'), api)).toEqual([]);
+    });
+
+    it('重复注册（HMR 重放）替换而非累加', () => {
+        registerCommand({ id: 'act.dup', txt: 'dup', handler: vi.fn() });
+        registerNodeAction({ command: 'act.dup', kinds: ['k1', 'k2'] });
+        registerNodeAction({ command: 'act.dup', kinds: ['k2', 'k1'] });
+
+        expect(resolveNodeActions(makeNode('k1'), api)).toHaveLength(1);
+    });
+
+    it('同一命令的菜单面与常驻面各自去重，不会互相顶掉', () => {
+        registerCommand({ id: 'act.dual', txt: 'dual', handler: vi.fn() });
+        registerMenu({ command: 'act.dual', kinds: ['k'] });
+        registerNodeAction({ command: 'act.dual', kinds: ['k'] });
+        registerNodeAction({ command: 'act.dual', kinds: ['k'] });
+
+        expect(resolveNodeActions(makeNode('k'), api).map((c) => c.id)).toEqual(['act.dual']);
+        expect(resolveNodeMenu('k')).toHaveLength(1);
+    });
+
+    it('完整性自检也扫常驻动作面（只锁菜单面等于拼写错误漏一半）', () => {
+        registerNodeAction({ command: 'ghost.action', kinds: ['k'] });
+
+        expect(validateMenuCommands(), '常驻面引用未注册命令应被报出').toEqual([expect.stringContaining('ghost.action')]);
+
+        registerCommand({ id: 'ghost.action', txt: 'ghost', handler: vi.fn() });
+        expect(validateMenuCommands()).toEqual([]);
     });
 });

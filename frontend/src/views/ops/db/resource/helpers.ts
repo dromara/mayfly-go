@@ -142,8 +142,10 @@ export const toTableCallbackData = (node: TreeNode): TreeNodeCallbackData => ({
  * 实现端改参数顺序/类型都不会报错，跨组件调用会在运行时才炸。
  */
 export interface DbOpTabApi {
-    /** 刷新：清空当前所有页签 */
-    onRefresh: () => void;
+    /** 刷新：清空当前所有页签；含未保存 SQL 时用户取消则返回 false 且不动任何页签 */
+    onRefresh: () => boolean | void | Promise<boolean | void>;
+    /** 外层资源页签关闭本工作区前的确认：返回 false 表示否决，宿主须保留页签 */
+    onClose: () => boolean | Promise<boolean>;
     /** 切换当前库 */
     onChangeDb: (db: DbTreeNodeData, dbName: string) => void;
     /** 打开表数据页签 */

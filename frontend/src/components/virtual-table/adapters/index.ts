@@ -7,6 +7,7 @@
 export { elTableV2Adapter } from './elTableV2Adapter';
 export type {
     VirtualTableAdapter,
+    VirtualTableSlotName,
     VirtualTableColumn,
     NormalizedColumn,
     NormalizedRowClickEvent,

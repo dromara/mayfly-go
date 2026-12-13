@@ -370,7 +370,9 @@ func (app *instanceAppImpl) GetDatabasesByAc(ctx context.Context, acName string)
 	if err != nil {
 		return nil, errorx.NewBiz("db ac not found")
 	}
-	if err := app.assertAuthCertAccess(ctx, ac); err != nil {
+	// 浏览型鉴权：只被授权到该实例下某个库记录的账号，也要能把资源树的库列表展开
+	// （取库名不碰任何数据，具体能连哪个库仍由 GetDbConn 按库标签路径逐个把关）
+	if err := app.assertAuthCertBranchAccess(ctx, ac); err != nil {
 		return nil, err
 	}
 
@@ -562,6 +564,18 @@ func (app *instanceAppImpl) assertAuthCertAccess(ctx context.Context, ac *tagent
 		return nil
 	}
 	return app.tagApp.CanAccessByCode(ctx, int8(ac.ResourceType), ac.ResourceCode)
+}
+
+// assertAuthCertBranchAccess 凭证所属资源的浏览型鉴权（允许授权落在该资源的子树内），
+// 语义与适用边界见 tagapp.TagTreeChecker.CanAccessBranchByCode；写路径请用 assertAuthCertAccess
+func (app *instanceAppImpl) assertAuthCertBranchAccess(ctx context.Context, ac *tagentity.ResourceAuthCert) error {
+	if ac == nil {
+		return errorx.NewBiz("auth cert cannot be empty")
+	}
+	if ac.ResourceCode == "" {
+		return nil
+	}
+	return app.tagApp.CanAccessBranchByCode(ctx, int8(ac.ResourceType), ac.ResourceCode)
 }
 
 // resolveInstanceNetwork 根据实例配置计算实际连接网络协议。

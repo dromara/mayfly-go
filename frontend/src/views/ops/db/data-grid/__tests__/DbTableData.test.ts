@@ -23,6 +23,7 @@ vi.mock('@/views/ops/db/db', () => ({
 const i18n = createI18n({ missingWarn: false, fallbackWarn: false, legacy: false, locale: 'en', messages: { en: {} } });
 
 // 只关心遮罩插槽是否随 loading 出现：真 VirtualTable 需要尺寸测量环境，Stub 掉只保留 overlay 语义
+// （empty 插槽一并放行，用于钉住空态文案的接线）
 const VirtualTableStub = defineComponent({
     name: 'VirtualTable',
     props: ['data', 'columns', 'loading'],
@@ -30,12 +31,12 @@ const VirtualTableStub = defineComponent({
     setup() {
         return { scrollTo: () => undefined, scrollToLeft: () => undefined };
     },
-    template: '<div class="vt-stub"><slot name="overlay" v-if="loading" /></div>',
+    template: '<div class="vt-stub"><slot name="overlay" v-if="loading" /><slot name="empty" /></div>',
 });
 
-function mountTable(loading: boolean, abortFn?: () => void) {
+function mountTable(loading: boolean, abortFn?: () => void, emptyText?: string) {
     return mount(DbTableData, {
-        props: { dbId: 1, db: 'db1', data: [], columns: [], loading, abortFn },
+        props: { dbId: 1, db: 'db1', data: [], columns: [], loading, abortFn, emptyText },
         global: {
             plugins: [i18n, ElementPlus],
             stubs: {
@@ -80,5 +81,27 @@ describe('DbTableData 加载遮罩与取消入口', () => {
         const mask = wrapper.find('.el-loading-mask');
         expect(mask.exists()).toBe(true);
         expect(mask.find('button').exists()).toBe(false);
+    });
+});
+
+/**
+ * 空态文案的接线
+ *
+ * 结果面板会把一段引导文案（tableDataEmptyText）传进来，曾经插槽里写死了 common.empty，
+ * 导致宿主传什么都不生效；而 props 默认值又是一串硬编码英文 'No Data'（展示文案必须走 i18n，
+ * 且它会掩盖「根本没传」这个接线错误）。两条用例钉住：传了要用、没传走 i18n 且不出现硬编码英文。
+ */
+describe('DbTableData 空态文案', () => {
+    it('宿主传了 emptyText：空态用宿主文案', () => {
+        const wrapper = mountTable(false, undefined, '双击数据可在线修改');
+
+        expect(wrapper.find('.vt-stub').text()).toContain('双击数据可在线修改');
+    });
+
+    it('宿主未传：回落到 i18n 键而不是硬编码英文', () => {
+        const text = mountTable(false).find('.vt-stub').text();
+
+        expect(text).toContain('common.empty');
+        expect(text).not.toContain('No Data');
     });
 });

@@ -107,11 +107,21 @@ export interface NormalizedScrollEvent {
 export interface VirtualTableAdapter {
     readonly name: string;
     readonly component: Component;
+    /**
+     * 本引擎实际消费的插槽。
+     *
+     * 插槽是容器与引擎之间的隐式协议：不在契约里声明，换引擎时不被支持的插槽会被静默忽略
+     * （Vue 对未被消费的插槽不报错），表现为表头/单元格/空态整块退回引擎默认而门禁全绿。
+     */
+    readonly slots: readonly VirtualTableSlotName[];
     transformColumns(columns: NormalizedColumn[]): unknown[];
     transformRowEventHandlers(handlers: NormalizedRowEventHandlers): unknown;
     getProps(input: AdapterPropsInput): Record<string, unknown>;
     getInstance(tableRef: { value: unknown }): TableInstance;
 }
+
+/** VirtualTable 会向引擎透传的插槽名（新增可透传插槽时在此登记） */
+export type VirtualTableSlotName = 'header' | 'cell' | 'overlay' | 'empty';
 
 export interface TableInstance {
     scrollTo(options: { scrollLeft?: number; scrollTop?: number }): void;

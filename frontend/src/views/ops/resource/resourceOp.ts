@@ -3,8 +3,13 @@ import { reactive, ref, type Component, type ComponentPublicInstance } from 'vue
 /** 资源操作组件实例（包含可选生命周期回调） */
 export interface ResourceCompInstance extends ComponentPublicInstance {
     onActivate?: () => void;
-    onRefresh?: () => void;
-    onClose?: () => void;
+    /**
+     * 刷新该 tab。显式返回 false 表示否决（如含未保存内容而用户取消了确认），
+     * 宿主应因此不做任何后续清理。无返回等同于放行（多数实现只在这里清副作用）。
+     */
+    onRefresh?: () => boolean | void | Promise<boolean | void>;
+    /** 关闭该 tab 前的回调，否决语义同 onRefresh；返回 false 时宿主必须保留该 tab */
+    onClose?: () => boolean | void | Promise<boolean | void>;
     onResize?: () => void;
     // 各资源 tab 组件会暴露各自业务方法（如 loadTables、onEditTable），统一放行兼容现有调用
     [key: string]: any;

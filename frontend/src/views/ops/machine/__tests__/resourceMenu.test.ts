@@ -34,7 +34,7 @@ const makeCtx = (params: Record<string, unknown>): TreeCommandCtx => {
     };
     return {
         node,
-        tree: { locate: async () => {}, refresh: () => {}, expandNode: async () => {}, getNode: () => undefined, appendChildren: () => {} },
+        tree: { locate: async () => {}, refresh: () => {}, expandNode: async () => {}, getNode: () => undefined, version: 0, appendChildren: () => {} },
     };
 };
 

@@ -62,5 +62,13 @@ export function useDbTabs() {
         tabs.clear();
     };
 
-    return { tabs, activeTabKey, tabList, activeTab, activateTab, addTab, closeTab, clearTabs };
+    /**
+     * 给定 key 集合里仍标记未保存的数量。
+     *
+     * 必须由调用方给出本批口径：按全工作区计数会让「单独关一个」也回答「确定全部关闭吗」，
+     * 而实际只关掉一个。不存在的 key 不计（可能已被上一轮关闭）。
+     */
+    const dirtyCountOf = (keys: readonly string[]): number => keys.reduce((count, key) => (tabs.get(key)?.dirty ? count + 1 : count), 0);
+
+    return { tabs, activeTabKey, tabList, activeTab, activateTab, addTab, closeTab, clearTabs, dirtyCountOf };
 }

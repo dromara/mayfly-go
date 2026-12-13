@@ -64,6 +64,9 @@ export const agGridAdapter: VirtualTableAdapter = {
     name: 'ag-grid',
     // 示例未引入 ag-grid 依赖，此处用等价的组件选项对象满足契约；实际接入时替换为真实 AG Grid 组件
     component: { name: 'AgGridTable' },
+    // 示例组件不消费任何插槽：真实接入时把引擎实际支持的插槽填进来（未声明的插槽会在 DEV 告警，
+    // 避免“表头/空态静默退回引擎默认”这类只能靠肉眼发现的退化）
+    slots: [],
     transformColumns,
     transformRowEventHandlers,
     getProps,

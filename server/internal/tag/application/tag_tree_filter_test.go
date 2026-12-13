@@ -127,3 +127,30 @@ func TestCodePathCanAccess(t *testing.T) {
 		t.Fatal("相似前缀不应误匹配")
 	}
 }
+
+// TestCodePathBranchMatched 浏览型鉴权的双向前缀判定：
+// 祖先授权与后代授权都算同一条分支，兄弟分支与相似前缀不得误放行
+func TestCodePathBranchMatched(t *testing.T) {
+	instance := []string{"tag1/2|instA/"}
+	// 祖先方向：勾了标签/实例本身
+	if !codePathBranchMatched([]string{"tag1/"}, instance) {
+		t.Fatal("拥有父级标签应可浏览其下实例")
+	}
+	if !codePathBranchMatched(instance, instance) {
+		t.Fatal("同一路径应放行")
+	}
+	// 后代方向：只勾了该实例下某个库记录（v1.12.5 后只判祖先会让这种账号展不开库列表）
+	if !codePathBranchMatched([]string{"tag1/2|instA/5|acB/22|dbC/"}, instance) {
+		t.Fatal("授权落在该实例子树内时应可浏览库列表")
+	}
+	// 反向不得无限上溯：只有另一个实例的授权时，不能枚举本实例
+	if codePathBranchMatched([]string{"tag1/2|instA/5|acB/22|dbC/"}, []string{"tag1/2|instZ/"}) {
+		t.Fatal("无关实例的授权不应互相命中")
+	}
+	if codePathBranchMatched([]string{"tag1/2|instA2/"}, instance) {
+		t.Fatal("相似实例码不应误匹配")
+	}
+	if codePathBranchMatched(nil, instance) || codePathBranchMatched([]string{"tag1/"}, nil) {
+		t.Fatal("任一侧无路径时必须判定为无权（fail-closed）")
+	}
+}

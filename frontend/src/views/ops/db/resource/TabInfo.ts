@@ -98,6 +98,13 @@ export class TabInfo {
      */
     editorUri?: string;
 
+    /**
+     * 查询页签是否有未保存的 SQL 内容（由 DbSqlEditor 上报）。
+     *
+     * 两个消费点：页签标签上的未保存小圆点、关闭前确认（含批量关闭只问一次）。
+     */
+    dirty?: boolean;
+
     /** 本 tab 所属的数据库实例 */
     getNowDbInst() {
         return DbInst.getInst(this.dbId);

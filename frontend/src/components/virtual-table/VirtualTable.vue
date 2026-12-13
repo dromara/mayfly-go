@@ -13,10 +13,18 @@
             <template v-if="loading && $slots.overlay" #overlay>
                 <slot name="overlay" />
             </template>
+            <!-- 空态插槽透传给引擎：无列时不注入占位行，此时空态由引擎自带的定位块（top=表头高、bottom=页脚高）承载。
+                 不透传的话引擎会画它自己的默认空态（160px 大图 + 组件库文案），既不受宿主 emptyText 控制，
+                 也与有列时下面那套覆盖层观感分叉 -->
+            <template v-if="$slots.empty" #empty>
+                <div class="virtual-table__empty-content">
+                    <slot name="empty" />
+                </div>
+            </template>
         </component>
-        <!-- 空态覆盖层：占位行只负责维持横向滚动，el-table-v2 固定行高会把行内空态裁切到不可见，
-             故空态统一铺在表头之下的 body 区域；不铺底色，保持清透档壁纸直透 -->
-        <div v-if="isEmpty && $slots.empty" class="virtual-table__empty" :style="{ top: `${headerHeight ?? 30}px` }">
+        <!-- 空态覆盖层（仅注入占位行的分支走这里）：占位行只负责维持横向滚动，el-table-v2 固定行高会把行内
+             空态裁切到不可见，故空态统一铺在表头之下的 body 区域；不铺底色，保持清透档壁纸直透 -->
+        <div v-if="isEmpty && $slots.empty" class="virtual-table__empty" :style="{ top: `${effectiveHeaderHeight}px` }">
             <slot name="empty" />
         </div>
     </div>
@@ -53,7 +61,7 @@
  * 使用方（DB / ES / Mongo ...）通过 slots 注入业务特有的渲染逻辑，
  * 通过自身 composables 实现行选择、右键菜单等功能。
  */
-import { computed, onBeforeUnmount, onMounted, reactive, ref, useTemplateRef } from 'vue';
+import { computed, onBeforeUnmount, onMounted, reactive, ref, useSlots, useTemplateRef, watch } from 'vue';
 import { defaultAdapter, normalizeColumns } from './adapters';
 import type { VirtualTableAdapter, VirtualTableColumn, NormalizedRowEventHandlers, NormalizedScrollEvent } from './adapters';
 
@@ -88,8 +96,37 @@ const emit = defineEmits<{
 
 const adapter = computed(() => props.adapter ?? defaultAdapter);
 
-/** 空数据且存在列：与 adapterProps 注入占位行同一判据，驱动空态覆盖层 */
+const slots = useSlots();
+
+/** 宿主用了、但适配器没声明消费的插槽 */
+const unsupportedSlots = computed(() => {
+    const supported = adapter.value.slots;
+    return (['header', 'cell', 'overlay', 'empty'] as const).filter((name) => slots[name] && !supported.includes(name));
+});
+
+// 插槽不被消费是静默失效（引擎直接用自己的默认渲染），比报错难查得多，故 DEV 下主动响
+if (import.meta.env.DEV) {
+    watch(
+        unsupportedSlots,
+        (names) => {
+            if (names.length) {
+                console.warn(`[virtual-table] 适配器 ${adapter.value.name} 未声明消费插槽: ${names.join(', ')}（会被引擎静默忽略）`);
+            }
+        },
+        { immediate: true }
+    );
+}
+
+/** 空数据且有列：与 adapterProps 注入占位行同一判据——有占位行时引擎不会渲染自己的空态，空态才由本组件覆盖层承担 */
 const isEmpty = computed(() => props.data.length === 0 && props.columns.length > 0);
+
+/**
+ * 交给引擎与覆盖层共用的表头高度。
+ *
+ * 零列时归 0：没有列的表头是一条不含任何内容的空带（真机反馈为「空表顶部多出一道行」），
+ * 空态也不该从它下面起算。
+ */
+const effectiveHeaderHeight = computed(() => (props.columns.length ? (props.headerHeight ?? 30) : 0));
 
 // ==================== 容器尺寸 ====================
 
@@ -125,7 +162,9 @@ onBeforeUnmount(() => {
 const adapterProps = computed(() => {
     const normalizedCols = normalizeColumns(props.columns);
 
-    // 当数据为空但列存在时，添加一个占位行以维持 scroll container 宽度，使 header 可横向滚动
+    // 数据为空但有列时插一个占位行以维持 scroll container 宽度（使 header 可横向滚动）。
+    // 零列时不能插：它除了多出一条无内容的空行带没有任何作用（无列就没有宽度可维持），
+    // 不插才能让引擎的 showEmpty 为真、把下面透传过去的 #empty 渲染出来
     let data = props.data;
     if (data.length === 0 && props.columns.length > 0) {
         data = [{ __vt_empty_spacer__: true }];
@@ -136,7 +175,7 @@ const adapterProps = computed(() => {
         data,
         width: containerSize.width,
         height: containerSize.height,
-        headerHeight: props.headerHeight ?? 30,
+        headerHeight: effectiveHeaderHeight.value,
         rowHeight: props.rowHeight ?? 30,
         rowClass: props.rowClass,
         rowEventHandlers: props.rowEventHandlers,
@@ -176,8 +215,25 @@ defineExpose({
   display: flex;
   align-items: center;
   justify-content: center;
-  overflow: auto;
+  overflow: hidden;
   /* 空态无交互，事件穿透到下方表格，横向滚动/右键不受影响 */
   pointer-events: none;
+}
+/* 居中交给子元素 margin:auto 而非仅靠 align-items:center：内容高于可用 body 时，
+   几何居中会把上半截顶出上边界（溢出区不可回滚），而 auto 边距会自动塌缩为顶对齐，
+   保证至少从开头可见；同时不留 overflow:auto 带来的隐形滚动条 */
+.virtual-table__empty > * {
+  margin: auto;
+}
+/* 透传给引擎的空态内容：引擎的 __empty 块只给定位（top/bottom/width）不负责居中，
+   裹一层撑满并居中，使零列分支与有列分支的空态位置一致 */
+.virtual-table__empty-content {
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.virtual-table__empty-content > * {
+  margin: auto;
 }
 </style>

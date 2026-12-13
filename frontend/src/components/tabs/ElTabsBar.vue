@@ -1,5 +1,5 @@
 <template>
-    <div class="ops-el-tabs-bar">
+    <div ref="rootRef" class="ops-el-tabs-bar">
         <!-- 仅用 el-tabs 渲染标签条（header），内容区由页面自管（v-show），与自研实现保持同一布局语义 -->
         <el-tabs class="ops-el-tabs" :model-value="modelValue" type="card" @tab-change="onTabChange" @tab-remove="onTabRemove">
             <el-tab-pane v-for="tab in tabs" :key="tab.key" :name="tab.key" :closable="tab.closable !== false">
@@ -18,6 +18,15 @@
             </el-tab-pane>
         </el-tabs>
 
+        <!--
+            溢出总览。左右箭头与「激活页签滚入视野」由 el-tabs 自身提供（nav-prev/nav-next +
+            scrollToActiveTab，它用 transform 平移导航而非 scrollLeft，故不适用 useTabStripScroll），
+            此处只补齐与自研皮肤同口径的「一眼看全 + 直接跳转」入口。
+        -->
+        <div v-if="navScrollable" class="ops-el-tabs-nav">
+            <TabOverflowMenu :items="tabs" :model-value="modelValue" @activate="(key) => emit('update:modelValue', key)" @close="(key) => emit('close', key)" />
+        </div>
+
         <div v-if="$slots.extra" class="ops-el-tabs-extra">
             <slot name="extra" />
         </div>
@@ -28,7 +37,9 @@
 </template>
 
 <script setup lang="ts">
+import { nextTick, ref, useTemplateRef, watch } from 'vue';
 import { Contextmenu } from '@/components/contextmenu';
+import TabOverflowMenu from './TabOverflowMenu.vue';
 import type { TabBarEmits, TabBarProps, TabItem } from './types';
 import { useTabContextmenu } from './useTabContextmenu';
 
@@ -38,6 +49,17 @@ import { useTabContextmenu } from './useTabContextmenu';
  */
 const props = defineProps<TabBarProps>();
 const emit = defineEmits<TabBarEmits>();
+
+const rootRef = useTemplateRef<HTMLElement>('rootRef');
+
+/**
+ * el-tabs 在导航溢出时给 .el-tabs__nav-wrap 加 is-scrollable，读这个类而不是自己量宽：
+ * 它靠 transform 平移导航，scrollWidth/clientWidth 恒相等，量不出真实溢出。
+ */
+const navScrollable = ref(false);
+watch([() => props.modelValue, () => props.tabs.length], () => nextTick(() => (navScrollable.value = !!rootRef.value?.querySelector('.el-tabs__nav-wrap.is-scrollable'))), {
+    flush: 'post',
+});
 
 // el-tabs 回调的 key 为 string | number，统一归一成契约的 string
 const onTabChange = (key: string | number) => emit('update:modelValue', String(key));
@@ -94,6 +116,13 @@ const onMiddleClose = (tab: TabItem) => {
     align-items: center;
     gap: 4px;
     padding: 0 8px;
+    flex-shrink: 0;
+}
+
+.ops-el-tabs-nav {
+    display: flex;
+    align-items: center;
+    padding-right: 2px;
     flex-shrink: 0;
 }
 </style>

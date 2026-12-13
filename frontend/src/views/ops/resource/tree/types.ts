@@ -64,6 +64,13 @@ export interface TreeApi {
     expandNode(key: string): Promise<void>;
     getNode(key: string): TreeNode | undefined;
     /**
+     * 树结构版本号（每次增删/刷新递增）。
+     *
+     * 节点索引不是响应式的：在树外靠 getNode 回查的调用方必须把这个值读进自己的依赖，否则节点
+     * 被刷新/摘除后仍会持有已游离的旧对象。响应式追踪发生在读取时，因此要求在 computed 体内读。
+     */
+    readonly version: number;
+    /**
      * 增量追加子节点（分页「加载更多」）：不重建既有子树、不重拉前缀，虚拟列表滚动位置不受影响。
      * replaceKey 先摘除指定直接子节点（如旧的「加载更多」占位行）再追加，保证新节点始终落在尾部。
      */

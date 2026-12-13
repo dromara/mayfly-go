@@ -1,16 +1,17 @@
 /**
  * DB 资源树 - 命令与菜单注册
  */
-import { registerCommand, registerMenu, type TreeCommandCtx } from '@/views/ops/resource/tree';
+import { registerCommand, registerMenu, registerNodeAction, type TreeCommandCtx } from '@/views/ops/resource/tree';
 import type { DbNodeParams, DbTableNodeParams } from '../types';
 import { buildTablePage } from './contributors';
 import {
     DbKind,
     DbSchemaKind,
     DbTableMenuKind,
+    DbSqlMenuKind,
+    DbObjectMenuKind,
     DbTableKind,
     DbSqlKind,
-    DbSqlMenuKind,
     DbObjectKind,
     DbTableLoadMoreKind,
     ObjectKind,
@@ -40,6 +41,20 @@ registerCommand({
     txt: 'common.refresh',
     icon: 'RefreshRight',
     handler: async (ctx: TreeCommandCtx) => (await getDbOpTabCompInst(dbNodeParams(ctx.node), ctx.node.key, true))?.reloadNode(ctx.node.key),
+});
+
+// 新建查询控制台：库（及带 schema 层的方言的 schema 分支）级直达入口。
+// 此前唯一入口在工作区页签条的 #extra，而页签全关时那条不渲染 —— 想直接开一个 SQL 控制台
+// 必须先随便点一张表（多一个无关页签）。复用已有工作区（reuseDbWorkspace），避免凭空多开一个 tab。
+registerCommand({
+    id: 'db.query.new',
+    txt: 'db.newQuery',
+    icon: 'Plus',
+    handler: async (ctx: TreeCommandCtx) => {
+        const params = dbNodeParams(ctx.node);
+        const workspace = await getDbOpTabCompInst(params, ctx.node.key, true);
+        workspace?.addQueryTab({ id: params.id, dbs: params.dbs, nodeKey: ctx.node.key }, params.db);
+    },
 });
 
 registerCommand({
@@ -226,7 +241,23 @@ registerCommand({
     },
 });
 
-registerMenu({ command: CmdRefresh, kinds: [DbKind, DbSchemaKind, DbTableMenuKind] });
+// 刷新固定首位用显式 order 0，不靠「未声明则回落全局注册序号」：那个序号取决于哪个模块先被
+// import，任何资源模块调整注册顺序都会把这里挤下首行，而「刷新在业务动作之前」是本模块的定调
+registerMenu({ command: CmdRefresh, kinds: [DbKind, DbSchemaKind, DbTableMenuKind], order: 0 });
+// 新建查询挂「已确定单一库/schema 上下文」的全部容器节点：库、schema，以及它们展开出的表 /
+// 扩展对象（视图、序列…）/ SQL 三个分组节点。分组节点的 params 由 buildMenuChildren 从上层整体
+// 继承（含 dbs/schema），命令入参与库节点一致。不挂实例（DbInstKind）与库列表（DbDbsKind）：
+// 那里库还没选定，开了控制台也不知道连哪个库。
+//
+// 同一份 kinds 开两个面：菜单（右键 / hover 「…」）与常驻（资源空态按钮）。只挂菜单的话，
+// 「不先打开某张表就想写 SQL」必须靠一个看不出来的手势；只挂常驻则菜单里反而缺项。
+// 共用一个数组也是为了两处永不分叉。
+//
+// 菜单排序：刷新 order 0 恒在首，本项 order 1 是第一个业务动作
+const queryNewKinds = [DbKind, DbSchemaKind, DbTableMenuKind, DbObjectMenuKind, DbSqlMenuKind];
+registerMenu({ command: 'db.query.new', kinds: queryNewKinds, order: 1 });
+registerNodeAction({ command: 'db.query.new', kinds: queryNewKinds });
+
 registerMenu({ command: 'db.session.list', kinds: [DbKind], order: 9 });
 registerMenu({ command: 'db.table.create', kinds: [DbTableMenuKind], order: 2 });
 registerMenu({ command: 'db.table.op', kinds: [DbTableMenuKind], order: 3 });

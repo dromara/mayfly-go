@@ -45,7 +45,7 @@ import { computed, inject, nextTick, onBeforeUnmount, onMounted, provide, ref, u
 import { Contextmenu, ContextmenuItem } from '@/components/contextmenu';
 import { VirtualTree, type VirtualTreeHandle } from '@/components/virtual-tree';
 
-import { findTriggerCommand, resolveNodeMenu } from './commands';
+import { findTriggerCommand, resolveNodeActions, resolveNodeMenu } from './commands';
 import { TreeApiKey, TreeFilterQueryKey } from './context';
 import { DEFAULT_TREE_SCOPE, treeEvents } from './events';
 import { collectMatchKeys, collectVisibleRowKeys, nextMatchIndex, nodeDisplayLabel, nodeMatchesQuery, type NodeVisibilityFilter } from './filter';
@@ -53,6 +53,7 @@ import { getContributor, isNodeSelectable } from './registry';
 import { type LocateOutcome, type LocateResolver, type TreeNode, type TreeNodeData, type TreeApi } from './types';
 import TreeRowContent from './TreeRowContent.vue';
 import { useLazyTree } from './useLazyTree';
+import { resolveActionView, type NodeActionHost } from './useNodeActions';
 
 /**
  * 通用资源树容器（核心对具体资产/树库双重零知识）：
@@ -105,7 +106,7 @@ const contextmenuRef = useTemplateRef<InstanceType<typeof Contextmenu>>('context
  */
 const TREE_ROW_HEIGHT = 26;
 
-const { data, expandedKeys, init, expandNode, collapseNode, refresh, appendChildren, ensureVisible, getNode, onAfterHydrate } = useLazyTree({
+const { data, version, expandedKeys, init, expandNode, collapseNode, refresh, appendChildren, ensureVisible, getNode, onAfterHydrate } = useLazyTree({
     loadChildren: async (node) => decorate((await getContributor(node.kind)?.loadChildren?.(node)) ?? []),
     loadRoot: async () => decorate(await props.loadRoot()),
 });
@@ -122,8 +123,7 @@ const treeData = computed(() => data.value as unknown as Record<string, unknown>
  * 引擎过滤谓词：文本命中（tree/filter 纯函数）AND 宿主注入的视图级判定。
  * 与下面 matchedKeys / visibleRowKeys 用的是同一个组合，三处不会分叉。
  */
-const filterMethod = (query: string, node: Parameters<NodeVisibilityFilter>[0]) =>
-    nodeMatchesQuery(query, node) && (props.nodeFilter?.(node) ?? true);
+const filterMethod = (query: string, node: Parameters<NodeVisibilityFilter>[0]) => nodeMatchesQuery(query, node) && (props.nodeFilter?.(node) ?? true);
 
 /**
  * 引擎真正生效的查询词（由 VirtualTree 防抖后上报）：高亮与计数都只认它，不认 props.filterText。
@@ -137,9 +137,11 @@ const onFilterApplied = (query: string) => {
     appliedQuery.value = query;
 };
 
-
 /** 生效查找文本透给行组件做命中片段高亮：与引擎过滤同一时相，「被标色的字」就是「让这行留下的字」 */
-provide(TreeFilterQueryKey, computed(() => appliedQuery.value));
+provide(
+    TreeFilterQueryKey,
+    computed(() => appliedQuery.value)
+);
 
 /**
  * 命中 key（文档序）：供查找条展示 n/N 计数并逐个跳转。
@@ -171,13 +173,17 @@ watch(
 );
 // 必须 post-flush：pre 时本容器的 job id 小于引擎组件的，会抢在 useTree 的 setData 之前跑，
 // 拿旧 treeNodes 求值等于白跑一次（新节点不在旧隐藏集里，照样漏出来）
-watch(data, () => {
-    // 带上 props.filterText：首帧补过滤之前 appliedQuery 还是空串，若不认它，
-    // 懒加载水合出的新子节点会绕过过滤直接漏出来
-    if (appliedQuery.value || props.filterText || props.nodeFilter) {
-        engineRef.value?.refilter();
-    }
-}, { flush: 'post' });
+watch(
+    data,
+    () => {
+        // 带上 props.filterText：首帧补过滤之前 appliedQuery 还是空串，若不认它，
+        // 懒加载水合出的新子节点会绕过过滤直接漏出来
+        if (appliedQuery.value || props.filterText || props.nodeFilter) {
+            engineRef.value?.refilter();
+        }
+    },
+    { flush: 'post' }
+);
 
 // 根加载
 onMounted(() => {
@@ -271,6 +277,10 @@ const treeApi: TreeApi = {
     },
     expandNode,
     getNode,
+    // 用 getter 而非快照：树外使用方在 computed 里读到才建立依赖
+    get version() {
+        return version.value;
+    },
     // appendChildren 须与 loadChildren/loadRoot 同经 decorate：引用面板(transformNode)下续载节点不跳过装饰
     appendChildren: (key, nodes, options) => appendChildren(key, decorate(nodes), options),
 };
@@ -484,7 +494,25 @@ const onNodeContextmenu = (event: MouseEvent, node: TreeNode) => {
 
 // ---------------------------------- 对外暴露 ----------------------------------
 
+/**
+ * 节点动作宿主：让树外的调用方只持有节点 key，回查活节点、转义展示文本、权限过滤与执行都收在树侧。
+ *
+ * 执行前重新解析一次：注册表的 when 依赖节点上下文，从视图渲染到点击之间权限或节点状态可能已变，
+ * 已撤销的动作不给执行机会。
+ */
+const nodeActions: NodeActionHost = {
+    actionView: (key) => resolveActionView(treeApi, key),
+    run: (key, commandId) => {
+        const node = key ? getNode(key) : null;
+        if (!node) {
+            return;
+        }
+        resolveNodeActions(node, treeApi).find((cmd) => cmd.id === commandId)?.handler({ node, tree: treeApi });
+    },
+};
+
 defineExpose({
+    nodeActions,
     locate: treeApi.locate,
     locateIdentity,
     refresh: treeApi.refresh,

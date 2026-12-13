@@ -58,8 +58,17 @@ export function useLazyTree(options: LazyTreeOptions) {
         });
     }
 
+    /**
+     * 树结构版本号：所有变更路径最终都经 bump 递增。
+     *
+     * nodeIndex 是裸 Map（深层响应式无消费者），在树外拿着节点引用的调用方光靠 getNode 感知不到
+     * 「节点已被刷新换成新对象 / 已被摘除」，需要这个版本依赖才会重算。
+     */
+    const version = ref(0);
+
     /** 替换根引用触发 TreeV2 重建（索引由各变更路径增量维护，不在此重建） */
     function bump() {
+        version.value++;
         data.value = [...data.value];
     }
 
@@ -359,6 +368,7 @@ export function useLazyTree(options: LazyTreeOptions) {
 
     return {
         data,
+        version,
         expandedKeys,
         init,
         setRoot,

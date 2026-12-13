@@ -129,6 +129,11 @@ export default {
         dbShowSetting: 'DB View Setting',
         showFieldComments: 'Show column comment',
         autoLocationTagTree: 'Automatically locate the tree nodes',
+        // Tab unsaved state and table-tab limit eviction
+        tabUnsavedTip: 'Unsaved SQL',
+        tabUnsavedClose: 'This query has unsaved SQL. Close it anyway?',
+        tabUnsavedCloseMany: '{n} queries have unsaved SQL. Close them all?',
+        tabLimitClosed: 'Table data tabs exceeded {max}; the oldest unmodified tabs were closed',
         dbName: 'DB Name',
         table: 'Table',
         // Extended metadata object categories (tree shows per /capabilities.features, aligned with dbi.ObjectKindFeatures)

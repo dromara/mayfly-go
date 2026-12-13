@@ -518,6 +518,13 @@ export default {
             totalLines: '行',
         },
 
+        // 通用标签容器的页签条溢出导航（仅横向溢出时出现）
+        tabs: {
+            scrollPrevious: '向前滚动',
+            scrollNext: '向后滚动',
+            listAll: '全部标签',
+        },
+
         // 通用标签容器与资源操作页的引导空态
         tabsEmpty: {
             title: '暂无打开的标签',
@@ -526,6 +533,7 @@ export default {
         resourceOpEmpty: {
             title: '尚未打开资源',
             desc: '展开左侧标签并点击资源节点，打开对应的操作面板',
+            actionScope: '当前选中「{label}」',
         },
 
         // 系统消息通知

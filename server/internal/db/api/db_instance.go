@@ -35,15 +35,21 @@ func (d *Instance) ReqConfs() *req.Confs {
 
 		req.NewPost("", d.SaveInstance).Log(req.NewLogSaveI(imsg.LogDbInstSave)).RequiredPermissionCode("db:save"),
 
+		// GetInstance 回显实例的凭证口令原文（数据库加密存储，此接口用于展示），按管理档把关
 		req.NewGet(":instanceId", d.GetInstance).RequiredPermissionCode("db:save"),
 
 		// 获取数据库实例的所有数据库名
+		// 只有「添加库记录」面板调用（该面板本身要 db:save 才能提交），故与实例写操作同档
 		req.NewPost("/databases", d.GetDatabaseNames).RequiredPermissionCode("db:save"),
 
-		// 根据授权凭证名获取其所有库名
-		req.NewGet("/databases/:ac", d.GetDatabaseNamesByAc).RequiredPermissionCode("db:save"),
+		// 根据授权凭证名获取其所有库名：资源树展开「数据库列表」节点的必经读接口，
+		// 前端该入口没有 v-auth 门控（人人可浏览），挂管理档会让只读账号一点开实例就 501→整页 401；
+		// 能看哪些库由标签路径把关（GetDatabasesByAc 走浏览型鉴权：授权落在该实例子树内即可）
+		req.NewGet("/databases/:ac", d.GetDatabaseNamesByAc).RequiredPermissionCode("db:base"),
 
-		req.NewGet(":instanceId/server-info", d.GetDbServer).RequiredPermissionCode("db:save"),
+		// 实例版本信息：悬浮实例行的详情气泡，同属浏览链路，不得挂管理档
+		// （GetDbConnByInstanceId → GetDbConn 已按库标签路径把关资源可达）
+		req.NewGet(":instanceId/server-info", d.GetDbServer).RequiredPermissionCode("db:base"),
 
 		req.NewDelete(":instanceId", d.DeleteInstance).Log(req.NewLogSaveI(imsg.LogDbInstDelete)).RequiredPermissionCode("db:save"),
 	}

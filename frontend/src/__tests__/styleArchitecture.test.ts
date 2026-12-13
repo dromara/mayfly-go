@@ -243,7 +243,12 @@ describe('样式源码不变量', () => {
     it('虚拟表格空态走 #empty 覆盖层插槽：行内 el-empty 会被固定行高裁切到不可见', () => {
         const vt = stripComments(read('components/virtual-table/VirtualTable.vue'));
         expect(vt, '空态覆盖层缺失').toContain('virtual-table__empty');
+        // 两条分支各自闭合：有列时注入占位行 + 自有覆盖层（两处同源）；零列时不注入，而是把 #empty 透传给
+        // 引擎自带的定位块——不透传就会漏给组件库默认空态（160px 大图 + 组件库文案，不受宿主 emptyText 控制）；
+        // 零列时表头高度还得归 0，否则顶部多出一条不含任何内容的空行带
         expect(vt, '空态判据须与占位行同源').toContain('props.data.length === 0 && props.columns.length > 0');
+        expect(vt, '#empty 必须透传给引擎（零列分支的唯一空态出口）').toContain('#empty');
+        expect(vt, '零列时表头高度须归 0').toContain('props.columns.length ? (props.headerHeight ?? 30) : 0');
         expect(vt, '空态不得拦截表格交互').toContain('pointer-events: none');
         for (const f of ['views/ops/db/data-grid/DbTableData.vue', 'views/ops/es/component/EsIndexData.vue']) {
             const src = stripComments(read(f));

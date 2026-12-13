@@ -62,6 +62,8 @@ function getInstance(tableRef: { value: unknown }): TableInstance {
 export const elTableV2Adapter: VirtualTableAdapter = {
     name: 'el-table-v2',
     component: ElTableV2 as import('vue').Component,
+    // 四个插槽均为 el-table-v2 实际消费的插槽（header / cell / overlay / empty）
+    slots: ['header', 'cell', 'overlay', 'empty'],
     transformColumns,
     transformRowEventHandlers,
     getProps,

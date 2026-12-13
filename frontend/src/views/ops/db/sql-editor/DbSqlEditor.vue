@@ -148,6 +148,8 @@ const emits = defineEmits<{
     saveSqlSuccess: [dbId: number, dbName: string];
     /** 编辑器初始化完成，上报 model URI，父级据此登记到补全作用域使多编辑器共存时按模型路由 */
     editorReady: [modelUri: string];
+    /** 未保存内容变化：父级据此在页签标签上打点，并在关闭前确认 */
+    dirtyChange: [dirty: boolean];
 }>();
 
 const { t } = useI18n();
@@ -345,6 +347,8 @@ onMounted(async () => {
     if (props.sqlName) {
         const res = await dbApi.getSql.request({ id: props.dbId, type: 1, db: props.dbName, name: props.sqlName });
         state.sql = res.sql;
+        // 刚载入的脚本没有本地改动，不能一上来就标成未保存
+        savedSnapshot.value = res.sql;
     }
     // 编辑器为按需加载，快捷键等初始化挂在其 @ready 上（见模板），此处不再用定时器猜就绪时机
     // 元数据分级：此处仅 fire-and-forget 预热「表名清单」（轻，已 localStorage 缓存），编辑器立即可交互；
@@ -393,6 +397,21 @@ const getKey = () => {
     return props.dbId + ':' + props.dbName;
 };
 
+/**
+ * 未保存基准内容。
+ *
+ * 只在两处更新：打开已保存脚本时的初始内容、保存成功后的内容。执行不算保存 ——
+ * 跑过的 SQL 可能仍只存在于这个页签里，关掉就没了。
+ */
+const savedSnapshot = ref('');
+
+// 只在真假切换时回传父级（watch 比较的是布尔值，天然去重），不让每次键入都穿一层事件
+watch(
+    () => state.sql !== savedSnapshot.value,
+    (dirty) => emits('dirtyChange', dirty),
+    { immediate: true }
+);
+
 const saveSql = async () => {
     const sql = monacoEditor?.getModel()?.getValue();
     notBlank(sql, t('db.sqlCannotEmpty'));
@@ -414,6 +433,8 @@ const saveSql = async () => {
     }
 
     await dbApi.saveSql.request({ id: props.dbId, db: props.dbName, sql: sql, type: 1, name: sqlName });
+    // 保存成功即把当前内容定为新的「已保存基准」，否则页签会一直挂着未保存点
+    savedSnapshot.value = sql ?? '';
     Msg.saveSuccess();
     // 保存sql脚本成功事件
     emits('saveSqlSuccess', props.dbId, props.dbName);

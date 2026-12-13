@@ -15,11 +15,14 @@ export {
 export {
     registerCommand,
     registerMenu,
+    registerNodeAction,
     resolveNodeMenu,
+    resolveNodeActions,
     findTriggerCommand,
     validateMenuCommands,
     type TreeCommand,
     type MenuEntry,
+    type NodeActionEntry,
     type CommandTrigger,
 } from './commands';
 export { treeEvents, DEFAULT_TREE_SCOPE } from './events';
@@ -35,6 +38,8 @@ export {
     type NodeVisibilityFilter,
 } from './filter';
 export { useLazyTree } from './useLazyTree';
+// 树外宿主（资源空态）声明 ref 类型时需要，实现侧的直接从模块引入
+export { type NodeActionHost } from './useNodeActions';
 export {
     LOADING_KIND,
     ERROR_KIND,

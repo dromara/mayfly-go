@@ -127,6 +127,11 @@ export default {
         dbShowSetting: '数据库展示配置',
         showFieldComments: '显示字段备注',
         autoLocationTagTree: '自动定位树节点',
+        // 页签未保存与上限淘汰
+        tabUnsavedTip: '有未保存的 SQL',
+        tabUnsavedClose: '当前查询有未保存的 SQL，确定关闭吗？',
+        tabUnsavedCloseMany: '有 {n} 个查询含未保存的 SQL，确定全部关闭吗？',
+        tabLimitClosed: '表数据页签超过 {max} 个，已自动关闭最早的未修改页签',
         dbName: '库名',
         table: '表',
         // 扩展元数据对象分类（资源树按 /capabilities.features 显隐，与 dbi.ObjectKindFeatures 对齐）

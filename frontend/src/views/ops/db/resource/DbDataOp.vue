@@ -1,27 +1,36 @@
 <template>
     <div class="db-sql-exec h-full flex flex-col">
-        <el-row>
-            <el-col :span="24" v-if="state.db">
-                <el-descriptions :column="4" size="small" border label-width="130">
-                    <el-descriptions-item label-align="right" :label="$t('common.operation')">
+        <div id="data-exec" ref="dataExecRef" class="flex-1 min-h-0 overflow-visible flex flex-col">
+            <Tabs v-model="activeTabKey" :tabs="tabList" class="flex-1 min-h-0" content-class="overflow-hidden" @close="onRemoveTab" @change="onTabChange">
+                <!--
+                    库工作区级动作 + 实例读数，挂在页签条右侧空带（Tabs 的 #extra）。
+                    此处原先是一条独立的 el-descriptions 信息行（约 44px）：其中「标签」在左侧树的分组路径可见、
+                    「库名/实例名」与上层资源页签标题（实例名/库名）逐字重复、「实例 id」不驱动任何判断，
+                    故一并删除；只留 host —— 同名实例与「连的是哪个环境」只能靠它现场区分（树悬浮卡需先悬停）。
+                -->
+                <template #extra>
+                    <div class="flex items-center gap-1">
+                        <span v-if="nowDbInst.host" class="text-2xs text-(--app-text-meta) whitespace-nowrap" :title="$t('db.host')">
+                            {{ nowDbInst.host }}
+                        </span>
+                        <el-divider v-if="nowDbInst.host" direction="vertical" />
+                        <!-- 与树侧「右键库 → 新建查询」同为入口；带文字而非纯图标，不让主入口靠猜 -->
                         <el-button
-                            :disabled="!state.db || !nowDbInst.id"
+                            :disabled="!canNewQuery"
                             type="primary"
-                            icon="Search"
                             link
-                            @click="addQueryTab({ id: nowDbInst.id, dbs: nowDbInst.databases, nodeKey: getSqlMenuNodeKey(state.db) }, state.db)"
+                            icon="Plus"
                             :title="$t('db.newQuery')"
+                            @click="onNewQuery"
                         >
+                            {{ $t('db.newQuery') }}
                         </el-button>
-
-
-                        <template v-if="!dbConfig.locationTreeNode">
-                            <el-divider direction="vertical" border-style="dashed" />
-                            <el-button @click="locationNowTreeNode(null)" :title="$t('db.locationTagTree')" icon="Location" link></el-button>
-                        </template>
-
-                        <el-divider direction="vertical" border-style="dashed" />
-                        <!-- 数据库展示配置 -->
+                        <el-button v-if="!dbConfig.locationTreeNode" @click="locationNowTreeNode(null)" :title="$t('db.locationTagTree')" icon="Location" link />
+                        <!--
+                            数据库展示配置：两项开关一律用布尔（DbThemeConfig 默认值即布尔，消费侧也全是真值判断），
+                            不写 true-value=1 / false-value=0 —— 那样首次打开时 modelValue 是 true 而勾选框比对的是 1，
+                            两项都显示未勾选却实际生效，且 1 传给声明为 boolean 的 prop 会触发 Vue 类型告警。
+                        -->
                         <el-popover
                             popper-style="max-height: 550px; overflow: auto; max-width: 450px"
                             placement="bottom"
@@ -30,54 +39,43 @@
                             trigger="click"
                         >
                             <el-row>
-                                <el-checkbox
-                                    v-model="dbConfig.showColumnComment"
-                                    :label="$t('db.showFieldComments')"
-                                    :true-value="1"
-                                    :false-value="0"
-                                    size="small"
-                                />
+                                <el-checkbox v-model="dbConfig.showColumnComment" :label="$t('db.showFieldComments')" size="small" />
                             </el-row>
 
                             <el-row>
-                                <el-checkbox
-                                    v-model="dbConfig.locationTreeNode"
-                                    :label="$t('db.autoLocationTagTree')"
-                                    :true-value="1"
-                                    :false-value="0"
-                                    size="small"
-                                />
+                                <el-checkbox v-model="dbConfig.locationTreeNode" :label="$t('db.autoLocationTagTree')" size="small" />
                             </el-row>
 
                             <template #reference>
                                 <el-link type="primary" icon="setting" underline="never"></el-link>
                             </template>
                         </el-popover>
-                    </el-descriptions-item>
+                    </div>
+                </template>
 
-                    <el-descriptions-item label-align="right" :label="$t('common.tag')">{{ nowDbInst.tagPath }}</el-descriptions-item>
+                <!--
+                    空态自带「新建查询」：页签全关时页签条连同 #extra 一起不渲染，
+                    不能让工作区入口跟着消失（否则用户必须先随便点一张表才能开 SQL 控制台）。
+                    树侧的「右键库 → 新建查询」是同一能力的第二个入口（见 commands.ts 的 db.query.new）。
+                -->
+                <template #empty>
+                    <div class="flex flex-col items-center gap-2">
+                        <SvgIcon name="Box" :size="32" class="text-(--app-text-meta)" />
+                        <span class="text-sm text-(--el-text-color-regular)">{{ $t('components.tabsEmpty.title') }}</span>
+                        <span class="text-xs text-(--app-text-meta)">{{ $t('components.tabsEmpty.desc') }}</span>
+                        <el-button type="primary" plain icon="Plus" class="mt-1" @click="onNewQuery">{{ $t('db.newQuery') }}</el-button>
+                    </div>
+                </template>
 
-                    <el-descriptions-item label-align="right">
-                        <template #label>
-                            <div>
-                                <SvgIcon :name="nowDbInst.getDialect().getInfo().icon" :size="18" />
-                                {{ $t('db.dbInst') }}
-                            </div>
-                        </template>
-                        {{ nowDbInst.id }}
-                        <el-divider direction="vertical" border-style="dashed" />
-                        {{ nowDbInst.name }}
-                        <el-divider direction="vertical" border-style="dashed" />
-                        {{ nowDbInst.host }}
-                    </el-descriptions-item>
+                <!--
+                    未保存的查询页签打点：关闭有确认，但先得让人看见哪个页签里有货。
+                    覆盖 #label 后需自带省略号行为（组件默认标签的那份不会跟着过来）。
+                -->
+                <template #label="{ tab }">
+                    <span class="tab-label-text" :title="tab.title || tab.label">{{ tab.label }}</span>
+                    <span v-if="dirtyTabKeys.has(tab.key)" class="tab-dirty-dot" :title="$t('db.tabUnsavedTip')" :aria-label="$t('db.tabUnsavedTip')"></span>
+                </template>
 
-                    <el-descriptions-item :label="$t('db.dbName')" label-align="right">{{ state.db }}</el-descriptions-item>
-                </el-descriptions>
-            </el-col>
-        </el-row>
-
-        <div id="data-exec" ref="dataExecRef" class="mt-1 flex-1 min-h-0 overflow-visible flex flex-col">
-            <Tabs v-model="activeTabKey" :tabs="tabList" class="flex-1 min-h-0" content-class="overflow-hidden" @close="onRemoveTab" @change="onTabChange">
                 <template #default="{ tab: dt }">
                     <db-table-data-op
                         v-if="dt.type === TabType.TableData"
@@ -96,6 +94,7 @@
                         :db-type="dbInfo.type ?? ''"
                         :sql-name="dt.params.sqlName"
                         @save-sql-success="reloadSqls"
+                        @dirty-change="(dirty: boolean) => (dt.dirty = dirty)"
                         @editor-ready="(editorUri: string) => onEditorReady(dt, editorUri)"
                         :ref="(el) => setTabComponentRef(dt, el)"
                     >
@@ -155,10 +154,10 @@
 <script lang="ts" setup>
 import SvgIcon from '@/components/svg-icon/index.vue';
 import { Tabs } from '@/components/tabs';
-import { Msg, useI18nDeleteConfirm } from '@/hooks/useI18n';
+import { Msg, useI18nConfirm, useI18nDeleteConfirm } from '@/hooks/useI18n';
 import { treeEvents } from '@/views/ops/resource/tree';
 import { useEventListener, useStorage } from '@vueuse/core';
-import { defineAsyncComponent, onActivated, onBeforeUnmount, onMounted, reactive, toRef, toRefs, useTemplateRef } from 'vue';
+import { computed, defineAsyncComponent, onActivated, onBeforeUnmount, onMounted, reactive, toRef, toRefs, useTemplateRef } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { dbApi } from '../api';
 import { DbInst, DbThemeConfig } from '../db';
@@ -169,7 +168,6 @@ import type { DbTreeNodeData, TableOpData } from '../types';
 import type { DbOpTabApi } from './helpers';
 import { useDbTabs } from './composables/useDbTabs';
 import { useTableOperations } from './composables/useTableOperations';
-import { getDbDialect } from '../dialect/index';
 
 const DbTableOp = defineAsyncComponent(() => import('../table-editor/DbTableOp.vue'));
 const DbSqlEditor = defineAsyncComponent(() => import('../sql-editor/DbSqlEditor.vue'));
@@ -187,7 +185,7 @@ const props = defineProps<{
 }>();
 
 /** 标签页状态：增删切换的纯状态逻辑在 useDbTabs，本组件只负责切换后的副作用 */
-const { tabs, activeTabKey, tabList, activeTab, activateTab, addTab, closeTab, clearTabs } = useDbTabs();
+const { tabs, activeTabKey, tabList, activeTab, activateTab, addTab, closeTab, clearTabs, dirtyCountOf } = useDbTabs();
 
 const state = reactive({
     defaultExpendKey: [] as string[],
@@ -261,6 +259,21 @@ const setTabComponentRef = (dt: TabInfo, el: unknown) => {
 };
 
 const dbConfig = useStorage('dbConfig', DbThemeConfig);
+
+/**
+ * 历史存值归一：这两项开关早期以 1/0 写入 localStorage（勾选框当时写死 true-value=1），
+ * 而消费侧全为真值判断、下发给 DbTableData 的 prop 声明是 boolean。数字 1 会同时造成
+ * 「开关生效但勾选框显示未勾选」与「Invalid prop: type check failed」两处残留，
+ * 故读到非布尔就就地改写（本组件是这两项配置的唯一编辑入口，且先于其所有消费方挂载）。
+ * 已为布尔时不写，避免每次挂载多一次无谓的 storage 写入。
+ */
+if (typeof dbConfig.value.showColumnComment !== 'boolean' || typeof dbConfig.value.locationTreeNode !== 'boolean') {
+    dbConfig.value = {
+        ...dbConfig.value,
+        showColumnComment: Boolean(dbConfig.value.showColumnComment),
+        locationTreeNode: Boolean(dbConfig.value.locationTreeNode),
+    };
+}
 
 /**
  * 本组件的 SQL 联想使用方作用域。
@@ -341,6 +354,29 @@ const loadTableData = async (db: DbTreeNodeData, dbName: string, tableName: stri
         readonly,
     };
     addTab(tab);
+    // 同名表消歧 + 上限淘汰：两者都是「打开一张表」这个动作的后续整理
+    syncTableTabLabels();
+    enforceTableTabLimit();
+};
+
+/**
+ * 新建查询的可用条件：有激活页签时看它所属的库，页签全关时回落到本工作区的库（props）。
+ */
+const canNewQuery = computed(() => !!(state.db || props.db) && !!(state.nowDbInst.id || props.dbInfo.id));
+
+/**
+ * 页签条与空态共用的「新建查询」。
+ *
+ * nodeKey 取 sql-menu 节点（而非表/库叶子），使新页签的树定位与保存 SQL 后的局部刷新打到同一个节点。
+ * 页签全关时 state 被 onTabChange 清空，故库名与实例 id 都回落到 props（本工作区自持的库），
+ * 否则会把查询开到一个空库名上。
+ */
+const onNewQuery = () => {
+    const dbName = state.db || props.db;
+    addQueryTab(
+        { id: state.nowDbInst.id || props.dbInfo.id, dbs: state.nowDbInst.databases ?? props.dbInfo.databases, nodeKey: getSqlMenuNodeKey(dbName) },
+        dbName
+    );
 };
 
 // 新建查询tab
@@ -452,10 +488,98 @@ const openSessionTab = async (db: DbTreeNodeData, dbName: string) => {
     addTab(tab);
 };
 
+/**
+ * 含未保存 SQL 的页签 key 集合。
+ *
+ * #label 插槽的 tab 形参是通用契约 TabItem（不含业务字段），在此按 key 回查业务态，
+ * 而不是在模板里 `tab as TabInfo` 断言 —— 断言会把「契约与实现漂移」从编译期抹掉。
+ */
+const dirtyTabKeys = computed(() => new Set([...tabs.values()].filter((tab) => tab.dirty).map((tab) => tab.key)));
+
+/**
+ * 关闭一批页签：本批含未保存 SQL 时只问一次，否决则一个都不关。
+ *
+ * 计数必须是本批口径：按全工作区计数会让「单独关一个」也问「确定全部关闭吗」，而实际只关掉一个。
+ */
+const closeTabKeys = async (keys: string[]) => {
+    const dirtyCount = dirtyCountOf(keys);
+    if (dirtyCount && !(await askDirtyClose(dirtyCount))) {
+        return;
+    }
+    keys.forEach((key) => {
+        // 只有关闭的是当前激活 tab 时才会切换激活项，此时才需要补做切换副作用
+        if (closeTab(key)) {
+            onTabChange();
+        }
+    });
+    // 关掉同名表后剩下的页签可能不再需要前缀消歧，立即复原而不是等下次开表
+    syncTableTabLabels();
+};
+
+const askDirtyClose = (count: number) => useI18nConfirm(count > 1 ? 'db.tabUnsavedCloseMany' : 'db.tabUnsavedClose', { n: count });
+
+// 同一轮里的多次 close 收拢成一批（右键「关闭其它/右侧/全部」是同步逐个回吐），避免连环弹框
+let pendingCloseKeys: string[] = [];
+let closeBatchScheduled = false;
+
 const onRemoveTab = (targetName: string) => {
-    // 只有关闭的是当前激活tab时才会切换激活项，此时才需要补做切换副作用
-    if (closeTab(targetName)) {
-        onTabChange();
+    pendingCloseKeys.push(targetName);
+    if (closeBatchScheduled) {
+        return;
+    }
+    closeBatchScheduled = true;
+    queueMicrotask(() => {
+        closeBatchScheduled = false;
+        const keys = [...new Set(pendingCloseKeys)];
+        pendingCloseKeys = [];
+        void closeTabKeys(keys);
+    });
+};
+
+/**
+ * 表数据页签上限：超出即关掉最早打开且无未保存内容的表数据页签。
+ *
+ * 只动表数据页签：查询/表管理/会话页签里有用户写的 SQL 或正在跑的轮询，静默关掉比页签溢出更伤。
+ * 激活页签不参与：用户刚点开的表不能因淘汰而当场消失。
+ */
+const MAX_TABLE_DATA_TABS = 12;
+
+const enforceTableTabLimit = () => {
+    const tableTabs = [...tabs.values()].filter((tab) => tab.type === TabType.TableData);
+    // 超限量从「全部表数据页签」算，候选只从「可淘汰的」里挑：把排除项写进限额会让实际上限变成 max + 1
+    const overflow = tableTabs.length - MAX_TABLE_DATA_TABS;
+    if (overflow <= 0) {
+        return;
+    }
+    const candidates = tableTabs.filter((tab) => !tab.dirty && tab.key !== activeTabKey.value);
+    const closing = candidates.slice(0, overflow);
+    if (!closing.length) {
+        // 超出部分全是未保存/激活页签：宁可不淘汰，也不静默丢掉用户的 SQL
+        return;
+    }
+    closing.forEach((tab) => onRemoveTab(tab.key));
+    Msg.info('db.tabLimitClosed', { max: MAX_TABLE_DATA_TABS });
+};
+
+/**
+ * 同名表页签的标签消歧。
+ *
+ * 一个库工作区可以容纳同一库的多个 schema 分支（见 findDbWorkspaceTabKey），pg 下
+ * public.users 与 report.users 的页签标签都是裸表名，用户无法分辨在看哪张。
+ * 两边同时加前缀，不留「一个裸名一个带前缀」的不对称形态；无 schema 层的方言不处理
+ * （mysql 同库不可能同名，跨库则分属不同工作区）。
+ */
+const syncTableTabLabels = () => {
+    const tableTabs = [...tabs.values()].filter((tab) => tab.type === TabType.TableData);
+    const nameCount = new Map<string, number>();
+    for (const tab of tableTabs) {
+        const name = String(tab.params.table ?? '');
+        nameCount.set(name, (nameCount.get(name) ?? 0) + 1);
+    }
+    for (const tab of tableTabs) {
+        const name = String(tab.params.table ?? '');
+        const schema = tab.db.includes('/') ? tab.db.slice(tab.db.indexOf('/') + 1) : '';
+        tab.label = nameCount.get(name)! > 1 && schema ? `${schema}.${name}` : name;
     }
 };
 
@@ -538,12 +662,24 @@ const getNowDbInfo = () => {
     };
 };
 
-const onRefresh = () => {
+const onRefresh = async () => {
+    // 刷新会清空全部页签，等价于一次批量关闭：含未保存内容时先确认，否决则什么都不动
+    const dirtyCount = dirtyCountOf([...tabs.keys()]);
+    if (dirtyCount && !(await askDirtyClose(dirtyCount))) {
+        return false;
+    }
     clearTabs();
+};
+
+/** 外层资源页签关闭本工作区：否决时返回 false，宿主会保留该页签（组件卸载即丢 SQL，不能静默） */
+const onClose = async () => {
+    const dirtyCount = dirtyCountOf([...tabs.keys()]);
+    return dirtyCount ? await askDirtyClose(dirtyCount) : true;
 };
 
 defineExpose({
     onRefresh,
+    onClose,
     onChangeDb: changeDb,
     loadTableData,
     onCopyTable,
@@ -566,5 +702,21 @@ defineExpose({
 <style scoped>
 .db-sql-exec .update_field_active {
   background-color: var(--el-color-success);
+}
+
+/* 覆盖页签默认标签后自己撑省略号：长表名不能把页签撑成无限宽 */
+.tab-label-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 未保存点用可读档黄（EP 原 #e6a23c 在页签条底色上不足 3:1），明暗两档自动适配 */
+.tab-dirty-dot {
+  width: 6px;
+  height: 6px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: var(--app-color-warning-readable);
 }
 </style>

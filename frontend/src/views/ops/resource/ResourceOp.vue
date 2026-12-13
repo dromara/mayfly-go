@@ -36,82 +36,127 @@
 
             <el-splitter-panel>
                 <el-card class="h-full" body-class="h-full p-0! flex flex-col flex-1">
-                    <!-- 标签栏：当存在带 tabKey 的组件时显示 -->
-                    <div
-                        v-if="resourceTabs.length > 0"
-                        class="flex items-center gap-1 px-1.5 py-1 border-b border-(--el-border-color-light) shrink-0 overflow-x-auto min-h-9 [&::-webkit-scrollbar]:h-0.75"
-                    >
+                    <!--
+                        标签栏：当存在带 tabKey 的组件时显示。
+                        行容器不滚动、内层 .resource-op-tabs-strip 才滚动：箭头与总览必须「固定不随内容滑走」，
+                        同时补齐与内层共享页签条同口径的 ARIA（role=tablist/tab + roving tabindex）与键盘切换。
+                        内层不显原生横向滚动条（与 UnifiedTabBar 同口径）：它会压在页签底边上，看着像文字被裁。
+                    -->
+                    <div v-if="resourceTabs.length > 0" class="flex items-center shrink-0 border-b border-(--el-border-color-light)">
                         <div
-                            v-for="tab in resourceTabs"
-                            :key="tab.key"
-                            class="group flex items-center gap-1 px-2.5 py-1 rounded cursor-pointer text-sm whitespace-nowrap shrink-0 transition-all duration-200 ease-out"
-                            :class="[
-                                activeResourceOpTabKey === tab.key
-                                    ? 'text-(--el-color-primary) bg-(--el-color-primary-light-9) border border-(--el-color-primary-light-5)'
-                                    : 'text-(--el-text-color-regular) bg-(--el-fill-color-blank) border border-(--el-border-color-lighter) hover:bg-(--el-fill-color) hover:text-(--el-text-color-primary) hover:border-(--el-border-color)',
-                            ]"
-                            @click="activateTab(tab.key)"
-                            @contextmenu.prevent="onTabContextmenu($event, tab)"
+                            ref="tabStripRef"
+                            role="tablist"
+                            class="resource-op-tabs-strip flex items-center gap-1 px-1.5 py-1 min-w-0 overflow-x-auto min-h-9 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+                            @wheel="onTabWheel"
+                            @keydown="onTabKeydown"
                         >
-                            <!-- 自定义 tab 组件 -->
-                            <component v-if="tab.tabComponent" :is="tab.tabComponent" v-bind="{ ...tab.tabComponentProps, tabName: $t(tab.name) }" />
-                            <!-- 默认 tab 显示：icon + name -->
-                            <template v-else>
-                                <SvgIcon
-                                    v-if="tab.tabComponentProps?.icon"
-                                    :name="tab.tabComponentProps.icon.name"
-                                    :color="tab.tabComponentProps.icon.color"
-                                    class="text-sm shrink-0"
-                                />
-                                <span class="max-w-40 overflow-hidden text-ellipsis" :title="$t(tab.name)">{{ $t(tab.name) }}</span>
-                            </template>
-                            <!-- 激活的tab：始终显示所有按钮 -->
-                            <span v-if="activeResourceOpTabKey === tab.key" class="inline-flex items-center gap-0.5 ml-1 shrink-0">
-                                <span
-                                    class="w-4 h-4 flex items-center justify-center rounded shrink-0 cursor-pointer transition-all duration-200 ease-out hover:bg-(--el-color-info-light-7)"
-                                    @click.stop="refreshTab(tab.key)"
-                                >
-                                    <SvgIcon name="RefreshRight" class="text-(--el-text-color-secondary) hover:text-(--el-text-color-primary)" />
-                                </span>
-                                <span
-                                    class="w-4 h-4 flex items-center justify-center rounded shrink-0 cursor-pointer transition-all duration-200 ease-out hover:bg-(--el-color-info-light-7)"
-                                    @click.stop="closeTab(tab.key)"
-                                >
-                                    <SvgIcon name="Close" class="text-(--el-text-color-secondary) hover:text-(--el-text-color-primary) text-xs!" />
-                                </span>
-                                <span
-                                    class="w-4 h-4 flex items-center justify-center rounded shrink-0 cursor-pointer transition-all duration-200 ease-out hover:bg-(--el-color-info-light-7)"
-                                    @click.stop="toggleFullscreen"
-                                >
-                                    <SvgIcon
-                                        v-if="!isFullscreen"
-                                        name="FullScreen"
-                                        class="text-(--el-text-color-secondary) hover:text-(--el-text-color-primary)"
-                                    />
-                                    <SvgIcon v-else name="crop" class="text-(--el-text-color-secondary) hover:text-(--el-text-color-primary)" />
-                                </span>
-                            </span>
-                            <!-- 非激活的tab：悬浮时只显示关闭按钮 -->
-                            <span
-                                v-else
-                                class="inline-flex items-center gap-0.5 h-4.5 max-w-0 overflow-hidden opacity-0 shrink-0 transition-all duration-300 ease-out group-hover:max-w-5 group-hover:ml-1 group-hover:opacity-100"
+                            <div
+                                v-for="tab in resourceTabs"
+                                :key="tab.key"
+                                role="tab"
+                                :tabindex="activeResourceOpTabKey === tab.key ? 0 : -1"
+                                :aria-selected="activeResourceOpTabKey === tab.key"
+                                class="group flex items-center gap-1 px-2.5 py-1 rounded cursor-pointer text-sm whitespace-nowrap shrink-0 transition-all duration-200 ease-out"
+                                :class="[
+                                    activeResourceOpTabKey === tab.key
+                                        ? 'text-(--el-color-primary) bg-(--el-color-primary-light-9) border border-(--el-color-primary-light-5)'
+                                        : 'text-(--el-text-color-regular) bg-(--el-fill-color-blank) border border-(--el-border-color-lighter) hover:bg-(--el-fill-color) hover:text-(--el-text-color-primary) hover:border-(--el-border-color)',
+                                ]"
+                                @click="activateTab(tab.key)"
+                                @contextmenu.prevent="onTabContextmenu($event, tab)"
                             >
-                                <span
-                                    class="w-4 h-4 flex items-center justify-center rounded shrink-0 cursor-pointer transition-all duration-200 ease-out hover:bg-(--el-color-info-light-7)"
-                                    @click.stop="closeTab(tab.key)"
-                                >
-                                    <SvgIcon name="Close" class="text-(--el-text-color-secondary) hover:text-(--el-text-color-primary) text-xs!" />
+                                <!-- 自定义 tab 组件 -->
+                                <component v-if="tab.tabComponent" :is="tab.tabComponent" v-bind="{ ...tab.tabComponentProps, tabName: $t(tab.name) }" />
+                                <!-- 默认 tab 显示：icon + name -->
+                                <template v-else>
+                                    <SvgIcon
+                                        v-if="tab.tabComponentProps?.icon"
+                                        :name="tab.tabComponentProps.icon.name"
+                                        :color="tab.tabComponentProps.icon.color"
+                                        class="text-sm shrink-0"
+                                    />
+                                    <span class="max-w-40 overflow-hidden text-ellipsis" :title="$t(tab.name)">{{ $t(tab.name) }}</span>
+                                </template>
+                                <!-- 激活的tab：始终显示所有按钮 -->
+                                <span v-if="activeResourceOpTabKey === tab.key" class="inline-flex items-center gap-0.5 ml-1 shrink-0">
+                                    <span
+                                        class="w-4 h-4 flex items-center justify-center rounded shrink-0 cursor-pointer transition-all duration-200 ease-out hover:bg-(--el-color-info-light-7)"
+                                        @click.stop="refreshTab(tab.key)"
+                                    >
+                                        <SvgIcon name="RefreshRight" class="text-(--el-text-color-secondary) hover:text-(--el-text-color-primary)" />
+                                    </span>
+                                    <span
+                                        class="w-4 h-4 flex items-center justify-center rounded shrink-0 cursor-pointer transition-all duration-200 ease-out hover:bg-(--el-color-info-light-7)"
+                                        @click.stop="closeTab(tab.key)"
+                                    >
+                                        <SvgIcon name="Close" class="text-(--el-text-color-secondary) hover:text-(--el-text-color-primary) text-xs!" />
+                                    </span>
+                                    <span
+                                        class="w-4 h-4 flex items-center justify-center rounded shrink-0 cursor-pointer transition-all duration-200 ease-out hover:bg-(--el-color-info-light-7)"
+                                        @click.stop="toggleFullscreen"
+                                    >
+                                        <SvgIcon
+                                            v-if="!isFullscreen"
+                                            name="FullScreen"
+                                            class="text-(--el-text-color-secondary) hover:text-(--el-text-color-primary)"
+                                        />
+                                        <SvgIcon v-else name="crop" class="text-(--el-text-color-secondary) hover:text-(--el-text-color-primary)" />
+                                    </span>
                                 </span>
-                            </span>
+                                <!-- 非激活的tab：悬浮时只显示关闭按钮 -->
+                                <span
+                                    v-else
+                                    class="inline-flex items-center gap-0.5 h-4.5 max-w-0 overflow-hidden opacity-0 shrink-0 transition-all duration-300 ease-out group-hover:max-w-5 group-hover:ml-1 group-hover:opacity-100"
+                                >
+                                    <span
+                                        class="w-4 h-4 flex items-center justify-center rounded shrink-0 cursor-pointer transition-all duration-200 ease-out hover:bg-(--el-color-info-light-7)"
+                                        @click.stop="closeTab(tab.key)"
+                                    >
+                                        <SvgIcon name="Close" class="text-(--el-text-color-secondary) hover:text-(--el-text-color-primary) text-xs!" />
+                                    </span>
+                                </span>
+                            </div>
+                        </div>
+
+                        <!-- 溢出导航：仅在横向确实可滚时出现；到头置灰而非隐藏，不让整条随滚动左右跳 -->
+                        <div v-if="tabsOverflowing" class="flex items-center gap-0.5 pr-1.5 shrink-0">
+                            <button
+                                type="button"
+                                class="w-4.5 h-4.5 flex items-center justify-center rounded shrink-0 appearance-none border-none bg-transparent p-0 transition-all duration-200 ease-out"
+                                :class="
+                                    tabsAtStart ? 'text-(--el-text-color-disabled)' : 'text-(--el-text-color-secondary) cursor-pointer hover:bg-(--el-fill-color) hover:text-(--el-text-color-primary)'
+                                "
+                                :disabled="tabsAtStart"
+                                :title="$t('components.tabs.scrollPrevious')"
+                                :aria-label="$t('components.tabs.scrollPrevious')"
+                                @click="tabScrollStep(-1)"
+                            >
+                                <SvgIcon name="ArrowLeft" />
+                            </button>
+                            <button
+                                type="button"
+                                class="w-4.5 h-4.5 flex items-center justify-center rounded shrink-0 appearance-none border-none bg-transparent p-0 transition-all duration-200 ease-out"
+                                :class="
+                                    tabsAtEnd ? 'text-(--el-text-color-disabled)' : 'text-(--el-text-color-secondary) cursor-pointer hover:bg-(--el-fill-color) hover:text-(--el-text-color-primary)'
+                                "
+                                :disabled="tabsAtEnd"
+                                :title="$t('components.tabs.scrollNext')"
+                                :aria-label="$t('components.tabs.scrollNext')"
+                                @click="tabScrollStep(1)"
+                            >
+                                <SvgIcon name="ArrowRight" />
+                            </button>
+                            <TabOverflowMenu :items="resourceTabItems" :model-value="activeResourceOpTabKey" @activate="activateTab" @close="closeTab" />
                         </div>
                     </div>
                     <div class="resource-tab-content">
-                        <!-- 未打开任何资源时的引导空态：右栏不再整片空白，告诉用户下一步点哪里 -->
-                        <div v-if="!resourceTabs.length" class="resource-op-empty flex h-full flex-col items-center justify-center gap-2">
-                            <SvgIcon name="Box" :size="36" class="resource-op-empty__icon" />
-                            <span class="resource-op-empty__title">{{ $t('components.resourceOpEmpty.title') }}</span>
-                            <span class="resource-op-empty__desc">{{ $t('components.resourceOpEmpty.desc') }}</span>
-                        </div>
+                        <!-- 未打开任何资源时的引导空态：除告知下一步点哪里，还把选中节点的常驻动作直接摆出来 -->
+                        <ResourceOpEmpty
+                            v-if="!resourceTabs.length"
+                            :actions="nodeActions"
+                            :scope-label="actionView?.label ?? ''"
+                            @run="runNodeAction"
+                        />
                         <!--
                             所有打开的 tab 常驻挂载，v-show 切换：关闭 tab 即卸载实例（终端连接释放、内存回收）。
                             不能用 keep-alive + 动态 :is：KeepAlive 缓存仅随 include/exclude、max LRU、自身卸载淘汰，
@@ -130,11 +175,7 @@
                                 本不变式由 __tests__/dynamicComponentDirective.test.ts 钉住。
                             -->
                             <div v-show="tab.key === activeResourceOpTabKey" class="h-full">
-                                <component
-                                    :ref="(el: any) => el && registerComponentInstance(tab.key, el)"
-                                    :is="tab.component"
-                                    v-bind="tab.componentProps"
-                                />
+                                <component :ref="(el: any) => el && registerComponentInstance(tab.key, el)" :is="tab.component" v-bind="tab.componentProps" />
                             </div>
                         </template>
                     </div>
@@ -162,14 +203,18 @@ import { computed, nextTick, onActivated, onDeactivated, onMounted, onUnmounted,
 import { useAutoOpenResource } from '@/store/autoOpenResource';
 import { Contextmenu, ContextmenuItem } from '@/components/contextmenu';
 import SvgIcon from '@/components/svg-icon/index.vue';
+import { TabOverflowMenu, useTabStripScroll } from '@/components/tabs';
+import { i18n } from '@/i18n';
 import { storeToRefs } from 'pinia';
 import TreeContainer from './tree/TreeContainer.vue';
 import TreeFindBar from './tree/TreeFindBar.vue';
+import ResourceOpEmpty from './ResourceOpEmpty.vue';
 import TreeTypeFilter from './TreeTypeFilter.vue';
 import { nextMatchIndex } from './tree';
 import { resolveCodePathLocate } from './locateResource';
 import { createTypeFilter, deriveTypeOptions } from './tagResources';
 import type { TreeNode } from './tree/types';
+import type { NodeActionHost } from './tree';
 import { getResourceTypes, loadResourceTags } from './resource';
 import {
     activateResourceOpTab,
@@ -188,6 +233,7 @@ const autoOpenResourceStore = useAutoOpenResource();
 const { autoOpenResource } = storeToRefs(autoOpenResourceStore);
 
 const treeContainerRef = useTemplateRef<{
+    nodeActions: NodeActionHost;
     locate: (key: string) => Promise<void>;
     locateIdentity: (identity: string) => Promise<void>;
     refresh: (key?: string) => void;
@@ -208,6 +254,62 @@ const resourceTabs = computed(() => {
 const overlayList = computed(() => {
     return Array.from(allResourceOpOverlays.values());
 });
+
+// ---------------------------------- 页签条溢出导航 ----------------------------------
+
+const tabStripRef = useTemplateRef<HTMLElement>('tabStripRef');
+
+/**
+ * 与内层共享页签条同一套滚动实现（溢出判定 / 滚轮转横向 / 激活项滚入视野）。
+ *
+ * 这条页签条此前是裸 div：既无键盘也无可见滚动手段，页签一多就只剩「看不见也切不过去」。
+ */
+const {
+    overflowing: tabsOverflowing,
+    atStart: tabsAtStart,
+    atEnd: tabsAtEnd,
+    scrollStep: tabScrollStep,
+    onWheel: onTabWheel,
+} = useTabStripScroll({
+    strip: tabStripRef,
+    activeSelector: '[role="tab"][aria-selected="true"]',
+    deps: [() => activeResourceOpTabKey.value, () => resourceTabs.value.length],
+});
+
+/** 总览列表只认 TabItem 形态；name 存的是 i18n key，与模板里的 $t(tab.name) 取同一口径 */
+const resourceTabItems = computed(() => resourceTabs.value.map((tab) => ({ key: tab.key, label: i18n.global.t(tab.name) })));
+
+/**
+ * 页签条键盘导航：←/→ 循环、Home/End 首尾、Ctrl/Cmd+PageUp|PageDown 相邻切换，焦点跟随到目标。
+ *
+ * 与 UnifiedTabBar 同口径；不用 Ctrl+Tab 是因为浏览器会吞掉它。
+ */
+const onTabKeydown = (event: KeyboardEvent) => {
+    const tabs = resourceTabs.value;
+    if (!tabs.length || !(event.target as HTMLElement).closest('[role="tab"]')) {
+        return;
+    }
+    const isPageSwitch = (event.ctrlKey || event.metaKey) && (event.key === 'PageDown' || event.key === 'PageUp');
+    if (!isPageSwitch && !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) {
+        return;
+    }
+    event.preventDefault();
+    const total = tabs.length;
+    const current = tabs.findIndex((tab) => tab.key === activeResourceOpTabKey.value);
+    let next = current;
+    if (isPageSwitch) {
+        // 边界不循环：PageDown 到底就停住，不绕回第一个页签
+        next = Math.min(Math.max(current + (event.key === 'PageDown' ? 1 : -1), 0), total - 1);
+    } else if (event.key === 'Home') {
+        next = 0;
+    } else if (event.key === 'End') {
+        next = total - 1;
+    } else {
+        next = event.key === 'ArrowLeft' ? (current - 1 + total) % total : (current + 1) % total;
+    }
+    activateTab(tabs[next].key);
+    nextTick(() => tabStripRef.value?.querySelectorAll<HTMLElement>('[role="tab"]')[next]?.focus());
+};
 
 // Tab 右键菜单
 const tabDropdown = ref({ x: 0, y: 0 });
@@ -288,14 +390,10 @@ const closeFind = () => {
 const typeFilter = ref<string | null>(null);
 
 // 谓词工厂在 tagResources.createTypeFilter（纯函数 + 可单测）：换类型即换函数引用，容器据此重过滤
-const nodeFilter = computed(() =>
-    typeFilter.value ? createTypeFilter(typeFilter.value, (key) => treeContainerRef.value?.getNode(key)) : undefined
-);
+const nodeFilter = computed(() => (typeFilter.value ? createTypeFilter(typeFilter.value, (key) => treeContainerRef.value?.getNode(key)) : undefined));
 
 // 查找条展开时入口 chip 让位，生效类型改由查找条上这枚标签呈现（不留看不见的过滤规则）
-const typeFilterLabelKey = computed(() =>
-    typeFilter.value ? deriveTypeOptions().find((option) => option.kind === typeFilter.value)?.label : undefined
-);
+const typeFilterLabelKey = computed(() => (typeFilter.value ? deriveTypeOptions().find((option) => option.kind === typeFilter.value)?.label : undefined));
 
 // 在命中集内循环跳转（delta：1 下一个 / -1 上一个）：位序算式在 filter/nextMatchIndex（可单测）
 const stepMatch = (delta: number) => {
@@ -401,7 +499,25 @@ onActivated(consumePendingLocate);
 
 // ---------------------------------- 节点点击 → tab 联动 ----------------------------------
 
+/**
+ * 当前选中节点只存 key：节点快照不能留，树数据是 shallowRef，刷新后旧对象即游离。
+ * 动作本身需要活节点（命令从 params 取库/机器上下文），因此回查、转义、过滤与执行全部交给树侧的
+ * 节点动作宿主（见 useNodeActions），本组件不参与「key → 节点」这条链。
+ */
+const currentNodeKey = ref('');
+
+/** 选中节点的动作视图（作用对象文本 + 可用动作）：节点不在树上即为 null，动作与文案同时失效 */
+const actionView = computed(() => treeContainerRef.value?.nodeActions.actionView(currentNodeKey.value) ?? null);
+
+/** 选中节点可用的常驻动作（模块零感知：由各资源模块自行 registerNodeAction） */
+const nodeActions = computed(() => actionView.value?.actions ?? []);
+
+const runNodeAction = (commandId: string) => {
+    treeContainerRef.value?.nodeActions.run(currentNodeKey.value, commandId);
+};
+
 const onTreeNodeClick = (node: TreeNode) => {
+    currentNodeKey.value = node.key;
     // 节点点击激活了 tab（新建或切换）时，同步记录 tab -> 树节点映射，用于切回时定位
     const prevActiveKey = activeResourceOpTabKey.value;
     nextTick(() => {
@@ -431,9 +547,9 @@ const activateTab = (tabKey: string) => {
     });
 };
 
-// 刷新标签页（调用该 tab 注册的刷新回调）
-const refreshTab = (tabKey: string) => {
-    getComponentInstance(tabKey)?.onRefresh?.();
+// 刷新标签页（调用该 tab 注册的刷新回调；组件可自行否决，否决后它自己不会销毁内容）
+const refreshTab = async (tabKey: string) => {
+    await getComponentInstance(tabKey)?.onRefresh?.();
 };
 
 // Tab 右键菜单处理
@@ -442,10 +558,17 @@ const onTabContextmenu = (event: MouseEvent, tab: ResourceOpTab) => {
     tabContextmenuRef.value?.openContextmenu({ tabKey: tab.key });
 };
 
-// 关闭标签页
-const closeTab = (tabKey: string) => {
+/**
+ * 关闭标签页：先给组件实例否决机会（含未保存内容的组件在这里弹确认），被否决则原样保留。
+ *
+ * 必须等回调结果再清理：否则外层页签的关闭会直接卸载工作区组件，里面未保存的 SQL 随实例一起消失，
+ * 内层页签条上的脏标记与确认形同虚设。返回是否真的关闭，批量路径据此决定要不要切激活项。
+ */
+const closeTab = async (tabKey: string): Promise<boolean> => {
     // 先触发该 tab 的关闭回调，再清理实例与映射（清理后实例不可再获取）
-    getComponentInstance(tabKey)?.onClose?.();
+    if ((await getComponentInstance(tabKey)?.onClose?.()) === false) {
+        return false;
+    }
     removeResourceOpTab(tabKey);
     delete resourceComponentsNodeKey.value[tabKey];
 
@@ -459,55 +582,61 @@ const closeTab = (tabKey: string) => {
             activeResourceOpTabKey.value = '';
         }
     }
+    return true;
+};
+
+/** 逐个关闭：任一被否决就跳过它，其余照常关闭（不能一刷到底把注册表整体清掉） */
+const closeTabs = async (keys: string[]) => {
+    const closed: string[] = [];
+    for (const key of keys) {
+        if (await closeTab(key)) {
+            closed.push(key);
+        }
+    }
+    return closed;
 };
 
 // 关闭所有标签
-const closeAllTabs = () => {
-    const allKeys: string[] = Array.from(allResourceOpTabs.keys());
-    allKeys.forEach((key) => {
-        closeTab(key);
-    });
-    allResourceOpTabs.clear();
-    resourceComponentsNodeKey.value = {};
-    activateTab('');
+const closeAllTabs = async () => {
+    const activeKey = activeResourceOpTabKey.value;
+    await closeTabs(Array.from(allResourceOpTabs.keys()));
+    // 全部被否决时注册表仍非空，此时既不能清节点映射也不能取消激活
+    if (allResourceOpTabs.size === 0) {
+        resourceComponentsNodeKey.value = {};
+        activateTab('');
+    } else if (!allResourceOpTabs.has(activeKey)) {
+        activateTab(Array.from(allResourceOpTabs.keys()).pop() ?? '');
+    }
 };
 
 // 关闭左侧标签
-const closeLeftTabs = (targetTabKey: string) => {
+const closeLeftTabs = async (targetTabKey: string) => {
     const allKeys: string[] = Array.from(allResourceOpTabs.keys());
     const targetIndex = allKeys.indexOf(targetTabKey);
     if (targetIndex <= 0) return;
-    const keysToClose = allKeys.slice(0, targetIndex);
-    keysToClose.forEach((key: string) => {
-        closeTab(key);
-    });
-    // 如果当前激活的标签被关闭，切换到目标标签
-    if (keysToClose.includes(activeResourceOpTabKey.value)) {
+    const activeKey = activeResourceOpTabKey.value;
+    await closeTabs(allKeys.slice(0, targetIndex));
+    // 原激活页签确实被关掉时才回到目标页签，否则保持用户当前看的页签不动
+    if (!allResourceOpTabs.has(activeKey)) {
         activateTab(targetTabKey);
     }
 };
 
 // 关闭其他标签
-const closeOtherTabs = (targetTabKey: string) => {
+const closeOtherTabs = async (targetTabKey: string) => {
     const allKeys: string[] = Array.from(allResourceOpTabs.keys());
-    const keysToClose = allKeys.filter((key) => key !== targetTabKey);
-    keysToClose.forEach((key: string) => {
-        closeTab(key);
-    });
+    await closeTabs(allKeys.filter((key) => key !== targetTabKey));
     activateTab(targetTabKey);
 };
 
 // 关闭右侧标签
-const closeRightTabs = (targetTabKey: string) => {
+const closeRightTabs = async (targetTabKey: string) => {
     const allKeys: string[] = Array.from(allResourceOpTabs.keys());
     const targetIndex = allKeys.indexOf(targetTabKey);
     if (targetIndex === -1 || targetIndex === allKeys.length - 1) return;
-    const keysToClose = allKeys.slice(targetIndex + 1);
-    keysToClose.forEach((key: string) => {
-        closeTab(key);
-    });
-    // 如果当前激活的标签被关闭，切换到目标标签
-    if (keysToClose.includes(activeResourceOpTabKey.value)) {
+    const activeKey = activeResourceOpTabKey.value;
+    await closeTabs(allKeys.slice(targetIndex + 1));
+    if (!allResourceOpTabs.has(activeKey)) {
         activateTab(targetTabKey);
     }
 };
@@ -528,34 +657,22 @@ const onResizeOpPanel = () => {
 
 <style scoped>
 .resource-tab-content {
-  flex: 1;
-  min-height: 0;
-  overflow: hidden;
-  padding: 4px;
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+    padding: 4px;
 }
 
-/* 引导空态：图标是有意义图形（≥3:1）吃 meta 可读档，不用 placeholder 弱灰 */
-.resource-op-empty__icon {
-  color: var(--app-text-meta);
-}
-.resource-op-empty__title {
-  color: var(--el-text-color-regular);
-  font-size: var(--font-size-base);
-  font-weight: 500;
-}
-.resource-op-empty__desc {
-  color: var(--app-text-meta);
-  font-size: var(--font-size-xs);
-}
+/* 引导空态样式随空态本体一起收在 ResourceOpEmpty.vue（scoped 不跨组件，两处各留一份必漂移） */
 
 /* 悬浮工具行：贴在查找入口左侧（入口占 right:8 的 20px），与它同一套右上角视觉 */
 .tree-view-tools {
-  position: absolute;
-  top: 2px;
-  right: 32px;
-  z-index: 2;
-  display: flex;
-  gap: 2px;
+    position: absolute;
+    top: 2px;
+    right: 32px;
+    z-index: 2;
+    display: flex;
+    gap: 2px;
 }
 
 /* 水平分割面板 flex 最小尺寸修复：
@@ -564,15 +681,15 @@ const onResizeOpPanel = () => {
  * 导致分割线只能向左（面板缩小方向）不能向右（面板需进一步缩小方向）。
  * 设 min-width:0 覆盖自动最小尺寸，允许面板自由收缩。 */
 :deep(.el-splitter__horizontal > .el-splitter-panel) {
-  min-width: 0;
+    min-width: 0;
 }
 </style>
 
 <style>
 .resource-op-fullscreen {
-  position: fixed !important;
-  inset: 0;
-  z-index: var(--z-fullscreen);
-  background: var(--el-bg-color);
+    position: fixed !important;
+    inset: 0;
+    z-index: var(--z-fullscreen);
+    background: var(--el-bg-color);
 }
 </style>

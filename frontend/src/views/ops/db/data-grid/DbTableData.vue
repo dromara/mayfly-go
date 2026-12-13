@@ -64,9 +64,9 @@
                 </div>
             </template>
 
-            <!-- 空态：铺在表头之下的 body 区域，不被固定行高裁切 -->
+            <!-- 空态：铺在表头之下的 body 区域，不被固定行高裁切；留白收紧见样式段 -->
             <template #empty>
-                <el-empty :description="$t('common.empty')" :image-size="40" />
+                <el-empty :description="emptyText || $t('common.empty')" :image-size="40" class="db-table-data__empty" />
             </template>
 
             <!-- 加载覆盖层 -->
@@ -195,8 +195,10 @@ const props = defineProps({
         type: Function,
     },
     emptyText: {
+        // 空串表示「宿主没给文案」，由模板回落到 common.empty；
+        // 不写 'No Data' 这种硬编码英文默认值（展示文案必须走 i18n，且它会掩盖未传值的接线错误）
         type: String,
-        default: 'No Data',
+        default: '',
     },
     showColumnTip: {
         type: Boolean,
@@ -603,6 +605,12 @@ defineExpose({
   height: 100%;
   display: flex;
   flex-direction: column;
+}
+/* 结果面板常被编辑器压到只剩一两百像素，el-empty 默认的 40px 上下留白会把说明文字顶出可视区；
+   收紧留白并限高，让图标与文字在矮面板里也完整落在表头下方 */
+.db-table-data__empty {
+  padding: 6px 0;
+  max-height: 100%;
 }
 .db-table-data .table-column {
   padding: 0 2px;
