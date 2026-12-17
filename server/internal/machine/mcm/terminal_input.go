@@ -3,6 +3,7 @@ package mcm
 import (
 	"regexp"
 	"strings"
+	"unicode/utf8"
 )
 
 // 终端输入行解析：还原「用户这一行实际输入了什么」。
@@ -32,6 +33,9 @@ type inputLine struct {
 	// edited 该行是否被 readline 编辑过（补全、历史、光标移动等）。
 	// 为 true 时可见文本只是实际命令的前缀甚至与实际命令无关，判定必须改用终端回显
 	edited bool
+	// editVersion 最近一次内容型编辑发生时的终端输出版本（未编辑时为 0）。
+	// 判定时必须等待比它更新的回显，不能拿编辑前的旧屏幕内容当实际命令
+	editVersion uint64
 }
 
 // inputEvent 输入流里的一个事件：要么是一条已结束的行，要么是一次「放弃当前行」
@@ -47,22 +51,48 @@ type inputEvent struct {
 type lineEditor struct {
 	text   []byte
 	edited bool
+	// editVersion 最近一次内容型编辑发生时的终端输出版本
+	editVersion uint64
+	// cursorMoved 本行发生过纯光标移动（左右/Home/End/Ctrl+A/Ctrl+E）。
+	// 光标移动本身不改内容，但后续输入/退格会落在未知位置，从那一刻起可见文本不再可信
+	cursorMoved bool
 	// lastCR 上一个字节是否为 CR：CRLF 是同一条行结束（pty 的 ICRNL 把 CR 转成 NL，
 	// 随后的 LF 是空行），不能拆成两条命令；跨数据包的 CRLF 也要认得出来
 	lastCR bool
 }
 
-// feed 处理一段输入字节，返回其中已结束（以回车收尾）的物理行与放弃事件
-func (e *lineEditor) feed(p []byte) []inputEvent {
+// markEdited 标记行内容已不可由原始输入可信还原，并记录本次编辑对应的输出版本
+func (e *lineEditor) markEdited(outputVersion uint64) {
+	e.edited = true
+	e.editVersion = outputVersion
+}
+
+// markContentChanged 内容型输入/删除后更新编辑状态：
+// 发生过光标移动时可见文本已无法对应实际位置，后续任何内容改动都按行编辑处理；
+// 已处于编辑态时推进回显版本基准，确保判定等到包含本次输入的回显。
+func (e *lineEditor) markContentChanged(outputVersion uint64) {
+	if e.cursorMoved {
+		e.edited = true
+	}
+	if e.edited {
+		e.editVersion = outputVersion
+	}
+}
+
+// feed 处理一段输入字节，返回其中已结束（以回车收尾）的物理行与放弃事件。
+// outputVersion 为当前终端输出版本快照，用于编辑行等待「编辑之后」的回显。
+func (e *lineEditor) feed(p []byte, outputVersion uint64) []inputEvent {
 	var events []inputEvent
 	for i := 0; i < len(p); i++ {
 		ch := p[i]
 		switch {
 		case ch == CR:
-			line := inputLine{text: string(e.text), edited: e.edited}
+			line := inputLine{text: string(e.text), edited: e.edited, editVersion: e.editVersion}
 			events = append(events, inputEvent{line: &line})
 			e.text = e.text[:0]
 			e.edited = false
+			e.editVersion = 0
+			e.cursorMoved = false
 			e.lastCR = true
 			continue
 		case ch == '\n':
@@ -72,38 +102,56 @@ func (e *lineEditor) feed(p []byte) []inputEvent {
 				e.lastCR = false
 				continue // CRLF：同一条行结束，不重复产生事件
 			}
-			line := inputLine{text: string(e.text), edited: e.edited}
+			line := inputLine{text: string(e.text), edited: e.edited, editVersion: e.editVersion}
 			events = append(events, inputEvent{line: &line})
 			e.text = e.text[:0]
 			e.edited = false
+			e.editVersion = 0
+			e.cursorMoved = false
 			continue
 		case ch == ctrlC:
 			// Ctrl+C：当前行被 shell 丢弃，行内文本不再有意义
 			e.text = e.text[:0]
 			e.edited = false
+			e.editVersion = 0
+			e.cursorMoved = false
 			events = append(events, inputEvent{aborted: true})
 		case ch == ctrlU:
-			// Ctrl+U：清空当前行
+			// Ctrl+U：清空当前行（光标移动过时真实行为可能只清光标前内容，按编辑处理）
+			e.markContentChanged(outputVersion)
 			e.text = e.text[:0]
 		case ch == ctrlW:
 			// Ctrl+W：删除上一个词
+			e.markContentChanged(outputVersion)
 			e.text = trimTrailingWord(e.text)
 		case ch == ctrlDel || ch == ctrlBacksp:
-			// 退格：删除最后一个字符
+			// 退格：删除最后一个完整 UTF-8 字符（按字节删会把中文等宽字符截半）
+			e.markContentChanged(outputVersion)
 			if len(e.text) > 0 {
-				e.text = e.text[:len(e.text)-1]
+				_, size := utf8.DecodeLastRune(e.text)
+				if size <= 0 || size > len(e.text) {
+					size = 1
+				}
+				e.text = e.text[:len(e.text)-size]
 			}
 		case ch == ctrlEsc:
-			// ESC 序列：可能是行编辑（方向键/历史/补全），也可能只是粘贴标记
+			// ESC 序列：可能是行编辑（方向键/历史/补全）、纯光标移动，也可能只是粘贴标记
 			params, final, end := parseEscapeSeq(p, i)
-			if escapeSeqEditsLine(params, final) {
-				e.edited = true
+			if escapeSeqMovesCursorOnly(params, final) {
+				e.cursorMoved = true
+			} else if escapeSeqEditsLine(params, final) {
+				e.markEdited(outputVersion)
 			}
 			i = end
+		case ch == 0x01 || ch == 0x05:
+			// Ctrl+A / Ctrl+E：行首/行尾，纯光标移动不改内容
+			e.cursorMoved = true
 		case ch < 0x20:
-			// 其余控制字符（Tab、Ctrl+A/E/K 等）都会改写行内容
-			e.edited = true
+			// 其余控制字符（Tab、Ctrl+K 等）都会改写行内容
+			e.markEdited(outputVersion)
 		default:
+			// 粘贴/正常输入：光标移动过或已处于编辑态时后续内容仍不可由原始字节还原
+			e.markContentChanged(outputVersion)
 			e.text = append(e.text, ch)
 		}
 		e.lastCR = false
@@ -172,12 +220,41 @@ func parseEscapeSeq(p []byte, i int) (params string, final byte, end int) {
 	}
 }
 
+// escapeSeqMovesCursorOnly 判断一个 ESC 序列是否只是移动光标（不改行内容）。
+// 左右/Home/End 及常见 CSI 1~/4~/7~/8~ 属于此类；上/下方向键是历史替换，不算。
+func escapeSeqMovesCursorOnly(params string, final byte) bool {
+	switch final {
+	case 'C', 'D', 'H', 'F':
+		return isCursorParams(params)
+	case '~':
+		switch params {
+		case "1", "4", "7", "8":
+			return true
+		}
+	}
+	return false
+}
+
+// isCursorParams 光标移动序列参数只允许数字与分号（如 1;5 表示 Ctrl+方向键）
+func isCursorParams(params string) bool {
+	for i := 0; i < len(params); i++ {
+		ch := params[i]
+		if (ch < '0' || ch > '9') && ch != ';' {
+			return false
+		}
+	}
+	return true
+}
+
 // escapeSeqEditsLine 判断一个 ESC 序列是否会改写当前行的内容。
 //
 // 只有「不改写行内容」的序列才允许继续用可见文本判定：
 // bracketed paste 起止标记只是包裹粘贴内容，行内容依旧是用户粘贴的那些字符；
-// 其余（方向键、历史、补全、删除…）都会换掉行内容，可见文本不再等于实际命令
+// 纯光标移动不改变内容；其余（上/下历史、补全、删除…）都会换掉行内容，可见文本不再等于实际命令
 func escapeSeqEditsLine(params string, final byte) bool {
+	if escapeSeqMovesCursorOnly(params, final) {
+		return false
+	}
 	switch final {
 	case '~':
 		switch params {
@@ -186,8 +263,11 @@ func escapeSeqEditsLine(params string, final byte) bool {
 			return false
 		}
 		return true
-	case 'A', 'B', 'C', 'D', 'H', 'F':
-		// 上下左右、Home、End
+	case 'A', 'B':
+		// 上下方向键：历史命令替换整行
+		return true
+	case 'C', 'D', 'H', 'F':
+		// 带非光标类参数的左右/Home/End 序列按保守方向视为行编辑
 		return true
 	default:
 		// 未知序列：保守认为会改写行内容

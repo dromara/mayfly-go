@@ -206,6 +206,17 @@ func SQLValueStringEscapeBackslash(val any) string {
 	return fmt.Sprintf("'%s'", escapedStr)
 }
 
+// StringLiteralEscaper 返回与方言字符串字面量语义匹配的转义函数：
+// 方言词法能力表声明 BackslashEscape（mysql/clickhouse 等）时反斜杠是转义符，
+// 返回 SQLValueStringEscapeBackslash；其余方言返回标准 SQL 的 SQLValueString。
+// 应用层按源/目标方言取转义策略时经本函数从能力表统一判定，不得按 dbType 硬编码分支。
+func StringLiteralEscaper(dialect SQLDialect) func(any) string {
+	if DialectConfigOf(dialect).BackslashEscape {
+		return SQLValueStringEscapeBackslash
+	}
+	return SQLValueString
+}
+
 // IsHexString 判断字符串是否为合法的十六进制编码字符串（非空、偶数长度且均为hex字符）。
 // 迁移链路中二进制数据经ValuerBytes回读即为hex编码字符串
 func IsHexString(s string) bool {

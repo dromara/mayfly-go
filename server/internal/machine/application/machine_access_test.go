@@ -2,9 +2,9 @@ package application
 
 import (
 	"context"
+	accessapp "mayfly-go/internal/access/application"
 	"mayfly-go/internal/machine/domain/entity"
 	"mayfly-go/internal/machine/mcm"
-	tagapp "mayfly-go/internal/tag/application"
 	tagentity "mayfly-go/internal/tag/domain/entity"
 	"mayfly-go/pkg/errorx"
 	"testing"
@@ -36,14 +36,16 @@ func (m *machineAccessTestApp) ToMachineInfoById(id uint64) (*mcm.MachineInfo, e
 	return m.byAc, m.byAcErr
 }
 
+// machineAccessTestTags 只覆写 CheckByCode：机器访问门面只应经单一授权入口判定，
+// 其余方法被调用即说明接线越界（嵌入 nil 接口后调用会 panic，正好暴露）
 type machineAccessTestTags struct {
-	tagapp.TagTreeChecker
+	accessapp.Access
 	resourceType int8
 	resourceCode string
 	err          error
 }
 
-func (m *machineAccessTestTags) CanAccessByCode(_ context.Context, resourceType int8, resourceCode string) error {
+func (m *machineAccessTestTags) CheckByCode(_ context.Context, resourceType int8, resourceCode string) error {
 	m.resourceType = resourceType
 	m.resourceCode = resourceCode
 	return m.err
@@ -57,7 +59,7 @@ func TestMachineAccessChecksResourceAfterLookup(t *testing.T) {
 		byAc: &mcm.MachineInfo{Code: "machine-a", AuthCertName: "machine-a/root"},
 	}
 	tags := &machineAccessTestTags{err: denied}
-	access := &machineAccessAppImpl{machineApp: machineApp, tagApp: tags}
+	access := &machineAccessAppImpl{machineApp: machineApp, accessApp: tags}
 
 	require.ErrorIs(t, access.CheckById(ctx, 7), denied)
 	require.Equal(t, uint64(7), machineApp.lookupId)
@@ -79,7 +81,7 @@ func TestMachineAccessPropagatesLookupFailure(t *testing.T) {
 	tags := &machineAccessTestTags{}
 	access := &machineAccessAppImpl{
 		machineApp: &machineAccessTestApp{byIdErr: lookupErr},
-		tagApp:     tags,
+		accessApp:  tags,
 	}
 	require.Error(t, access.CheckById(context.Background(), 999))
 	require.Empty(t, tags.resourceCode, "资源鉴权必须在解析成功后执行")

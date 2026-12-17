@@ -193,8 +193,8 @@ func (d *DataSyncTask) GetTask(rc *req.Ctx) {
 
 func (d *DataSyncTask) assertTaskAccess(rc *req.Ctx, task *entity.DataSyncTask) {
 	biz.IsTrue(task != nil && task.SrcDbId > 0 && task.TargetDbId > 0, "sync task source/target db is required")
-	assertDbResourceAccess(rc, d.dbApp, d.tagApp, uint64(task.SrcDbId))
-	assertDbResourceAccess(rc, d.dbApp, d.tagApp, uint64(task.TargetDbId))
+	assertDbResourceAccess(rc, d.dbApp, uint64(task.SrcDbId))
+	assertDbResourceAccess(rc, d.dbApp, uint64(task.TargetDbId))
 }
 
 func (d *DataSyncTask) getTaskId(rc *req.Ctx) uint64 {

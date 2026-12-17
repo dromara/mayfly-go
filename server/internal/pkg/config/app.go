@@ -1,5 +1,5 @@
 package config
 
 const (
-	Version = "v1.12.6"
+	Version = "v1.13.0"
 )

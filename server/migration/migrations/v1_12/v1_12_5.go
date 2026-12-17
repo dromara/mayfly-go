@@ -110,9 +110,13 @@ func v1125() []*gormigrate.Migration {
 			Rollback: migrationx.NoopRollback,
 		},
 		{
-			// 历史命令规则状态字段从未正确绑定，0 代表未启用表单但规则一直生效；迁移为启用态保留既有治理。
+			// 历史命令规则状态字段从未正确绑定，0 代表未启用表单但 规则一直生效；迁移为启用态保留既有治理。
+			// 实体与表已在 v1.12.7 退役（规则并入授权策略）：表不存在时直接跳过，保持幂等。
 			ID: "v1.12.5-machine-cmd-conf-status-backfill",
 			Migrate: func(tx *gorm.DB) error {
+				if !tx.Migrator().HasTable("t_machine_cmd_conf") {
+					return nil
+				}
 				return tx.Exec("UPDATE t_machine_cmd_conf SET status = 1 WHERE status = 0").Error
 			},
 			Rollback: migrationx.NoopRollback,

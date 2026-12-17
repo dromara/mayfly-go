@@ -12,26 +12,46 @@ import (
 	"mayfly-go/internal/db/application/sqlexec"
 	"mayfly-go/internal/db/dbm/dbi"
 	"mayfly-go/internal/db/dbm/sqlparser/sqlstmt"
+	"mayfly-go/internal/db/dbm/sqlparser/tokenizer"
 	"mayfly-go/internal/db/domain/entity"
 )
 
 type syncSourceAclStub struct {
-	sqlexec.TableAcl
-	denyColumn string
-	wholeDeny  bool
-	refs       []sqlexec.ColumnRef
+	sqlexec.TableAclGate
+	denyColumn      string
+	wholeDeny       bool
+	viewScope       *sqlexec.ViewScope
+	viewScopeDenied bool
+	refs            []sqlexec.ColumnRef
+	tables          []string
 }
 
 func (s *syncSourceAclStub) HasRules(context.Context, uint64) (bool, error) { return true, nil }
 
-func (s *syncSourceAclStub) AssertExportAllowed(_ context.Context, _ uint64, _ []string, _ sqlstmt.Stmt) error {
+func (s *syncSourceAclStub) ExpandViewScope(_ context.Context, _ *dbi.DbConn, tables []string) (sqlexec.ViewScope, error) {
+	if s.viewScope != nil {
+		return *s.viewScope, nil
+	}
+	return sqlexec.ViewScope{Tables: tables, Resolvable: true}, nil
+}
+
+func (s *syncSourceAclStub) AssertViewScopeAllowed(context.Context, uint64, []string) error {
+	if s.viewScopeDenied {
+		return fmt.Errorf("view scope denied")
+	}
+	return nil
+}
+
+func (s *syncSourceAclStub) AssertExportAllowed(_ context.Context, _ uint64, tables []string, _ sqlstmt.Stmt, _ tokenizer.DialectConfig) error {
+	s.tables = tables
 	if s.wholeDeny {
 		return fmt.Errorf("whole table denied")
 	}
 	return nil
 }
 
-func (s *syncSourceAclStub) AssertColumnsAllowed(_ context.Context, _ uint64, _ []string, refs []sqlexec.ColumnRef) error {
+func (s *syncSourceAclStub) AssertColumnsAllowed(_ context.Context, _ uint64, tables []string, refs []sqlexec.ColumnRef) error {
+	s.tables = tables
 	s.refs = refs
 	for _, ref := range refs {
 		column := ref.Column
@@ -92,5 +112,55 @@ func TestAssertSyncSourceAclAllowsExplicitVisibleColumns(t *testing.T) {
 
 	if err := app.assertSyncSourceAcl(context.Background(), task, syncAclConn()); err != nil {
 		t.Fatalf("visible explicit columns should pass: %v", err)
+	}
+}
+
+func TestAssertSyncSourceAclExpandsViewDependencies(t *testing.T) {
+	acl := &syncSourceAclStub{
+		viewScope: &sqlexec.ViewScope{Tables: []string{"v_users", "users"}, Resolvable: true, HasView: true},
+	}
+	app := &DataSyncAppImpl{tableAcl: acl}
+	task := &entity.DataSyncTask{
+		SrcDbId: 1, DataSQL: "SELECT id, name FROM v_users",
+		FieldMap: `[{"src":"id","target":"id"},{"src":"name","target":"name"}]`,
+	}
+
+	if err := app.assertSyncSourceAcl(context.Background(), task, syncAclConn()); err != nil {
+		t.Fatalf("view over unrestricted table should pass: %v", err)
+	}
+	if !strings.Contains(strings.Join(acl.tables, ","), "users") {
+		t.Fatalf("view dependencies must be expanded before export checks, got tables %v", acl.tables)
+	}
+}
+
+func TestAssertSyncSourceAclRejectsUnresolvableView(t *testing.T) {
+	acl := &syncSourceAclStub{
+		viewScope: &sqlexec.ViewScope{Tables: []string{"v_users"}, Resolvable: false, HasView: true},
+	}
+	app := &DataSyncAppImpl{tableAcl: acl}
+	task := &entity.DataSyncTask{
+		SrcDbId: 1, DataSQL: "SELECT id FROM v_users",
+		FieldMap: `[{"src":"id","target":"id"}]`,
+	}
+
+	if err := app.assertSyncSourceAcl(context.Background(), task, syncAclConn()); err == nil {
+		t.Fatal("unresolvable view dependency must be rejected for synchronization")
+	}
+}
+
+func TestAssertSyncSourceAclRejectsViewWithProtectedBaseTable(t *testing.T) {
+	acl := &syncSourceAclStub{
+		viewScope:       &sqlexec.ViewScope{Tables: []string{"v_users", "users"}, Resolvable: true, HasView: true},
+		viewScopeDenied: true,
+	}
+	app := &DataSyncAppImpl{tableAcl: acl}
+	task := &entity.DataSyncTask{
+		SrcDbId: 1, DataSQL: "SELECT id FROM v_users",
+		FieldMap: `[{"src":"id","target":"id"}]`,
+	}
+
+	err := app.assertSyncSourceAcl(context.Background(), task, syncAclConn())
+	if err == nil || !strings.Contains(err.Error(), "view scope denied") {
+		t.Fatalf("view over protected base table must be rejected, got %v", err)
 	}
 }

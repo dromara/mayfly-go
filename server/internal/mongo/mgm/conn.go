@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"mayfly-go/pkg/logx"
+	"mayfly-go/pkg/pool"
 
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
@@ -36,11 +37,20 @@ type MongoConn struct {
 
 func (mc *MongoConn) Close() error {
 	if mc.Cli != nil {
-		if err := mc.Cli.Disconnect(context.Background()); err != nil {
+		// Disconnect 会等驱动后台监控与在途操作收尾，对端半死时无上界；
+		// 它走的是连接池的关闭路径，挂住即整池回收不了，必须自带预算
+		ctx, cancel := context.WithTimeout(context.Background(), pool.ConnCloseTimeout)
+		defer cancel()
+
+		cli := mc.Cli
+		// 客户端先摘走：无论关闭是否成功都不能再被复用
+		mc.Cli = nil
+		// 外层再加一道硬预算：Disconnect 对 ctx 的遵守取决于驱动内部阶段，
+		// 不能假设它在任何状态下都会返回
+		if err := pool.BoundedClose(func() error { return cli.Disconnect(ctx) }); err != nil {
 			logx.Errorf("关闭mongo实例[%s]连接失败: %s", mc.Id, err)
 			return err
 		}
-		mc.Cli = nil
 	}
 	return nil
 }

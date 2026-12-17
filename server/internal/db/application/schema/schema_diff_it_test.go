@@ -98,7 +98,7 @@ func (f fakeReader) GetDbConn(_ context.Context, dbId uint64, dbName string) (*d
 // 否则应用层拿到 nil 会在判定处直接 panic。内嵌接口只用于保留未覆写方法的编译，
 // 真被调用到会 panic，说明该用例漏了权限维度。
 type allowAllTableAcl struct {
-	sqlexec.TableAcl
+	sqlexec.TableAclGate
 }
 
 func (allowAllTableAcl) AssertTablesAllowed(context.Context, uint64, []string) error { return nil }

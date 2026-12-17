@@ -5,12 +5,12 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
-	"mayfly-go/internal/db/dbm/sqlparser/tokenizer"
+	"mayfly-go/internal/db/dbm/sqlparser/mysql"
 )
 
 // TestNormalizeStmtText 归一化文本：掩码注释、分号转空白、折叠空白、转大写，字面量保留原文
 func TestNormalizeStmtText(t *testing.T) {
-	splitter := NewSplitter(tokenizer.MysqlConfig)
+	splitter := NewSplitter(mysql.Config)
 	cases := map[string]string{
 		"BEGIN":                        "BEGIN",
 		"  begin ; ":                   "BEGIN",
@@ -32,7 +32,7 @@ func TestNormalizeStmtText(t *testing.T) {
 
 // TestIsTxnControlStmtText 事务控制语句按「整体相等」判定：块语句与相似前缀词不得误判
 func TestIsTxnControlStmtText(t *testing.T) {
-	splitter := NewSplitter(tokenizer.MysqlConfig)
+	splitter := NewSplitter(mysql.Config)
 	isTxn := func(stmt string) bool { return IsTxnControlStmt(splitter, stmt) }
 
 	for _, stmt := range []string{

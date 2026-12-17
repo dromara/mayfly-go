@@ -20,7 +20,6 @@ import type {
     BatchCmdResult,
     BatchFileResult,
     DiskAnalysisResult,
-    MachineCmdConfVO,
     MachineCronJobExec,
     MachineCronJobVO,
     MachineExecTask,
@@ -101,12 +100,6 @@ export const cronJobApi = {
     delete: Api.newDelete<void>('/machine-cronjobs/{id}'),
     run: Api.newPost<void>('/machine-cronjobs/run/{key}'),
     execList: Api.newGet<PageResult<MachineCronJobExec>, PageParam>('/machine-cronjobs/execs'),
-};
-
-export const cmdConfApi = {
-    list: Api.newGet<MachineCmdConfVO[]>('/machine/security/cmd-confs'),
-    save: Api.newPost<void>('/machine/security/cmd-confs'),
-    delete: Api.newDelete<void>('/machine/security/cmd-confs/{id}'),
 };
 
 export const hostKeyApi = {

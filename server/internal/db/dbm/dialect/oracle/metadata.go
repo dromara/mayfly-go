@@ -24,6 +24,7 @@ const (
 	ORACLE_DB_SCHEMAS_MAINTAINED = "ORACLE_DB_SCHEMAS_MAINTAINED"
 	ORACLE_TABLE_INFO_KEY        = "ORACLE_TABLE_INFO"
 	ORACLE_INDEX_INFO_KEY        = "ORACLE_INDEX_INFO"
+	ORACLE_INDEX_EXPRESSIONS_KEY = "ORACLE_INDEX_EXPRESSIONS"
 	ORACLE_COLUMN_MA_KEY         = "ORACLE_COLUMN_MA"
 )
 
@@ -193,23 +194,31 @@ func (od *OracleMetadata) oracleColumns(res []map[string]any) []dbi.Column {
 	columns := make([]dbi.Column, 0, len(res))
 	for _, re := range res {
 		column := dbi.Column{
-			TableName:     cast.ToString(re["TABLE_NAME"]),
-			ColumnName:    cast.ToString(re["COLUMN_NAME"]),
-			DataType:      cast.ToString(re["DATA_TYPE"]),
-			CharMaxLength: cast.ToInt(re["CHAR_MAX_LENGTH"]),
-			ColumnComment: cast.ToString(re["COLUMN_COMMENT"]),
-			Nullable:      cast.ToString(re["NULLABLE"]) == "YES",
-			IsPrimaryKey:  cast.ToInt(re["IS_PRIMARY_KEY"]) == 1,
-			AutoIncrement: cast.ToInt(re["IS_IDENTITY"]) == 1,
-			ColumnDefault: cast.ToString(re["COLUMN_DEFAULT"]),
-			NumPrecision:  cast.ToInt(re["NUM_PRECISION"]),
-			NumScale:      cast.ToInt(re["NUM_SCALE"]),
+			TableName:         cast.ToString(re["TABLE_NAME"]),
+			ColumnName:        cast.ToString(re["COLUMN_NAME"]),
+			DataType:          cast.ToString(re["DATA_TYPE"]),
+			CharMaxLength:     cast.ToInt(re["CHAR_MAX_LENGTH"]),
+			ColumnComment:     cast.ToString(re["COLUMN_COMMENT"]),
+			Nullable:          cast.ToString(re["NULLABLE"]) == "YES",
+			IsPrimaryKey:      cast.ToInt(re["IS_PRIMARY_KEY"]) == 1,
+			PrimaryKeyOrdinal: cast.ToInt(re["PK_ORDINAL"]),
+			AutoIncrement:     cast.ToInt(re["IS_IDENTITY"]) == 1,
+			ColumnDefault:     cast.ToString(re["COLUMN_DEFAULT"]),
+			NumPrecision:      cast.ToInt(re["NUM_PRECISION"]),
+			NumScale:          cast.ToInt(re["NUM_SCALE"]),
 		}
 
 		od.di.GetDbDataType(column.DataType).FixColumn(&column)
-		// Oracle的DATA_DEFAULT对字面量默认值恒带引号（'abc'），不带引号的函数/运算形态（to_char(...)、sysdate+1）
-		// 即表达式默认值，标记后不写入目标DDL，避免被当成字符串默认值静默污染
-		dbi.MarkExprDefault(&column)
+		// 虚拟列的值由表达式派生，不可显式插入；DATA_DEFAULT 存的就是派生表达式，须按生成列记录。
+		if cast.ToString(re["VIRTUAL_COLUMN"]) == "YES" {
+			if expr := strings.TrimSpace(column.ColumnDefault); expr != "" {
+				dbi.MarkGeneratedColumn(&column, string(DbTypeOracle), expr, dbi.GenerationVirtual)
+			}
+		} else {
+			// Oracle的DATA_DEFAULT对字面量默认值恒带引号（'abc'），不带引号的函数/运算形态（to_char(...)、sysdate+1）
+			// 即表达式默认值，标记后不写入目标DDL，避免被当成字符串默认值静默污染
+			dbi.MarkExprDefault(&column)
+		}
 		columns = append(columns, column)
 	}
 	return columns
@@ -270,6 +279,37 @@ func (od *OracleMetadata) GetPrimaryKeys(tablename string) ([]string, error) {
 	return pks, nil
 }
 
+// oracleIndexExprKey 定位某索引的某个键位（函数索引的 COLUMN_EXPRESSION 是 LONG，须单独查询后按键位回填）。
+type oracleIndexExprKey struct {
+	indexName string
+	position  int
+}
+
+// isOracleHiddenIndexColumn 判断 ALL_IND_COLUMNS.COLUMN_NAME 是否为函数索引的系统隐藏列（SYS_NC...）。
+func isOracleHiddenIndexColumn(columnName string) bool {
+	return strings.HasPrefix(strings.ToUpper(strings.TrimSpace(columnName)), "SYS_NC")
+}
+
+// getIndexExpressions 查询表的函数索引表达式：COLUMN_EXPRESSION 是 LONG，只能单表直查（不得连接/聚合/子查询，否则 ORA-00997）。
+func (od *OracleMetadata) getIndexExpressions(tableName string) (map[oracleIndexExprKey]string, error) {
+	_, res, err := od.di.Query(fmt.Sprintf(metaSQL.Get(ORACLE_INDEX_EXPRESSIONS_KEY), od.ownerExpr(), dbi.QuoteEscape(tableName)))
+	if err != nil {
+		return nil, err
+	}
+	expressions := make(map[oracleIndexExprKey]string, len(res))
+	for _, re := range res {
+		expression := strings.TrimSpace(cast.ToString(re["INDEX_EXPRESSION"]))
+		if expression == "" {
+			continue
+		}
+		expressions[oracleIndexExprKey{
+			indexName: cast.ToString(re["INDEX_NAME"]),
+			position:  cast.ToInt(re["SEQ_IN_INDEX"]),
+		}] = expression
+	}
+	return expressions, nil
+}
+
 // 获取表索引信息
 func (od *OracleMetadata) GetTableIndex(tableName string) ([]dbi.Index, error) {
 	_, res, err := od.di.Query(fmt.Sprintf(metaSQL.Get(ORACLE_INDEX_INFO_KEY), od.ownerExpr(), dbi.QuoteEscape(tableName)))
@@ -277,16 +317,50 @@ func (od *OracleMetadata) GetTableIndex(tableName string) ([]dbi.Index, error) {
 		return nil, err
 	}
 
+	// 仅在存在系统隐藏列（函数索引）时才追加一次 LONG 表达式查询，普通表不增加往返
+	hasFunctionColumn := false
+	for _, re := range res {
+		if isOracleHiddenIndexColumn(cast.ToString(re["COLUMN_NAME"])) {
+			hasFunctionColumn = true
+			break
+		}
+	}
+	expressions := map[oracleIndexExprKey]string{}
+	if hasFunctionColumn {
+		expressions, err = od.getIndexExpressions(tableName)
+		if err != nil {
+			return nil, err
+		}
+	}
+
 	indexes := make([]dbi.Index, 0)
 	for _, re := range res {
+		indexName := cast.ToString(re["INDEX_NAME"])
+		indexType := cast.ToString(re["INDEX_TYPE"])
+		columnName := cast.ToString(re["COLUMN_NAME"])
+		seqInIndex := cast.ToInt(re["SEQ_IN_INDEX"])
+		expression := expressions[oracleIndexExprKey{indexName: indexName, position: seqInIndex}]
+		hiddenColumn := isOracleHiddenIndexColumn(columnName)
+		displayName := columnName
+		var columns []dbi.IndexColumn
+		if expression != "" {
+			// 函数索引在 ALL_IND_COLUMNS 中是系统隐藏列，只能按其表达式提供不可移植定义，不能当普通列重建
+			displayName = expression
+			columns = []dbi.IndexColumn{{Expression: expression, Definition: expression}}
+		} else if columnName != "" {
+			columns = []dbi.IndexColumn{{Name: columnName}}
+		}
 		indexes = append(indexes, dbi.Index{
-			IndexName:    cast.ToString(re["INDEX_NAME"]),
-			ColumnName:   cast.ToString(re["COLUMN_NAME"]),
-			IndexType:    cast.ToString(re["INDEX_TYPE"]),
+			IndexName:    indexName,
+			ColumnName:   displayName,
+			IndexType:    indexType,
 			IndexComment: cast.ToString(re["INDEX_COMMENT"]),
 			IsUnique:     cast.ToInt(re["IS_UNIQUE"]) == 1,
-			SeqInIndex:   cast.ToInt(re["SEQ_IN_INDEX"]),
+			SeqInIndex:   seqInIndex,
 			IsPrimaryKey: cast.ToInt(re["IS_PRIMARY"]) == 1,
+			Columns:      columns,
+			// 隐藏列（表达式缺失时）同样不可按普通列重建；非 NORMAL 索引类型也须走完整定义
+			RequiresDefinition: expression != "" || hiddenColumn || (indexType != "" && !strings.EqualFold(indexType, "NORMAL")),
 		})
 	}
 	// 把查询结果以索引名分组，索引字段以逗号连接
@@ -295,7 +369,74 @@ func (od *OracleMetadata) GetTableIndex(tableName string) ([]dbi.Index, error) {
 
 // 获取建表ddl
 func (od *OracleMetadata) GetTableDDL(tableName string, dropBeforeCreate bool) (string, error) {
-	return dbi.GenTableDDL(od.di.GetDialect(), od, tableName, dropBeforeCreate)
+	return generateOracleTableDDL(od, od, tableName, dropBeforeCreate)
+}
+
+// resolvedOwner 返回 DBMS_METADATA.GET_DDL 需要的显式 owner 名：库位配置了 schema 时取其大写，
+// 否则回退当前会话 schema（与 ownerExpr 的字典过滤口径保持一致）。
+func (od *OracleMetadata) resolvedOwner() (string, error) {
+	if schema := strings.ToUpper(strings.TrimSpace(od.di.Schema)); schema != "" {
+		return schema, nil
+	}
+	_, rows, err := od.di.Query("SELECT SYS_CONTEXT('USERENV', 'CURRENT_SCHEMA') AS \"owner\" FROM SYS.dual")
+	if err != nil {
+		return "", err
+	}
+	if len(rows) == 0 {
+		return "", errorx.NewBiz("failed to resolve oracle schema owner")
+	}
+	owner := strings.TrimSpace(cast.ToString(rows[0]["owner"]))
+	if owner == "" {
+		return "", errorx.NewBiz("failed to resolve oracle schema owner")
+	}
+	return owner, nil
+}
+
+// generateOracleTableDDL 生成 Oracle 建表 DDL：普通可移植索引走方言生成器，函数/混合/bitmap 等
+// 需完整定义的索引改由 DBMS_METADATA.GET_DDL 取权威定义，避免只复制半截 SQL 或直接失败。
+// md 参数用于保留 OracleMetadata11 的 11g 列内省覆写；od 提供连接与 owner 解析。
+func generateOracleTableDDL(od *OracleMetadata, md dbi.MetadataProvider, tableName string, dropBeforeCreate bool) (string, error) {
+	tbs, err := md.GetTables(tableName)
+	if err != nil {
+		return "", err
+	}
+	if len(tbs) == 0 {
+		return "", errorx.NewBizf("table [%s] not found", tableName)
+	}
+	table := tbs[0]
+	columns, err := md.GetColumns(tableName)
+	if err != nil {
+		return "", err
+	}
+	sqlGenerator := od.di.GetDialect().GetSQLGenerator()
+	ddlArr := sqlGenerator.GenTableDDL(table, columns, dropBeforeCreate)
+	indexes, err := md.GetTableIndex(tableName)
+	if err != nil {
+		return "", err
+	}
+	owner := ""
+	for _, index := range indexes {
+		if !index.RequiresDefinition {
+			indexDDL, err := sqlGenerator.GenIndexDDL(table, []dbi.Index{index})
+			if err != nil {
+				return "", fmt.Errorf("generate indexes for table [%s]: %w", tableName, err)
+			}
+			ddlArr = append(ddlArr, indexDDL...)
+			continue
+		}
+		if owner == "" {
+			owner, err = od.resolvedOwner()
+			if err != nil {
+				return "", fmt.Errorf("generate indexes for table [%s]: %w", tableName, err)
+			}
+		}
+		ddl, err := oracleLoadMetadataDDL(od.di, "INDEX", index.IndexName, owner)
+		if err != nil {
+			return "", fmt.Errorf("generate indexes for table [%s]: %w", tableName, err)
+		}
+		ddlArr = append(ddlArr, ddl)
+	}
+	return strings.Join(ddlArr, ";\n"), nil
 }
 
 // GetSchemas 获取当前连接的库可访问的 schemaNames。

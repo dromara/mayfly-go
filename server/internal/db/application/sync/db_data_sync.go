@@ -54,9 +54,9 @@ type DataSyncAppImpl struct {
 
 	dbDataSyncLogRepo repository.DataSyncLog `inject:"T"`
 
-	dbApp       DbApp             `inject:"T"`
-	sqlExecGate sqlexec.DbSQLExec `inject:"T"`
-	tableAcl    sqlexec.TableAcl  `inject:"T"`
+	dbApp       DbApp                `inject:"T"`
+	sqlExecGate sqlexec.DbSQLExec    `inject:"T"`
+	tableAcl    sqlexec.TableAclGate `inject:"T"`
 
 	// runGuard 运行态原子守卫：把 IsRunning 的检查与置位合并为一次原子操作，消除检查-标记间的并发竞态
 	runGuard taskx.RunGuard[uint64]

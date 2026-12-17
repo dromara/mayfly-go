@@ -3353,6 +3353,279 @@
             "sql": "SELECT * FROM t1 JOIN t2 ON t1.id = t2.id WHERE t1.a \u003e 0 GROUP BY t2.b HAVING COUNT(*) \u003e 1 ORDER BY t2.b LIMIT 5",
             "stmtType": "select",
             "isQuery": true
+        },
+        {
+            "name": "paren-call-过程调用",
+            "dbType": "mysql",
+            "sql": "(CALL p())",
+            "stmtType": "other-write",
+            "isQuery": false
+        },
+        {
+            "name": "paren-select-union-纯查询",
+            "dbType": "postgres",
+            "sql": "(SELECT 1) UNION (SELECT 2)",
+            "stmtType": "select",
+            "isQuery": true
+        },
+        {
+            "name": "paren-select-union-表",
+            "dbType": "mysql",
+            "sql": "(SELECT a FROM t1) UNION (SELECT b FROM t2)",
+            "stmtType": "select",
+            "isQuery": true
+        },
+        {
+            "name": "paren-with-delete-cte",
+            "dbType": "postgres",
+            "sql": "(WITH d AS (DELETE FROM t RETURNING id) SELECT * FROM d)",
+            "stmtType": "delete",
+            "isQuery": false
+        },
+        {
+            "name": "with-select-into",
+            "dbType": "postgres",
+            "sql": "WITH c AS (SELECT 1) SELECT * INTO new_t FROM c",
+            "stmtType": "insert",
+            "isQuery": false
+        },
+        {
+            "name": "cte-for-update-锁",
+            "dbType": "postgres",
+            "sql": "WITH c AS (SELECT * FROM t FOR UPDATE) SELECT * FROM c",
+            "stmtType": "select",
+            "isQuery": true
+        },
+        {
+            "name": "cte-for-no-key-update-锁",
+            "dbType": "postgres",
+            "sql": "WITH c AS (SELECT * FROM t FOR NO KEY UPDATE) SELECT * FROM c",
+            "stmtType": "select",
+            "isQuery": true
+        },
+        {
+            "name": "select-in-with-delete-cte",
+            "dbType": "postgres",
+            "sql": "SELECT * FROM t WHERE id IN (WITH d AS (DELETE FROM u RETURNING id) SELECT id FROM d)",
+            "stmtType": "delete",
+            "isQuery": false
+        },
+        {
+            "name": "values-rows-mysql",
+            "dbType": "mysql",
+            "sql": "VALUES (1),(2)",
+            "stmtType": "select",
+            "isQuery": true
+        },
+        {
+            "name": "values-rows-postgres",
+            "dbType": "postgres",
+            "sql": "VALUES (1),(2)",
+            "stmtType": "select",
+            "isQuery": true
+        },
+        {
+            "name": "table-query-mysql",
+            "dbType": "mysql",
+            "sql": "TABLE t",
+            "stmtType": "select",
+            "isQuery": true
+        },
+        {
+            "name": "table-query-postgres",
+            "dbType": "postgres",
+            "sql": "TABLE t",
+            "stmtType": "select",
+            "isQuery": true
+        },
+        {
+            "name": "with-insert-returning-cte",
+            "dbType": "postgres",
+            "sql": "WITH i AS (INSERT INTO t (a) VALUES (1) RETURNING id) SELECT * FROM i",
+            "stmtType": "insert",
+            "isQuery": false
+        },
+        {
+            "name": "with-update-returning-cte",
+            "dbType": "postgres",
+            "sql": "WITH u AS (UPDATE t SET a = 1 RETURNING *) SELECT * FROM u",
+            "stmtType": "update",
+            "isQuery": false
+        },
+        {
+            "name": "with-merge-cte",
+            "dbType": "postgres",
+            "sql": "WITH m AS (MERGE INTO t USING s ON (t.id = s.id) WHEN MATCHED THEN UPDATE SET a = 1) SELECT * FROM m",
+            "stmtType": "merge",
+            "isQuery": false
+        },
+        {
+            "name": "for-no-key-update-锁",
+            "dbType": "postgres",
+            "sql": "SELECT * FROM t FOR NO KEY UPDATE",
+            "stmtType": "select",
+            "isQuery": true
+        },
+        {
+            "name": "explain-paren-analyze-delete",
+            "dbType": "postgres",
+            "sql": "EXPLAIN (ANALYZE, BUFFERS) DELETE FROM t",
+            "stmtType": "delete",
+            "isQuery": false
+        },
+        {
+            "name": "explain-paren-analyze-false-delete",
+            "dbType": "postgres",
+            "sql": "EXPLAIN (ANALYZE false, BUFFERS) DELETE FROM t",
+            "stmtType": "other-read",
+            "isQuery": true
+        },
+        {
+            "name": "explain-paren-analyze-off-delete",
+            "dbType": "postgres",
+            "sql": "EXPLAIN (ANALYZE = off) DELETE FROM t",
+            "stmtType": "other-read",
+            "isQuery": true
+        },
+        {
+            "name": "explain-paren-analyze-quoted-false",
+            "dbType": "postgres",
+            "sql": "EXPLAIN (ANALYZE 'false') DELETE FROM t",
+            "stmtType": "other-read",
+            "isQuery": true
+        },
+        {
+            "name": "explain-paren-analyze-zero-delete",
+            "dbType": "postgres",
+            "sql": "EXPLAIN (ANALYZE = 0, FORMAT JSON) DELETE FROM t",
+            "stmtType": "other-read",
+            "isQuery": true
+        },
+        {
+            "name": "explain-paren-analyse-false-delete",
+            "dbType": "postgres",
+            "sql": "EXPLAIN (ANALYSE false) DELETE FROM t",
+            "stmtType": "other-read",
+            "isQuery": true
+        },
+        {
+            "name": "explain-paren-analyze-true-delete",
+            "dbType": "postgres",
+            "sql": "EXPLAIN (ANALYZE true) DELETE FROM t",
+            "stmtType": "delete",
+            "isQuery": false
+        },
+        {
+            "name": "explain-paren-analyze-false-select",
+            "dbType": "postgres",
+            "sql": "EXPLAIN (ANALYZE false) SELECT * FROM t",
+            "stmtType": "other-read",
+            "isQuery": true
+        },
+        {
+            "name": "explain-paren-inner-query",
+            "dbType": "postgres",
+            "sql": "EXPLAIN (SELECT * FROM t)",
+            "stmtType": "other-read",
+            "isQuery": true
+        },
+        {
+            "name": "explain-inner-column-analyze",
+            "dbType": "postgres",
+            "sql": "EXPLAIN SELECT analyze FROM t",
+            "stmtType": "other-read",
+            "isQuery": true
+        },
+        {
+            "name": "explain-analyze-write-cte",
+            "dbType": "postgres",
+            "sql": "EXPLAIN ANALYZE WITH d AS (DELETE FROM t RETURNING id) SELECT * FROM d",
+            "stmtType": "delete",
+            "isQuery": false
+        },
+        {
+            "name": "explain-mysql-format-json",
+            "dbType": "mysql",
+            "sql": "EXPLAIN FORMAT=JSON SELECT * FROM t",
+            "stmtType": "other-read",
+            "isQuery": true
+        },
+        {
+            "name": "explain-oracle-plan-set-into-for",
+            "dbType": "oracle",
+            "sql": "EXPLAIN PLAN SET STATEMENT_ID = 'x' INTO plan_table FOR SELECT * FROM t",
+            "stmtType": "other-read",
+            "isQuery": true
+        },
+        {
+            "name": "explain-oracle-plan-for-delete",
+            "dbType": "oracle",
+            "sql": "EXPLAIN PLAN FOR DELETE FROM t",
+            "stmtType": "other-read",
+            "isQuery": true
+        },
+        {
+            "name": "explain-sqlite-query-plan-delete",
+            "dbType": "sqlite",
+            "sql": "EXPLAIN QUERY PLAN DELETE FROM t",
+            "stmtType": "other-read",
+            "isQuery": true
+        },
+        {
+            "name": "explain-clickhouse-plan-select",
+            "dbType": "clickhouse",
+            "sql": "EXPLAIN PLAN header=1 SELECT * FROM t",
+            "stmtType": "other-read",
+            "isQuery": true
+        },
+        {
+            "name": "begin-transaction-分号",
+            "dbType": "postgres",
+            "sql": "BEGIN;",
+            "stmtType": "other-read",
+            "isQuery": false
+        },
+        {
+            "name": "begin-transaction-work",
+            "dbType": "postgres",
+            "sql": "BEGIN TRANSACTION",
+            "stmtType": "other-read",
+            "isQuery": false
+        },
+        {
+            "name": "start-transaction-mysql",
+            "dbType": "mysql",
+            "sql": "START TRANSACTION",
+            "stmtType": "other-read",
+            "isQuery": false
+        },
+        {
+            "name": "begin-plsql-delete",
+            "dbType": "oracle",
+            "sql": "BEGIN DELETE FROM t; END;",
+            "stmtType": "other-write",
+            "isQuery": false
+        },
+        {
+            "name": "begin-plsql-update-dm",
+            "dbType": "dm",
+            "sql": "BEGIN UPDATE t SET a = 1; END;",
+            "stmtType": "other-write",
+            "isQuery": false
+        },
+        {
+            "name": "declare-plsql-delete",
+            "dbType": "oracle",
+            "sql": "DECLARE x NUMBER; BEGIN DELETE FROM t; END;",
+            "stmtType": "other-write",
+            "isQuery": false
+        },
+        {
+            "name": "begin-plsql-multi-statement",
+            "dbType": "oracle",
+            "sql": "BEGIN NULL; END; DELETE FROM t",
+            "stmtType": "other-write",
+            "isQuery": false
         }
     ]
 }

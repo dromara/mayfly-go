@@ -8,6 +8,7 @@ import (
 	"strconv"
 
 	"mayfly-go/internal/db/dbm/dbi/scan"
+	"mayfly-go/internal/db/dbm/sqlparser/tokenizer"
 	"mayfly-go/pkg/errorx"
 	"mayfly-go/pkg/logx"
 )
@@ -241,6 +242,15 @@ func (d *DbConn) Begin() (*sql.Tx, error) {
 // GetDialect 获取数据库dialect实现接口
 func (d *DbConn) GetDialect() Dialect {
 	return d.Info.Backend.GetDialect(d.Info)
+}
+
+// LexConfig 返回该连接方言的 SQL 词法能力表（与解析/切割共用同一份 tokenizer.DialectConfig）。
+// 连接信息不完整时回退标准 SQL 配置，供按原词扫描的上层判定保持可用。
+func (d *DbConn) LexConfig() tokenizer.DialectConfig {
+	if d == nil || d.Info == nil || d.Info.Backend == nil {
+		return tokenizer.StdConfig
+	}
+	return DialectConfigOf(d.Info.Backend.GetDialect(d.Info))
 }
 
 // Metadata 创建新的 Schema 元数据访问入口，并接入该连接的跨请求元数据缓存。

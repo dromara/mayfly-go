@@ -17,7 +17,14 @@ import (
 func (l *Lexer) ParseInsertValueRows() []sqlstmt.InsertValueRow {
 	rows := make([]sqlstmt.InsertValueRow, 0, 1)
 	valid := true
-	for l.Current().Value == "(" {
+	for !l.Current().IsEOF() {
+		// MySQL 8 的 VALUES ROW(1,2), ROW(3,4) 形态：ROW 可出现在每个值组前
+		if l.IsWord("ROW") && l.Peek(1).Value == "(" {
+			l.Consume()
+		}
+		if l.Current().Value != "(" {
+			break
+		}
 		l.Consume() // (
 		row := make(sqlstmt.InsertValueRow, 0, 4)
 		for {

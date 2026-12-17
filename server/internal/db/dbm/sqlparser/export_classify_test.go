@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"mayfly-go/internal/db/dbm/sqlparser/sqlstmt"
+	"mayfly-go/internal/db/dbm/sqlparser/tokenizer"
 )
 
 var updateClassifyCases = flag.Bool("update-classify", false, "把复杂 SQL 准确性语料导出到 testdata/classify_cases.json")
@@ -99,47 +100,102 @@ func TestExportClassifyCases(t *testing.T) {
 	t.Logf("exported %d new cases (total %d)", added, len(doc.Cases))
 }
 
-// isQueryExpected 推演前端 isQueryStatement 的期望值（前端只读集合 + 隐藏写降级）。
-//
-// 前端规则：首词 ∈ {select,with,table,show,explain,describe,desc} 且体内代码区无隐藏写。
-// 因此 other-read 里只有 show/desc/explain（非 ANALYZE）算查询；SET/VACUUM/PRAGMA 不算。
+// classifyQueryCfg 覆盖各方言引号/注释能力的合并词法配置，供 isQueryExpected 推演前端判定
+var classifyQueryCfg = tokenizer.DialectConfig{
+	IdentQuoting: tokenizer.IdentQuoting{
+		Prefix: '"', Suffix: '"', BacktickAsIdentifier: true, DoubleQuoteAsIdentifier: true, BracketQuote: true,
+	},
+	BackslashEscape:            true,
+	HashLineComment:            true,
+	DollarQuote:                true,
+	AltQuoteLiteral:            true,
+	EscapeStringPrefix:         true,
+	NestedBlockComment:         true,
+	ExecutableComment:          true,
+	LineCommentNeedsWhitespace: true,
+}
+
+// isQueryExpected 推演前端 isQueryStatement 的期望值（前端只读集合 + 隐藏写降级），
+// 与 frontend core/sqlKind.ts 同口径：
+//   - 跳过前导括号后取首词；首词 ∈ {select,with,table,values,show,explain,describe,desc}；
+//   - with/select 体内代码区存在内嵌写（INSERT/DELETE/非锁 UPDATE/INTO/MERGE INTO）→ 假；
+//   - explain 会真执行内层（ANALYZE，括号选项 ANALYZE false/off/0 除外）→ 假；
+//   - other-read 中只有 show/desc/explain(非 ANALYZE)/pragma 算查询。
 func isQueryExpected(sql string, typ sqlstmt.StmtType) bool {
-	upper := strings.ToUpper(strings.TrimSpace(sql))
-	fields := strings.Fields(upper)
-	if len(fields) == 0 {
+	toks := tokenizer.New(sql, classifyQueryCfg).Tokens
+	i := 0
+	for i < len(toks) && (toks[i].Value == "(" || toks[i].Value == ";") {
+		i++
+	}
+	if i >= len(toks) || toks[i].IsEOF() {
 		return false
 	}
-	first := fields[0]
+	first := strings.ToLower(toks[i].Value)
 	switch typ {
 	case sqlstmt.StmtTypeSelect:
 		switch first {
-		case "WITH":
-			// 数据修改型 CTE（体内 DELETE/UPDATE/INSERT/MERGE）
-			return !containsAnyWord(upper, "DELETE", "UPDATE", "INSERT", "MERGE")
-		case "SELECT":
-			// SELECT ... INTO 建表/导出，是写
-			return !strings.Contains(upper, " INTO ")
+		case "with", "select":
+			return !hasEmbeddedWriteTokens(toks, i)
 		}
 		return true
 	case sqlstmt.StmtTypeOtherRead:
 		switch first {
-		case "SHOW", "DESCRIBE", "DESC", "TABLE", "PRAGMA":
+		case "show", "describe", "desc", "table", "pragma":
 			// PRAGMA 是 sqlite 的只读扩展词（前端 dialect 能力位 queryStatementKeywords 含它）
 			return true
-		case "EXPLAIN":
-			// EXPLAIN ANALYZE 会真执行内层语句
-			return !strings.Contains(upper, "ANALYZE") && !strings.Contains(upper, "ANALYSE")
+		case "explain":
+			// EXPLAIN ANALYZE 会真执行内层语句；括号选项 ANALYZE false/off/0 显式关闭
+			_, analyze := tokenizer.ExplainInnerStart(toks, i)
+			return !analyze
 		}
 		return false
 	}
 	return false
 }
 
-func containsAnyWord(s string, words ...string) bool {
-	for _, w := range words {
-		if strings.Contains(s, w) {
-			return true
+// isQuotedTokenValue 引用标识符/字符串的原文带引号（不参与关键字匹配）
+func isQuotedTokenValue(tok tokenizer.Token) bool {
+	if tok.Type == tokenizer.TokenString {
+		return true
+	}
+	if tok.Type != tokenizer.TokenIdentifier || tok.Value == "" {
+		return false
+	}
+	switch tok.Value[0] {
+	case '"', '`', '[':
+		return true
+	}
+	return false
+}
+
+// hasEmbeddedWriteTokens 与后端 scanEmbeddedWriteRange / 前端 hasEmbeddedWrite 同口径：
+// 扫描代码区 token，遇 INSERT/DELETE/INTO/非锁 UPDATE/MERGE INTO 即判内嵌写。
+func hasEmbeddedWriteTokens(toks []tokenizer.Token, from int) bool {
+	var prev1, prev2, prev3 string
+	for i := from; i < len(toks); i++ {
+		tok := toks[i]
+		if tok.IsEOF() || tok.Value == ";" {
+			break
 		}
+		if (tok.Type != tokenizer.TokenKeyword && tok.Type != tokenizer.TokenIdentifier) || isQuotedTokenValue(tok) {
+			prev3, prev2, prev1 = prev2, prev1, ""
+			continue
+		}
+		upper := strings.ToUpper(tok.Value)
+		switch upper {
+		case "INSERT", "DELETE", "INTO":
+			return true
+		case "UPDATE":
+			isLock := prev1 == "FOR" || (prev1 == "KEY" && prev2 == "NO" && prev3 == "FOR")
+			if !isLock {
+				return true
+			}
+		case "MERGE":
+			if i+1 < len(toks) && toks[i+1].IsKeyword("INTO") {
+				return true
+			}
+		}
+		prev3, prev2, prev1 = prev2, prev1, upper
 	}
 	return false
 }

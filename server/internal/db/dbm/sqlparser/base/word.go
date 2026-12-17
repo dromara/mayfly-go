@@ -32,7 +32,7 @@ func (l *Lexer) IsUsableName() bool {
 func (l *Lexer) isUsableNameAt(offset int) bool {
 	// 层次子句头部必须最先判定：START/CONNECT 在这些方言里是裸标识符（非保留字），
 	// 一旦按类型先行放行，`FROM t START WITH ...` 的 start 就会被吃成表别名，整段层次子句随之失联
-	if l.isHierarchicHeadAt(offset) {
+	if l.isHierarchicHeadAt(offset) || l.isWindowClauseHeadAt(offset) || l.isLockInShareModeHeadAt(offset) {
 		return false
 	}
 	tok := l.Peek(offset)
@@ -103,7 +103,7 @@ var (
 
 	exprEndKeywords = append([]string{
 		"FROM", "WHERE", "GROUP", "HAVING", "ORDER", "LIMIT", "OFFSET",
-		"INTO", "SET", "VALUES", "ON", "USING", "FOR", "RETURNING", "FETCH",
+		"INTO", "SET", "VALUES", "ON", "USING", "FOR", "RETURNING", "FETCH", "OUTPUT",
 	}, setOpKeywords...)
 
 	fromClauseEndKeywords = append([]string{

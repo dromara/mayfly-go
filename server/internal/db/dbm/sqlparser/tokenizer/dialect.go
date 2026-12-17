@@ -20,28 +20,25 @@ const (
 
 // DialectConfig SQL 方言语义能力表（切割器与词法器共用的单一事实来源）。
 //
-// 引号/注释/复合块等方言语义在此集中声明一处，切割器与词法器共用，避免两处各自维护而漂移
-// （例如若无条件把 \ 当转义符，PG 的 'a\' 会被判未闭合而吞掉后续 token）。新增语义位只需在本表加一字段。
+// 引号/注释/复合块等方言语义通过本结构表达，切割器、词法器、解析器与 SQL 引用共用，
+// 避免多处各自维护而漂移（例如若无条件把 \ 当转义符，PG 的 'a\' 会被判未闭合而吞掉后续 token）。
+// 基础引擎只定义通用能力结构；具体方言配置由各自 sqlparser/<dialect>/config.go 维护，
+// tokenizer 不集中登记具体方言，新增方言无需修改本包。
 type DialectConfig struct {
+	// IdentQuoting 标识符引用规则（生成侧首选引用符 + 输入侧识别能力位），
+	// 与 dbi.Quoter 共用同一份规则，词法扫描/去引用不另维护引用符清单
+	IdentQuoting
+
 	// BackslashEscape 字符串内反斜杠是否为转义符（mysql/clickhouse true）。
 	// 标准 SQL 与 PG（standard_conforming_strings=on）中 \ 为普通字符，必须 false，
 	// 否则形如 '\' 的完整字符串会被判为未闭合而吞掉后续语句
 	BackslashEscape bool
-
-	// BacktickAsIdentifier 反引号是否为标识符引用符（mysql/clickhouse/sqlite）
-	BacktickAsIdentifier bool
-
-	// DoubleQuoteAsIdentifier 双引号是否为标识符引用符（标准 SQL 系）；false 时其为字符串字面量（mysql 系）
-	DoubleQuoteAsIdentifier bool
 
 	// HashLineComment # 是否为行注释起始符（mysql/clickhouse true；PG 中 # 是运算符、mssql 中是临时表前缀，必须 false）
 	HashLineComment bool
 
 	// DollarQuote 是否支持 PG 的 $tag$...$tag$ 字符串（函数体/DO 块内必含分号）
 	DollarQuote bool
-
-	// BracketQuote 是否支持 [标识符]（mssql 主引用符、sqlite 兼容形态），]] 为转义的 ]
-	BracketQuote bool
 
 	// AltQuoteLiteral 是否支持 Oracle 系 q'[..]' 替代引用字面量（内部引号与分号均为字面量内容）
 	AltQuoteLiteral bool
@@ -63,103 +60,30 @@ type DialectConfig struct {
 	// BlockMode 复合语句块感知档位（仅语句切割器使用）
 	BlockMode BlockMode
 
-	// ExtraKeywords 方言额外关键字集合：只登记该方言的**保留字**（真保留字不能作裸标识符，
-	// 登记后才能被子句边界与结构分支识别）。是否保留以各数据库官方文档为准，
-	// 非保留字（如 T-SQL 的 USING、Oracle 的 START、各方言的 TOP）一律不登记，
-	// 由解析层在「该位置只能是子句头或只能是名称」的结构判据上处理
+	// ExtraKeywords 方言额外关键字集合：登记该方言的保留字与自由语法结构词
+	// （如 ClickHouse 的 PREWHERE/SETTINGS/FINAL/ARRAY、PG 的 ONLY/TABLESAMPLE/LATERAL、
+	// MySQL 的 IGNORE/STRAIGHT_JOIN/USE/FORCE、T-SQL 的 APPLY/TABLESAMPLE）。
+	// 登记后仅使该词在本方言内成为 TokenKeyword，供子句边界与结构分支按 IsKeyword 做**方言作用域**识别，
+	// 不会污染其他方言里同名的普通标识符；名称位由 IsUsableName 的结构判据保持宽容。
+	// 结构位置无歧义的非保留字（如 START/CONNECT、TOP）仍不登记，由骨架按单词值判定
 	ExtraKeywords map[string]bool
 
-	// Hierarchic 是否支持 START WITH / CONNECT BY 层次查询（Oracle 系）。
-	// 这两个词不是 Oracle 保留字，无法靠关键字表识别，也不能对所有方言按词值配对：
-	// 否则 T-SQL 的 `FROM start WITH (NOLOCK)`（start 作表名）会被当成层次子句头而截断 FROM
-	Hierarchic bool
+	// Capabilities 开放能力位集合：声明该方言支持的语法特性（键见 capabilities.go 的 Feature*
+	// 语义常量，也允许方言自定义键）。骨架/校验器/生成器只按 Supports(key) 查询，
+	// 公共层不维护方言形态的封闭枚举；新增特性只需方言 Config 登记键，公共代码零修改
+	Capabilities map[string]bool
 }
 
-// 各方言能力表：与前端 views/ops/db/core/sqlKind.ts 的 dialectSplitOptions 逐项对应，
-// 新增方言时在此登记一次即可，切割器与词法器自动获得正确语义
-var (
-	// StdConfig 标准 SQL（未注册方言的回落语义）：反斜杠为普通字符，双引号为标识符
-	StdConfig = DialectConfig{DoubleQuoteAsIdentifier: true}
+// Supports 查询方言是否声明支持某能力位（未声明或 nil 集合返回 false）
+func (c DialectConfig) Supports(feature string) bool {
+	return c.Capabilities[feature]
+}
 
-	// MysqlConfig mysql/mariadb/tidb 语义
-	MysqlConfig = DialectConfig{
-		BackslashEscape:            true,
-		BacktickAsIdentifier:       true,
-		HashLineComment:            true,
-		LineCommentNeedsWhitespace: true,
-		ExecutableComment:          true,
-		BlockMode:                  BlockProcedural,
-		// IGNORE 是 mysql 特有的 INSERT 修饰符（INSERT IGNORE，冲突时跳过插入），
-		// 非跨方言标准关键字，故只登记在 mysql 能力表：解析器据 IsKeyword("IGNORE")
-		// 识别冲突处理形态并让采集层 fail-closed，避免污染其他方言把 ignore 当关键字
-		// STRAIGHT_JOIN 是 mysql 的连接词（等价 INNER JOIN + 强制左表先行），
-		// IsJoinStart 已含该词（跨方言共用），登记后 mysql 才能识别并解析它；
-		// DELAYED / LOW_PRIORITY / HIGH_PRIORITY / QUICK 是 INSERT/UPDATE/DELETE 的语句级修饰词，
-		// 同为 MySQL 保留字，登记后骨架才认得出「INSERT DELAYED IGNORE INTO」这类形态
-		// （登记在 mysql 一侧，其他方言里 delayed/quick 仍可作裸表名）
-		ExtraKeywords: map[string]bool{
-			"IGNORE": true, "STRAIGHT_JOIN": true, "DELAYED": true,
-			"LOW_PRIORITY": true, "HIGH_PRIORITY": true, "QUICK": true, "USING": true,
-		},
-	}
-
-	// ClickhouseConfig clickhouse 语义（# 与 -- 均为行注释，-- 不要求后随空白）
-	ClickhouseConfig = DialectConfig{
-		BackslashEscape:      true,
-		BacktickAsIdentifier: true,
-		HashLineComment:      true,
-	}
-
-	// PgConfig postgres 系（含 gauss/人大金仓/vastbase/redshift 等兼容方言）
-	PgConfig = DialectConfig{
-		DoubleQuoteAsIdentifier: true,
-		DollarQuote:             true,
-		EscapeStringPrefix:      true,
-		NestedBlockComment:      true,
-		BlockMode:               BlockSQL,
-		// USING：JOIN..USING 与 DELETE..USING 的保留字（PostgreSQL 系及其兼容方言）
-		ExtraKeywords: map[string]bool{"USING": true},
-	}
-
-	// SQLiteConfig sqlite 语义（兼容 MySQL 的两种引用符，但反斜杠为普通字符）
-	SQLiteConfig = DialectConfig{
-		BacktickAsIdentifier:    true,
-		BracketQuote:            true,
-		DoubleQuoteAsIdentifier: true,
-		// SQLite 支持 JOIN..USING，但 DELETE..UPDATE 无 USING 保留语义；仍登记为保留字与 pg 一致
-		ExtraKeywords: map[string]bool{"USING": true},
-	}
-
-	// MssqlConfig T-SQL 语义（方括号标识符 + BEGIN..END/BEGIN TRY；IF、WHILE 无 END 闭合故不纳入过程关键字）
-	MssqlConfig = DialectConfig{
-		BracketQuote:            true,
-		DoubleQuoteAsIdentifier: true,
-		BlockMode:               BlockSQL,
-	}
-
-	// OracleConfig oracle 语义（q-quote + PL-SQL 过程块）
-	OracleConfig = DialectConfig{
-		DoubleQuoteAsIdentifier: true,
-		AltQuoteLiteral:         true,
-		BlockMode:               BlockProcedural,
-		// MINUS/USING 是 Oracle 的保留字；START/CONNECT 系层次查询词不是保留字（START 可作裸列名），
-		// 故不登记，由骨架在「只能是子句头部」的位置按单词值匹配
-		ExtraKeywords: map[string]bool{"MINUS": true, "USING": true},
-		// Hierarchic：Oracle 原生支持 START WITH / CONNECT BY 层次查询
-		Hierarchic: true,
-	}
-
-	// DmConfig 达梦语义（兼容 Oracle 的 q-quote 与 PL-SQL 过程块，反斜杠为普通字符）
-	DmConfig = DialectConfig{
-		DoubleQuoteAsIdentifier: true,
-		AltQuoteLiteral:         true,
-		BlockMode:               BlockProcedural,
-		// 达梦兼容 Oracle 的 MINUS/USING；SELECT TOP 的 TOP 非保留字，同样按单词值匹配
-		ExtraKeywords: map[string]bool{"MINUS": true, "USING": true},
-		// 达梦兼容 Oracle 的层次查询语法
-		Hierarchic: true,
-	}
-)
+// StdConfig 标准 SQL 回落配置（非具体方言，用于缺少方言实例或未注册方言时的通用词法）：
+// 反斜杠为普通字符，双引号为标识符。具体方言能力表见各 sqlparser/<dialect>/config.go。
+var StdConfig = DialectConfig{
+	IdentQuoting: IdentQuoting{Prefix: '"', Suffix: '"', DoubleQuoteAsIdentifier: true},
+}
 
 // RegionKind 共享扫描器识别出的区域类型
 type RegionKind int
@@ -174,8 +98,6 @@ const (
 	RegionBlockComment            // /* .. */
 )
 
-// IsExecutableComment sql[i:] 是否为 mysql 的可执行注释起始（/*! 或 /*!NNNNN）。
-// 区域边界仍按块注释扫描，只是不视为可丢弃的注释文本
 // IsKeyword 判断该方言是否把 word 视为关键字（全局标准关键字 + 本方言额外保留字）。
 // 词法器据此给 token 定类型，测试据此校验能力表的登记面，两侧共用一个口径
 func (c DialectConfig) IsKeyword(word string) bool {
@@ -183,6 +105,8 @@ func (c DialectConfig) IsKeyword(word string) bool {
 	return Keywords[upper] || c.ExtraKeywords[upper]
 }
 
+// IsExecutableComment sql[i:] 是否为 mysql 的可执行注释起始（/*! 或 /*!NNNNN）。
+// 区域边界仍按块注释扫描，只是不视为可丢弃的注释文本
 func (c DialectConfig) IsExecutableComment(sql string, i int) bool {
 	return c.ExecutableComment && strings.HasPrefix(sql[i:], "/*!")
 }
@@ -289,7 +213,7 @@ func (c DialectConfig) IsQuoteStart(r rune) bool {
 
 // SkipQuoted 从 i 处的引号/方括号起始符跳过整个字符串或引用标识符区域。
 // 返回区域结束后的下标、区域类型与是否闭合；开闭符可异字符（如 [x]），
-// 双写转义（” / "" / “ / ]]）与反斜杠转义按方言语义各自独立判定
+// 双写转义（双引号、反引号、]]）与反斜杠转义按方言语义各自独立判定
 func (c DialectConfig) SkipQuoted(sql string, i int) (end int, kind RegionKind, closed bool) {
 	open, size := utf8.DecodeRuneInString(sql[i:])
 	if open == '$' {
@@ -391,6 +315,113 @@ func (c DialectConfig) SkipAltQuote(sql string, i int) (end int, kind RegionKind
 		return len(sql), RegionAltQuote, false, true
 	}
 	return openIdx + openSize + idx + len(altClose), RegionAltQuote, true, true
+}
+
+// SkipRegion 识别并跳过 sql[i:] 起始的方言词法区域（注释、替代引用字面量、dollar-quote、
+// 字符串或引用标识符）。ok=false 表示当前位置不是区域起始，按普通词法元素处理。
+// closed=false 表示区域未闭合（如未结束的字符串/块注释），此时 end 为原语给出的边界，
+// 调用方必须按各自安全语义处置：安全判形可直接拒绝，引用抽取不得把未闭合区域后的文本整体吞掉。
+//
+// 识别顺序与 MaskSQLComments / StatementScanner / Tokenizer 共用同一份能力表语义，
+// 上层按原词扫描时统一走本方法，避免在不同扫描器里各写一套引号/注释边界判断。
+func (c DialectConfig) SkipRegion(sql string, i int) (end int, kind RegionKind, closed, ok bool) {
+	if i < 0 || i >= len(sql) {
+		return i, RegionNone, true, false
+	}
+	// 区域起始字节的快速判定：普通标识符字符不进入下方方言判断
+	ch := sql[i]
+	switch ch {
+	case '-', '#':
+		if c.IsLineCommentStart(sql, i) {
+			return c.SkipLineComment(sql, i), RegionLineComment, true, true
+		}
+		return i, RegionNone, true, false
+	case '/':
+		if c.IsBlockCommentStart(sql, i) {
+			end, closed = c.SkipBlockComment(sql, i)
+			return end, RegionBlockComment, closed, true
+		}
+		return i, RegionNone, true, false
+	case '\'', '"', '`', '[':
+		r, _ := utf8.DecodeRuneInString(sql[i:])
+		if c.IsQuoteStart(r) {
+			end, kind, closed := c.SkipQuoted(sql, i)
+			return end, kind, closed, true
+		}
+		return i, RegionNone, true, false
+	case '$':
+		if c.DollarQuote {
+			if tag, _ := ReadDollarTag(sql, i); tag != "" {
+				end, kind, closed := c.SkipQuoted(sql, i)
+				return end, kind, closed, true
+			}
+		}
+		return i, RegionNone, true, false
+	}
+	if c.AltQuoteLiteral && isAltQuoteLead(ch) && !IsWordByte(i-1, sql) {
+		if end, kind, closed, ok := c.SkipAltQuote(sql, i); ok {
+			return end, kind, closed, true
+		}
+	}
+	return i, RegionNone, true, false
+}
+
+// CountKeyword 统计 sql 中出现在词法区域之外的关键字出现次数（不区分大小写）。
+//
+// 字符串、引用标识符、注释与方言字面量里的内容不计入；MySQL 可执行注释（/*! ... */）
+// 的内容会被服务端当作 SQL 执行，按 SQL 文本继续扫描计数。词法边界统一复用 SkipRegion，
+// 避免调用方各自用正则扫描而被字面量/注释中的同名词误导。
+func (c DialectConfig) CountKeyword(sql, keyword string) int {
+	if keyword == "" {
+		return 0
+	}
+	count := 0
+	for i := 0; i < len(sql); {
+		if end, kind, closed, hit := c.SkipRegion(sql, i); hit {
+			switch kind {
+			case RegionBlockComment:
+				if c.IsExecutableComment(sql, i) {
+					i += 2 // 可执行注释内容按 SQL 继续扫描，不整段跳过
+					continue
+				}
+				if !closed {
+					return count
+				}
+				i = end
+				continue
+			case RegionLineComment, RegionString, RegionIdentifier, RegionDollar, RegionAltQuote:
+				if !closed {
+					return count
+				}
+				i = end
+				continue
+			}
+		}
+		if !IsWordStart(i, sql) {
+			_, size := utf8.DecodeRuneInString(sql[i:])
+			i += size
+			continue
+		}
+		j := i
+		for j < len(sql) && IsWordByte(j, sql) {
+			_, size := utf8.DecodeRuneInString(sql[j:])
+			j += size
+		}
+		if strings.EqualFold(sql[i:j], keyword) {
+			count++
+		}
+		i = j
+	}
+	return count
+}
+
+// isAltQuoteLead 判断字节是否为替代引用字面量前缀词的首字节（q / nq / uq）。
+func isAltQuoteLead(ch byte) bool {
+	switch ch {
+	case 'q', 'Q', 'n', 'N', 'u', 'U':
+		return true
+	}
+	return false
 }
 
 func nextRuneIs(sql string, want rune) bool {

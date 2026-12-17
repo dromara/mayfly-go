@@ -17,10 +17,18 @@ import (
 // 只读 token 流，不推进语句解析位置（保存并恢复 l.Pos），因此可安全用于「先取名字再跳到底」的 DDL 骨架。
 func (l *Lexer) parseObjectNameAt(idx int) string {
 	for idx < l.Length {
-		switch strings.ToUpper(l.Tokens[idx].Value) {
-		case "IF", "NOT", "EXISTS", "ONLY":
+		word := strings.ToUpper(l.Tokens[idx].Value)
+		switch word {
+		case "IF", "NOT", "EXISTS":
 			idx++
 			continue
+		case "ONLY":
+			// ONLY 是 PG `ALTER TABLE ONLY t` 的修饰词；仅在登记该关键字的方言跳过，
+			// 其他方言里它可能是普通表名（如 MySQL `ALTER TABLE only ADD ...`）
+			if l.config.IsKeyword("ONLY") {
+				idx++
+				continue
+			}
 		}
 		break
 	}
@@ -39,7 +47,7 @@ func (l *Lexer) parseObjectNameAt(idx int) string {
 func (l *Lexer) ddlTargetObject() string {
 	for i := l.Pos; i < l.Length; i++ {
 		tok := l.Tokens[i]
-		if tok.Type == tokenizer.TokenOperator && tok.Value == ";" {
+		if tok.IsEOF() || tok.Value == ";" {
 			return ""
 		}
 		switch strings.ToUpper(tok.Value) {
@@ -47,7 +55,7 @@ func (l *Lexer) ddlTargetObject() string {
 			return l.parseObjectNameAt(i + 1)
 		case "INDEX":
 			for k := i + 1; k < l.Length; k++ {
-				if l.Tokens[k].Type == tokenizer.TokenOperator && l.Tokens[k].Value == ";" {
+				if l.Tokens[k].IsEOF() || l.Tokens[k].Value == ";" {
 					return ""
 				}
 				if strings.EqualFold(l.Tokens[k].Value, "ON") {
@@ -69,7 +77,7 @@ func (l *Lexer) ddlRenamePairs() []sqlstmt.Rename {
 	renameSeen := false
 	for i := l.Pos; i < l.Length; i++ {
 		tok := l.Tokens[i]
-		if tok.Type == tokenizer.TokenOperator && tok.Value == ";" {
+		if tok.IsEOF() || tok.Value == ";" {
 			break
 		}
 		if strings.EqualFold(tok.Value, "RENAME") {
@@ -172,22 +180,43 @@ func (l *Lexer) ParseOtherStmt() sqlstmt.Stmt {
 	start := l.Pos
 	l.SkipToNextStatement()
 	text := l.TextFrom(start)
-	// 只读与否按整条语句的首词白名单判定（含方言注释/可执行注释语义），
+	// 只读与否按整条语句白名单判定（含方言注释/可执行注释语义，BEGIN/START 区分事务与过程块），
 	// 白名单外一律按可能写处理：执行层据此选写通道，避免写语句从只读通道溜过。
-	readOnly := tokenizer.IsReadOnlyLeadingKeyword(tokenizer.LeadingKeyword(text, l.config))
+	readOnly := tokenizer.IsReadOnlyStatement(text, l.config)
 	return sqlstmt.NewOtherStmt(text, readOnly)
 }
 
-// ParseWithStmt WITH语句骨架：先扫描出主语句/数据修改 CTE 的实际类型回填 MainType，再跳至语句结束。
-// （CTE 主体不做结构化建模，仅需语句边界、文本与「这条 WITH 到底是读还是写」的判定）
+// ParseWithStmt WITH语句骨架：先扫描出主语句/数据修改 CTE 的实际类型回填 MainType，
+// 并尽力把 CTE 的 SELECT 主体与主查询解析为结构化 SelectStmt（Queries），再跳至语句结束。
+// （数据修改型 CTE 主体不做结构化建模，仅需语句边界、文本与「这条 WITH 到底是读还是写」的判定）
 func (l *Lexer) ParseWithStmt() sqlstmt.Stmt {
 	start := l.Pos
+	recursive := l.isWithRecursiveAt(l.Pos)
 	mainType := l.scanWithMainType()
 	l.SkipToNextStatement()
+	text := l.TextFrom(start)
 	return &sqlstmt.WithStmt{
-		Base:     sqlstmt.Base{Text: l.TextFrom(start)},
-		MainType: mainType,
+		Base:      sqlstmt.Base{Text: text},
+		MainType:  mainType,
+		Recursive: recursive,
+		Queries:   parseWithQueries(text, l.config),
 	}
+}
+
+// isWithRecursiveAt 判断从 pos 起的 WITH 是否为 WITH RECURSIVE（允许前导括号，如 (WITH RECURSIVE ...)）
+func (l *Lexer) isWithRecursiveAt(pos int) bool {
+	i := pos
+	for i < l.Length && l.Tokens[i].Value == "(" {
+		i++
+	}
+	if i+1 >= l.Length || !l.Tokens[i].IsKeyword("WITH") {
+		return false
+	}
+	tok := l.Tokens[i+1]
+	if tok.Type != tokenizer.TokenKeyword && tok.Type != tokenizer.TokenIdentifier {
+		return false
+	}
+	return strings.EqualFold(tok.Value, "RECURSIVE")
 }
 
 // parseMergeStmt MERGE 语句骨架：跳至语句结束，包装为 MergeStmt。
@@ -196,20 +225,24 @@ func (l *Lexer) parseMergeStmt() sqlstmt.Stmt {
 	start := l.Pos
 	// MERGE INTO <target> USING ...：INTO 之后即目标表；取不到留空（不猜）
 	target := ""
+	hasOutput := false
 	for i := l.Pos; i < l.Length; i++ {
 		tok := l.Tokens[i]
-		if tok.Type == tokenizer.TokenOperator && tok.Value == ";" {
+		if tok.IsEOF() || tok.Value == ";" {
 			break
 		}
-		if strings.EqualFold(tok.Value, "INTO") {
+		if tok.IsKeyword("OUTPUT") && l.config.Supports(tokenizer.FeatureOutputClause) {
+			hasOutput = true
+		}
+		if target == "" && strings.EqualFold(tok.Value, "INTO") {
 			target = l.parseObjectNameAt(i + 1)
-			break
 		}
 	}
 	l.SkipToNextStatement()
 	return &sqlstmt.MergeStmt{
-		Base:   sqlstmt.Base{Text: l.TextFrom(start)},
-		Target: target,
+		Base:      sqlstmt.Base{Text: l.TextFrom(start)},
+		Target:    target,
+		HasOutput: hasOutput,
 	}
 }
 
@@ -227,74 +260,133 @@ func (l *Lexer) parseExplainStmt() sqlstmt.Stmt {
 }
 
 // scanExplainInnerWrite 从 EXPLAIN 之后扫描内层语句：
-//   - 遇 ANALYZE/ANALYSE（裸词或 pg 的括号选项形态）记 analyze=true；
-//   - 遇到的第一个语句动词（SELECT/INSERT/UPDATE/DELETE/MERGE INTO）即被解释的内层语句头。
+//   - 是否带 ANALYZE（含 pg 括号选项形态，且识别 ANALYZE false/off 显式关闭）由
+//     tokenizer.ExplainInnerStart 统一解析（与 ACL 的内层提取同源）；
+//   - 内层为 WITH/SELECT 时按查询内嵌写语义（CTE 写 / SELECT INTO）判定实际类型；
+//   - 内层为 INSERT/UPDATE/DELETE/MERGE 时直接返回对应写类型。
 //
-// 仅当 analyze 且内层为写动词（非 SELECT）时返回该写类型（EXPLAIN ANALYZE <写> 会真的写）；
-// 纯 EXPLAIN <任意>（只出计划）或 EXPLAIN ANALYZE <SELECT>（读）均返回空串，按 Other 只读处理。
-// tokenizer 已丢弃注释、把字符串/引用标识符归为非关键字整体 token，故字符串里的 'delete' 不会被当成内层动词。
+// 仅当 analyze 且内层为写语句时返回该写类型（EXPLAIN ANALYZE <写> 会真的写）；
+// 纯 EXPLAIN <任意>（只出计划）或 EXPLAIN ANALYZE <SELECT>（读）均返回空串。
 func (l *Lexer) scanExplainInnerWrite() (sqlstmt.StmtType, bool) {
-	analyze := false
-	for i := l.Pos + 1; i < l.Length; i++ {
-		tok := l.Tokens[i]
-		if tok.Type == tokenizer.TokenOperator && tok.Value == ";" {
-			break
-		}
-		if tok.IsKeyword("ANALYZE") || strings.EqualFold(tok.Value, "ANALYSE") {
-			analyze = true
-			continue
-		}
-		if vt := l.stmtVerbTypeAt(i); vt != "" {
-			if analyze && vt != sqlstmt.StmtTypeSelect {
-				return vt, analyze
-			}
-			return "", analyze
-		}
+	innerIdx, analyze := tokenizer.ExplainInnerStart(l.Tokens, l.Pos)
+	if innerIdx < 0 || !analyze {
+		return "", analyze
+	}
+	if t := l.queryStmtTypeAt(innerIdx); t != "" && t != sqlstmt.StmtTypeSelect {
+		return t, analyze
 	}
 	return "", analyze
 }
 
-// scanWithMainType 扫描 WITH 语句 token，解析其有效语句类型（只读 l.Tokens，不移动 l.Pos）：
-//   - 主语句动词：CTE 列表之后、括号深度 0 上第一个 SELECT/INSERT/UPDATE/DELETE/MERGE INTO；
-//   - 数据修改型 CTE：深度 0 的 "(" 体首 token 是 INSERT/UPDATE/DELETE/MERGE（`WITH x AS (DELETE ...) SELECT ...`）。
-//
-// 任一为 DML 即判为写（返回对应 StmtType）；纯查询（含只读 CTE）返回 StmtTypeSelect。
-// tokenizer 丢弃注释、并把字符串/引用标识符归为非关键字的整体 token，故体内出现的 'delete' 字面量、
-// 或注释里的 DELETE 都不会被误判为 DML（SELECT/INSERT/UPDATE/DELETE 是全局保留字，MERGE 按值+INTO 判，各方言一致）。
+// queryStmtTypeAt 判定从 idx 开始的查询/DML 语句头实际类型：
+// WITH 按其主语句/内嵌写返回，普通 SELECT 扫描数据修改型 CTE 与 SELECT INTO，
+// VALUES/TABLE 归 select，DML 直接返回对应类型；无法识别返回空串。
+func (l *Lexer) queryStmtTypeAt(idx int) sqlstmt.StmtType {
+	end := l.statementEndIndex(idx)
+	if idx < 0 || idx >= l.Length || idx >= end {
+		return ""
+	}
+	j := idx
+	for j < end && l.Tokens[j].Value == "(" {
+		j++
+	}
+	if j >= end {
+		return ""
+	}
+	tok := l.Tokens[j]
+	switch {
+	case tok.IsKeyword("WITH"):
+		return l.scanWithTypeRange(idx, end)
+	case tok.IsKeyword("INSERT"):
+		return sqlstmt.StmtTypeInsert
+	case tok.IsKeyword("UPDATE"):
+		return sqlstmt.StmtTypeUpdate
+	case tok.IsKeyword("DELETE"):
+		return sqlstmt.StmtTypeDelete
+	case tok.IsKeyword("SELECT", "VALUES", "TABLE"):
+		if w := l.scanEmbeddedWriteRange(idx, end); w != "" {
+			return w
+		}
+		return sqlstmt.StmtTypeSelect
+	}
+	if isMergeAt(l.Tokens, j) {
+		return sqlstmt.StmtTypeMerge
+	}
+	return ""
+}
+
+// scanWithMainType 扫描 WITH 查询表达式（可带外层括号）的实际语句类型，
+// 详见 scanWithTypeRange。
 func (l *Lexer) scanWithMainType() sqlstmt.StmtType {
+	return l.scanWithTypeRange(l.Pos, l.statementEndIndex(l.Pos))
+}
+
+// scanWithTypeRange 扫描 [start,end) 区间内 WITH 语句的有效类型：
+//  1. WITH 主体层（相对深度 0）出现的第一个语句动词为主语句：DML 直接返回该类型；
+//  2. 主语句为查询（SELECT/VALUES/TABLE）时，用内嵌写扫描兜底：
+//     数据修改型 CTE（任意嵌套层级）、嵌套查询里的写与 SELECT INTO（含 WITH ... SELECT INTO）；
+//  3. 无写形态时返回 select。
+func (l *Lexer) scanWithTypeRange(start, end int) sqlstmt.StmtType {
+	i := start
+	for i < end && l.Tokens[i].Value == "(" {
+		i++
+	}
+	if i >= end || !l.Tokens[i].IsKeyword("WITH") {
+		if w := l.scanEmbeddedWriteRange(start, end); w != "" {
+			return w
+		}
+		return sqlstmt.StmtTypeSelect
+	}
+	rel := 0
 	mainType := sqlstmt.StmtType("")
-	cteWrite := sqlstmt.StmtType("")
-	depth := 0
-	for i := l.Pos; i < l.Length; i++ {
-		tok := l.Tokens[i]
-		if tok.IsEOF() || tok.Value == ";" {
+	for k := i + 1; k < end && k < l.Length; k++ {
+		tok := l.Tokens[k]
+		if tok.IsEOF() {
 			break
 		}
 		switch tok.Value {
 		case "(":
-			// 深度 0 的 "(" 是 CTE 体（列清单 (a,b) 体首是标识符，不会命中 DML）
-			if depth == 0 && cteWrite == "" {
-				cteWrite = l.dmlTypeAt(i + 1)
-			}
-			depth++
+			rel++
+			continue
 		case ")":
-			if depth > 0 {
-				depth--
+			if rel > 0 {
+				rel--
 			}
-		default:
-			if depth == 0 && mainType == "" {
-				mainType = l.stmtVerbTypeAt(i)
+			continue
+		}
+		if rel == 0 && mainType == "" {
+			if t := l.stmtVerbTypeAt(k); t != "" {
+				if isWriteStmtType(t) {
+					return t
+				}
+				mainType = t
 			}
 		}
 	}
-	switch mainType {
-	case sqlstmt.StmtTypeInsert, sqlstmt.StmtTypeUpdate, sqlstmt.StmtTypeDelete, sqlstmt.StmtTypeMerge:
-		return mainType
-	}
-	if cteWrite != "" {
-		return cteWrite
+	if w := l.scanEmbeddedWriteRange(start, end); w != "" {
+		return w
 	}
 	return sqlstmt.StmtTypeSelect
+}
+
+// isWriteStmtType 是否 DML 写类型
+func isWriteStmtType(t sqlstmt.StmtType) bool {
+	switch t {
+	case sqlstmt.StmtTypeInsert, sqlstmt.StmtTypeUpdate, sqlstmt.StmtTypeDelete, sqlstmt.StmtTypeMerge:
+		return true
+	}
+	return false
+}
+
+// statementEndIndex 返回从 start 起本条语句结束位置（分号或 EOF 所在下标，不含分号）
+func (l *Lexer) statementEndIndex(start int) int {
+	for i := start; i < l.Length; i++ {
+		tok := l.Tokens[i]
+		if tok.IsEOF() || tok.Value == ";" {
+			return i
+		}
+	}
+	return l.Length
 }
 
 // stmtVerbTypeAt：索引 i 处若为语句头动词（SELECT/INSERT/UPDATE/DELETE/MERGE INTO）→ StmtType；否则 ""

@@ -9,6 +9,13 @@ import (
 	"strings"
 	"testing"
 
+	"mayfly-go/internal/db/dbm/sqlparser/clickhouse"
+	"mayfly-go/internal/db/dbm/sqlparser/dm"
+	"mayfly-go/internal/db/dbm/sqlparser/mssql"
+	"mayfly-go/internal/db/dbm/sqlparser/mysql"
+	"mayfly-go/internal/db/dbm/sqlparser/oracle"
+	"mayfly-go/internal/db/dbm/sqlparser/pgsql"
+	"mayfly-go/internal/db/dbm/sqlparser/sqlite"
 	"mayfly-go/internal/db/dbm/sqlparser/sqlstmt"
 	"mayfly-go/internal/db/dbm/sqlparser/tokenizer"
 )
@@ -37,26 +44,26 @@ func TestKeywordTableIsDialectScoped(t *testing.T) {
 	oracleOnly := []string{"MINUS"}
 
 	for _, word := range oracleOnly {
-		if tokenizer.MysqlConfig.IsKeyword(word) {
+		if mysql.Config.IsKeyword(word) {
 			t.Errorf("%s 是 Oracle 系保留字，不应污染 mysql", word)
 		}
 	}
 	for _, word := range mysqlOnly {
-		if !tokenizer.MysqlConfig.IsKeyword(word) {
+		if !mysql.Config.IsKeyword(word) {
 			t.Errorf("mysql 应把本方言保留字 %s 登记为关键字", word)
 		}
-		if tokenizer.OracleConfig.IsKeyword(word) {
+		if oracle.Config.IsKeyword(word) {
 			t.Errorf("%s 是 mysql 保留字，不应污染 oracle（会吃掉裸标识符 %s）", word, word)
 		}
-		if tokenizer.PgConfig.IsKeyword(word) {
+		if pgsql.Config.IsKeyword(word) {
 			t.Errorf("%s 是 mysql 保留字，不应污染 pgsql", word)
 		}
 	}
 	for _, word := range oracleOnly {
-		if !tokenizer.OracleConfig.IsKeyword(word) || !tokenizer.DmConfig.IsKeyword(word) {
+		if !oracle.Config.IsKeyword(word) || !dm.Config.IsKeyword(word) {
 			t.Errorf("Oracle 系应把 %s 登记为关键字（集合操作）", word)
 		}
-		if tokenizer.PgConfig.IsKeyword(word) || tokenizer.MysqlConfig.IsKeyword(word) {
+		if pgsql.Config.IsKeyword(word) || mysql.Config.IsKeyword(word) {
 			t.Errorf("%s 不是 %s 的保留字，登记后该方言里它无法再作裸表名", word, "pg/mysql")
 		}
 	}
@@ -66,13 +73,13 @@ func TestKeywordTableIsDialectScoped(t *testing.T) {
 		config  tokenizer.DialectConfig
 		keyword bool
 	}{
-		{"mysql", tokenizer.MysqlConfig, true},
-		{"pgsql", tokenizer.PgConfig, true},
-		{"oracle", tokenizer.OracleConfig, true},
-		{"dm", tokenizer.DmConfig, true},
-		{"sqlite", tokenizer.SQLiteConfig, true},
-		{"mssql", tokenizer.MssqlConfig, false},
-		{"clickhouse", tokenizer.ClickhouseConfig, false},
+		{"mysql", mysql.Config, true},
+		{"pgsql", pgsql.Config, true},
+		{"oracle", oracle.Config, true},
+		{"dm", dm.Config, true},
+		{"sqlite", sqlite.Config, true},
+		{"mssql", mssql.Config, false},
+		{"clickhouse", clickhouse.Config, false},
 	} {
 		if got := cfg.config.IsKeyword("USING"); got != cfg.keyword {
 			t.Errorf("[%s] USING 关键字登记=%v 期望%v", cfg.name, got, cfg.keyword)
@@ -84,14 +91,14 @@ func TestKeywordTableIsDialectScoped(t *testing.T) {
 		config tokenizer.DialectConfig
 		want   bool
 	}{
-		{"oracle", tokenizer.OracleConfig, true},
-		{"dm", tokenizer.DmConfig, true},
-		{"mysql", tokenizer.MysqlConfig, false},
-		{"pgsql", tokenizer.PgConfig, false},
-		{"mssql", tokenizer.MssqlConfig, false},
+		{"oracle", oracle.Config, true},
+		{"dm", dm.Config, true},
+		{"mysql", mysql.Config, false},
+		{"pgsql", pgsql.Config, false},
+		{"mssql", mssql.Config, false},
 	} {
-		if cfg.config.Hierarchic != cfg.want {
-			t.Errorf("[%s] Hierarchic 能力位=%v 期望%v", cfg.name, cfg.config.Hierarchic, cfg.want)
+		if got := cfg.config.Supports(tokenizer.FeatureHierarchicQuery); got != cfg.want {
+			t.Errorf("[%s] Hierarchic 能力位=%v 期望%v", cfg.name, got, cfg.want)
 		}
 	}
 }

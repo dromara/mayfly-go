@@ -528,6 +528,10 @@ export default {
             actionScope: 'Selected: {label}',
         },
 
+        // Color value validation (shared by theme color utils)
+        invalidHexColor: 'Invalid color value (expected #RRGGBB)',
+        invalidRgbColor: 'Invalid RGB color (each channel must be 0-255)',
+
         // System message notifications
         sysmsg: {
             notifications: {

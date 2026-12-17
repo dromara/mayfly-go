@@ -107,7 +107,9 @@ type MongoData interface {
 	ExportDocuments(ctx context.Context, conn *mgm.MongoConn, export *dto.ExportRequest) (*dto.ExportFile, error)
 }
 
-type mongoDataAppImpl struct{}
+type mongoDataAppImpl struct {
+	collectionAcl CollectionAcl `inject:"T"`
+}
 
 var _ MongoData = (*mongoDataAppImpl)(nil)
 
@@ -140,8 +142,23 @@ func (m *mongoDataAppImpl) ListCollections(ctx context.Context, conn *mgm.MongoC
 		return nil, wrapExecError(err, tl)
 	}
 
-	collections := make([]*dto.Collection, 0, len(specs))
+	names := make([]string, 0, len(specs))
 	for _, spec := range specs {
+		names = append(names, spec.Name)
+	}
+	visible, err := m.filterCollections(ctx, conn, database, names)
+	if err != nil {
+		return nil, err
+	}
+	visibleSet := make(map[string]struct{}, len(visible))
+	for _, name := range visible {
+		visibleSet[name] = struct{}{}
+	}
+	collections := make([]*dto.Collection, 0, len(visible))
+	for _, spec := range specs {
+		if _, ok := visibleSet[spec.Name]; !ok {
+			continue
+		}
 		collections = append(collections, &dto.Collection{
 			Name:     spec.Name,
 			Type:     spec.Type,
@@ -152,6 +169,9 @@ func (m *mongoDataAppImpl) ListCollections(ctx context.Context, conn *mgm.MongoC
 }
 
 func (m *mongoDataAppImpl) CreateCollection(ctx context.Context, conn *mgm.MongoConn, database, collection string) error {
+	if err := m.assertCollection(ctx, conn, database, collection); err != nil {
+		return err
+	}
 	ctx, cancel, tl := execContext(ctx)
 	defer cancel()
 
@@ -162,6 +182,9 @@ func (m *mongoDataAppImpl) CreateCollection(ctx context.Context, conn *mgm.Mongo
 }
 
 func (m *mongoDataAppImpl) DropCollection(ctx context.Context, conn *mgm.MongoConn, database, collection string) error {
+	if err := m.assertCollection(ctx, conn, database, collection); err != nil {
+		return err
+	}
 	ctx, cancel, tl := execContext(ctx)
 	defer cancel()
 
@@ -172,6 +195,10 @@ func (m *mongoDataAppImpl) DropCollection(ctx context.Context, conn *mgm.MongoCo
 }
 
 func (m *mongoDataAppImpl) DropDatabase(ctx context.Context, conn *mgm.MongoConn, database string) error {
+	// 删库会绕过集合级保护：该实例只要有集合策略，就拒绝整库删除（fail-closed）
+	if err := m.assertNoCollectionPolicies(ctx, conn, database); err != nil {
+		return err
+	}
 	ctx, cancel, tl := execContext(ctx)
 	defer cancel()
 
@@ -287,6 +314,12 @@ func pickString(doc bson.D, key string) string {
 }
 
 func (m *mongoDataAppImpl) QueryDocuments(ctx context.Context, conn *mgm.MongoConn, query *dto.DocQuery) (*dto.DocPage, error) {
+	if err := m.assertCollection(ctx, conn, query.Database, query.Collection); err != nil {
+		return nil, err
+	}
+	if err := m.assertNoScriptWithPolicies(ctx, conn, query.Filter); err != nil {
+		return nil, err
+	}
 	cfg := config.GetMongo()
 	limit := cfg.Limit(query.Limit)
 
@@ -352,6 +385,9 @@ func (m *mongoDataAppImpl) QueryDocuments(ctx context.Context, conn *mgm.MongoCo
 }
 
 func (m *mongoDataAppImpl) InsertDocuments(ctx context.Context, conn *mgm.MongoConn, insert *dto.DocInsert) (*dto.WriteResult, error) {
+	if err := m.assertCollection(ctx, conn, insert.Database, insert.Collection); err != nil {
+		return nil, err
+	}
 	if len(insert.Docs) == 0 {
 		return nil, ErrNothingToWrite
 	}
@@ -405,6 +441,9 @@ func (m *mongoDataAppImpl) InsertDocuments(ctx context.Context, conn *mgm.MongoC
 // 差异在服务端计算而不是由调用方提交 $set/$unset：调用方只表达「期望的最终文档」，
 // 于是「删掉一个 key」自然等价于删除字段，而操作符注入面也一并关闭（见 mongodoc.BuildUpdateDiff）。
 func (m *mongoDataAppImpl) UpdateDocument(ctx context.Context, conn *mgm.MongoConn, update *dto.DocUpdate) (*dto.WriteResult, error) {
+	if err := m.assertCollection(ctx, conn, update.Database, update.Collection); err != nil {
+		return nil, err
+	}
 	idValue, err := mongodoc.ParseID(update.IDToken)
 	if err != nil {
 		return nil, err
@@ -449,6 +488,9 @@ func (m *mongoDataAppImpl) UpdateDocument(ctx context.Context, conn *mgm.MongoCo
 }
 
 func (m *mongoDataAppImpl) DeleteDocuments(ctx context.Context, conn *mgm.MongoConn, del *dto.DocDelete) (*dto.WriteResult, error) {
+	if err := m.assertCollection(ctx, conn, del.Database, del.Collection); err != nil {
+		return nil, err
+	}
 	// 令牌逐个解析后再合并成一次 $in 删除：既不按形状猜主键类型，也不产生 N 次往返
 	values := make([]any, 0, len(del.IDTokens))
 	for _, token := range del.IDTokens {
@@ -473,6 +515,24 @@ func (m *mongoDataAppImpl) DeleteDocuments(ctx context.Context, conn *mgm.MongoC
 }
 
 func (m *mongoDataAppImpl) RunCommand(ctx context.Context, conn *mgm.MongoConn, database string, command bson.D) (json.RawMessage, error) {
+	// 命令控制台：解析出授权目标后逐个判定（explain 内层命令、rename 双命名空间、
+	// dropDatabase/listCollections 这类无法用集合对象表达的动作用 denyIfRules 兜底）；
+	// 解析不出目标的系统命令放行
+	for _, target := range runCommandTargets(command) {
+		if target.denyIfRules {
+			if err := m.assertNoCollectionPolicies(ctx, conn, database); err != nil {
+				return nil, err
+			}
+			continue
+		}
+		targetDB := target.database
+		if targetDB == "" {
+			targetDB = database
+		}
+		if err := m.assertCollection(ctx, conn, targetDB, target.collection); err != nil {
+			return nil, err
+		}
+	}
 	ctx, cancel, tl := execContext(ctx)
 	defer cancel()
 
@@ -509,6 +569,19 @@ func (e *BatchCountMismatchError) Error() string {
 // 结果同样走保真编码：聚合输出的 `id`、`total` 常为 int64，按普通 JSON 返回会在前端丢类型。
 // explain 形态不执行管道（包括写出 stage），因此只走只读路径。
 func (m *mongoDataAppImpl) Aggregate(ctx context.Context, conn *mgm.MongoConn, query *dto.AggQuery) (*dto.DocPage, error) {
+	if err := m.assertCollection(ctx, conn, query.Database, query.Collection); err != nil {
+		return nil, err
+	}
+	if err := m.assertNoScriptWithPolicies(ctx, conn, query.Pipeline); err != nil {
+		return nil, err
+	}
+	// 管道里的 $lookup/$unionWith/$graphLookup 能从别的集合取数，$out/$merge 会写别的集合：
+	// 每个解析出的目标都必须单独判定，只判主集合等于把跨集合读写放行
+	for _, target := range aggregateTargets(query.Database, query.Pipeline) {
+		if err := m.assertCollection(ctx, conn, target.database, target.collection); err != nil {
+			return nil, err
+		}
+	}
 	if len(query.Pipeline) == 0 {
 		return nil, ErrEmptyPipeline
 	}
@@ -580,6 +653,9 @@ func aggregateCommand(query *dto.AggQuery, limit int64) bson.D {
 // 合并为一个入口而不是两个接口：面板打开时两者同进同退，分开拉会出现一半新一半旧的画面。
 // 统计不可用（视图、无 collStats 权限）不令整个元信息失败，只把原因放在 StatsError。
 func (m *mongoDataAppImpl) CollectionMeta(ctx context.Context, conn *mgm.MongoConn, database, collection string) (*dto.CollectionMeta, error) {
+	if err := m.assertCollection(ctx, conn, database, collection); err != nil {
+		return nil, err
+	}
 	ctx, cancel, tl := execContext(ctx)
 	defer cancel()
 
@@ -698,6 +774,9 @@ func directionOf(v int64) string {
 // 索引选项很多（ttl/partial/sparse/collation/wildcard…），手写映射必然漏且会默默丢选项，
 // 把用户提交的结构原样交给我服务端最可靠。
 func (m *mongoDataAppImpl) CreateIndexes(ctx context.Context, conn *mgm.MongoConn, database, collection string, specs json.RawMessage) error {
+	if err := m.assertCollection(ctx, conn, database, collection); err != nil {
+		return err
+	}
 	decoded, err := mongodoc.DecodeValue(specs)
 	if err != nil {
 		return err
@@ -743,6 +822,16 @@ func (m *mongoDataAppImpl) countMatched(ctx context.Context, conn *mgm.MongoConn
 }
 
 func (m *mongoDataAppImpl) UpdateByFilter(ctx context.Context, conn *mgm.MongoConn, batch *dto.BatchUpdate) (*dto.WriteResult, error) {
+	if err := m.assertCollection(ctx, conn, batch.Database, batch.Collection); err != nil {
+		return nil, err
+	}
+	// 更新体同样可能是执行服务端 JS 的聚合管道（$function/$accumulator 可跨集合取数），
+	// 只检查 filter 会留下一条跨集合脚本绕过通道。
+	if batch.Update != nil {
+		if err := m.assertNoScriptWithPolicies(ctx, conn, batch.Update.Value()); err != nil {
+			return nil, err
+		}
+	}
 	matched, err := m.guardBatch(ctx, conn, batch.Database, batch.Collection, batch.Filter, batch.ExpectCount)
 	if err != nil || matched == 0 {
 		return &dto.WriteResult{MatchedCount: matched}, err
@@ -765,6 +854,9 @@ func (m *mongoDataAppImpl) UpdateByFilter(ctx context.Context, conn *mgm.MongoCo
 }
 
 func (m *mongoDataAppImpl) DeleteByFilter(ctx context.Context, conn *mgm.MongoConn, batch *dto.BatchDelete) (*dto.WriteResult, error) {
+	if err := m.assertCollection(ctx, conn, batch.Database, batch.Collection); err != nil {
+		return nil, err
+	}
 	matched, err := m.guardBatch(ctx, conn, batch.Database, batch.Collection, batch.Filter, batch.ExpectCount)
 	if err != nil || matched == 0 {
 		return &dto.WriteResult{DeletedCount: 0}, err
@@ -785,6 +877,9 @@ func (m *mongoDataAppImpl) DeleteByFilter(ctx context.Context, conn *mgm.MongoCo
 //
 // 这不只能防错条件，也能防「预览后改了条件/别人改了数据」；它是不可逆批量写前的唯一屏障。
 func (m *mongoDataAppImpl) guardBatch(ctx context.Context, conn *mgm.MongoConn, database, collection string, filter bson.D, expect int64) (int64, error) {
+	if err := m.assertNoScriptWithPolicies(ctx, conn, filter); err != nil {
+		return 0, err
+	}
 	matched, err := m.countMatched(ctx, conn, database, collection, filter)
 	if err != nil {
 		return 0, err
@@ -800,6 +895,9 @@ func (m *mongoDataAppImpl) guardBatch(ctx context.Context, conn *mgm.MongoConn, 
 // 条数硬上限一律用配置值而不是接受调用方传的 limit：导出是把数据带走的路径，
 // 让它能被请求参数无限拉大等于开了一道无限的口。
 func (m *mongoDataAppImpl) ExportDocuments(ctx context.Context, conn *mgm.MongoConn, export *dto.ExportRequest) (*dto.ExportFile, error) {
+	if err := m.assertCollection(ctx, conn, export.Database, export.Collection); err != nil {
+		return nil, err
+	}
 	if !mongoexport.Supported(export.Format) {
 		return nil, fmt.Errorf("mongoexport: unsupported format %q", export.Format)
 	}

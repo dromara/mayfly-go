@@ -158,9 +158,9 @@ func shardKeyLabel(sel *sqlstmt.SelectStmt, shardKey string) string {
 }
 
 // refuseShardScan 判定顶层 SELECT 的子句形态是否会让「按主键区间拆分读取」改变结果集或产生非法 SQL。
-// dataSQL 为源查询原文、splitter 提供方言词法能力表：拼接落在原文尾部，而 AST 在不认识的
-// 运算符处会静默截断（见 scanSQLShape），所以子句形态以词法扫描为准；只有解析器在子句
-// 关键字**之前**就已置好的标志（DISTINCT、UNION）才继续用 AST，它们不会被表达式截断波及。
+// dataSQL 为源查询原文、splitter 提供方言词法能力表：拼接落在原文尾部，而 AST 对未建模语法
+// 仍可能丢失部分表达式/后续子句（见 scanSQLShape），所以子句形态以词法扫描为准；只有解析器
+// 在子句关键字**之前**就已置好的标志（DISTINCT、UNION）才继续用 AST，它们不会被表达式解析波及。
 // 返回 (原因, 是否拒绝)。
 func refuseShardScan(sel *sqlstmt.SelectStmt, dataSQL string, splitter sqlparser.SQLSplitter) (string, bool) {
 	if sel.Distinct {
@@ -182,8 +182,8 @@ func refuseShardScan(sel *sqlstmt.SelectStmt, dataSQL string, splitter sqlparser
 	if shape.topLevelPipes {
 		return "顶层 WHERE 含 ||（mysql/Doris/StarRocks 默认语义即 OR），追加的区间条件可能只约束其中一支", true
 	}
-	// 尾部子句靠词法而不是 AST：解析器在不认识的运算符（% & ? # 等）处截断后，其后的
-	// ORDER BY/LIMIT 根本不进 AST，拿 AST 拦会误放行，区间拼到 LIMIT 之后直接语法错误
+	// 尾部子句靠词法而不是 AST：解析器对未建模语法截断表达式后，其后的 ORDER BY/LIMIT
+	// 可能不进 AST，拿 AST 拦会误放行，区间拼到 LIMIT 之后直接语法错误
 	if shape.topLevelTail {
 		return "含顶层 GROUP BY/HAVING/ORDER BY/LIMIT 等尾部子句，区间条件只能追加在语句尾部，会落在这些子句之后", true
 	}

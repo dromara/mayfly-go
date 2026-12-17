@@ -2,12 +2,12 @@ package api
 
 import (
 	"errors"
+	accessapp "mayfly-go/internal/access/application"
 	"mayfly-go/internal/db/api/form"
 	"mayfly-go/internal/db/application"
 	"mayfly-go/internal/db/application/sqlexec"
 	"mayfly-go/internal/db/dbm/dbi"
 	"mayfly-go/internal/db/imsg"
-	tagapp "mayfly-go/internal/tag/application"
 	"mayfly-go/pkg/biz"
 	"mayfly-go/pkg/errorx"
 	"mayfly-go/pkg/req"
@@ -23,9 +23,9 @@ import (
 //   - 取消自己的执行：只需是发起者本人（属主校验在应用层），不需要额外功能权限；
 //   - 查看/取消实例上的任意会话：能停掉别人的查询，属运维能力，必须单独授予功能权限码
 type DbSession struct {
-	dbApp        application.Db        `inject:"T"`
-	dbSQLExecApp sqlexec.DbSQLExec     `inject:"T"`
-	tagApp       tagapp.TagTreeChecker `inject:"T"`
+	dbApp        application.Db    `inject:"T"`
+	dbSQLExecApp sqlexec.DbSQLExec `inject:"T"`
+	accessApp    accessapp.Access  `inject:"T"`
 }
 
 func (d *DbSession) ReqConfs() *req.Confs {
@@ -93,7 +93,7 @@ func rcBindSqlAnalysis(rc *req.Ctx) (uint64, string, []string) {
 func (d *DbSession) accessibleConn(rc *req.Ctx, dbId uint64, dbName string) *dbi.DbConn {
 	dbConn, err := d.dbApp.GetDbConn(rc.MetaCtx, dbId, dbName)
 	biz.ErrIsNil(err)
-	biz.ErrIsNilAppendErr(d.tagApp.CanAccess(rc.GetLoginAccount().Id, dbConn.Info.CodePath...), "%s")
+	biz.ErrIsNilAppendErr(d.accessApp.CheckByPaths(rc.MetaCtx, rc.GetLoginAccount().Id, dbConn.Info.CodePath...), "%s")
 	return dbConn
 }
 
@@ -169,7 +169,7 @@ func (d *DbSession) LockWaits(rc *req.Ctx) {
 // @router /api/dbs/:dbId/metrics [get]
 func (d *DbSession) Metrics(rc *req.Ctx) {
 	dbId := getDbId(rc)
-	dbEntity := assertDbResourceAccess(rc, d.dbApp, d.tagApp, dbId)
+	dbEntity := assertDbResourceAccess(rc, d.dbApp, dbId)
 	biz.IsTrue(dbEntity.InstanceId > 0, "db instance not found")
 	series, err := application.GetDbMetricApp().Series(rc.MetaCtx, dbEntity.InstanceId, rc.Query("metric"), cast.ToInt(rc.Query("minutes")))
 	biz.ErrIsNil(err)

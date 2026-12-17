@@ -114,10 +114,9 @@ const formRules = computed(() => {
             continue;
         }
         const itemRules: FormItemRule[] = [];
-        // 动态 required：根据表单值实时计算（如条件必填字段，与 FieldCol 星号显示共用同一判定）
-        if (isItemRequired(item, model.value)) {
-            itemRules.push(isSelectPromptItem(item) ? Rules.requiredSelect(item.label) : Rules.requiredInput(item.label));
-        }
+        // 自定义校验规则先生效：它说的才是这个字段「为什么不算填好」（如树勾选为空要说
+        // 「请至少勾选一个节点」），而通用必填文案（请输入X）既含糊又引导用户去输入。
+        // el-form 展示首条失败规则的文案，因此顺序直接决定用户看到哪句
         if (item.validate) {
             const validateFn = item.validate;
             const label = item.label ?? '';
@@ -139,6 +138,10 @@ const formRules = computed(() => {
                     }
                 },
             });
+        }
+        // 动态 required：根据表单值实时计算（如条件必填字段，与 FieldCol 星号显示共用同一判定）
+        if (isItemRequired(item, model.value)) {
+            itemRules.push(isSelectPromptItem(item) ? Rules.requiredSelect(item.label) : Rules.requiredInput(item.label));
         }
         if (item.rules) {
             itemRules.push(...(Array.isArray(item.rules) ? item.rules : [item.rules]));

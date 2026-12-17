@@ -14,6 +14,15 @@ func newTestSQLGenerator() *SQLGenerator {
 	return &SQLGenerator{DefaultSQLGenerator: dbi.DefaultSQLGenerator{QuoterFn: (&SQLiteDialect{}).Quoter}, dialect: &SQLiteDialect{}}
 }
 
+// TestSQLiteQuoterUnquoteIdent SQLite 接受反引号/双引号/方括号三种标识符引用符，
+// Quoter.UnquoteIdent 需覆盖全部形态并还原双写转义
+func TestSQLiteQuoterUnquoteIdent(t *testing.T) {
+	q := (&SQLiteDialect{}).Quoter()
+	assert.Equal(t, "a`b", q.UnquoteIdent("`a``b`"))
+	assert.Equal(t, `a"b`, q.UnquoteIdent(`"a""b"`))
+	assert.Equal(t, "a]b", q.UnquoteIdent("[a]]b]"))
+}
+
 func TestSQLiteGenTableDDL(t *testing.T) {
 	gen := newTestSQLGenerator()
 

@@ -37,7 +37,7 @@ func TestSchemasTemplatesGateOracleMaintained(t *testing.T) {
 func TestMetadataTemplatesPushOwnerDown(t *testing.T) {
 	for _, key := range []string{
 		ORACLE_TABLE_INFO_KEY, ORACLE_COLUMN_MA_KEY, ORACLE11_COLUMN_MA_KEY,
-		ORACLE_INDEX_INFO_KEY, ORACLE_VIEWS_KEY, ORACLE_SEQUENCES_KEY,
+		ORACLE_INDEX_INFO_KEY, ORACLE_INDEX_EXPRESSIONS_KEY, ORACLE_VIEWS_KEY, ORACLE_SEQUENCES_KEY,
 	} {
 		sql := metaSQL.Get(key)
 		require.NotEmpty(t, sql, "%s 模板未被解析", key)

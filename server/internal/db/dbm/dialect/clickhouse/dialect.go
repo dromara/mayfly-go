@@ -6,10 +6,10 @@ import (
 	"mayfly-go/internal/db/dbm/dbi"
 	"mayfly-go/internal/db/dbm/sqlparser"
 	sqlparserch "mayfly-go/internal/db/dbm/sqlparser/clickhouse"
-	"mayfly-go/internal/db/dbm/sqlparser/tokenizer"
 )
 
 var _ dbi.Dialect = (*ClickHouseDialect)(nil)
+var _ dbi.DeleteReconcileCapability = (*ClickHouseDialect)(nil)
 
 type ClickHouseDialect struct {
 	di *dbi.DbInfo
@@ -17,14 +17,19 @@ type ClickHouseDialect struct {
 
 func (cd *ClickHouseDialect) Quoter() dbi.Quoter {
 	return dbi.Quoter{
-		Prefix:     '`',
-		Suffix:     '`',
-		IsReserved: dbi.AlwaysReserve,
+		IdentQuoting: sqlparserch.Config.IdentQuoting,
+		IsReserved:   dbi.AlwaysReserve,
 	}
 }
 
 func (cd *ClickHouseDialect) GetDumpTxnWrapper() dbi.DumpTxnWrapper {
 	return new(dbi.DefaultDumpTxnWrapper)
+}
+
+// SupportsDeleteReconciliation ClickHouse 的 DELETE（ALTER TABLE ... DELETE）是异步 mutation，
+// 不能保证语句返回即生效与影响行数可观测，不支持数据同步的删除对账语义。
+func (cd *ClickHouseDialect) SupportsDeleteReconciliation() bool {
+	return false
 }
 
 // GetSQLParser 使用 ClickHouse 自己的解析器：反引号引用符与 # / -- 行注释按 ClickhouseConfig
@@ -35,7 +40,7 @@ func (cd *ClickHouseDialect) GetSQLParser() sqlparser.SQLParser {
 
 // GetSQLSplitter clickhouse 切割器：# 与 -- 均为行注释（-- 不要求后随空白），反引号为标识符引用符
 func (cd *ClickHouseDialect) GetSQLSplitter() sqlparser.SQLSplitter {
-	return sqlparser.NewSplitter(tokenizer.ClickhouseConfig)
+	return sqlparser.NewSplitter(sqlparserch.Config)
 }
 
 func (cd *ClickHouseDialect) CopyTable(copy *dbi.DbCopyTable) error {

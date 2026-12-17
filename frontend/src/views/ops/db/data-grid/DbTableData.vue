@@ -5,7 +5,7 @@
             :data="datas"
             :columns="state.columns"
             :loading="state.loading"
-            :header-height="showColumnTip && dbConfig.showColumnComment ? 48 : 30"
+            :header-height="showColumnTip && dbConfig.showColumnComment ? 44 : 30"
             :row-height="30"
             :row-class="rowClass"
             :row-event-handlers="rowEventHandlers"
@@ -645,6 +645,20 @@ defineExpose({
 /* 列备注走可读 meta 档：info-light-3 压白底仅 2.1:1、暗底 2.9:1，不达 AA */
 .db-table-data .header-column-comment {
   color: var(--app-text-meta);
+  /* 字号降到 2xs 后行高也锚死：行盒超出表头剩余空间（44-3-22）时备注会被 overflow:hidden 切掉下半截 */
+  line-height: 14px;
+}
+/* 两行表头：列名行收到自身行盒（22px）并留 3px 首边，使列名与备注贴成一组；
+   沿用单行表头的 30px 行高会让两行之间空 9px，备注还会顶死在表头底边上 */
+.db-table-data .header-stacked {
+  padding-top: 3px;
+}
+.db-table-data .header-stacked .header-column-title {
+  height: 22px;
+}
+/* 备注改块级：is-truncated 的 inline-block 会坐在基线上，额外撑出一段行前导，两行间距就压不下去 */
+.db-table-data .header-stacked .header-column-comment {
+  display: block;
 }
 .db-table-data .column-right {
   position: absolute;

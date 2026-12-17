@@ -18,8 +18,6 @@ func InitIoc() {
 	ioc.Register(newMaskRuleRepo())
 	ioc.Register(newMaskColumnRepo())
 	ioc.Register(newSchemaBaselineRepo())
-	ioc.Register(newDbTableAclRepo())
-	ioc.Register(newDbColumnAclRepo())
 	ioc.Register(newDbAiTermRepo())
 	ioc.Register(newDbMetricSampleRepo())
 }

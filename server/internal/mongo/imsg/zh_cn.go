@@ -52,4 +52,7 @@ var Zh_CN = map[i18n.MsgId]string{
 	LevelStructSaveName: "结构变更",
 	LevelStructDelName:  "结构销毁",
 	LevelAdminName:      "服务器管理",
+
+	ErrMongoCollectionAccessDenied: "无权访问集合 {{.collection}}（受访问策略限制）",
+	ErrMongoScriptUnsupported:      "配置了集合访问策略时不允许使用服务端 JavaScript（$where/$function/$accumulator）",
 }

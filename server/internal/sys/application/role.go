@@ -39,6 +39,10 @@ type Role interface {
 	// 获取账号关联角色
 	GetAccountRoles(accountId uint64) ([]*entity.AccountRole, error)
 
+	// GetAccountRoleIds 账号关联的角色 id 列表（授权主体的窄能力：
+	// 授权门面只需要 id，不依赖角色实体）
+	GetAccountRoleIds(accountId uint64) ([]uint64, error)
+
 	// 获取角色关联的用户信息
 	GetRoleAccountPage(condition *entity.RoleAccountQuery, orderBy ...string) (*model.PageResult[*entity.AccountRolePO], error)
 }
@@ -148,6 +152,19 @@ func (m *roleAppImpl) RelateAccountRole(ctx context.Context, accountId, roleId u
 
 func (m *roleAppImpl) GetAccountRoles(accountId uint64) ([]*entity.AccountRole, error) {
 	return m.accountRoleRepo.SelectByCond(&entity.AccountRole{AccountId: accountId})
+}
+
+// GetAccountRoleIds 账号关联的角色 id（授权主体的唯一取数入口，避免调用方各写一份展开）
+func (m *roleAppImpl) GetAccountRoleIds(accountId uint64) ([]uint64, error) {
+	roles, err := m.GetAccountRoles(accountId)
+	if err != nil {
+		return nil, err
+	}
+	roleIds := make([]uint64, 0, len(roles))
+	for _, role := range roles {
+		roleIds = append(roleIds, role.RoleId)
+	}
+	return roleIds, nil
 }
 
 func (m *roleAppImpl) GetRoleAccountPage(condition *entity.RoleAccountQuery, orderBy ...string) (*model.PageResult[*entity.AccountRolePO], error) {

@@ -72,8 +72,8 @@ func GetDataDictApp() DataDictApp {
 }
 
 type dataDictAppImpl struct {
-	dbApp    Db               `inject:"T"`
-	tableAcl sqlexec.TableAcl `inject:"T"`
+	dbApp    Db                   `inject:"T"`
+	tableAcl sqlexec.TableAclGate `inject:"T"`
 }
 
 var _ DataDictApp = (*dataDictAppImpl)(nil)
@@ -133,12 +133,21 @@ func (a *dataDictAppImpl) Build(ctx context.Context, dbId uint64, dbName string,
 	if err != nil {
 		return nil, err
 	}
+	columnsByTable := make(map[string][]string)
 	for _, column := range columns {
-		denied, denyErr := a.tableAcl.DeniedColumns(ctx, dbId, []string{column.TableName})
+		key := strings.ToLower(column.TableName)
+		columnsByTable[key] = append(columnsByTable[key], column.ColumnName)
+	}
+	deniedByTable := make(map[string]map[string]struct{}, len(columnsByTable))
+	for tableName, names := range columnsByTable {
+		denied, denyErr := a.tableAcl.DeniedColumnNames(ctx, dbId, []string{tableName}, names)
 		if denyErr != nil {
 			return nil, denyErr
 		}
-		if _, blocked := denied[strings.ToLower(column.ColumnName)]; blocked {
+		deniedByTable[tableName] = denied
+	}
+	for _, column := range columns {
+		if _, blocked := deniedByTable[strings.ToLower(column.TableName)][strings.ToLower(column.ColumnName)]; blocked {
 			continue
 		}
 		dict.Columns = append(dict.Columns, DictColumn{

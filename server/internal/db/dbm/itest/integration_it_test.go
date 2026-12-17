@@ -343,6 +343,78 @@ func TestITSQLiteFullFlow(t *testing.T) {
 	assert.Equal(t, "it's", normalizeDbValue(copyRows[0]["name"]))
 }
 
+// TestITSQLiteGeneratedColumnMetadataAndCopy 连库验证 SQLite 生成列元数据（table_xinfo + DDL 表达式解析）：
+// 生成列必须出现在 GetColumns 中并带表达式/物化方式，同方言重建保留 GENERATED 子句，复制表重算派生值。
+func TestITSQLiteGeneratedColumnMetadataAndCopy(t *testing.T) {
+	conn := sqliteConn(t)
+	defer conn.Close()
+	dialect := conn.GetDialect()
+	quote := dialect.Quoter().QuoteIdent
+	tableName := "it_sqlite_gen_meta"
+	mustExec(t, conn, "DROP TABLE IF EXISTS "+quote(tableName))
+	mustExec(t, conn, fmt.Sprintf(`CREATE TABLE %s (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		a INTEGER NOT NULL,
+		b INTEGER NOT NULL,
+		g_v INTEGER GENERATED ALWAYS AS (a + b) VIRTUAL,
+		g_s INTEGER GENERATED ALWAYS AS (a * 2) STORED
+	)`, quote(tableName)))
+
+	cols, err := conn.Metadata().GetColumns(tableName)
+	require.NoError(t, err)
+	require.Len(t, cols, 5)
+	byName := make(map[string]dbi.Column, len(cols))
+	for _, col := range cols {
+		byName[col.ColumnName] = col
+	}
+	gv, ok := byName["g_v"]
+	require.True(t, ok, "虚拟生成列应包含在列元数据中")
+	assert.True(t, gv.IsGenerated)
+	assert.Equal(t, "a + b", dbi.GeneratedColumnExpr(gv))
+	assert.False(t, dbi.GeneratedColumnStored(gv))
+	gs, ok := byName["g_s"]
+	require.True(t, ok, "存储生成列应包含在列元数据中")
+	assert.True(t, gs.IsGenerated)
+	assert.Equal(t, "a * 2", dbi.GeneratedColumnExpr(gs))
+	assert.True(t, dbi.GeneratedColumnStored(gs))
+
+	// 同方言 DDL 重建必须保留生成列子句
+	rebuild := "it_sqlite_gen_meta_rebuild"
+	mustExec(t, conn, "DROP TABLE IF EXISTS "+quote(rebuild))
+	for _, ddl := range dialect.GetSQLGenerator().GenTableDDL(dbi.Table{TableName: rebuild}, cols, false) {
+		mustExec(t, conn, ddl)
+	}
+	rebuildCols, err := conn.Metadata().GetColumns(rebuild)
+	require.NoError(t, err)
+	require.Len(t, rebuildCols, 5)
+	for _, col := range rebuildCols {
+		if col.ColumnName == "g_v" || col.ColumnName == "g_s" {
+			assert.True(t, col.IsGenerated, "重建表列 %s 应为生成列", col.ColumnName)
+		}
+	}
+
+	// 复制表带数据：生成列不显式写入，由新表表达式重算
+	mustExec(t, conn, fmt.Sprintf("INSERT INTO %s (a, b) VALUES (10, 20), (3, 4)", quote(tableName)))
+	require.NoError(t, dialect.CopyTable(&dbi.DbCopyTable{TableName: tableName, CopyData: true}))
+	time.Sleep(1 * time.Second)
+	tables, err := conn.Metadata().GetTables()
+	require.NoError(t, err)
+	var copyName string
+	for _, tb := range tables {
+		if strings.HasPrefix(tb.TableName, tableName+"_copy_") {
+			copyName = tb.TableName
+			break
+		}
+	}
+	require.NotEmpty(t, copyName, "sqlite copy table not found")
+	rows := readAllRows(t, conn, copyName, "id")
+	require.Len(t, rows, 2)
+	assertCell(t, "g_v", 30, rows[0]["g_v"])
+	assertCell(t, "g_s", 20, rows[0]["g_s"])
+	assertCell(t, "g_v", 7, rows[1]["g_v"])
+	assertCell(t, "g_s", 6, rows[1]["g_s"])
+}
+
 // TestITMysqlSearchTablesAndMetaObjects 连库验证「表名下推过滤」与「扩展对象内省」两条新链路：
 // SearchTables 走 MYSQL_TABLE_SEARCH（LIKE ? 服务端下推、大小写不敏感、LIMIT 截断）；
 // ListObjects(view) 走 MetadataNavigator（MYSQL_VIEWS，空 schema 回退当前库）。

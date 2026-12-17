@@ -25,6 +25,33 @@ type Literal struct {
 	Value string // 原始字面量文本（含引号）
 }
 
+// RawExprKind 降级表达式的结构化分类：供上层按类别做差异化处理
+// （如脱敏对 FuncCast 内的列做穿透、校验器对 FuncWindow 做方言能力检查）
+type RawExprKind int
+
+const (
+	RawExprUnknown     RawExprKind = iota
+	RawExprCast                    // CAST(x AS type) / TRY_CAST / ::type
+	RawExprExtract                 // EXTRACT(field FROM expr)
+	RawExprWindow                  // func(...) OVER (...)
+	RawExprArray                   // ARRAY[...] / func ANY/ALL/SOME (...)
+	RawExprInterval                // INTERVAL '1' DAY
+	RawExprSpecialFunc             // 其他含特殊语法的函数（EXTRACT/SUBSTRING/TRIM 等）
+)
+
+// RawExpr 降级原文表达式节点：用于结构特殊但可整体确定边界的表达式片段。
+// Kind 提供结构化分类（供上层按类别差异化处理），FuncName 记录函数名（供脱敏穿透），
+// 调用方对其做引用抽取时应按 Text() 原文保守扫描。
+type RawExpr struct {
+	NodeBase
+	Kind     RawExprKind // 结构化分类（零值 = 未知，向后兼容）
+	FuncName string      // 函数名（大写），空串表示非函数形态
+}
+
+func (n *RawExpr) String() string {
+	return strings.ToUpper(strings.Join(strings.Fields(n.Raw), " "))
+}
+
 func (n *Literal) String() string { return n.Value }
 
 // ColumnRef 列引用：支持 a.b.c 限定形式，Parts保留原始片段（含引号原文）
@@ -35,14 +62,23 @@ type ColumnRef struct {
 
 func (n *ColumnRef) String() string { return strings.Join(n.Parts, ".") }
 
-// Name 返回去引号后的列名（最后一段），供脱敏等按列名匹配的场景使用
+// Name 返回去引号后的列名（最后一段），供脱敏等按列名匹配的场景使用。
+// 支持反引号、双引号、方括号三类按方言约定双写转义的引用形态。
 func (n *ColumnRef) Name() string {
 	if len(n.Parts) == 0 {
 		return ""
 	}
 	last := n.Parts[len(n.Parts)-1]
-	last = strings.TrimSuffix(strings.TrimPrefix(last, "`"), "`")
-	last = strings.TrimSuffix(strings.TrimPrefix(last, `"`), `"`)
+	if len(last) >= 2 {
+		switch {
+		case last[0] == '`' && last[len(last)-1] == '`':
+			return strings.ReplaceAll(last[1:len(last)-1], "``", "`")
+		case last[0] == '"' && last[len(last)-1] == '"':
+			return strings.ReplaceAll(last[1:len(last)-1], `""`, `"`)
+		case last[0] == '[' && last[len(last)-1] == ']':
+			return strings.ReplaceAll(last[1:len(last)-1], "]]", "]")
+		}
+	}
 	return last
 }
 
@@ -227,3 +263,127 @@ type SubQueryExpr struct {
 }
 
 func (n *SubQueryExpr) String() string { return "(SUBQUERY)" }
+
+// CastExpr 类型转换表达式：CAST(expr AS type) / TRY_CAST(expr AS type)。
+// 结构化建模后上层可直接访问源表达式与目标类型，无需从原文抽取
+type CastExpr struct {
+	NodeBase
+	FuncName string   // "CAST" / "TRY_CAST"
+	Expr     ExprNode // 源表达式
+	TypeName string   // 目标类型名（含 schema 前缀与参数，如 "INT" / "pg_catalog.numeric(10,2)"）
+}
+
+func (n *CastExpr) String() string {
+	return n.FuncName + "(" + n.Expr.String() + " AS " + n.TypeName + ")"
+}
+
+// ExtractExpr 日期字段提取表达式：EXTRACT(field FROM expr)。
+// 结构化建模后上层可直接访问字段名与源表达式
+type ExtractExpr struct {
+	NodeBase
+	Field string   // 字段名（YEAR/MONTH/DAY/HOUR/MINUTE/SECOND 等，大写）
+	Expr  ExprNode // 源表达式
+}
+
+func (n *ExtractExpr) String() string {
+	return "EXTRACT(" + n.Field + " FROM " + n.Expr.String() + ")"
+}
+
+// WindowFrame 窗口帧定义：ROWS/RANGE/GROUPS BETWEEN ... AND ...
+type WindowFrame struct {
+	Type  string // "ROWS" / "RANGE" / "GROUPS"
+	Start string // 帧起点原文（如 "UNBOUNDED PRECEDING" / "1 PRECEDING"）
+	End   string // 帧终点原文（如 "CURRENT ROW" / "1 FOLLOWING"），空串表示无显式终点
+}
+
+// WindowExpr 窗口函数表达式：func(...) OVER (PARTITION BY ... ORDER BY ... frame)。
+// 结构化建模后上层可直接访问函数名、参数、分区键、排序键与帧定义
+type WindowExpr struct {
+	NodeBase
+	Function    string        // 函数名（大写，如 "ROW_NUMBER" / "SUM"）
+	Star        bool          // COUNT(*) OVER (...) 形态
+	Distinct    bool          // COUNT(DISTINCT x) OVER (...) 形态
+	Args        []ExprNode    // 函数参数
+	PartitionBy []ExprNode    // PARTITION BY 键（可为空）
+	OrderBy     []OrderByItem // ORDER BY 排序键（可为空）
+	Frame       *WindowFrame  // 帧定义（可为 nil）
+}
+
+func (n *WindowExpr) String() string {
+	var b strings.Builder
+	b.WriteString(n.Function)
+	b.WriteString("(")
+	if n.Star {
+		b.WriteString("*")
+	} else {
+		if n.Distinct {
+			b.WriteString("DISTINCT ")
+		}
+		for i, a := range n.Args {
+			if i > 0 {
+				b.WriteString(", ")
+			}
+			b.WriteString(a.String())
+		}
+	}
+	b.WriteString(") OVER (")
+	if len(n.PartitionBy) > 0 {
+		b.WriteString("PARTITION BY ")
+		for i, p := range n.PartitionBy {
+			if i > 0 {
+				b.WriteString(", ")
+			}
+			b.WriteString(p.String())
+		}
+	}
+	if len(n.OrderBy) > 0 {
+		if len(n.PartitionBy) > 0 {
+			b.WriteString(" ")
+		}
+		b.WriteString("ORDER BY ")
+		for i, o := range n.OrderBy {
+			if i > 0 {
+				b.WriteString(", ")
+			}
+			b.WriteString(o.Text)
+			if o.Desc {
+				b.WriteString(" DESC")
+			}
+			if o.Nulls != "" {
+				b.WriteString(" NULLS ")
+				b.WriteString(o.Nulls)
+			}
+		}
+	}
+	if n.Frame != nil {
+		if len(n.PartitionBy) > 0 || len(n.OrderBy) > 0 {
+			b.WriteString(" ")
+		}
+		b.WriteString(n.Frame.Type)
+		b.WriteString(" ")
+		if n.Frame.End != "" {
+			b.WriteString("BETWEEN " + n.Frame.Start + " AND " + n.Frame.End)
+		} else {
+			b.WriteString(n.Frame.Start)
+		}
+	}
+	b.WriteString(")")
+	return b.String()
+}
+
+// IntervalExpr 时间间隔字面量：INTERVAL '1' DAY / INTERVAL '1-2' YEAR TO MONTH。
+// 结构化建模后上层可直接访问间隔值与单位
+type IntervalExpr struct {
+	NodeBase
+	Value   ExprNode // 间隔值（通常为 Literal）
+	Unit    string   // 主单位（YEAR/MONTH/DAY/HOUR/MINUTE/SECOND 等，大写）
+	EndUnit string   // TO 单位（空串表示无 TO 部分）
+}
+
+func (n *IntervalExpr) String() string {
+	s := "(INTERVAL " + n.Value.String() + " " + n.Unit
+	if n.EndUnit != "" {
+		s += " TO " + n.EndUnit
+	}
+	return s + ")"
+}

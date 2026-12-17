@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"mayfly-go/internal/db/dbm/dbi"
+	"mayfly-go/internal/db/dbm/sqlparser/mysql"
 )
 
 func TestBriefReasonKeepsItReadable(t *testing.T) {
@@ -36,7 +37,7 @@ func TestBriefReasonKeepsItReadable(t *testing.T) {
 // 逐表一条而不是拼多表 JOIN：策略里的「目标表」事实必须与逐表导出的实际行为一致，
 // 拼成一条会让命中集合随拼接方式漂移。
 func TestExportSelects(t *testing.T) {
-	mysqlQuoter := dbi.Quoter{Prefix: []byte("`")[0], Suffix: []byte("`")[0], IsReserved: dbi.AlwaysReserve}
+	mysqlQuoter := dbi.Quoter{IdentQuoting: mysql.Config.IdentQuoting, IsReserved: dbi.AlwaysReserve}
 	got := ExportSelects(mysqlQuoter, []string{"t_order", " order_info ", "", "  "})
 	if len(got) != 2 {
 		t.Fatalf("blank names must be skipped, got %v", got)

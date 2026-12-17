@@ -57,6 +57,15 @@ func GetTransactionalClearer(gen SQLGenerator) TransactionalClearer {
 	return nil
 }
 
+// DeleteReconcileCapability 可选能力：方言是否支持数据同步的「删除对账」语义。
+// 删除对账要求按完整保留键集同步删除目标缺失行，且语句返回即已生效。
+// 未实现本接口的方言按支持处理（保持既有方言行为）；删除为异步 mutation 的方言
+// （如 ClickHouse）显式实现并返回 false，应用层据此在同步开始前拒绝，
+// 不在应用层按 DbType 硬编码判断。
+type DeleteReconcileCapability interface {
+	SupportsDeleteReconciliation() bool
+}
+
 // ParamInserter 目标方言的「占位符批量插入」可选能力（由方言 SQLGenerator 实现，复用其标识符引用）。
 //
 // 具备本能力的方言，调用方可走「行值 → 占位符绑定参数」的插入路径，取代「把值序列化为 SQL 文本字面量、

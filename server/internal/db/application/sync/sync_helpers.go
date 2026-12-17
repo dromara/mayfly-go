@@ -117,20 +117,6 @@ func truncateString(s string, maxLen int) string {
 	return string(runes[:maxLen]) + "..."
 }
 
-// quoteTargetTableRef 生成目标表在手写语句（冲突键探测/删除对账/数据校验）中的引用形式。
-// mssql 表实际所属架构可能与连接默认架构不同，需带架构前缀（与该方言 GenInsert 的取名方式一致），
-// 否则手写语句与生成语句指向的不是同一张表。
-func quoteTargetTableRef(conn *dbi.DbConn, tableName string) string {
-	quote := conn.GetDialect().Quoter().QuoteIdent
-	table := quote(tableName)
-	if conn.Info.Type == "mssql" {
-		if schema := conn.Info.Schema; schema != "" {
-			return quote(schema) + "." + table
-		}
-	}
-	return table
-}
-
 // BuildTargetTableMeta 构建目标表元信息，用于生成 upsert/merge 类插入语句
 // （预先内省好并传入，保证后续 SQLGenerator 生成 SQL 的过程中不再查询数据库）。
 // 冲突检测列优先取表主键；无主键且仅存在唯一一个唯一索引时取该索引列；否则 UniqueColumns 为空，

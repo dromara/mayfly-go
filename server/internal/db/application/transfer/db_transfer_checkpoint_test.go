@@ -10,13 +10,13 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"mayfly-go/internal/db/dbm/sqlparser"
-	"mayfly-go/internal/db/dbm/sqlparser/tokenizer"
+	"mayfly-go/internal/db/dbm/sqlparser/mysql"
 )
 
 // ---------------- 导入侧语句过滤 ----------------
 
 func TestShouldSkipImportStmt(t *testing.T) {
-	splitter := sqlparser.NewSplitter(tokenizer.MysqlConfig)
+	splitter := sqlparser.NewSplitter(mysql.Config)
 	skip := func(stmt string) bool { return shouldSkipImportStmt(splitter, stmt) }
 
 	// 应过滤：各类事务控制语句及变体（含分号/大小写/空白/注释前缀差异）

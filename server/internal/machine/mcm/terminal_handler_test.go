@@ -4,6 +4,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 // ==================== extractCmdAfterPrompt 测试 ====================
@@ -56,8 +57,22 @@ func TestExtractCmdAfterPrompt(t *testing.T) {
 		// 无提示符：不再降级为整行原文。
 		// 整行原文可能是上一条命令的输出或远端 banner，拿它当命令判定会误伤
 		{"no prompt", "just some text", "", false},
-		{"zsh default prompt", "% ls -la", "", false},
 		{"command output line", "total 48", "", false},
+
+		// zsh 与常见 Unicode 提示符结尾
+		{"zsh default prompt", "% ls -la", "ls -la", true},
+		{"user zsh prompt", "user@host% ls -la", "ls -la", true},
+		{"starship prompt", "❯ ls -la", "ls -la", true},
+		{"fish-like prompt", "➜ ls -la", "ls -la", true},
+		{"lambda prompt", "λ ls -la", "ls -la", true},
+		{"guillemet prompt", "» ls -la", "ls -la", true},
+		{"spaced unicode prompt", "user@host ❯ git status", "git status", true},
+
+		// 提示符防误判：百分比输出 / 编号文本不得当成提示符
+		{"percent output", "50% complete", "", false},
+		{"download percent", "download 100%", "", false},
+		{"hash issue number", "#1 issue", "", false},
+		{"dollar amount output", "$100 saved", "", false},
 
 		// 命令含特殊字符
 		{"pipe", "root@host:~# cat /etc/passwd | grep root", "cat /etc/passwd | grep root", true},
@@ -327,6 +342,51 @@ func TestPreWriteHandle_CmdFilter(t *testing.T) {
 	}
 }
 
+// TestPreWriteHandle_BlockedMessageOnNewLine 逐字符输入时拦截提示必须以回车换行开头，
+// 直接另起一行展示红色提示，不能与上行命令拼在同一行。
+func TestPreWriteHandle_BlockedMessageOnNewLine(t *testing.T) {
+	handler := &TerminalHandler{
+		Parser: NewParser(120, 40),
+		Filters: []CmdFilterFunc{
+			func(cmd string) (string, error) {
+				if strings.Contains(cmd, "ll") {
+					return "", &filterError{msg: "命令已被禁用"}
+				}
+				return "", nil
+			},
+		},
+	}
+	handler.Parser.OutputData = []byte("root@host:~# ")
+
+	if _, err := handler.PreWriteHandle([]byte("l")); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if err := handler.HandleRead([]byte("l")); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if _, err := handler.PreWriteHandle([]byte("l")); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if err := handler.HandleRead([]byte("l")); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	_, err := handler.PreWriteHandle([]byte("\r"))
+	if err == nil {
+		t.Fatal("expected blocked error")
+	}
+	msg := err.Error()
+	if !strings.HasPrefix(msg, "\r\n\x1b[1;31m") {
+		t.Fatalf("拦截提示必须以回车换行开头, got %q", msg)
+	}
+	if strings.Count(msg, "\r\n") != 1 {
+		t.Fatalf("拦截提示只应有一次换行, got %q", msg)
+	}
+	if strings.Contains(msg, "root@host:~#") {
+		t.Fatalf("拦截提示不得重复拼提示符与已回显命令, got %q", msg)
+	}
+}
+
 // TestPreWriteHandle_FilterNoticeReachesTerminal 「仅提醒」的提示必须原样交回会话去写终端。
 //
 // 提示只在过滤器里返回、上层不接走，等于机器侧的提醒级别仍然只有服务端日志一处出口；
@@ -477,26 +537,7 @@ func TestPreWriteHandle_LongHostnameNoPromptLeak(t *testing.T) {
 	}
 }
 
-// ==================== Parser.ResetInput / TrimFedOutput 测试 ====================
-
-func TestParserResetInput(t *testing.T) {
-	p := NewParser(120, 40)
-	p.InputData = []byte("test input")
-	p.OutputData = []byte("test output")
-	p.Ps1 = "root@host:~# "
-
-	p.ResetInput()
-
-	if len(p.InputData) != 0 {
-		t.Error("InputData should be nil after reset")
-	}
-	if len(p.OutputData) == 0 {
-		t.Error("ResetInput must not drop the output that has not been rendered yet")
-	}
-	if p.Ps1 != "root@host:~# " {
-		t.Errorf("Ps1 should be preserved after reset, got %q", p.Ps1)
-	}
-}
+// ==================== Parser.TrimFedOutput 测试 ====================
 
 func TestParserTrimFedOutput(t *testing.T) {
 	p := NewParser(120, 40)
@@ -622,6 +663,38 @@ func TestParserState_AltScreenEnterExit(t *testing.T) {
 	}
 }
 
+// TestParserAppendOutData_AltScreenExitKeepsTailOnce 退出全屏程序时同一数据包可能紧跟提示符：
+// OutputData 只保留退出标记后的字节，且不得在 stateLocked 重建后再把整包追加一遍。
+func TestParserAppendOutData_AltScreenExitKeepsTailOnce(t *testing.T) {
+	p := NewParser(120, 40)
+	p.AppendOutData([]byte("root@host:~# vim a.txt"))
+	p.AppendOutData([]byte("\x1b[?1049h\x1b[2J"))
+	if !p.EditorMode() {
+		t.Fatal("alt screen enter mark should switch to editor mode")
+	}
+
+	p.AppendOutData([]byte("\x1b[?1049lroot@host:~# "))
+	if p.EditorMode() {
+		t.Fatal("alt screen exit mark should leave editor mode")
+	}
+	if got, want := string(p.OutputData), "root@host:~# "; got != want {
+		t.Fatalf("OutputData = %q, want %q (exit tail must be kept exactly once)", got, want)
+	}
+	if cmd, ok := p.PromptCmd(); !ok || cmd != "" {
+		t.Fatalf("PromptCmd() = %q (hit=%v), want empty prompt command", cmd, ok)
+	}
+
+	// 同一数据包内完成进入 + 退出：同样只保留退出标记后的字节
+	p2 := NewParser(120, 40)
+	p2.AppendOutData([]byte("\x1b[?1049h\x1b[2J\x1b[?1049lroot@host:~# ls"))
+	if p2.EditorMode() {
+		t.Fatal("enter and exit in one chunk should end outside editor mode")
+	}
+	if got, want := string(p2.OutputData), "root@host:~# ls"; got != want {
+		t.Fatalf("OutputData = %q, want %q", got, want)
+	}
+}
+
 // 隐藏光标不是全屏程序的可靠信号：普通交互程序也会隐藏光标，
 // 误判成全屏会让该会话的命令不再经过拦截（治理静默失效）
 func TestParserState_HideCursorIsNotEditorMode(t *testing.T) {
@@ -680,6 +753,50 @@ func TestTerminalHandler_FullScreenProgramInputNotJudged(t *testing.T) {
 	}
 	if len(h.ExecutedCmds) != 1 || h.ExecutedCmds[0].Cmd != "ls -la" {
 		t.Errorf("shell command after editor should be recorded, got %+v", h.ExecutedCmds)
+	}
+}
+
+// ==================== Parser.WaitPromptCmd 事件等待测试 ====================
+
+// TestWaitPromptCmdWakesOnOutput 输出到达（AppendOutData）时立即唤醒，不依赖轮询节拍。
+func TestWaitPromptCmdWakesOnOutput(t *testing.T) {
+	p := NewParser(120, 40)
+	type result struct {
+		cmd string
+		ok  bool
+	}
+	done := make(chan result, 1)
+	go func() {
+		cmd, ok := p.WaitPromptCmd(2 * time.Second)
+		done <- result{cmd: cmd, ok: ok}
+	}()
+
+	// 先给一段不含提示符的输出，等待不能提前返回
+	p.AppendOutData([]byte("starting...\r\n"))
+	select {
+	case res := <-done:
+		t.Fatalf("WaitPromptCmd returned before prompt echoed: %+v", res)
+	case <-time.After(30 * time.Millisecond):
+	}
+
+	p.AppendOutData([]byte("root@host:~# " + "ls -la"))
+	select {
+	case res := <-done:
+		if !res.ok || res.cmd != "ls -la" {
+			t.Fatalf("WaitPromptCmd() = (%q, %v), want (ls -la, true)", res.cmd, res.ok)
+		}
+	case <-time.After(500 * time.Millisecond):
+		t.Fatal("WaitPromptCmd did not wake on AppendOutData")
+	}
+}
+
+// TestWaitPromptCmdTimeout 没有命中提示符时按时超时并返回 false（调用方按 fail-closed 处理）。
+func TestWaitPromptCmdTimeout(t *testing.T) {
+	p := NewParser(120, 40)
+	p.AppendOutData([]byte("just output without prompt"))
+	cmd, ok := p.WaitPromptCmd(20 * time.Millisecond)
+	if ok || cmd != "" {
+		t.Fatalf("WaitPromptCmd() = (%q, %v), want (\"\", false)", cmd, ok)
 	}
 }
 

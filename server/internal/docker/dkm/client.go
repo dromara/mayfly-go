@@ -38,18 +38,32 @@ type Client struct {
 	DockerClient *client.Client
 }
 
+// Close 关闭 docker 客户端。
+//
+// 不摘空 DockerClient：docker 客户端的 Close 只关闭空闲连接、对象本身仍可使用，
+// 与其它连接不同；此处只套上池层的关闭预算，避免未来底层的关闭行为变成阻塞时拖住整池回收
 func (c *Client) Close() error {
-	return c.DockerClient.Close()
+	if c == nil || c.DockerClient == nil {
+		return nil
+	}
+	if err := pool.BoundedClose(c.DockerClient.Close); err != nil {
+		logx.Errorf("close docker client failed: %v", err)
+		return err
+	}
+	return nil
 }
 
 func (c *Client) Ping() error {
+	if c == nil || c.DockerClient == nil {
+		return fmt.Errorf("docker client is nil")
+	}
 	_, err := c.DockerClient.Ping(context.Background())
 	return err
 }
 
 // GetCli get docker cli
 func GetCli(id uint64, getContainer func(uint64) (*ContainerServer, error)) (*Client, error) {
-	pool, err := poolGroup.GetCachePool(fmt.Sprintf("%d", id), func() (*Client, error) {
+	pool, err := poolGroup.GetCachePool(fmt.Sprintf("%d", id), func(context.Context) (*Client, error) {
 		containerServer, err := getContainer(id)
 		if err != nil {
 			return nil, err
@@ -68,6 +82,9 @@ func CloseCli(id uint64) error {
 
 // NewClient new docker client
 func NewClient(server *ContainerServer) (*Client, error) {
+	if server == nil {
+		return nil, fmt.Errorf("docker server is nil")
+	}
 	if server.Addr == "" {
 		server.Addr = DefaultServer
 	}

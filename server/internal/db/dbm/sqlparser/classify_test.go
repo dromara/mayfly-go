@@ -96,7 +96,7 @@ func TestClassify_ExecutableCommentNoPanic(t *testing.T) {
 	assert.NotPanics(t, func() { _, _ = p.ClassifyStmt("/*!40101 SET NAMES utf8 */") })
 
 	// 端到端：切割器会把可执行注释交付为独立语句，Classify 不得 panic
-	sp := NewSplitter(tokenizer.MysqlConfig)
+	sp := NewSplitter(mysqlparser.Config)
 	for _, sql := range []string{
 		"/*!40101 SET NAMES utf8 */",
 		"/*!40000 ALTER TABLE `t` DISABLE KEYS */",

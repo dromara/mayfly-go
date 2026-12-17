@@ -46,4 +46,7 @@ var En = map[i18n.MsgId]string{
 	LevelStructSaveName: "schema-changing",
 	LevelStructDelName:  "schema-dropping",
 	LevelAdminName:      "server-administering",
+
+	ErrMongoCollectionAccessDenied: "access to collection {{.collection}} is denied by policy",
+	ErrMongoScriptUnsupported:      "server-side JavaScript ($where/$function/$accumulator) is not allowed when collection policies are configured",
 }

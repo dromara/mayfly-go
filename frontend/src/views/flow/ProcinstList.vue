@@ -44,6 +44,7 @@ import { TableColumn } from '@/components/data-table';
 import DataTable from '@/components/data-table/DataTable.vue';
 import { SearchItem } from '@/components/data-table/SearchForm';
 import { Msg, useI18nDetailTitle } from '@/hooks/useI18n';
+import { useCreateIntent } from '@/hooks/useCreateIntent';
 import { useUserInfo } from '@/store/userInfo';
 import { defineAsyncComponent, onActivated, reactive, ref, toRefs, useTemplateRef } from 'vue';
 import { useI18n } from 'vue-i18n';
@@ -222,6 +223,9 @@ const startProcInst = (procinst: Procinst | null = null) => {
 
     state.procinstEdit.visible = true;
 };
+
+// 首页快捷动作「发起流程」经 ?intent=create 直达发起抽屉（菜单权限与发起按钮同源）
+useCreateIntent('flow:base', () => startProcInst());
 
 const valChange = () => {
     state.procinstDetail.visible = false;

@@ -69,7 +69,7 @@ func TestGetSshClientHandshakeTimeout(t *testing.T) {
 	}
 
 	start := time.Now()
-	_, err = mi.GetSshClient(nil)
+	_, err = mi.GetSshConn(nil)
 	elapsed := time.Since(start)
 
 	if err == nil {

@@ -376,3 +376,21 @@ WHERE tc.table_schema = COALESCE(NULLIF('%s', ''), current_schema())
   AND tc.table_name = '%s'
   AND tc.constraint_type IN ('PRIMARY KEY', 'UNIQUE')
 ORDER BY tc.constraint_name, kcu.ordinal_position
+---------------------------------------
+--PGSQL_MATVIEWS 物化视图清单
+SELECT
+  n.nspname AS "schemaName",
+  c.relname AS "viewName"
+FROM pg_class c
+  JOIN pg_namespace n ON n.oid = c.relnamespace
+WHERE c.relkind = 'm'
+  AND n.nspname = COALESCE(NULLIF('%s', ''), current_schema())
+ORDER BY c.relname
+---------------------------------------
+--PGSQL_MATVIEW_DDL 物化视图定义
+SELECT pg_get_viewdef(c.oid) AS "viewDefinition"
+FROM pg_class c
+  JOIN pg_namespace n ON n.oid = c.relnamespace
+WHERE c.relkind = 'm'
+  AND n.nspname = COALESCE(NULLIF('%s', ''), current_schema())
+  AND c.relname = '%s'

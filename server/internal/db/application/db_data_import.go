@@ -33,7 +33,7 @@ type DbDataImport interface {
 }
 
 type dbDataImportAppImpl struct {
-	tableAcl sqlexec.TableAcl `inject:"T"`
+	tableAcl sqlexec.TableAclGate `inject:"T"`
 }
 
 var _ DbDataImport = (*dbDataImportAppImpl)(nil)

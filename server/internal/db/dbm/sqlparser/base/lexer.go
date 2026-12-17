@@ -2,6 +2,7 @@ package base
 
 import (
 	"strings"
+	"unicode"
 
 	"mayfly-go/internal/db/dbm/sqlparser/sqlstmt"
 	"mayfly-go/internal/db/dbm/sqlparser/tokenizer"
@@ -20,6 +21,9 @@ type Lexer struct {
 	// 为 nil 或解析不出主体时降级为文本节点。由 NewLexer 自接线到本层的 SELECT 骨架，
 	// 方言无需再各注一份闭包（骨架已只有一份实现）
 	SelectParser SelectParser
+	// arrayJoinTexts 本次解析中消费的 ClickHouse ARRAY JOIN 子句原文（按出现顺序），
+	// 供 SELECT 骨架回填 ArrayJoin/ArrayJoinText（含 JOIN/WHERE 后两种位置）
+	arrayJoinTexts []string
 }
 
 // NewLexer 创建基础词法分析器
@@ -69,9 +73,9 @@ func (l *Lexer) Consume() tokenizer.Token {
 	return tok
 }
 
-// ExpectValue 如果当前 token 值匹配则消费，否则返回当前 token
+// ExpectValue 如果当前 token 值匹配（大小写不敏感：SQL 关键字可小写书写）则消费，否则返回当前 token
 func (l *Lexer) ExpectValue(val string) tokenizer.Token {
-	if l.Current().Value == val {
+	if strings.EqualFold(l.Current().Value, val) {
 		return l.Consume()
 	}
 	return l.Current()
@@ -96,30 +100,83 @@ func (l *Lexer) SkipToNextStatement() {
 
 // SkipParentheses 跳过一对括号及其内容
 func (l *Lexer) SkipParentheses() {
-	if l.Current().Value != "(" {
+	l.skipBalanced("(", ")")
+}
+
+// skipBalanced 当前位置为 open 时跳过成对的 open..close 区域（含嵌套），否则不消费。
+// 支持括号/方括号/花括号，用于数组/集合字面量等表达式内部的分隔符不被打断。
+func (l *Lexer) skipBalanced(open, closeVal string) {
+	if l.Current().Value != open {
 		return
 	}
-	l.Consume() // (
-	depth := 1
-	for !l.Current().IsEOF() && depth > 0 {
-		if l.Current().Value == "(" {
+	depth := 0
+	for !l.Current().IsEOF() {
+		v := l.Current().Value
+		if v == open {
 			depth++
-		} else if l.Current().Value == ")" {
-			depth--
 		}
 		l.Consume()
+		if v == closeVal {
+			depth--
+			if depth == 0 {
+				return
+			}
+		}
 	}
+}
+
+// trySkipBracketGroup 当前位置为 ( / [ / { 时整体跳过对应嵌套区域
+func (l *Lexer) trySkipBracketGroup() bool {
+	switch l.Current().Value {
+	case "(":
+		l.skipBalanced("(", ")")
+		return true
+	case "[":
+		l.skipBalanced("[", "]")
+		return true
+	case "{":
+		l.skipBalanced("{", "}")
+		return true
+	}
+	return false
 }
 
 // SkipExpr 跳过整个表达式（用于 WHERE, HAVING 等）
 func (l *Lexer) SkipExpr() {
 	for !l.Current().IsEOF() {
 		tok := l.Current()
-		if tok.Value == "(" {
-			l.SkipParentheses()
+		if l.trySkipBracketGroup() {
+			continue
+		}
+		if l.trySkipWithinGroup() {
 			continue
 		}
 		if tok.Value == "," || l.IsExprEnd() {
+			break
+		}
+		l.Consume()
+	}
+}
+
+// SkipCondExpr 按条件边界完整跳过表达式：on=true 时使用 ON 场景边界（含 JOIN 前缀）、
+// on=false 时使用普通表达式边界。用于表达式建树失败的降级路径，保证残余 token 全部消费。
+func (l *Lexer) SkipCondExpr(on bool) {
+	for !l.Current().IsEOF() {
+		tok := l.Current()
+		if l.trySkipBracketGroup() {
+			continue
+		}
+		if l.trySkipWithinGroup() {
+			continue
+		}
+		if tok.Value == "," {
+			break
+		}
+		if on {
+			if l.IsCondEnd() {
+				break
+			}
+		} else if l.IsExprEnd() {
 			break
 		}
 		l.Consume()
@@ -133,8 +190,12 @@ func (l *Lexer) SkipExpr() {
 func (l *Lexer) SkipSelectItem() {
 	for !l.Current().IsEOF() {
 		tok := l.Current()
-		if tok.Value == "(" {
-			l.SkipParentheses()
+		if l.trySkipBracketGroup() {
+			continue
+		}
+		// WITHIN GROUP (...) 属于聚合表达式本身（LISTAGG(...) WITHIN GROUP (...) AS x）：
+		// 必须在列项扫描内整体跳过，否则 GROUP 会被当子句边界、别名及其后的 FROM 整段丢失
+		if l.trySkipWithinGroup() {
 			continue
 		}
 		if tok.Value == "," || l.IsSelectClauseEnd() {
@@ -148,8 +209,10 @@ func (l *Lexer) SkipSelectItem() {
 func (l *Lexer) SkipGroupByExpr() {
 	for !l.Current().IsEOF() {
 		tok := l.Current()
-		if tok.Value == "(" {
-			l.SkipParentheses()
+		if l.trySkipBracketGroup() {
+			continue
+		}
+		if l.trySkipWithinGroup() {
 			continue
 		}
 		if l.IsExprEnd() || tok.Value == ";" {
@@ -193,11 +256,13 @@ func (l *Lexer) SkipOrderByExpr() {
 			l.Consume()
 			continue
 		}
+		if l.trySkipWithinGroup() {
+			continue
+		}
 		if l.IsExprEnd() || l.Current().Value == ";" {
 			break
 		}
-		if l.Current().Value == "(" {
-			l.SkipParentheses()
+		if l.trySkipBracketGroup() {
 			continue
 		}
 		l.Consume()
@@ -216,10 +281,24 @@ func (l *Lexer) IsExprEnd() bool {
 		return true
 	}
 	// 层次子句头部同样是边界：`WHERE x = 1 START WITH ... CONNECT BY ...` 里 start 不是保留字，
-	// 不当边界就会被吞进条件表达式，使层次子句从解析中消失
-	// PREWHERE（ClickHouse）是过滤子句而非表，也作为表达式边界
+	// 不当边界就会被吞进条件表达式，使层次子句从解析中消失。
+	// PREWHERE/SETTINGS 是 ClickHouse 的过滤/设置子句边界：仅按方言关键字识别，
+	// 其他方言里同名的普通列名（如 WHERE settings = 1）不会被误截断
+	// ARRAY JOIN 也是 ClickHouse 子句边界（ARRAY 仅在 ClickHouse 登记为关键字，不会误伤其他方言）
+	// WINDOW w AS (...)：WINDOW 非保留字，需按子句头词形（WINDOW <name> AS (）判定，
+	// 避免把 WHERE window = 1 的同名列误当边界
 	return tok.Value == ";" || tok.Value == ")" || l.isHierarchicHead() ||
-		strings.EqualFold(tok.Value, "PREWHERE") || strings.EqualFold(tok.Value, "SETTINGS")
+		tok.IsKeyword("PREWHERE", "SETTINGS") || l.isArrayJoin() || l.isModelClauseHead() ||
+		l.isWindowClauseHead() || l.isLockInShareModeHead()
+}
+
+// isModelClauseHead 判断是否为 Oracle MODEL 子句起始（MODEL + 典型子句词），
+// 仅在声明 ModelClause 能力的方言生效，避免把列名 model 误当子句边界
+func (l *Lexer) isModelClauseHead() bool {
+	if !l.config.Supports(tokenizer.FeatureModelClause) || !l.IsWord("MODEL") {
+		return false
+	}
+	return l.PeekIsWord(1, "DIMENSION", "PARTITION", "MEASURES", "IGNORE", "KEEP", "UNIQUE", "REFERENCE", "MAIN", "RETURN", "RULES")
 }
 
 // IsCondEnd 判断条件表达式是否结束：在 IsExprEnd 基础上额外将 JOIN 前缀关键字
@@ -242,20 +321,34 @@ func (l *Lexer) IsFromClauseEnd() bool {
 	if tok.IsKeyword(fromClauseEndKeywords...) {
 		return true
 	}
-	// 层次子句头部也作边界：否则 `FROM t START WITH ...` 里的 start 会被当作 FROM 的第二张表
-	// PREWHERE（ClickHouse）是过滤子句而非表，同样作为 FROM 的边界
+	// 层次子句头部也作边界：否则 `FROM t START WITH ...` 里的 start 会被当作 FROM 的第二张表。
+	// PREWHERE/SETTINGS 按方言关键字判定（仅 ClickHouse 生效），避免其他方言同名表/列被误当边界；
+	// MODEL 按子句头词形判定（Oracle 系），否则 `FROM t MODEL DIMENSION BY ...` 的 MODEL 会被当成第二张表。
 	return tok.Value == ";" || tok.Value == ")" || l.isHierarchicHead() ||
-		strings.EqualFold(tok.Value, "PREWHERE") || strings.EqualFold(tok.Value, "SETTINGS")
+		tok.IsKeyword("PREWHERE", "SETTINGS") || l.isWindowClauseHead() || l.isLockInShareModeHead() ||
+		l.isModelClauseHead()
 }
 
 // IsSelectClauseEnd 判断是否到达 SELECT 子句末尾
 func (l *Lexer) IsSelectClauseEnd() bool {
 	tok := l.Current()
-	// PREWHERE 是 ClickHouse 的过滤子句（语义同 WHERE），必须作为边界词，
-	// 否则它会被当成 FROM 的第二张表污染表清单。
-	return tok.IsKeyword("FROM", "WHERE", "GROUP", "HAVING", "ORDER", "LIMIT", "OFFSET", "UNION", "INTO", "FOR") ||
-		// WITHIN 同属投影侧修饰（LISTAGG ... WITHIN GROUP (...)）：否��� GROUP 会被当子句边界，FROM 丢失
-		tok.Value == ";" || tok.Value == ")" || strings.EqualFold(tok.Value, "PREWHERE") || strings.EqualFold(tok.Value, "WITHIN")
+	// PREWHERE/SETTINGS 是 ClickHouse 的过滤/设置子句（仅注册在本方言关键字表），
+	// 作为投影边界避免被当成投影表达式的一部分；
+	// 集合操作词（含 Oracle 系 MINUS）与 FETCH 同样是投影边界：
+	// 无 FROM 的 SELECT 1 MINUS SELECT 2 / SELECT 1 FETCH FIRST 1 ROWS ONLY 不能把边界词吞进投影
+	if tok.IsKeyword("FROM", "WHERE", "GROUP", "HAVING", "ORDER", "LIMIT", "OFFSET", "INTO", "FOR",
+		"PREWHERE", "SETTINGS", "FETCH") {
+		return true
+	}
+	if l.isWindowClauseHead() || l.isLockInShareModeHead() {
+		return true
+	}
+	for _, kw := range setOpKeywords {
+		if tok.IsKeyword(kw) {
+			return true
+		}
+	}
+	return tok.Value == ";" || tok.Value == ")"
 }
 
 // IsJoinStart 判断是否为 JOIN 起始
@@ -268,9 +361,9 @@ func (l *Lexer) isJoinStartAt(offset int) bool {
 	if l.Peek(offset).IsKeyword(joinPrefixKeywords...) {
 		return true
 	}
-	// ARRAY 不进全局前缀表：它在多数方言里可作表名/列名，只有「ARRAY JOIN」才是
-	// ClickHouse 的连接子句，故按「词值 + 后随 JOIN」的结构判据识别。
-	return l.wordIsAt(offset, "ARRAY") && l.wordIsAt(offset+1, "JOIN")
+	// ARRAY 不进全局关键字表：它在多数方言里可作表名/列名，只有 ClickHouse 能力表登记了 ARRAY，
+	// 再按「ARRAY 关键字 + 后随 JOIN 关键字」的结构判据识别 ARRAY JOIN（避免 `FROM array JOIN t` 误判）
+	return l.Peek(offset).IsKeyword("ARRAY") && l.Peek(offset+1).IsKeyword("JOIN")
 }
 
 // joinPrefixKeywords JOIN 前缀词（STRAIGHT_JOIN 只在 mysql 能力表登记，其他方言这里是标识符）
@@ -295,6 +388,37 @@ func (l *Lexer) TextFrom(start int) string {
 		endTok = l.Tokens[end-1]
 	}
 	startPos := startTok.Pos
+	if start == 0 {
+		startPos = 0
+	}
+	if endTok.End <= startPos {
+		return ""
+	}
+	return l.SQL[startPos:endTok.End]
+}
+
+// TextFromConsumed 返回从 start 到「最后一个已消费 token」结束的原始 SQL 文本。
+// 与 TextFrom/TextFromExclusive 的区别：右边界严格取 l.Pos-1 的 End，不含尚未消费的
+// 当前 token（如子查询右括号、UNION、分号），start==0 时仍保留语句前导空白/注释。
+func (l *Lexer) TextFromConsumed(start int) string {
+	if start < 0 {
+		start = 0
+	}
+	if start >= l.Length {
+		return ""
+	}
+	endIdx := l.Pos - 1
+	if endIdx < start {
+		return ""
+	}
+	if endIdx >= l.Length {
+		endIdx = l.Length - 1
+	}
+	endTok := l.Tokens[endIdx]
+	if endTok.Type == tokenizer.TokenEOF && endIdx > 0 {
+		endTok = l.Tokens[endIdx-1]
+	}
+	startPos := l.Tokens[start].Pos
 	if start == 0 {
 		startPos = 0
 	}
@@ -335,19 +459,26 @@ func (l *Lexer) ParseInt(s string) int {
 	return n
 }
 
-// Unquote 去除标识符引号：mysql 的 `x`、标准 SQL 的 "x"、T-SQL/SQLite 的 [x]
+// Unquote 去除标识符引用符并还原双写转义。
+// 识别哪些引用符、内部如何还原由方言词法能力表统一维护（tokenizer.DialectConfig.UnquoteIdent），
+// 解析层不再自备一份硬编码引用符规则
 func (l *Lexer) Unquote(s string) string {
-	if len(s) < 2 {
-		return s
+	return l.config.UnquoteIdent(s)
+}
+
+// joinColumnPath 将点分标识符的 token 序列还原为去引用符后的列路径（段间用 "." 连接）。
+// 必须逐段 Unquote：整体去引用会把 `u`.`phone` 的首尾引用符当成一对，误剥成 u`.`phone
+func (l *Lexer) joinColumnPath(tokens []string) string {
+	parts := make([]string, 0, len(tokens))
+	for _, tok := range tokens {
+		if tok == "." {
+			continue
+		}
+		if seg := l.Unquote(tok); seg != "" {
+			parts = append(parts, seg)
+		}
 	}
-	switch {
-	case s[0] == '`' && s[len(s)-1] == '`', s[0] == '"' && s[len(s)-1] == '"':
-		return s[1 : len(s)-1]
-	case s[0] == '[' && s[len(s)-1] == ']':
-		// ]] 是 ] 的转义形态（T-SQL），去壳后归一为单个 ]
-		return strings.ReplaceAll(s[1:len(s)-1], "]]", "]")
-	}
-	return s
+	return strings.Join(parts, ".")
 }
 
 // SplitDotParts 按点分割标识符，考虑引号
@@ -361,12 +492,16 @@ func (l *Lexer) SplitDotParts(text string) []string {
 		if inQuote {
 			current.WriteByte(ch)
 			if quoteChar == '[' {
-				// 方括号不成对转义：遇到 ] 即闭合
 				if ch == ']' {
+					// ]] 是 ] 的双写转义（T-SQL），仍在引用内，整体保留由 Unquote 还原
+					if i+1 < len(text) && text[i+1] == ']' {
+						i++
+						current.WriteByte(']')
+						continue
+					}
 					inQuote = false
 					quoteChar = 0
 				}
-				current.WriteByte(ch)
 				continue
 			}
 			if ch == quoteChar {
@@ -380,7 +515,8 @@ func (l *Lexer) SplitDotParts(text string) []string {
 		} else if ch == '.' {
 			parts = append(parts, strings.TrimSpace(current.String()))
 			current.Reset()
-		} else if ch == '`' || ch == '"' || ch == '[' {
+		} else if r := rune(ch); r != '\'' && l.config.IsQuoteStart(r) {
+			// IsQuoteStart 同时覆盖字符串起始符（单引号）；标识符路径切分不把单引号视为引用符
 			inQuote = true
 			quoteChar = ch
 			current.WriteByte(ch)
@@ -394,25 +530,68 @@ func (l *Lexer) SplitDotParts(text string) []string {
 	return parts
 }
 
-// SplitIdentifiers 按空白分割标识符
+// SplitIdentifiers 按顶层空白分割标识符/项文本；引用符（'字符串'、"标识符"、`标识符`、[标识符]）
+// 与括号内部的空白不分割，避免带空格的引用标识符被误当成隐式别名
 func (l *Lexer) SplitIdentifiers(text string) []string {
 	var parts []string
 	var current strings.Builder
+	flush := func() {
+		if current.Len() > 0 {
+			parts = append(parts, current.String())
+			current.Reset()
+		}
+	}
+	var quote byte // 当前引用符：'"' / '\'' 字符串 / '`' / '[' 标识符
+	depth := 0
 	for i := 0; i < len(text); i++ {
 		ch := text[i]
-		// 含\r\n：多行SQL的列别名分割
-		if ch == ' ' || ch == '\t' || ch == '\n' || ch == '\r' {
-			if current.Len() > 0 {
-				parts = append(parts, current.String())
-				current.Reset()
+		if quote != 0 {
+			current.WriteByte(ch)
+			closeCh := quote
+			if quote == '[' {
+				closeCh = ']'
 			}
-		} else {
+			// 字符串反斜杠转义
+			if quote == '\'' && ch == '\\' && i+1 < len(text) {
+				i++
+				current.WriteByte(text[i])
+				continue
+			}
+			if ch == closeCh {
+				// 双写闭合符（'' / "" / `` / ]]）仍在引用内
+				if i+1 < len(text) && text[i+1] == closeCh {
+					i++
+					current.WriteByte(text[i])
+					continue
+				}
+				quote = 0
+			}
+			continue
+		}
+		switch ch {
+		case ' ', '\t', '\n', '\r':
+			// 括号内与引用内的空白不分割（如 u.[user name]、"user name"、fun('a b')）
+			if depth > 0 {
+				current.WriteByte(ch)
+			} else {
+				flush()
+			}
+		case '(':
+			depth++
+			current.WriteByte(ch)
+		case ')':
+			if depth > 0 {
+				depth--
+			}
+			current.WriteByte(ch)
+		case '\'', '"', '`', '[':
+			quote = ch
+			current.WriteByte(ch)
+		default:
 			current.WriteByte(ch)
 		}
 	}
-	if current.Len() > 0 {
-		parts = append(parts, current.String())
-	}
+	flush()
 	return parts
 }
 
@@ -433,23 +612,33 @@ func (l *Lexer) ExtractColumnName(text string) string {
 // 直接LastIndex" AS "会把 CAST(x AS CHAR) 等函数内部AS误判为列别名
 func findTopLevelAS(text string) int {
 	depth := 0
-	inStr := false
+	var quote byte // 当前引用区域：' 字符串 / " ` [ 标识符
 	last := -1
 	for i := 0; i < len(text); i++ {
 		ch := text[i]
-		if inStr {
-			if ch == '\'' {
-				if i+1 < len(text) && text[i+1] == '\'' {
-					i++ // ''转义
-				} else {
-					inStr = false
+		if quote != 0 {
+			closeCh := quote
+			if quote == '[' {
+				closeCh = ']'
+			}
+			if quote == '\'' && ch == '\\' && i+1 < len(text) {
+				i++
+				continue
+			}
+			if ch == closeCh {
+				if i+1 < len(text) && text[i+1] == closeCh {
+					i++
+					continue
 				}
+				quote = 0
 			}
 			continue
 		}
 		switch ch {
-		case '\'':
-			inStr = true
+		case '\'', '"', '`':
+			quote = ch
+		case '[':
+			quote = '['
 		case '(':
 			depth++
 		case ')':
@@ -488,24 +677,78 @@ func isIdentByte(b byte) bool {
 // ClassifySelectItem 依据列项文本与别名判定 SelectItem 的 Kind 与 TableAlias。
 // 各方言解析器统一调用，保证跨方言的 Kind 语义一致（调用方可直接依赖 IsStar()/Kind，无需再做文本启发式判定）：
 //   - "*" / "t.*" → Star（t.* 记录去引用后的表别名）
-//   - 主体含括号、位串运算符或空白 → Expr（MAX(u.phone)、"PHONE"||'-x'、CASE WHEN... 等）
-//   - 其余为纯列引用 → Column；限定列（u.phone / db.t.col / "u"."PHONE"）记录 TableAlias（倒数第二段，去引用）
+//   - 主体不是「点分标识符路径」的表达式（括号、运算符、类型转换、JSON/算术/一元运算等）→ Expr
+//   - 纯标识符路径 → Column；限定列（u.phone / db.t.col / "u"."PHONE"）记录 TableAlias（倒数第二段，去引用）
+//
+// 表达式必须归入 Expr：若把 phone::text / amount+1 / data->>'phone' 误判为 Column 并把整串
+// 当列名，列级 ACL 按 ColumnName 查授权时会匹配不到真实列而放行，形成绕过。
 func (l *Lexer) ClassifySelectItem(text, alias string) (sqlstmt.SelectItemKind, string) {
 	body := extractColumnBody(text, alias)
 	if body == "*" {
 		return sqlstmt.SelectItemStar, ""
 	}
 	if strings.HasSuffix(body, ".*") {
-		return sqlstmt.SelectItemStar, l.Unquote(strings.TrimSuffix(body, ".*"))
+		prefix := strings.TrimSpace(strings.TrimSuffix(body, ".*"))
+		parts := l.SplitDotParts(prefix)
+		if len(parts) == 0 {
+			return sqlstmt.SelectItemStar, ""
+		}
+		last := strings.TrimSpace(parts[len(parts)-1])
+		if l.isQuotedIdentPart(last) || isSimpleUnquotedIdent(last) {
+			return sqlstmt.SelectItemStar, l.Unquote(last)
+		}
+		return sqlstmt.SelectItemStar, l.Unquote(prefix)
 	}
-	if strings.ContainsAny(body, "(| \t\n") {
+	parts := l.SplitDotParts(body)
+	if len(parts) == 0 {
 		return sqlstmt.SelectItemExpr, ""
 	}
-	parts := strings.Split(body, ".")
+	for _, part := range parts {
+		part = strings.TrimSpace(part)
+		if part == "" || (!l.isQuotedIdentPart(part) && !isSimpleUnquotedIdent(part)) {
+			return sqlstmt.SelectItemExpr, ""
+		}
+	}
 	if len(parts) < 2 {
 		return sqlstmt.SelectItemColumn, ""
 	}
 	return sqlstmt.SelectItemColumn, l.Unquote(strings.TrimSpace(parts[len(parts)-2]))
+}
+
+// isQuotedIdentPart 判断一个分段是否为当前方言允许的完整引用标识符（含双写转义在内的成对引用符）
+func (l *Lexer) isQuotedIdentPart(s string) bool {
+	if len(s) < 2 {
+		return false
+	}
+	open, closeCh := s[0], s[len(s)-1]
+	switch {
+	case open == '"' && closeCh == '"' && (l.config.DoubleQuoteAsIdentifier || l.config.BacktickAsIdentifier):
+		return true
+	case open == '`' && closeCh == '`' && l.config.BacktickAsIdentifier:
+		return true
+	case open == '[' && closeCh == ']' && l.config.BracketQuote:
+		return true
+	}
+	return false
+}
+
+// isSimpleUnquotedIdent 判断是否为裸标识符（Unicode 字母/下划线起始，后接字母/数字/下划线/$/组合记号）
+func isSimpleUnquotedIdent(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i, r := range s {
+		if i == 0 {
+			if r != '_' && !unicode.IsLetter(r) {
+				return false
+			}
+			continue
+		}
+		if r != '_' && r != '$' && !unicode.IsLetter(r) && !unicode.IsDigit(r) && !unicode.IsMark(r) {
+			return false
+		}
+	}
+	return true
 }
 
 // extractColumnBody 剔除列项文本尾部的别名（AS或隐式别名），返回列主体
@@ -515,7 +758,9 @@ func extractColumnBody(text, alias string) string {
 		return body
 	}
 	body = strings.TrimSpace(body[:len(body)-len(alias)])
-	if len(body) >= 2 && strings.EqualFold(body[len(body)-2:], "AS") {
+	// 仅当 AS 是独立词（前有空白或整段就是 AS）时才剥离，避免把列名尾部字母误当 AS
+	if len(body) >= 2 && strings.EqualFold(body[len(body)-2:], "AS") &&
+		(len(body) == 2 || body[len(body)-3] == ' ' || body[len(body)-3] == '\t' || body[len(body)-3] == '\n' || body[len(body)-3] == '\r') {
 		body = strings.TrimSpace(body[:len(body)-2])
 	}
 	return body
@@ -532,12 +777,81 @@ func (l *Lexer) ExtractColumnAndAlias(text string) (string, string) {
 	if len(parts) >= 2 {
 		lastPart := parts[len(parts)-1]
 		beforeLast := strings.TrimSpace(text[:len(text)-len(lastPart)])
-		// 限定列主体（u.phone / db.t.col）的"."是限定符而非歧义，隐式别名同样成立
-		if !strings.Contains(beforeLast, "(") || strings.HasSuffix(beforeLast, ")") {
+		// 隐式别名必须同时满足：末段是合法别名标识符，且前缀确实以可结束表达式的内容收尾。
+		// 否则会把 `a + b` 的 b、`CASE ... END` 的 END、`INTERVAL '1' DAY` 的 DAY 误当别名。
+		if l.validImplicitAlias(lastPart) && canEndExprForAlias(beforeLast) {
 			return l.ExtractColumnName(beforeLast), strings.TrimSpace(lastPart)
 		}
 	}
 	return l.ExtractColumnName(text), ""
+}
+
+// implicitAliasStopWords 不可作为隐式别名的结构/单位词（多数未登记为全局关键字）
+var implicitAliasStopWords = map[string]bool{
+	"DAY": true, "DAYS": true, "YEAR": true, "YEARS": true,
+	"MONTH": true, "MONTHS": true, "HOUR": true, "HOURS": true,
+	"MINUTE": true, "MINUTES": true, "SECOND": true, "SECONDS": true,
+	"WEEK": true, "WEEKS": true, "QUARTER": true, "QUARTERS": true,
+	"MICROSECOND": true, "MILLISECOND": true, "NANOSECOND": true,
+	"TIME": true, "ZONE": true, "AT": true, "OVER": true, "PARTITION": true,
+	"RANGE": true, "GROUPS": true, "UNBOUNDED": true, "PRECEDING": true,
+	"FOLLOWING": true, "CURRENT": true, "LAST": true, "NULLS": true,
+	"ONLY": true, "WITHOUT": true, "VARYING": true, "PRECISION": true,
+	"EXCLUDE": true, "OTHERS": true,
+}
+
+// implicitAliasDanglingWords 不能作为表达式结尾的悬挂词（出现在隐式别名前缀末尾时说明仍在表达式中）
+var implicitAliasDanglingWords = map[string]bool{
+	"CASE": true, "WHEN": true, "THEN": true, "ELSE": true,
+	"AND": true, "OR": true, "NOT": true, "IN": true, "BETWEEN": true,
+	"LIKE": true, "IS": true, "ESCAPE": true, "INTERVAL": true, "AT": true,
+	"TIME": true, "ZONE": true, "OVER": true, "PARTITION": true,
+	"ROWS": true, "RANGE": true, "GROUPS": true, "PRECEDING": true,
+	"FOLLOWING": true, "CURRENT": true, "UNBOUNDED": true, "BY": true,
+	"DISTINCT": true, "ALL": true, "COLLATE": true, "FILTER": true,
+	"WITHIN": true, "AS": true, "FROM": true, "SELECT": true,
+}
+
+// validImplicitAlias 判断末段文本是否可作为隐式别名（引用标识符或非关键字/非单位词裸标识符）
+func (l *Lexer) validImplicitAlias(part string) bool {
+	part = strings.TrimSpace(part)
+	if part == "" {
+		return false
+	}
+	if l.isQuotedIdentPart(part) {
+		return true
+	}
+	if !isSimpleUnquotedIdent(part) {
+		return false
+	}
+	upper := strings.ToUpper(part)
+	return !l.config.IsKeyword(upper) && !implicitAliasStopWords[upper]
+}
+
+// canEndExprForAlias 判断隐式别名前缀是否以可结束表达式的内容收尾
+// （标识符/字面量结尾/右括号/引号等，而非运算符或悬挂关键词）
+func canEndExprForAlias(prefix string) bool {
+	p := strings.TrimSpace(prefix)
+	if p == "" {
+		return false
+	}
+	last := p[len(p)-1]
+	if last == ')' || last == ']' || last == '\'' || last == '"' || last == '`' || last == '?' {
+		return true
+	}
+	if !isIdentByte(last) && last != '$' {
+		return false
+	}
+	end := len(p)
+	start := end
+	for start > 0 && (isIdentByte(p[start-1]) || p[start-1] == '$') {
+		start--
+	}
+	word := strings.ToUpper(p[start:end])
+	if word == "" {
+		return false
+	}
+	return !implicitAliasDanglingWords[word]
 }
 
 // TrimTrailingComma 去除尾部逗号
@@ -574,5 +888,49 @@ func (l *Lexer) wordIsAt(offset int, words ...string) bool {
 
 // isArrayJoin ClickHouse 的 ARRAY JOIN 子句起始（右侧是数组列表达式，不是表）。
 func (l *Lexer) isArrayJoin() bool {
-	return l.wordIs("ARRAY") && l.wordIsAt(1, "JOIN")
+	return l.Current().IsKeyword("ARRAY") && l.Peek(1).IsKeyword("JOIN")
+}
+
+// isWindowClauseHead 判断当前位置是否为 WINDOW 定义子句头（WINDOW w AS (...), ...）。
+// WINDOW 在各方言均不是必须登记的关键字（也可作列名），故按结构词形判定：
+// WINDOW 后接名称 token、AS、左括号，避免 `WHERE window = 1` 被误当子句边界。
+func (l *Lexer) isWindowClauseHead() bool {
+	return l.isWindowClauseHeadAt(0)
+}
+
+// isWindowClauseHeadAt 判断相对当前位置偏移 offset 是否为 WINDOW 定义子句头
+func (l *Lexer) isWindowClauseHeadAt(offset int) bool {
+	if !l.peekIsWordAt(offset, "WINDOW") {
+		return false
+	}
+	name := l.Peek(offset + 1)
+	if name.Type != tokenizer.TokenIdentifier && name.Type != tokenizer.TokenKeyword && name.Type != tokenizer.TokenString {
+		return false
+	}
+	return l.peekIsWordAt(offset+2, "AS") && l.Peek(offset+3).Value == "("
+}
+
+// isLockInShareModeHead 判断当前位置是否为 LOCK IN SHARE MODE 行锁子句头。
+// 必须四词完整匹配，避免 `WHERE lock IN (1, 2)` 的同名列被误当子句边界。
+func (l *Lexer) isLockInShareModeHead() bool {
+	return l.isLockInShareModeHeadAt(0)
+}
+
+// isLockInShareModeHeadAt 判断相对当前位置偏移 offset 是否为 LOCK IN SHARE MODE 起始
+func (l *Lexer) isLockInShareModeHeadAt(offset int) bool {
+	return l.peekIsWordAt(offset, "LOCK") && l.peekIsWordAt(offset+1, "IN") &&
+		l.peekIsWordAt(offset+2, "SHARE") && l.peekIsWordAt(offset+3, "MODE")
+}
+
+// trySkipWithinGroup 消费有序集合聚合的 WITHIN GROUP (...) 投影修饰。
+// 仅在「WITHIN GROUP (」结构同时成立时生效：普通列名/别名 within 后不接 GROUP(
+// 时不受影响，因此无需把 WITHIN 登记为所有方言的关键字。
+func (l *Lexer) trySkipWithinGroup() bool {
+	if !l.wordIs("WITHIN") || !l.wordIsAt(1, "GROUP") || l.Peek(2).Value != "(" {
+		return false
+	}
+	l.Consume() // WITHIN
+	l.Consume() // GROUP
+	l.SkipParentheses()
+	return true
 }

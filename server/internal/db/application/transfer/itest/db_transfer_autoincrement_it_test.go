@@ -299,8 +299,15 @@ func TestITAutoIncrementParallelShardImport(t *testing.T) {
 				assert.Equal(t, int64(rows), itAiMaxId(t, conn), "第%d轮：并行导入后最大id不一致", cycle+1)
 				assert.Equal(t, int64(rows), itAiDistinctIdCount(t, conn), "第%d轮：id存在重叠或空洞", cycle+1)
 
-				require.NoError(t, itAiInsertNext(t, conn),
-					"第%d轮：并行分片导入后自增/序列未续接到全表最大id（首条业务写入即撞主键）", cycle+1)
+				if err := itAiInsertNext(t, conn); err != nil {
+					// pg 的失败形态依赖序列当前值定位：先把 seq 与全表 max 打出来，
+					// 才能区分「校正没执行」还是「校正丢更新」
+					if node.dbType == "postgres" {
+						t.Fatalf("第%d轮：并行分片导入后自增/序列未续接到全表最大id（首条业务写入即撞主键）: err=%v seq=%d maxId=%d",
+							cycle+1, err, itAiSeqLastValue(t, conn), itAiMaxId(t, conn))
+					}
+					t.Fatalf("第%d轮：并行分片导入后自增/序列未续接到全表最大id（首条业务写入即撞主键）: err=%v", cycle+1, err)
+				}
 				assert.Equal(t, int64(rows+1), itAiMaxId(t, conn), "第%d轮：并行导入后新行id不一致", cycle+1)
 				itAiDrop(t, conn)
 			}
@@ -320,22 +327,30 @@ func itAiDistinctIdCount(t *testing.T, conn *dbi.DbConn) int64 {
 	return cnt
 }
 
-// itAiCorrectionStmt 从真实 dump 产物里取出自增序列校正那一句（用例要跑的就是生产语句原文，
-// 而不是自己拼一份看似等价的副本）
-func itAiCorrectionStmt(t *testing.T, conn *dbi.DbConn) string {
+// itAiCorrectionStmts 从真实 dump 产物里取出自增序列校正的两条语句（先取锁、后 setval）。
+//
+// 用例要跑的就是生产语句原文，而不是自己拼一份看似等价的副本；且必须钉住两条语句的**分句形态**：
+// 取锁并回 setval 同句时，等锁的语句沿用等待前的快照，读到的 last_value 会落后于锁持有者刚提交的值。
+func itAiCorrectionStmts(t *testing.T, conn *dbi.DbConn) []string {
 	t.Helper()
 	script := itDumpTable(t, conn, itAiTable, "postgres", false, true, "")
+	var lockStmt, setvalStmt string
 	for _, line := range strings.Split(script, "\n") {
 		stmt := strings.TrimSpace(line)
-		if strings.HasPrefix(stmt, "SELECT setval(") {
-			if !strings.Contains(stmt, "pg_advisory_xact_lock") {
-				t.Fatalf("dump 产物中的 setval 缺少咨询锁依赖:\n%s", itTruncate(script, 2000))
-			}
-			return stmt
+		switch {
+		case strings.HasPrefix(stmt, "SELECT pg_advisory_xact_lock("):
+			lockStmt = stmt
+		case strings.HasPrefix(stmt, "SELECT setval("):
+			setvalStmt = stmt
 		}
 	}
-	t.Fatalf("dump 产物未含序列校正语句:\n%s", itTruncate(script, 2000))
-	return ""
+	if lockStmt == "" || setvalStmt == "" {
+		t.Fatalf("dump 产物未含取锁+校正两条语句:\n%s", itTruncate(script, 2000))
+	}
+	if strings.Contains(setvalStmt, "pg_advisory_xact_lock") {
+		t.Fatalf("取锁必须单独成句：同一条语句在锁上等待时用的是等待前的快照\n%s", setvalStmt)
+	}
+	return []string{lockStmt, setvalStmt}
 }
 
 // itAiSeqLastValue 读序列当前值（仅 pg：本用例钉的就是 pg 的 setval 读-改-写）
@@ -350,19 +365,15 @@ func itAiSeqLastValue(t *testing.T, conn *dbi.DbConn) int64 {
 }
 
 // TestITPgSequenceCorrectionHoldsAdvisoryLock 并发分片导入下，校正语句的「读序列当前值→写回」
-// 必须是一个事务级咨询锁保护的临界区。
+// 必须是一个事务级咨询锁保护的临界区，且取锁必须单独成句。
 //
-// 竞态原型（本机 pg16 psql 实测，无需任何巧合调度）：
-//   - B 先执行，读到 last_value=1；
-//   - A 随后 setval(100) 并提交；
-//   - B 再写回 GREATEST(50, 1)=50 → 序列终值 50 低于全表最大 100。
+// 两种失败形态（均本机 pg16 实测）：
+//   - 无锁：B 先读到 last_value=1，A 随即 setval(100) 并提交，B 再写回 GREATEST(50,1)=50 —— 终值低于全表最大；
+//   - 锁并回同句（CASE 求值依赖）：语句在锁上等待时用的是**等待前**的快照，B 拿到锁后读到的
+//     last_value 仍是 A 提交前的旧值，同样把序列拉低（8 事务并发实测终值 266 < 全表最大 304）。
 //
-// setval 本身立即生效且不随事务回滚，所以「只增不减」的 GREATEST 仍拦不住：丢的是**读到的那一份**
-// 旧值（旧注释把“setval 立即可见”误当成“读与写不可分割”）。不修则 pg 目标库上的并行分片迁移
-// 会随机产出「迁移后第一条业务插入即撞主键」的表。
-//
-// 本用例不用概率性并发，而是直接钉住机制：A 持有事务不提交时，B 的同一句必须阻塞在锁上；
-// A 提交后 B 才能进入临界区，因而它读到的当前值必然不低于 A 刚写入的值。去掉锁后两个断言都会变红。
+// 因此本用例钉住的是：B 的取锁语句必须在 A 提交前阻塞，且最终序列不低于全表最大 id。
+// 去掉锁或把两句并回一句，两个断言都会变红。
 func TestITPgSequenceCorrectionHoldsAdvisoryLock(t *testing.T) {
 	conn := itPg.conn(t)
 	defer conn.Close()
@@ -373,23 +384,26 @@ func TestITPgSequenceCorrectionHoldsAdvisoryLock(t *testing.T) {
 	// 基线行 id=50 已提交：并发侧（B）看到的 max 就是 50，比 A 写入的 100 小
 	_, err := conn.Exec(fmt.Sprintf("INSERT INTO %s (id, val) VALUES (50, 'base')", quote(itAiTable)))
 	require.NoError(t, err)
-	correction := itAiCorrectionStmt(t, conn)
+	stmts := itAiCorrectionStmts(t, conn)
+	script := strings.Join(stmts, "\n")
 
 	app := &transfer.DbTransferAppImpl{}
 
-	// A：事务内写入 id=100（未提交但自身可见）→ 执行校正 → 故意不提交，持有锁到用例放行
+	// A：事务内写入 id=100（未提交但自身可见）→ 先取锁再校正 → 故意不提交，持有锁到用例放行
 	txA, err := conn.Begin()
 	require.NoError(t, err)
 	_, err = conn.TxExecContext(context.Background(), txA,
 		fmt.Sprintf("INSERT INTO %s (id, val) VALUES (100, 'holder')", quote(itAiTable)))
 	require.NoError(t, err)
-	_, err = conn.TxExecContext(context.Background(), txA, correction)
-	require.NoError(t, err, "A 侧执行生产校正语句失败（语句形态本身不合法？）")
+	for _, stmt := range stmts {
+		_, err = conn.TxExecContext(context.Background(), txA, stmt)
+		require.NoError(t, err, "A 侧执行生产校正语句失败（语句形态本身不合法？）")
+	}
 
 	// B：走真实导入链路（自带事务与语句切割），它在 A 提交前不得完成
 	done := make(chan error, 1)
 	go func() {
-		done <- app.ImportDumpStream(context.Background(), 0, conn, strings.NewReader(correction))
+		done <- app.ImportDumpStream(context.Background(), 0, conn, strings.NewReader(script))
 	}()
 	select {
 	case err := <-done:

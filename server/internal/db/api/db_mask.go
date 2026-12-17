@@ -91,7 +91,7 @@ func (d *DbMask) DeleteRule(rc *req.Ctx) {
 func (d *DbMask) Columns(rc *req.Ctx) {
 	queryCond := rc.BindQuery[entity.DbMaskColumnQuery]()
 	if queryCond.InstanceId > 0 {
-		assertInstanceResourceAccess(rc, d.instanceApp, d.tagApp, queryCond.InstanceId)
+		assertInstanceResourceAccess(rc, d.instanceApp, queryCond.InstanceId)
 	} else {
 		instanceIds, err := d.accessibleInstanceIds(rc.GetLoginAccount().Id)
 		biz.ErrIsNil(err)
@@ -148,7 +148,7 @@ func (d *DbMask) SaveColumn(rc *req.Ctx) {
 	}
 	tag.Id = form.Id
 	d.resolveColumnDb(tag)
-	assertInstanceResourceAccess(rc, d.instanceApp, d.tagApp, tag.InstanceId)
+	assertInstanceResourceAccess(rc, d.instanceApp, tag.InstanceId)
 	if tag.Id > 0 {
 		existing, err := d.maskApp.GetTagById(tag.Id)
 		biz.ErrIsNil(err)
@@ -185,7 +185,7 @@ func (d *DbMask) DeleteColumn(rc *req.Ctx) {
 	tag, err := d.maskApp.GetTagById(id)
 	biz.ErrIsNil(err)
 	biz.IsTrue(tag != nil, "mask column tag not found")
-	assertInstanceResourceAccess(rc, d.instanceApp, d.tagApp, tag.InstanceId)
+	assertInstanceResourceAccess(rc, d.instanceApp, tag.InstanceId)
 	rc.ReqParam = id
 	biz.ErrIsNil(d.maskApp.DeleteTag(rc.MetaCtx, id))
 }

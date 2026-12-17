@@ -66,7 +66,7 @@ func probeWriteSplit(ctx context.Context, sec *syncExecContext, targetData []map
 		// 已存在的键不会被更新，故按忽略策略计数
 		strategy = dbi.DuplicateStrategyIgnore
 	}
-	stat := collectKeyProbeClauses(targetData, uniqueCols, conn.GetDialect().Quoter().QuoteIdent, escapeFnForDialect(conn.Info.Type))
+	stat := collectKeyProbeClauses(targetData, uniqueCols, conn.GetDialect().Quoter().QuoteIdent, dbi.StringLiteralEscaper(conn.GetDialect()))
 	existing, err := stat.countExistingKeys(ctx, conn, sec.task.TargetTableName)
 	if err != nil {
 		return writeSplit{}, err
@@ -145,7 +145,7 @@ func uniqueKeyClause(row map[string]any, uniqueCols []string, quote func(string)
 // countExistingKeys 统计探测条件中已在目标表存在的键数（分批探测，避免单条 OR 过长）。
 // 目标唯一约束被破坏（同键多行）时每键仍按 1 计，否则更新行数会超过本批行数。
 func (k keyProbe) countExistingKeys(ctx context.Context, conn *dbi.DbConn, tableName string) (int, error) {
-	table := quoteTargetTableRef(conn, tableName)
+	table := dbi.QuoteTableRef(conn, tableName)
 	existing := 0
 	for start := 0; start < len(k.clauses); start += upsertProbeBatchSize {
 		end := min(start+upsertProbeBatchSize, len(k.clauses))

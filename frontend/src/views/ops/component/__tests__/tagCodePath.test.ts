@@ -19,9 +19,14 @@ const SEGMENT_NAMES: Record<string, string> = { 'a/': '段名一', 'a/b/': '段�
 
 const listByQuery = vi.fn(async (params: { codes?: string; tagPaths?: string[] }) => {
     if (params.codes) {
-        return [{ codePath: params.codes, name: '' }];
+        // 真实接口的 TagTree 同时带 code 与 codePath，合批加载器按两个维度建索引分发
+        return params.codes
+            .split(',')
+            .map((code) => code.trim())
+            .filter(Boolean)
+            .map((code) => ({ code, codePath: code, name: '' }));
     }
-    return (params.tagPaths ?? []).map((tp) => ({ codePath: tp, name: SEGMENT_NAMES[tp] ?? '' }));
+    return (params.tagPaths ?? []).map((tp) => ({ code: tp.split('/').filter(Boolean).pop() ?? '', codePath: tp, name: SEGMENT_NAMES[tp] ?? '' }));
 });
 
 vi.mock('@/views/ops/tag/api', () => ({
@@ -231,6 +236,29 @@ describe('深路径折叠（autoFold 宽度自适应）', () => {
         for (const name of ['段名一', '段名二', '段名三', '段名四']) {
             expect(wrapper.text()).toContain(name);
         }
+    });
+});
+
+describe('path 与 code 同时传入的混合来源', () => {
+    it('两条通道合并展示，互不覆盖', async () => {
+        // setCodePaths 先按 codes 反查，再按合并后的路径拉段名
+        listByQuery.mockImplementationOnce(async () => [{ code: 'legacy', codePath: 'default/legacy/', name: '' }]);
+        listByQuery.mockImplementationOnce(async (params: { tagPaths?: string[] }) =>
+            (params.tagPaths ?? []).map((tp) => ({
+                code: tp.split('/').filter(Boolean).pop() ?? '',
+                codePath: tp,
+                name: SEGMENT_NAMES[tp] ?? (tp === 'default/legacy/' ? '历史库' : tp),
+            }))
+        );
+        const wrapper = mount(TagCodePath, {
+            props: { path: ['a/b/'], code: 'legacy' },
+            global: { plugins: [ElementPlus, i18n], stubs: { SvgIcon: true } },
+        });
+        await flushPromises();
+
+        expect(wrapper.text()).toContain('段名二');
+        // 除首个路径外的其余路径在悬浮 popover 中（EP 将浮层 teleport 到 body）
+        expect(document.body.textContent).toContain('历史库');
     });
 });
 

@@ -1,5 +1,27 @@
 <template>
-    <el-popover v-if="state.total > 0" placement="bottom" :width="650" trigger="hover" :show-after="300">
+    <!-- 加载中：与资源卡同尺寸的骨架，保持既有 4×2 槽位不跳动 -->
+    <div v-if="!state.initialized && !state.failed" class="resource-tile is-skeleton" aria-hidden="true">
+        <span class="skeleton-block skeleton-block--label"></span>
+        <span class="resource-tile__stats">
+            <span class="skeleton-block skeleton-block--icon"></span>
+            <span class="skeleton-block skeleton-block--value"></span>
+        </span>
+    </div>
+
+    <!-- 加载失败：失败不是 0，不能藏起来；点卡片原样重试 -->
+    <button v-else-if="state.failed" type="button" class="resource-tile is-failed" :style="{ '--tile-color': resourceColor }" @click="reload">
+        <span class="resource-tile__label">{{ resourceLabel }}</span>
+        <span class="resource-tile__stats">
+            <span class="resource-tile__icon">
+                <SvgIcon :size="16" :name="resourceIcon" />
+            </span>
+            <span class="resource-tile__value resource-tile__value--failed">--</span>
+        </span>
+        <span class="resource-tile__failed-hint">{{ $t('home.resourceLoadFailed') }}</span>
+    </button>
+
+    <!-- 0 个资源不占位：全部类型为空时由首页渲染接入引导 -->
+    <el-popover v-else-if="state.total > 0" placement="bottom" :width="650" trigger="hover" :show-after="300">
         <template #reference>
             <div class="resource-tile" :style="{ '--tile-color': resourceColor }" role="button" tabindex="0" @click="onCardClick" @keydown.enter="onCardClick">
                 <span class="resource-tile__label">{{ resourceLabel }}</span>
@@ -39,17 +61,6 @@
             </el-scrollbar>
         </div>
     </el-popover>
-
-    <!-- 无资源时仍保留卡片位置：直接隐藏会让概览区出现空洞，也读不出哪类资源尚未纳管 -->
-    <div v-else class="resource-tile is-empty" :style="{ '--tile-color': resourceColor }">
-        <span class="resource-tile__label">{{ resourceLabel }}</span>
-        <span class="resource-tile__stats">
-            <span class="resource-tile__icon">
-                <SvgIcon :size="16" :name="resourceIcon" />
-            </span>
-            <span class="resource-tile__value">{{ state.total }}</span>
-        </span>
-    </div>
 </template>
 
 <script lang="ts" setup generic="T extends { id: number; code?: string; name?: string }">
@@ -74,8 +85,10 @@ const props = defineProps<{
 }>();
 
 const emit = defineEmits<{
-    /** 总数变化：首页指标卡据此汇总「资源总数」，避免另发一轮只取 total 的请求 */
+    /** 总数变化：首页据此汇总「资源总数」，避免另发一轮只取 total 的请求 */
     (e: 'loaded', total: number): void;
+    /** 加载失败：首页据此区分「0 个资源」与「没取到」，失败类型不得被当作 0 隐藏 */
+    (e: 'failed'): void;
 }>();
 
 const router = useRouter();
@@ -96,21 +109,21 @@ const state = reactive({
     hasMore: true,
     total: 0,
     initialized: false,
+    failed: false,
 });
 
 onMounted(() => {
     initLoad();
 });
 
-// 通用数据加载方法
+// 失败返回 null 而不是假装 { total: 0 }：否则失败会被当成「没有资源」隐藏掉
 const fetchData = async (pageNum: number) => {
     try {
         state.loading = true;
-        const res = await props.apiMethod.request({ pageSize: state.pageSize, pageNum });
-        return res;
+        return await props.apiMethod.request({ pageSize: state.pageSize, pageNum });
     } catch (error) {
         console.error(`Failed to load ${props.resourceLabel}:`, error);
-        return { list: [], total: 0 };
+        return null;
     } finally {
         state.loading = false;
     }
@@ -120,8 +133,14 @@ const fetchData = async (pageNum: number) => {
 const initLoad = async () => {
     if (state.initialized) return;
     const res = await fetchData(1);
-    const items = res?.list || [];
+    if (!res) {
+        state.failed = true;
+        emit('failed');
+        return;
+    }
+    const items = res.list || [];
 
+    state.failed = false;
     state.total = res.total;
     resources.value = items.slice(0, state.pageSize);
     state.hasMore = resources.value.length < state.total;
@@ -135,8 +154,9 @@ const loadMore = async () => {
 
     const nextPage = state.currentPage + 1;
     const res = await fetchData(nextPage);
+    if (!res) return;
 
-    const newItems = res?.list || [];
+    const newItems = res.list || [];
     resources.value = [...resources.value, ...newItems];
     state.currentPage = nextPage;
     state.hasMore = resources.value.length < res.total;
@@ -179,6 +199,7 @@ const reload = async () => {
     state.currentPage = 1;
     state.hasMore = true;
     state.initialized = false;
+    state.failed = false;
     await initLoad();
 };
 
@@ -212,14 +233,55 @@ defineExpose({
   outline: 2px solid var(--tile-color);
   outline-offset: 2px;
 }
-.resource-tile.is-empty {
+.resource-tile.is-skeleton {
   cursor: default;
-  opacity: 0.62;
+  pointer-events: none;
 }
-.resource-tile.is-empty:hover {
+.is-skeleton .skeleton-block {
+  display: block;
+  border-radius: 6px;
+  background: var(--el-fill-color);
+  animation: tile-pulse 1.2s var(--ease-pulse) infinite;
+}
+.skeleton-block--label {
+  width: 56%;
+  height: 14px;
+}
+.skeleton-block--icon {
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+}
+.skeleton-block--value {
+  width: 28px;
+  height: 22px;
+}
+
+/* 失败卡：虚线边强调可重试，点击整卡原样重拉 */
+.resource-tile.is-failed {
+  width: 100%;
+  font: inherit;
+  text-align: left;
+  color: inherit;
+  cursor: pointer;
+  border-style: dashed;
+  border-color: color-mix(in srgb, var(--el-color-danger) 45%, var(--el-border-color-lighter));
+}
+.resource-tile.is-failed:hover {
   transform: none;
-  border-color: var(--el-border-color-lighter);
-  background: var(--el-fill-color-lighter);
+  border-color: var(--el-color-danger);
+  background: color-mix(in srgb, var(--el-color-danger) 6%, var(--el-fill-color-lighter));
+}
+.resource-tile.is-failed:focus-visible {
+  outline: 2px solid var(--el-color-danger);
+  outline-offset: 2px;
+}
+.resource-tile__value--failed {
+  color: var(--app-text-meta);
+}
+.resource-tile__failed-hint {
+  font-size: var(--font-size-xs);
+  color: var(--app-text-meta);
 }
 
 /* 名称独占一行：6/12 宽度下 4 列卡片只有 130-220px，横向排布会把 Elasticsearch 这类长名截断 */
@@ -259,9 +321,20 @@ defineExpose({
   color: var(--el-text-color-primary);
 }
 
+@keyframes tile-pulse {
+  0%, 100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 1;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   .resource-tile:hover {
     transform: none;
+  }
+  .is-skeleton .skeleton-block {
+    animation: none;
   }
 }
 </style>

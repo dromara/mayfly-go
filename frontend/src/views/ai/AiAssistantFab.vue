@@ -11,7 +11,7 @@
                 @mousedown="startDrag"
                 @click="onFabClick"
             >
-                <SparklesIcon class="size-5" />
+                <SparklesIcon class="size-4" />
                 <!-- 会话进行中：语义色脉冲圆点（悬浮球唯一的状态色） -->
                 <span v-if="hasRunningConv" class="ai-fab__dot" />
             </button>
@@ -87,10 +87,11 @@ watch(isLoginPage, (login) => {
     }
 });
 
-// 拖拽与位置持久化（与通知悬浮球同源 composable，独立 storage key）
+// 拖拽与位置默认值（与通知悬浮球同源 composable，独立 storage key）
+// bottom 76 = 通知球默认 bottom 20 + 球径 40 + 16 间距，两颗球的节奏不随球径缩小而变
 const { position, isDragging, hasMoved, startDrag } = useDraggableFab({
     storageKey: 'ai-assistant-fab-position',
-    defaultPosition: { bottom: 88, right: 20 },
+    defaultPosition: { bottom: 76, right: 20 },
 });
 
 const drawerVisible = ref(false);
@@ -122,8 +123,9 @@ const hasRunningConv = computed(() => chatStore.conversations.some((conv) => cha
     display: flex;
     align-items: center;
     justify-content: center;
-    width: 48px;
-    height: 48px;
+    /* 40px 与系统通知球同径：两颗球常驻同一区域，尺寸必须一致 */
+    width: 40px;
+    height: 40px;
     border-radius: 9999px;
     border: none;
     cursor: pointer;
@@ -156,10 +158,10 @@ const hasRunningConv = computed(() => chatStore.conversations.some((conv) => cha
 
 .ai-fab__dot {
     position: absolute;
-    top: 4px;
-    right: 4px;
-    width: 10px;
-    height: 10px;
+    top: 3px;
+    right: 3px;
+    width: 8px;
+    height: 8px;
     border-radius: 9999px;
     background: var(--el-color-success);
     box-shadow: 0 0 0 2px var(--el-color-primary);

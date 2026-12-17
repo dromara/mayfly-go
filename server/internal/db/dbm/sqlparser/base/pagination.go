@@ -110,7 +110,9 @@ func (l *Lexer) parseRowLimitTail() *sqlstmt.Limit {
 			if l.Current().IsKeyword("ROW", "ROWS") {
 				l.Consume()
 			}
-			if l.Current().IsKeyword("ONLY") {
+			// FETCH ... ROWS ONLY 的 ONLY 是结构位置无歧义的非保留字（多数方言不把它当关键字），
+			// 按单词值匹配以兼容所有方言并避免误伤 only 作表名/列名
+			if l.IsWord("ONLY") {
 				l.Consume()
 			} else if l.Current().IsKeyword("WITH") {
 				l.Consume()

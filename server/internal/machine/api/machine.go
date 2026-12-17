@@ -174,6 +174,10 @@ func (m *Machine) MachineStats(rc *req.Ctx) {
 	cli, err := m.machineApp.GetCli(rc.MetaCtx, machineId)
 	biz.ErrIsNilAppendErr(err, "connection error: %s")
 
+	if _, cmdErr := application.CheckMachineCmd(rc.MetaCtx, cli.Info.CodePath, mcm.StatsShell); cmdErr != nil {
+		biz.ErrIsNilAppendErr(cmdErr, "%s")
+		return
+	}
 	stats, err := cli.GetAllStats()
 	// 采集失败不能回一个全 0 的空壳：前端会把「没采到」当成「指标真是 0」画出来
 	biz.ErrIsNilAppendErr(err, "get machine stats error: %s")
@@ -249,6 +253,10 @@ func (m *Machine) GetProcess(rc *req.Ctx) {
 	cli, err := m.machineApp.GetCli(rc.MetaCtx, GetMachineId(rc))
 	biz.ErrIsNilAppendErr(err, "connection error: %s")
 
+	if _, cmdErr := application.CheckMachineCmd(rc.MetaCtx, cli.Info.CodePath, cmd); cmdErr != nil {
+		biz.ErrIsNilAppendErr(cmdErr, "%s")
+		return
+	}
 	res, err := cli.Run(cmd)
 	biz.ErrIsNil(err)
 	rc.ResData = res
@@ -279,6 +287,10 @@ func (m *Machine) GetUsers(rc *req.Ctx) {
 	cli, err := m.machineApp.GetCli(rc.MetaCtx, GetMachineId(rc))
 	biz.ErrIsNilAppendErr(err, "connection error: %s")
 
+	if _, cmdErr := application.CheckMachineCmd(rc.MetaCtx, cli.Info.CodePath, mcm.UsersShell); cmdErr != nil {
+		biz.ErrIsNilAppendErr(cmdErr, "%s")
+		return
+	}
 	res, err := cli.GetUsers()
 	biz.ErrIsNil(err)
 	rc.ResData = res
@@ -289,6 +301,10 @@ func (m *Machine) GetGroups(rc *req.Ctx) {
 	cli, err := m.machineApp.GetCli(rc.MetaCtx, GetMachineId(rc))
 	biz.ErrIsNilAppendErr(err, "connection error: %s")
 
+	if _, cmdErr := application.CheckMachineCmd(rc.MetaCtx, cli.Info.CodePath, mcm.GroupsShell); cmdErr != nil {
+		biz.ErrIsNilAppendErr(cmdErr, "%s")
+		return
+	}
 	res, err := cli.GetGroups()
 	biz.ErrIsNil(err)
 	rc.ResData = res

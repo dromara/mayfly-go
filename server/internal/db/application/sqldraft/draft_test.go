@@ -17,6 +17,7 @@ import (
 	"mayfly-go/internal/ai/pkg/textgen"
 	"mayfly-go/internal/db/application/sqlutil"
 	"mayfly-go/internal/db/dbm/dbi"
+
 	// 方言注册（init 期自注册）；测试里按 mysql 方言做解析与分类
 	_ "mayfly-go/internal/db/dbm/dialect/mysql"
 )
@@ -62,6 +63,10 @@ func (f *fakeMeta) Explain(_ context.Context, _ string) (*dbi.ExplainResult, err
 type fakeAcl struct {
 	visible []string
 	denied  map[string]struct{}
+	// deniedErr 模拟 DeniedColumns 失败（如不可枚举的列规则/策略库故障）
+	deniedErr error
+	// deniedNamesErr 模拟 DeniedColumnNames 失败（按真实列名判定权限时出错）
+	deniedNamesErr error
 }
 
 func (f *fakeAcl) VisibleTables(_ context.Context, _ uint64, tables []string) ([]string, error) {
@@ -82,10 +87,26 @@ func (f *fakeAcl) VisibleTables(_ context.Context, _ uint64, tables []string) ([
 }
 
 func (f *fakeAcl) DeniedColumns(_ context.Context, _ uint64, _ []string) (map[string]struct{}, error) {
+	if f.deniedErr != nil {
+		return nil, f.deniedErr
+	}
 	if f.denied == nil {
 		return map[string]struct{}{}, nil
 	}
 	return f.denied, nil
+}
+
+func (f *fakeAcl) DeniedColumnNames(_ context.Context, _ uint64, _ []string, columns []string) (map[string]struct{}, error) {
+	if f.deniedNamesErr != nil {
+		return nil, f.deniedNamesErr
+	}
+	denied := make(map[string]struct{})
+	for _, column := range columns {
+		if _, ok := f.denied[strings.ToLower(column)]; ok {
+			denied[strings.ToLower(column)] = struct{}{}
+		}
+	}
+	return denied, nil
 }
 
 func (f *fakeAcl) AssertStatementAllowed(_ context.Context, _ uint64, _ []string, _ bool, _ []sqlutil.ColumnRef) error {

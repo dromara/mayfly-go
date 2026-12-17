@@ -1,8 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { mount } from '@vue/test-utils';
+import { createPinia } from 'pinia';
 
-// 组件在 setup 同步阶段就会调接口，这里把 API 与提示层整体替掉
-vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }));
+// 组件在 setup 同步阶段就会调接口，这里把 API 与提示层整体替掉。
+// vue-i18n 不能整体替身：组件经统一分页/主题 store 间接引入真实 @/i18n，
+// 其后 initI18n 需要真实的 createI18n，只覆写 useI18n。
+vi.mock('vue-i18n', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('vue-i18n')>();
+    return { ...actual, useI18n: () => ({ t: (key: string) => key }) };
+});
 vi.mock('@/hooks/useI18n', () => ({
     Msg: { success: vi.fn(), warning: vi.fn(), deleteSuccess: vi.fn() },
     useI18nDeleteConfirm: vi.fn(),
@@ -17,6 +23,7 @@ vi.mock('../../api', () => ({
 
 import FileConfTable from '../FileConfTable.vue';
 import { machineApi } from '../../api';
+import { resolveDefaultPageSize } from '@/components/pagination/size';
 
 // 只验证数据获取时机，Element Plus 组件全部空桩（不渲染插槽，避免 jsdom 下真实表格布局开销）
 const stubs = {
@@ -28,8 +35,9 @@ const stubs = {
     EnumSelect: true,
 };
 
-// 模板里用全局 $t，测试环境没装 i18n 插件，直接回显 key
-const global = { stubs, mocks: { $t: (key: string) => key } };
+// 模板里用全局 $t，测试环境没装 i18n 插件，直接回显 key；
+// 统一分页经 themeConfig store 取全局默认每页条数，需安装 pinia
+const global = { stubs, plugins: [createPinia()], mocks: { $t: (key: string) => key } };
 
 const filesRequest = machineApi.files.request as unknown as ReturnType<typeof vi.fn>;
 
@@ -50,7 +58,8 @@ describe('FileConfTable 配置列表拉取', () => {
         await wrapper.vm.$nextTick();
 
         expect(filesRequest).toHaveBeenCalledTimes(1);
-        expect(filesRequest).toHaveBeenCalledWith({ id: 7, pageNum: 1, pageSize: 8 });
+        // 每页条数统一吃全局默认值（按屏高估算），不再硬编码 8
+        expect(filesRequest).toHaveBeenCalledWith({ id: 7, pageNum: 1, pageSize: resolveDefaultPageSize() });
 
         wrapper.unmount();
     });
@@ -72,7 +81,7 @@ describe('FileConfTable 配置列表拉取', () => {
         await wrapper.vm.$nextTick();
 
         expect(filesRequest).toHaveBeenCalledTimes(2);
-        expect(filesRequest).toHaveBeenLastCalledWith({ id: 8, pageNum: 1, pageSize: 8 });
+        expect(filesRequest).toHaveBeenLastCalledWith({ id: 8, pageNum: 1, pageSize: resolveDefaultPageSize() });
 
         wrapper.unmount();
     });

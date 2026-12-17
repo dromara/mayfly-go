@@ -151,7 +151,10 @@ const proceduralOpeners = new Set(['if', 'loop', 'while']);
  * 存储程序定义特征词：loop/while/if 在 MySQL、Oracle 系中均为非保留字（可作表名/列名），
  * 故过程块起始词仅在已处于复合块内、或当前语句确为存储程序/触发器/事件定义时才入块
  */
-const spDefinitionWordRe = /\b(procedure|function|trigger|event)\b/i;
+const spDefinitionWords = new Set(['procedure', 'function', 'trigger', 'event']);
+
+/** CREATE/ALTER 头中表示非过程对象的对象类型词：出现后不再视为过程定义头 */
+const nonRoutineObjects = new Set(['table', 'view', 'index', 'database', 'schema', 'user', 'sequence', 'synonym', 'column', 'tablespace', 'role', 'type']);
 
 /** Oracle q-quote 括号型定界符配对，其余字符作定界符时首尾同字符 */
 const altOpenCloseMap: Record<string, string> = { '[': ']', '{': '}', '(': ')', '<': '>' };
@@ -190,10 +193,78 @@ function isEscapeStringQuote(sql: string, quoteIdx: number, options: Required<Sq
     return (prefix === 'E' || prefix === 'e') && !isWordChar(sql[quoteIdx - 2]);
 }
 
-/** IF 是否开启过程块：MySQL 的 IF 同时是函数名与 DDL 关键字（IF NOT EXISTS），以后续存在 THEN 为准 */
-function hasThenBeforeDelimiter(sql: string, from: number, delimiter: string): boolean {
-    const idx = sql.indexOf(delimiter, from);
-    return /\bthen\b/i.test(sql.slice(from, idx < 0 ? sql.length : idx));
+/** IF 是否开启过程块：MySQL 的 IF 同时是函数名与 DDL 关键字（IF NOT EXISTS），以后续存在 THEN 为准。
+ * 按方言语义跳过字符串/引用标识符/注释，避免 `IF(a,'THEN',1)` 中的字面量被误判。 */
+function hasThenBeforeDelimiter(sql: string, from: number, delimiter: string, options: Required<SqlSplitOptions>): boolean {
+    const found = sql.indexOf(delimiter, from);
+    const to = found < 0 ? sql.length : found;
+    const skipLine = (i: number): number => {
+        const nl = sql.indexOf('\n', i);
+        return nl < 0 || nl >= to ? to : nl + 1;
+    };
+    for (let i = from; i < to; ) {
+        const ch = sql[i];
+        if (ch === '-' && sql[i + 1] === '-' && (!options.lineCommentNeedsWhitespace || isLineBreakChar(sql[i + 2]))) {
+            i = skipLine(i + 2);
+            continue;
+        }
+        if (options.hashComment && ch === '#') {
+            i = skipLine(i + 1);
+            continue;
+        }
+        if (ch === '/' && sql[i + 1] === '*') {
+            let depth = 1;
+            let j = i + 2;
+            while (j < to && depth > 0) {
+                if (options.nestedBlockComment && sql[j] === '/' && sql[j + 1] === '*') {
+                    depth++;
+                    j += 2;
+                } else if (sql[j] === '*' && sql[j + 1] === '/') {
+                    depth--;
+                    j += 2;
+                } else {
+                    j++;
+                }
+            }
+            if (depth > 0) {
+                return false;
+            }
+            i = j;
+            continue;
+        }
+        const quoteClose = ch === "'" || ch === '"' ? ch : options.backtickQuote && ch === '`' ? '`' : options.bracketQuote && ch === '[' ? ']' : '';
+        if (quoteClose) {
+            const backslash = quoteClose !== '`' && quoteClose !== ']' && (options.backslashEscape || (ch === "'" && isEscapeStringQuote(sql, i, options)));
+            let j = i + 1;
+            while (j < to) {
+                if (backslash && sql[j] === '\\') {
+                    j += 2;
+                    continue;
+                }
+                if (sql[j] === quoteClose) {
+                    if (sql[j + 1] === quoteClose) {
+                        j += 2;
+                        continue;
+                    }
+                    j++;
+                    break;
+                }
+                j++;
+            }
+            i = j;
+            continue;
+        }
+        if (isWordStart(ch)) {
+            const w = readWord(sql, i);
+            if (w.word === 'then') {
+                return true;
+            }
+            i = w.end;
+            continue;
+        }
+        i++;
+    }
+    return false;
 }
 
 /** CASE/IF/LOOP/WHILE 等起始词是否存在与之配对的 END（无配对则视为普通标识符，避免误入块吞并后续语句） */
@@ -275,7 +346,28 @@ function scanSql(
     let dollarTag = ''; // dollar-quote 的完整闭合序列，如 $$ 或 $fn$
     let altClose = ''; // Oracle q-quote 的闭合序列，如 ]' 或 !'
     let blockCommentDepth = 0;
-    const blockStack: string[] = []; // 复合块栈（元素为入块词，'declare' 表示 Oracle 匿名块声明段）
+    const blockStack: string[] = []; // 复合块栈（元素为入块词：declare/begin/package/package-begin/package-header 等）
+    let sawSpDef = false; // 当前语句定义头是否出现存储程序特征词
+    let wordCount = 0; // 当前语句已扫描的整词数（识别语句首词/定义头）
+    const headWords: string[] = []; // 当前语句开头的若干整词（识别 CREATE/ALTER 定义头）
+    const topIs = (name: string): boolean => blockStack.length > 0 && blockStack[blockStack.length - 1] === name;
+    const replaceTop = (name: string): void => {
+        if (blockStack.length) {
+            blockStack[blockStack.length - 1] = name;
+        }
+    };
+    // 当前词（尚未计入）之前的前缀是否为 CREATE/ALTER 定义头：首词为 firstWord 且未出现非过程对象类型词
+    const inRoutineHeadPrefix = (firstWord: string): boolean => {
+        if (!headWords.length || headWords[0] !== firstWord) {
+            return false;
+        }
+        for (let k = 1; k < headWords.length; k++) {
+            if (nonRoutineObjects.has(headWords[k])) {
+                return false;
+            }
+        }
+        return true;
+    };
     const hasEndAhead = createEndAheadChecker(sql);
     let stopped = false;
     // 注释区域（[start, end) 不含行注释的换行符），供补全做等长掩码；可执行注释不属于此列
@@ -289,8 +381,11 @@ function scanSql(
         }
         buffer = '';
         hasCode = false;
-        // 语句边界处重置块栈，防止未闭合块静默吞掉后续所有语句
+        // 语句边界处重置块栈与定义头状态，防止未闭合块静默吞掉后续所有语句
         blockStack.length = 0;
+        sawSpDef = false;
+        wordCount = 0;
+        headWords.length = 0;
         startPos = end + delimiter.length;
     };
 
@@ -371,24 +466,54 @@ function scanSql(
                 // 整词消费：复合语句块感知依赖整词匹配（避免 CASE 命中 ASE 等子串误判）
                 const { word, end } = readWord(sql, i);
                 let wordEnd = end;
+                const priorWords = wordCount;
+                // 存储程序定义特征词：仅在语句定义头或包体内部生效，避免列名/表名同名误判
+                if (spDefinitionWords.has(word) && (inRoutineHeadPrefix('create') || inRoutineHeadPrefix('alter') || topIs('package'))) {
+                    sawSpDef = true;
+                }
                 if (word === 'begin' && options.blockMode !== 'none') {
-                    const after = skipSpace(sql, end);
-                    const nextWord = isWordStart(sql[after]) ? readWord(sql, after).word : '';
-                    // BEGIN;/BEGIN TRANSACTION 等开启事务语句无对应 END，不能入块（否则后续语句被整段吞并）
-                    if (
-                        sql[after] !== undefined &&
-                        sql[after] !== delimiter &&
-                        !txnBeginWords.has(nextWord) &&
-                        blockStack[blockStack.length - 1] !== 'declare' &&
-                        hasEndAhead(end)
-                    ) {
-                        blockStack.push('begin');
+                    // 声明段结束进入可执行体：同一帧改为 begin；包体初始化块改为 package-begin
+                    if (topIs('declare')) {
+                        replaceTop('begin');
+                    } else if (topIs('package')) {
+                        replaceTop('package-begin');
+                    } else {
+                        const after = skipSpace(sql, end);
+                        const nextWord = isWordStart(sql[after]) ? readWord(sql, after).word : '';
+                        // BEGIN;/BEGIN TRANSACTION 等开启事务语句无对应 END，不能入块（否则后续语句被整段吞并）
+                        if (sql[after] !== undefined && sql[after] !== delimiter && !txnBeginWords.has(nextWord) && hasEndAhead(end)) {
+                            blockStack.push('begin');
+                        }
                     }
-                } else if (word === 'declare' && options.blockMode === 'procedural') {
-                    // Oracle/MySQL PL-SQL 匿名块：DECLARE 变量段内的分号属声明结尾，仅语句起始且无块上下文时入块
-                    // （T-SQL 的 DECLARE 是独立语句，'sql' 档位不处理）
-                    if (!blockStack.length && !buffer.trim()) {
+                } else if (word === 'declare' && options.blockMode !== 'none') {
+                    // 声明段（匿名块/过程/触发器/包体的 DECLARE 或 IS/AS 之后）：
+                    // 语句起始的 DECLARE（含 T-SQL 变量声明与 Oracle 匿名块）或过程/包体声明均入 declare 帧，
+                    // 声明分号受保护直到 BEGIN 转为 begin（T-SQL 保证 DECLARE 与后续块同批执行）
+                    if (priorWords === 0 && !blockStack.length) {
                         blockStack.push('declare');
+                    } else if (options.blockMode === 'procedural' && sawSpDef && (!blockStack.length || topIs('package'))) {
+                        blockStack.push('declare');
+                    }
+                } else if ((word === 'is' || word === 'as') && options.blockMode !== 'none') {
+                    // Oracle 系包/过程/函数/触发器声明段起始
+                    if (topIs('package-header')) {
+                        replaceTop('package');
+                    } else if (options.blockMode === 'procedural' && sawSpDef && (!blockStack.length || topIs('package'))) {
+                        blockStack.push('declare');
+                    }
+                } else if (word === 'package' && options.blockMode === 'procedural') {
+                    // CREATE PACKAGE [BODY]：进入包定义头，AS/IS 后转为 package 帧
+                    if (inRoutineHeadPrefix('create') && !topIs('package-header')) {
+                        blockStack.push('package-header');
+                    }
+                } else if (word === 'type' && options.blockMode === 'procedural') {
+                    // Oracle TYPE BODY 与 PACKAGE BODY 同构（成员方法声明 + 尾随 END）
+                    if (inRoutineHeadPrefix('create')) {
+                        const after = skipSpace(sql, end);
+                        const nextWord = isWordStart(sql[after]) ? readWord(sql, after).word : '';
+                        if (nextWord === 'body') {
+                            blockStack.push('package-header');
+                        }
                     }
                 } else if (word === 'end') {
                     if (blockStack.length) {
@@ -406,9 +531,9 @@ function scanSql(
                     if (options.blockMode !== 'none' && hasEndAhead(end)) {
                         blockStack.push('case');
                     }
-                } else if (options.blockMode === 'procedural' && proceduralOpeners.has(word) && (blockStack.length || spDefinitionWordRe.test(buffer))) {
+                } else if (options.blockMode === 'procedural' && proceduralOpeners.has(word) && (blockStack.length || sawSpDef)) {
                     // 过程块起始词需有块上下文（已在块内，或本句为存储程序定义），且 IF 需后续存在 THEN
-                    if (word !== 'if' || hasThenBeforeDelimiter(sql, end, delimiter)) {
+                    if (word !== 'if' || hasThenBeforeDelimiter(sql, end, delimiter, options)) {
                         blockStack.push(word);
                     }
                 } else if (options.altQuoteLiteral && altQuoteWords.has(word) && sql[end] === "'" && sql[end + 1] && sql[end + 1] !== '\n') {
@@ -417,6 +542,10 @@ function scanSql(
                     altClose = (altOpenCloseMap[open] ?? open) + "'";
                     state = 'altQuote';
                     wordEnd = end + 2;
+                }
+                wordCount++;
+                if (headWords.length < 16) {
+                    headWords.push(word);
                 }
                 buffer += sql.slice(i, wordEnd);
                 hasCode = true;

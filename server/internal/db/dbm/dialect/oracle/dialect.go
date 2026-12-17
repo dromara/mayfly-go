@@ -1,32 +1,22 @@
 package oracle
 
 import (
-	"fmt"
 	"mayfly-go/internal/db/dbm/dbi"
 	"mayfly-go/internal/db/dbm/sqlparser"
 	"mayfly-go/internal/db/dbm/sqlparser/oracle"
-	"mayfly-go/internal/db/dbm/sqlparser/tokenizer"
-	"strings"
 )
 
 var _ dbi.Dialect = (*OracleDialect)(nil)
+
+var oracleQuoter = dbi.Quoter{
+	IdentQuoting: oracle.Config.IdentQuoting,
+	IsReserved:   dbi.AlwaysReserve,
+}
 
 type OracleDialect struct {
 	dbi.DefaultDialect
 
 	di *dbi.DbInfo
-}
-
-func (od *OracleDialect) CopyTable(copy *dbi.DbCopyTable) error {
-	quote := od.Quoter().QuoteIdent
-	// 生成新表名,为老表明+_copy_时间戳
-	newTableName := strings.ToUpper(dbi.CopyTableNewName(copy.TableName))
-	condition := ""
-	if !copy.CopyData {
-		condition = " where 1 = 2"
-	}
-	_, err := od.di.Exec(fmt.Sprintf("create table %s as select * from %s%s", quote(newTableName), quote(copy.TableName), condition))
-	return err
 }
 
 func (od *OracleDialect) GetSQLGenerator() dbi.SQLGenerator {
@@ -41,9 +31,13 @@ func (od *OracleDialect) GetSQLParser() sqlparser.SQLParser {
 	return new(oracle.OracleParser)
 }
 
+func (od *OracleDialect) Quoter() dbi.Quoter {
+	return oracleQuoter
+}
+
 // GetSQLSplitter oracle切割器：q'[..]' 替代引用字面量 + PL-SQL 过程块感知（反斜杠为普通字符）
 func (od *OracleDialect) GetSQLSplitter() sqlparser.SQLSplitter {
-	return sqlparser.NewSplitter(tokenizer.OracleConfig)
+	return sqlparser.NewSplitter(oracle.Config)
 }
 
 // 编译期契约：解析 / 分页改写 / 语句分类三者缺一不可。

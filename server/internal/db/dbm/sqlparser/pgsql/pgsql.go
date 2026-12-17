@@ -21,10 +21,9 @@ func (*PgsqlParser) Parse(stmt string) (result sqlstmt.Stmt, err error) {
 	return newParser(stmt).Parse()
 }
 
-// RewritePagination PostgreSQL 分页改写：LIMIT count OFFSET offset
+// RewritePagination PostgreSQL 分页改写：LIMIT count OFFSET offset（仅 OFFSET 时用纯 OFFSET）
 func (p *PgsqlParser) RewritePagination(sql string, offset, limit int64) (string, error) {
-	// PostgreSQL 也支持 LIMIT/OFFSET 语法，与默认实现兼容
-	return sqlstmt.DefaultRewritePagination(sql, offset, limit), nil
+	return sqlstmt.PgsqlRewritePagination(sql, offset, limit, Config), nil
 }
 
 // ClassifyStmt 基于 AST 判定语句类型，通用逻辑（含 nil AST 兜底）收敛于 sqlstmt.ClassifyByParse

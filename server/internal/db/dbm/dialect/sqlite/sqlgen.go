@@ -190,7 +190,17 @@ func (ssg *SQLGenerator) genColumnBasicSQL(quoter dbi.Quoter, column dbi.Column,
 
 	quoteColumnName := quoter.QuoteIdent(column.ColumnName)
 
-	// 如果是单列主键，则直接返回，不判断默认值（复合主键的列级不内联，由表级子句统一声明）
+	// 同方言重建时保留生成列表达式与物化方式（SQLite 支持 GENERATED ALWAYS AS (...) STORED/VIRTUAL）；
+	// 否则生成列会退化为普通列且插入时被剔除，造成派生值静默变 NULL。
+	if dbi.PreservableGeneratedColumn(column, DbTypeSQLite) {
+		kind := "VIRTUAL"
+		if dbi.GeneratedColumnStored(column) {
+			kind = "STORED"
+		}
+		return fmt.Sprintf(" %s %s%s GENERATED ALWAYS AS (%s) %s", quoteColumnName, column.GetColumnType(), nullAble, dbi.GeneratedColumnExpr(column), kind)
+	}
+
+	// 如果是单列主键，则直接返回，不判断默认值（复合主键的列级不内联，由表级子句 统一声明）
 	if column.IsPrimaryKey && inlinePk {
 		// AUTOINCREMENT 仅允许用于 INTEGER PRIMARY KEY；非自增主键保留原列类型（无条件强制 integer 会导致 text 主键等迁移 DDL 错误）
 		if column.AutoIncrement {

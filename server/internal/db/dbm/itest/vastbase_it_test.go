@@ -151,15 +151,23 @@ ORDER BY n.nspname, c.relname`)
 		sequenceIdent := conn.GetDialect().Quoter().QuoteIdent(sequences[0].Name)
 		tx, err := conn.Begin()
 		require.NoError(t, err)
-		query := fmt.Sprintf(
-			"SELECT CASE WHEN pg_advisory_xact_lock(hashtext('%s')) IS NULL THEN last_value ELSE last_value END FROM %s",
+		// 校正分两条语句：先取事务级咨询锁，再读 last_value 并 setval。
+		// 取锁不能并回 setval 同句：等锁的语句沿用等待前的快照，会读到旧值（详见 postgres.AfterInsert）
+		lockQuery := fmt.Sprintf("SELECT pg_advisory_xact_lock(hashtext('%s'))", dbi.QuoteEscape(sequenceIdent))
+		setvalQuery := fmt.Sprintf("SELECT setval('%s', GREATEST((SELECT last_value FROM %s), 1), true)",
 			dbi.QuoteEscape(sequenceIdent), sequenceIdent)
-		_, err = conn.TxExecContext(itCtx(), tx, "PREPARE it_vastbase_seq_probe AS "+query)
+		_, err = conn.TxExecContext(itCtx(), tx, "PREPARE it_vastbase_lock_probe AS "+lockQuery)
 		if err == nil {
-			_, err = conn.TxExecContext(itCtx(), tx, "DEALLOCATE it_vastbase_seq_probe")
+			_, err = conn.TxExecContext(itCtx(), tx, "DEALLOCATE it_vastbase_lock_probe")
+		}
+		if err == nil {
+			_, err = conn.TxExecContext(itCtx(), tx, "PREPARE it_vastbase_setval_probe AS "+setvalQuery)
+		}
+		if err == nil {
+			_, err = conn.TxExecContext(itCtx(), tx, "DEALLOCATE it_vastbase_setval_probe")
 		}
 		dbi.RollbackTx(tx)
-		require.NoError(t, err, "Vastbase 应能解析单条序列校正的锁依赖表达式")
+		require.NoError(t, err, "Vastbase 应能解析先取锁后校正的两条序列语句")
 	}
 
 	ddl, err := conn.Metadata().GetTableDDL(table, false)

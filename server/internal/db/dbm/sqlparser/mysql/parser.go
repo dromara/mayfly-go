@@ -2,6 +2,7 @@ package mysql
 
 import (
 	"slices"
+	"strings"
 
 	"mayfly-go/internal/db/dbm/sqlparser/base"
 	"mayfly-go/internal/db/dbm/sqlparser/sqlstmt"
@@ -19,7 +20,7 @@ type Parser struct {
 
 // NewParser 创建 MySQL 解析器
 func newParser(sql string) *Parser {
-	return &Parser{Lexer: base.NewLexer(sql, tokenizer.MysqlConfig)}
+	return &Parser{Lexer: base.NewLexer(sql, Config)}
 }
 
 // Parse 解析单条 SQL 语句
@@ -57,16 +58,26 @@ func (p *Parser) parseStatement() sqlstmt.Stmt {
 //   - ON DUPLICATE KEY UPDATE：冲突时改为更新既有行
 func (p *Parser) parseInsert() sqlstmt.Stmt {
 	start := p.Pos
-	// REPLACE INTO 与 INSERT IGNORE 都是 upsert 写形态，与 ON DUPLICATE KEY UPDATE 同等处理：
-	// 目标行可能原本已存在，而 INSERT 的回滚是「删掉刚插入行」，会连带删掉那条既有行（数据丢失）。
-	// 修饰词个数不定（INSERT DELAYED IGNORE INTO ...），故扫整段而不是只看 INSERT 之后第一位
-	hasConflict := p.Current().IsKeyword("REPLACE") || slices.Contains(p.ModifiersAfter(1), "IGNORE")
-	table, columns, valueRows := p.ParseInsertHead()
+	// 冲突子句以方言无关的 ConflictClause 描述（Feature 为本方言声明支持的能力位键）
+	var conflict *sqlstmt.ConflictClause
+	if p.Current().IsKeyword("REPLACE") {
+		conflict = &sqlstmt.ConflictClause{Feature: tokenizer.FeatureInsertReplaceInto, Text: strings.ToUpper(p.Current().Value)}
+	} else if slices.Contains(p.ModifiersAfter(1), "IGNORE") {
+		conflict = &sqlstmt.ConflictClause{Feature: tokenizer.FeatureInsertInsertIgnore, Text: "IGNORE"}
+	}
+	table, columns, valueRows, outputClause := p.ParseInsertHead()
 
 	// ON DUPLICATE KEY UPDATE：整段消费到语句结束
+	hasReturning := false
 	if p.Current().IsKeyword("ON") {
-		hasConflict = true
+		onStart := p.Pos
 		p.SkipToStatementEnd()
+		conflict = &sqlstmt.ConflictClause{
+			Feature: tokenizer.FeatureInsertOnDuplicateKey,
+			Text:    strings.TrimSpace(p.TextFromConsumed(onStart)),
+		}
+	} else {
+		hasReturning = p.ParseReturning()
 	}
 
 	return &sqlstmt.InsertStmt{
@@ -74,7 +85,10 @@ func (p *Parser) parseInsert() sqlstmt.Stmt {
 		Table:             table,
 		Columns:           columns,
 		ValueRows:         valueRows,
-		HasConflictClause: hasConflict,
+		HasConflictClause: conflict != nil,
+		HasReturning:      hasReturning,
+		Conflict:          conflict,
+		OutputClause:      outputClause,
 	}
 }
 

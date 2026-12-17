@@ -79,8 +79,8 @@ func GetDdlPrecheckApp() DdlPrecheckApp {
 }
 
 type ddlPrecheckAppImpl struct {
-	dbApp    Db               `inject:"T"`
-	tableAcl sqlexec.TableAcl `inject:"T"`
+	dbApp    Db                   `inject:"T"`
+	tableAcl sqlexec.TableAclGate `inject:"T"`
 }
 
 var _ DdlPrecheckApp = (*ddlPrecheckAppImpl)(nil)

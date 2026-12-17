@@ -94,7 +94,7 @@ type DbTransferAppImpl struct {
 
 	// tableAcl 表/列访问控制：迁移会在目标库建表并写入数据，
 	// 目标库同样必须过 ACL（只管源库等于给写入旁路开了口子）
-	tableAcl sqlexec.TableAcl `inject:"T"`
+	tableAcl sqlexec.TableAclGate `inject:"T"`
 
 	// runGuard 运行态原子守卫：把 IsRunning 的检查与置位合并为一次原子操作，消除检查-标记间的并发竞态
 	runGuard taskx.RunGuard[uint64]

@@ -134,7 +134,7 @@ func (l *Lexer) findTableColumnsOpen() int {
 	for i := l.Pos; i < l.Length; i++ {
 		tok := l.Tokens[i]
 		upper := strings.ToUpper(tok.Value)
-		if tok.Type == tokenizer.TokenOperator && tok.Value == ";" {
+		if tok.IsEOF() || tok.Value == ";" {
 			return -1
 		}
 		switch upper {

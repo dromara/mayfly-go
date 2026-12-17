@@ -3,6 +3,8 @@ package dbi
 import (
 	"context"
 	"database/sql"
+	"fmt"
+	"strings"
 	"sync"
 )
 
@@ -18,14 +20,13 @@ var (
 // DbBackend 数据库方言后端（工厂）
 // 每个 DbType 注册一个 DbBackend，负责创建连接、提供方言、元数据等能力
 //
-// 工厂方法统一接收 *DbInfo（连接信息），不再依赖 *DbConn（连接实例），
-// 解耦工厂与产品容器，支持在无真实连接的场景下（如纯 SQL 生成、单元测试）独立使用方言能力。
+// 工厂方法统一接收 *DbInfo（连接信息）：方言与元数据能力只依赖连接信息而非连接实例，
+// 因此能在无真实连接的场景下（如纯 SQL 生成、单元测试）独立使用
 type DbBackend interface {
 	// GetSQLDb 根据数据库信息建立底层 *sql.DB 连接
 	GetSQLDb(context.Context, *DbInfo) (*sql.DB, error)
 
-	// GetDialect 获取数据库方言。接收 *DbInfo 而非 *DbConn，
-	// 方言内部需要执行 SQL 时通过 di.GetDb() 获取底层连接
+	// GetDialect 获取数据库方言。方言内部需要执行 SQL 时通过 di.GetDb() 获取底层连接
 	GetDialect(*DbInfo) Dialect
 
 	// GetServerInfo 获取数据库服务器信息
@@ -92,40 +93,27 @@ func GetDialect(dt DbType) Dialect {
 
 // ========== 实例索引管理（供 dbm 层调用）==========
 
-// RegisterInstanceConn 注册实例ID到连接ID的映射（连接建立时调用）
+// RegisterInstanceConn 注册实例ID到连接ID的映射（连接建立时调用）。
+//
+// 同一 connId 重复注册只保留一份：连接池被回收后再次建连会重复注册，
+// 不去重会让索引随重建次数无界增长（它是关池时的键清单，同一个键只应留一条）
 func RegisterInstanceConn(instanceId uint64, connId string) {
 	if instanceId == 0 || connId == "" {
 		return
 	}
 	instanceIndexMu.Lock()
 	defer instanceIndexMu.Unlock()
-	instanceIndex[instanceId] = append(instanceIndex[instanceId], connId)
-}
-
-// UnregisterInstanceConn 移除实例ID到连接ID的映射（连接关闭时调用）
-func UnregisterInstanceConn(instanceId uint64, connId string) {
-	if instanceId == 0 || connId == "" {
-		return
-	}
-	instanceIndexMu.Lock()
-	defer instanceIndexMu.Unlock()
-	connIds := instanceIndex[instanceId]
-	for i, id := range connIds {
+	for _, id := range instanceIndex[instanceId] {
 		if id == connId {
-			instanceIndex[instanceId] = append(connIds[:i], connIds[i+1:]...)
-			break
+			return
 		}
 	}
-	if len(instanceIndex[instanceId]) == 0 {
-		delete(instanceIndex, instanceId)
-	}
+	instanceIndex[instanceId] = append(instanceIndex[instanceId], connId)
 }
 
 // ForgetInstanceConns 摘掉实例到连接的全部映射并返回被摘掉的 connId（调用方据此关池）。
 //
-// 与 UnregisterInstanceConn 的区别是「先摘后关」的顺序保证：关闭连接池前就要把索引清干净，
-// 否则一旦关闭过程中出错（或调用方走的是「取到连接才注销」的老路），索引里会残留死 connId，
-// 后续每次重建连接都多扫一条永远指不到实体的记录。
+// 必须先摘索引再关池：关闭前就把索引清干净，后续重建连接不会多扫指向已关池的记录
 func ForgetInstanceConns(instanceId uint64) []string {
 	if instanceId == 0 {
 		return nil
@@ -136,6 +124,42 @@ func ForgetInstanceConns(instanceId uint64) []string {
 	delete(instanceIndex, instanceId)
 	instanceIndexMu.Unlock()
 	return connIds
+}
+
+// ForgetDbConns 摘掉某个库配置（t_db 行）名下的全部映射并返回被摘掉的 connId。
+//
+// 池键第二段是调用方实际打开的库位（`库` 或 `库/schema`），不能由 t_db.Database 反推：
+// 那个字段是授权允许列表，「全部库」模式下为空串，反推得到的键恒为 `db-<id>:`，
+// 与真实键无交集。因此关闭某个库配置的池只能取索引里登记过的事实清单（同 ForgetInstanceConns）。
+//
+// 一个库配置的连接池可能挂在不同实例映射下（改挂实例后重建过连接），故扫全部实例而非只查一个
+func ForgetDbConns(dbId uint64) []string {
+	if dbId == 0 {
+		return nil
+	}
+	// 前缀含键分隔符，`db-2:` 不会误命中 `db-26:xxx`
+	prefix := fmt.Sprintf("db-%d:", dbId)
+
+	instanceIndexMu.Lock()
+	defer instanceIndexMu.Unlock()
+
+	var forgotten []string
+	for iid, ids := range instanceIndex {
+		kept := ids[:0]
+		for _, id := range ids {
+			if strings.HasPrefix(id, prefix) {
+				forgotten = append(forgotten, id)
+				continue
+			}
+			kept = append(kept, id)
+		}
+		if len(kept) == 0 {
+			delete(instanceIndex, iid)
+			continue
+		}
+		instanceIndex[iid] = kept
+	}
+	return forgotten
 }
 
 // GetConnIdsByInstance 获取实例ID关联的所有连接ID

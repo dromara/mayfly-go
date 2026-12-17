@@ -26,9 +26,9 @@ func (*MssqlParser) Parse(stmt string) (result sqlstmt.Stmt, err error) {
 	return newParser(stmt).Parse()
 }
 
-// RewritePagination SQL Server 分页改写：OFFSET-FETCH 语法（要求 ORDER BY，缺失时由实现补占位排序）
+// RewritePagination SQL Server 分页改写：OFFSET-FETCH 语法（要求顶层 ORDER BY，缺失时补占位排序）
 func (p *MssqlParser) RewritePagination(sql string, offset, limit int64) (string, error) {
-	return sqlstmt.MssqlRewritePagination(sql, offset, limit), nil
+	return sqlstmt.MssqlRewritePagination(sql, offset, limit, Config), nil
 }
 
 // ClassifyStmt 基于 AST 判定语句类型，通用逻辑（含 nil AST 兜底）收敛于 sqlstmt.ClassifyByParse

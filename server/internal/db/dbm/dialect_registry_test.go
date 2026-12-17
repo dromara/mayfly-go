@@ -106,6 +106,9 @@ func TestDialectRegistryCompleteness(t *testing.T) {
 		require.NotNil(t, dialect.GetSQLParser(), "[%s] SQLParser为nil（方言需显式覆写选择解析器）", dt)
 		require.NotNil(t, dialect.GetSQLSplitter(), "[%s] SQLSplitter为nil", dt)
 		require.NotNil(t, dialect.GetSQLGenerator(), "[%s] SQLGenerator为nil", dt)
+		// Quoter 与切割器共用同一份标识符引用规则（单一真源）：防止方言只改一边导致上下文与词法漂移
+		require.Equal(t, dialect.GetSQLSplitter().Config().IdentQuoting, dialect.Quoter().IdentQuoting,
+			"[%s] Quoter 与切割器的标识符引用规则不一致", dt)
 	}
 
 	// 断言4：主方言TypeEngine注册完备
@@ -130,7 +133,16 @@ func TestDialectRegistryCompleteness(t *testing.T) {
 		require.True(t, ok, "[%s] overlay 应继承主方言类型", alias)
 	}
 
-	// 断言6：每主方言数据类型清单完备（通过TypeEngine.Types()获取）
+	// 断言6：语法兼容族登记完备：别名/overlay 方言必须与主方言同族
+	// （跨库迁移的生成列/索引等同族语法判定依赖 SameSyntaxFamily）
+	for alias, primary := range aliasToPrimary {
+		require.True(t, dbi.SameSyntaxFamily(alias, primary), "[%s] 应与主方言 [%s] 同属一个语法族", alias, primary)
+	}
+	for alias, primary := range overlayAliases {
+		require.True(t, dbi.SameSyntaxFamily(alias, primary), "[%s] overlay 方言应与主方言 [%s] 同属一个语法族", alias, primary)
+	}
+
+	// 断言7：每主方言数据类型清单完备（通过TypeEngine.Types()获取）
 	for _, dt := range primaryDbTypes {
 		engine := dbi.GetTypeEngine(dt)
 		dataTypes := engine.Types()

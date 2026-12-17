@@ -3,8 +3,8 @@ package application
 import (
 	"context"
 	"fmt"
+	accessapp "mayfly-go/internal/access/application"
 	"mayfly-go/internal/machine/imsg"
-	tagapp "mayfly-go/internal/tag/application"
 	tagentity "mayfly-go/internal/tag/domain/entity"
 	"mayfly-go/pkg/errorx"
 	"regexp"
@@ -47,7 +47,7 @@ type MachineDisk interface {
 }
 
 type machineDiskAppImpl struct {
-	tagApp tagapp.TagTreeService `inject:"T"`
+	accessApp accessapp.Access `inject:"T"`
 }
 
 var _ MachineDisk = (*machineDiskAppImpl)(nil)
@@ -68,7 +68,7 @@ func (d *machineDiskAppImpl) Analyze(ctx context.Context, machineId uint64, path
 	if err != nil {
 		return nil, errorx.NewBizI(ctx, imsg.ErrMachineNotFoundById, "machineId", machineId)
 	}
-	if err := d.tagApp.CanAccessByCode(ctx, int8(tagentity.TagTypeMachine), me.Code); err != nil {
+	if err := d.accessApp.CheckByCode(ctx, int8(tagentity.TagTypeMachine), me.Code); err != nil {
 		return nil, err
 	}
 
@@ -79,6 +79,9 @@ func (d *machineDiskAppImpl) Analyze(ctx context.Context, machineId uint64, path
 
 	// du -B1 输出「字节数<TAB>路径」，限制深度并丢弃权限不足的噪声行
 	cmd := fmt.Sprintf("du -B1 --max-depth=%d '%s' 2>/dev/null", depth, path)
+	if _, cmdErr := CheckMachineCmd(ctx, cli.Info.CodePath, cmd); cmdErr != nil {
+		return nil, cmdErr
+	}
 	out, runErr := cli.RunWithTimeout(diskAnalyzeTo, cmd)
 	if out == "" {
 		if runErr != nil {

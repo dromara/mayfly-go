@@ -3,7 +3,6 @@ package dm
 import (
 	"mayfly-go/internal/db/dbm/sqlparser/base"
 	"mayfly-go/internal/db/dbm/sqlparser/sqlstmt"
-	"mayfly-go/internal/db/dbm/sqlparser/tokenizer"
 )
 
 // Parser 达梦方言 SQL 解析器。
@@ -16,7 +15,7 @@ type Parser struct {
 
 // NewParser 创建达梦解析器
 func newParser(sql string) *Parser {
-	return &Parser{Lexer: base.NewLexer(sql, tokenizer.DmConfig)}
+	return &Parser{Lexer: base.NewLexer(sql, Config)}
 }
 
 // Parse 解析单条 SQL 语句

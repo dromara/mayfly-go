@@ -13,7 +13,7 @@
         <AOption
             v-for="option in resolvedOptions"
             :key="`${option.value}`"
-            :label="$t(option.label)"
+            :label="optionLabel(option)"
             :value="option.value"
             :disabled="option.disabled || isOptionDisabled(option.value)"
         />
@@ -30,7 +30,10 @@ const props = defineProps<FieldControlProps>();
 
 const modelValue = defineModel<any>();
 
-const { type, value, disabled, placeholder, enumValues, selectOptions, isOptionDisabled, state, watchOptionsLoader } = useFieldControl(props, modelValue);
+const { type, value, disabled, placeholder, enumValues, selectOptions, isOptionDisabled, optionLabel, state, watchOptionsLoader } = useFieldControl(
+    props,
+    modelValue
+);
 
 /** 统一选项来源：select 类型走异步加载结果，enum 类型走 enums 解析 */
 const resolvedOptions = computed<AutoFormSelectOption[]>(() => (type.value === 'select' ? selectOptions.value : enumValues.value));

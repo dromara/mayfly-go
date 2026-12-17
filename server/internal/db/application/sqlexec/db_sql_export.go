@@ -103,11 +103,19 @@ func exportQuery(ctx context.Context, app *DbSQLExecAppImpl, conn *dbi.DbConn, r
 	// 与交互执行共用同一份 ACL 作用域（含视图展开与不可解析判定），
 	// 不能重新从 sqlTriggerFacts 取未展开清单，否则视图里的受保护列会进入产物。
 	if app.tableAcl != nil {
-		tables, resolvable := app.aclScopeFor(ctx, conn, sql, stmt)
-		if err := app.tableAcl.AssertStatementAllowed(ctx, conn.Info.Id, tables, resolvable, statementColumnRefs(stmt)); err != nil {
+		scope, err := app.aclScopeFor(ctx, conn, sql, stmt)
+		if err != nil {
 			return err
 		}
-		if err := app.tableAcl.AssertExportAllowed(ctx, conn.Info.Id, tables, stmt); err != nil {
+		cfg := conn.LexConfig()
+		if err := app.tableAcl.AssertStatementAllowed(ctx, conn.Info.Id, scope.Tables, scope.Resolvable, statementColumnRefs(stmt, cfg)); err != nil {
+			return err
+		}
+		// 视图投影列与底层列的对应关系无法静态建立：产物出口同样按整表只读口径保守判定
+		if err := AssertViewScopeRulesAllowed(ctx, app.tableAcl, conn.Info.Id, scope); err != nil {
+			return err
+		}
+		if err := app.tableAcl.AssertExportAllowed(ctx, conn.Info.Id, scope.Tables, stmt, cfg); err != nil {
 			return err
 		}
 	}
@@ -182,8 +190,11 @@ func exportQuery(ctx context.Context, app *DbSQLExecAppImpl, conn *dbi.DbConn, r
 		if rowMasker != nil {
 			rowMasker.MaskRow(row)
 		}
-		// 盲区列按计划遮盖后才写入产物（不需要遮盖时是空操作）
-		rowsAcl.ApplyRow(row, queryColumns)
+		// 盲区列与对象级策略保护列按计划遮盖后才写入产物（不需要遮盖时是空操作）；
+		// 策略判定失败必须终止导出：已经落盘的内容事后无法约束
+		if err := rowsAcl.ApplyRow(ctx, row, queryColumns); err != nil {
+			return err
+		}
 
 		values := make([]any, 0, len(keyNames))
 		for _, key := range keyNames {

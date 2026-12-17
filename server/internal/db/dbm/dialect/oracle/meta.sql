@@ -30,30 +30,43 @@ where a.OWNER = {{.owner}}
 ORDER BY a.TABLE_NAME
 ---------------------------------------
 --ORACLE_INDEX_INFO 表索引信息（OWNER 由 Go 侧 ownerExpr 下推，不依赖会话状态；table_name 值经 QuoteEscape）
+-- 按列逐行返回（由 Go 侧 GroupIndexColumns 分组），排除主键约束支撑索引与 LOB 索引；
+-- 函数索引列在 ALL_IND_COLUMNS 里是系统隐藏列名 SYS_NC...，其表达式单独由 ORACLE_INDEX_EXPRESSIONS 取
+-- （ALL_IND_EXPRESSIONS.COLUMN_EXPRESSION 是 LONG，不能在同一查询块与连接/聚合混用，否则 ORA-00997）
 SELECT ai.INDEX_NAME                          AS INDEX_NAME,
        ai.INDEX_TYPE                          AS INDEX_TYPE,
        CASE
-           WHEN ai.uniqueness = 'UNIQUE' THEN 1
+           WHEN ai.UNIQUENESS = 'UNIQUE' THEN 1
            ELSE 0
            END AS IS_UNIQUE,
-       (SELECT LISTAGG(column_name, ', ') WITHIN GROUP (ORDER BY column_position)
-        FROM SYS.ALL_IND_COLUMNS aic
-        WHERE aic.INDEX_NAME = ai.INDEX_NAME
-          AND aic.TABLE_NAME = ai.TABLE_NAME) AS COLUMN_NAME,
-            1                                 AS SEQ_IN_INDEX,
-       (SELECT comments
-        FROM SYS.ALL_IND_COLUMNS aic
-            LEFT JOIN SYS.ALL_COL_COMMENTS acc ON aic.column_name = acc.column_name
-        WHERE aic.INDEX_OWNER = ai.OWNER
-          AND aic.INDEX_NAME = ai.INDEX_NAME
-          AND aic.TABLE_NAME = ai.TABLE_NAME
-          AND ROWNUM = 1)                     AS INDEX_COMMENT,
-       0 AS IS_PRIMARY
+       aic.COLUMN_NAME                        AS COLUMN_NAME,
+       aic.COLUMN_POSITION                    AS SEQ_IN_INDEX,
+       ''                                     AS INDEX_COMMENT,
+       0                                      AS IS_PRIMARY
 FROM SYS.ALL_INDEXES ai
+         JOIN SYS.ALL_IND_COLUMNS aic
+              ON aic.INDEX_OWNER = ai.OWNER
+                  AND aic.INDEX_NAME = ai.INDEX_NAME
+                  AND aic.TABLE_NAME = ai.TABLE_NAME
 WHERE ai.OWNER = %s
-  AND ai.table_name = '%s'
-  AND ai.INDEX_NAME not like 'PK_%%'
-  AND ai.INDEX_NAME not like 'SYS_%%'
+  AND ai.TABLE_NAME = '%s'
+  AND ai.INDEX_TYPE != 'LOB'
+  AND NOT EXISTS (SELECT 1
+                  FROM SYS.ALL_CONSTRAINTS pc
+                  WHERE pc.OWNER = ai.OWNER
+                    AND pc.TABLE_NAME = ai.TABLE_NAME
+                    AND pc.CONSTRAINT_TYPE = 'P'
+                    AND pc.INDEX_NAME = ai.INDEX_NAME)
+ORDER BY ai.INDEX_NAME, aic.COLUMN_POSITION
+---------------------------------------
+--ORACLE_INDEX_EXPRESSIONS 函数索引表达式（OWNER 由 Go 侧 ownerExpr 下推）
+-- COLUMN_EXPRESSION 是 LONG：只做单表直查，不加连接/函数，避免 ORA-00997
+SELECT INDEX_NAME      AS INDEX_NAME,
+       COLUMN_POSITION AS SEQ_IN_INDEX,
+       COLUMN_EXPRESSION AS INDEX_EXPRESSION
+FROM SYS.ALL_IND_EXPRESSIONS
+WHERE TABLE_OWNER = %s
+  AND TABLE_NAME = '%s'
 ---------------------------------------
 --ORACLE_COLUMN_MA 表列信息（OWNER 由 Go 侧 ownerExpr 下推，不依赖会话状态）
 SELECT a.TABLE_NAME                                              as TABLE_NAME,
@@ -69,16 +82,21 @@ SELECT a.TABLE_NAME                                              as TABLE_NAME,
        b.COMMENTS                                                as COLUMN_COMMENT,
        a.DATA_DEFAULT                                            as COLUMN_DEFAULT,
        CASE WHEN d.pri IS NOT NULL THEN 1 ELSE 0 END             as IS_PRIMARY_KEY,
-       CASE WHEN a.IDENTITY_COLUMN = 'YES' THEN 1 ELSE 0 END     as IS_IDENTITY
+       CASE WHEN a.IDENTITY_COLUMN = 'YES' THEN 1 ELSE 0 END     as IS_IDENTITY,
+       COALESCE(v.VIRTUAL_COLUMN, 'NO')                          as VIRTUAL_COLUMN,
+       d.pri_pos                                                 as PK_ORDINAL
 FROM SYS.ALL_TAB_COLUMNS a
          LEFT JOIN SYS.ALL_COL_COMMENTS b
                    on a.OWNER = b.OWNER AND a.TABLE_NAME = b.TABLE_NAME AND a.COLUMN_NAME = b.COLUMN_NAME
-         LEFT JOIN (select ac.TABLE_NAME, ac.OWNER, cc.COLUMN_NAME, 1 as pri
+         LEFT JOIN (select ac.TABLE_NAME, ac.OWNER, cc.COLUMN_NAME, 1 as pri, cc.POSITION as pri_pos
                     from SYS.ALL_CONSTRAINTS ac
                              join SYS.ALL_CONS_COLUMNS cc on cc.CONSTRAINT_NAME = ac.CONSTRAINT_NAME AND cc.OWNER = ac.OWNER
                     where cc.CONSTRAINT_NAME IS NOT NULL
                       AND ac.CONSTRAINT_TYPE = 'P') d
                    on d.OWNER = a.OWNER AND d.TABLE_NAME = a.TABLE_NAME AND d.COLUMN_NAME = a.COLUMN_NAME
+         LEFT JOIN SYS.ALL_TAB_COLS v
+                   on v.OWNER = a.OWNER AND v.TABLE_NAME = a.TABLE_NAME
+                       AND v.COLUMN_NAME = a.COLUMN_NAME AND v.HIDDEN_COLUMN = 'NO'
 WHERE a.OWNER = %s
   AND a.TABLE_NAME in (%s)
 order by a.COLUMN_ID
@@ -120,16 +138,21 @@ SELECT a.TABLE_NAME                                              as TABLE_NAME,
        a.DATA_SCALE                                              as NUM_SCALE,
        b.COMMENTS                                                as COLUMN_COMMENT,
        a.DATA_DEFAULT                                            as COLUMN_DEFAULT,
-       CASE WHEN d.pri IS NOT NULL THEN 1 ELSE 0 END             as IS_PRIMARY_KEY
+       CASE WHEN d.pri IS NOT NULL THEN 1 ELSE 0 END             as IS_PRIMARY_KEY,
+       COALESCE(v.VIRTUAL_COLUMN, 'NO')                          as VIRTUAL_COLUMN,
+       d.pri_pos                                                 as PK_ORDINAL
 FROM SYS.ALL_TAB_COLUMNS a
          LEFT JOIN SYS.ALL_COL_COMMENTS b
                    on a.OWNER = b.OWNER AND a.TABLE_NAME = b.TABLE_NAME AND a.COLUMN_NAME = b.COLUMN_NAME
-         LEFT JOIN (select ac.TABLE_NAME, ac.OWNER, cc.COLUMN_NAME, 1 as pri
+         LEFT JOIN (select ac.TABLE_NAME, ac.OWNER, cc.COLUMN_NAME, 1 as pri, cc.POSITION as pri_pos
                     from SYS.ALL_CONSTRAINTS ac
                              join SYS.ALL_CONS_COLUMNS cc on cc.CONSTRAINT_NAME = ac.CONSTRAINT_NAME AND cc.OWNER = ac.OWNER
                     where cc.CONSTRAINT_NAME IS NOT NULL
                       AND ac.CONSTRAINT_TYPE = 'P') d
                    on d.OWNER = a.OWNER AND d.TABLE_NAME = a.TABLE_NAME AND d.COLUMN_NAME = a.COLUMN_NAME
+         LEFT JOIN SYS.ALL_TAB_COLS v
+                   on v.OWNER = a.OWNER AND v.TABLE_NAME = a.TABLE_NAME
+                       AND v.COLUMN_NAME = a.COLUMN_NAME AND v.HIDDEN_COLUMN = 'NO'
 WHERE a.OWNER = %s
   AND a.TABLE_NAME in (%s)
 order by a.COLUMN_ID

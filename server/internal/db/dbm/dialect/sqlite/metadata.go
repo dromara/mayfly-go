@@ -4,6 +4,8 @@ import (
 	_ "embed"
 	"fmt"
 	"mayfly-go/internal/db/dbm/dbi"
+	sqlparserSqlite "mayfly-go/internal/db/dbm/sqlparser/sqlite"
+	"mayfly-go/internal/db/dbm/sqlparser/tokenizer"
 	"mayfly-go/pkg/errorx"
 	"mayfly-go/pkg/utils/collx"
 	"mayfly-go/pkg/utils/stringx"
@@ -122,15 +124,30 @@ func (sd *SQLiteMetadata) GetColumns(tableNames ...string) ([]dbi.Column, error)
 	for i := 0; i < len(tableNames); i++ {
 		tableName := tableNames[i]
 		// 表名必须作为标识符引用后拼入PRAGMA：直接插值会使含空格/分号/引号/注释符的表名报语法错误；
-		// 且失败必须返回错误而非continue，否则调用方（如dump）会拿到空列集生成无列的DDL/INSERT而静默丢数据
-		_, res, err := sd.di.Query(fmt.Sprintf("PRAGMA table_info(%s)", sd.di.GetDialect().Quoter().QuoteIdent(tableName)))
+		// 且失败必须返回错误而非continue，否则调用方（如dump）会拿到空列集生 成无列的DDL/INSERT而静默丢数据。
+		// 使用 table_xinfo 而非 table_info：后者不返回生成列（hidden=2/3），会导致数据页/编辑表/同步遗漏生成列。
+		_, res, err := sd.di.Query(fmt.Sprintf("PRAGMA table_xinfo(%s)", sd.di.GetDialect().Quoter().QuoteIdent(tableName)))
 		if err != nil {
 			return nil, errorx.NewBizf("failed to get columns for table [%s]: %s", tableName, err.Error())
 		}
+		// PRAGMA 不携带生成列表达式，需从 sqlite_master 的建表原文解析补齐表达式与物化方式。
+		_, ddlRows, ddlErr := sd.di.Query("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?", tableName)
+		if ddlErr != nil {
+			return nil, errorx.NewBizf("failed to get table DDL for table [%s]: %s", tableName, ddlErr.Error())
+		}
+		generatedDefs := map[string]sqliteGeneratedColumnDef{}
+		if len(ddlRows) > 0 {
+			generatedDefs = parseSQLiteGeneratedColumns(cast.ToString(ddlRows[0]["sql"]))
+		}
 		for _, re := range res {
+			// hidden=1 是虚拟表隐藏列，不属于真实业务列；hidden=2/3 为虚拟/存储生成列，必须保留。
+			hidden := cast.ToInt(re["hidden"])
+			if hidden == 1 {
+				continue
+			}
 			// 默认值保留 dflt_value 的书写原文（带引号的字面量形态），由SQLGenerator统一按字面量语义
-			// 还原并重新转义；若在此 ReplaceAll 删除内容中的全部单引号，会使 DEFAULT 'it''s'
-			// 的默认值失真为 its（结构迁移静默改变表定义）；若在此提前剥引号，则 '(0)' 这类
+			// 还原并重新转义；若在此 ReplaceAll 删除内容中的全部单引号， 会使 DEFAULT 'it''s'
+			// 的默认值失真为 its（结构迁移静默改变表定义）；若在此提前剥 引号，则 '(0)' 这类
 			// 内容本身含括号的默认值会与表达式默认值无法区分而被丢弃
 			defaultValue := cast.ToString(re["dflt_value"])
 
@@ -164,12 +181,173 @@ func (sd *SQLiteMetadata) GetColumns(tableNames ...string) ([]dbi.Column, error)
 			column.DataType = strings.ToLower(dataType)
 
 			sd.di.GetDbDataType(column.DataType).FixColumn(&column)
-			// sqlite的dflt_value是建表原文：字面量恒带引号，不带引号的函数调用/括号运算形态即表达式默认值
+			if hidden == 2 || hidden == 3 {
+				kind := dbi.GenerationVirtual
+				if hidden == 3 {
+					kind = dbi.GenerationStored
+				}
+				def, ok := generatedDefs[strings.ToLower(column.ColumnName)]
+				if ok && def.expr != "" {
+					if def.kind != "" {
+						kind = def.kind
+					}
+					dbi.MarkGeneratedColumn(&column, string(DbTypeSQLite), def.expr, kind)
+				}
+				if !column.IsGenerated {
+					// 表达式解析失败时仍标记为生成列，至少保证 INSERT 列清单不会写入生成列
+					column.IsGenerated = true
+				}
+				column.ColumnDefault = ""
+				columns = append(columns, column)
+				continue
+			}
+			// sqlite的dflt_value是建表原文：字面量恒带引号，不带引号的函 数调用/括号运算形态即表达式默认值
 			dbi.MarkExprDefault(&column)
 			columns = append(columns, column)
 		}
 	}
 	return columns, nil
+}
+
+// sqliteGeneratedColumnDef 保存从 CREATE TABLE 原文解析出的生成列表达式与物化方式。
+type sqliteGeneratedColumnDef struct {
+	expr string
+	kind string
+}
+
+// parseSQLiteGeneratedColumns 从 sqlite_master 的 CREATE TABLE 原文解析生成列定义：
+// PRAGMA table_xinfo 只给出 hidden=2(virtual)/3(stored)，不提供派生表达式，需从 DDL 提取。
+func parseSQLiteGeneratedColumns(ddl string) map[string]sqliteGeneratedColumnDef {
+	result := map[string]sqliteGeneratedColumnDef{}
+	tokens := tokenizer.New(ddl, sqlparserSqlite.Config).Tokens
+	if len(tokens) == 0 {
+		return result
+	}
+	// 定位表体左括号：从 CREATE 起第一个 '('（引用标识符内的括号是标识符 token，不会成为标点 token）
+	bodyStart := -1
+	for i := 0; i < len(tokens); i++ {
+		if tokens[i].IsEOF() {
+			break
+		}
+		if tokens[i].Type == tokenizer.TokenPunctuation && tokens[i].Value == "(" {
+			bodyStart = i
+			break
+		}
+	}
+	if bodyStart < 0 {
+		return result
+	}
+
+	// 按表体顶层逗号切分列定义/表约束段
+	segments := make([][2]int, 0)
+	depth := 0
+	segStart := bodyStart + 1
+	for i := bodyStart; i < len(tokens); i++ {
+		tok := tokens[i]
+		if tok.IsEOF() {
+			break
+		}
+		if tok.Type == tokenizer.TokenPunctuation {
+			switch tok.Value {
+			case "(":
+				depth++
+			case ")":
+				depth--
+				if depth == 0 {
+					if i > segStart {
+						segments = append(segments, [2]int{segStart, i})
+					}
+					segStart = i + 1
+				}
+			case ",":
+				if depth == 1 {
+					if i > segStart {
+						segments = append(segments, [2]int{segStart, i})
+					}
+					segStart = i + 1
+				}
+			}
+		}
+		if depth == 0 && i > bodyStart {
+			break
+		}
+	}
+
+	for _, seg := range segments {
+		start, end := seg[0], seg[1]
+		if start >= end {
+			continue
+		}
+		first := tokens[start]
+		// 表级约束（PRIMARY KEY/UNIQUE/CHECK/FOREIGN KEY/CONSTRAINT）不是列定义
+		if first.Type == tokenizer.TokenKeyword && first.IsKeyword("CONSTRAINT", "PRIMARY", "UNIQUE", "CHECK", "FOREIGN") {
+			continue
+		}
+		if !isSQLiteNameToken(first) {
+			continue
+		}
+		colName := sqliteQuoter.UnquoteIdent(first.Value)
+		if colName == "" {
+			continue
+		}
+
+		segDepth := 0
+		for i := start + 1; i < end; i++ {
+			tok := tokens[i]
+			if tok.Type == tokenizer.TokenPunctuation {
+				if tok.Value == "(" {
+					segDepth++
+				} else if tok.Value == ")" {
+					segDepth--
+				}
+				continue
+			}
+			if segDepth != 0 || !tok.IsKeyword("AS") {
+				continue
+			}
+			if i+1 >= end || tokens[i+1].Type != tokenizer.TokenPunctuation || tokens[i+1].Value != "(" {
+				continue
+			}
+			openIdx := i + 1
+			closeIdx := -1
+			parenDepth := 0
+			for j := openIdx; j < end; j++ {
+				if tokens[j].Type != tokenizer.TokenPunctuation {
+					continue
+				}
+				if tokens[j].Value == "(" {
+					parenDepth++
+				} else if tokens[j].Value == ")" {
+					parenDepth--
+					if parenDepth == 0 {
+						closeIdx = j
+						break
+					}
+				}
+			}
+			if closeIdx < 0 {
+				break
+			}
+			expr := strings.TrimSpace(ddl[tokens[openIdx].End:tokens[closeIdx].Pos])
+			if expr == "" {
+				break
+			}
+			kind := dbi.GenerationVirtual
+			for j := closeIdx + 1; j < end; j++ {
+				if sqliteDDLWord(tokens[j], "STORED") {
+					kind = dbi.GenerationStored
+					break
+				}
+				if sqliteDDLWord(tokens[j], "VIRTUAL") {
+					kind = dbi.GenerationVirtual
+					break
+				}
+			}
+			result[strings.ToLower(colName)] = sqliteGeneratedColumnDef{expr: expr, kind: kind}
+			break
+		}
+	}
+	return result
 }
 
 // GetPrimaryKeys 获取表的有序主键列名（PRAGMA table_info 的 pk 为键内序号）；无主键返回空切片

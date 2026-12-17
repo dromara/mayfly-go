@@ -104,12 +104,13 @@ func itAfterInsert(t *testing.T, table string, columns []dbi.Column) string {
 
 // TestAfterInsertSequenceCorrection 自增序列校正语句的形态守卫。
 //
-// 并发下调竞态在IT侧只能概率性暴露（实测20轮约半数命中），本用例钉死语句形态，
-// 使「去掉GREATEST」「去掉咨询锁」「去掉NULL守卫」这类回归在单测阶段即变红。四项语义要求（详见AfterInsert注释）：
+// 并发下调竞态在IT侧只能概率性暴露（实测 8 并发事务下约半数命中），本用例钉死语句形态，
+// 使「去掉GREATEST」「把取锁并回 setval 同句」「去掉NULL守卫」这类回归在单测阶段即变红。四项语义要求（详见AfterInsert注释）：
 //   - 只增不减：写入值必须与本段读到的max及序列当前值取GREATEST，否则大表分片并行迁移时
 //     后完成但id更小的分片会把序列下调，迁移后首条业务插入即撞主键；
-//   - 读与写不可分割：「读序列当前值」必须在持有事务级咨询锁之后完成，否则并发下仍是丢更新
-//     （本机 pg16 实测：B 读到旧值后阻塞在序列锁上，A 写 100 并提交，B 仍写 50）；
+//   - 取锁自成一句：「读序列当前值」必须在独立语句里、且在拿到锁之后才开始取快照。
+//     本机 pg16 实测：把锁写进 setval 同一条语句（哪怕是 CASE 求值依赖）时，等锁的语句仍用等待前的快照，
+//     读到的 last_value 落后于锁持有者刚提交的值，终值会低于全表最大 id；
 //   - 空表零副作用：max为NULL时必须靠WHERE整条跳过，不能让GREATEST忽略NULL后把is_called置true（首条插入平白跳号）；
 //   - 不携带事务包装：导入方自管事务，脚本内BEGIN/COMMIT会破坏外层事务
 func TestAfterInsertSequenceCorrection(t *testing.T) {
@@ -121,16 +122,17 @@ func TestAfterInsertSequenceCorrection(t *testing.T) {
 		out := itAfterInsert(t, "t_order", []dbi.Column{{ColumnName: "id", AutoIncrement: true}, {ColumnName: "v"}})
 		t.Log(out)
 		assert.Equal(t,
-			"SELECT setval('\"t_order_id_seq\"', GREATEST((SELECT max(\"id\") FROM \"t_order\"), "+
-				"(SELECT CASE WHEN pg_advisory_xact_lock(hashtext('\"t_order_id_seq\"')) IS NULL "+
-				"THEN last_value ELSE last_value END FROM \"t_order_id_seq\")), true) "+
+			"SELECT pg_advisory_xact_lock(hashtext('\"t_order_id_seq\"'));\n"+
+				"SELECT setval('\"t_order_id_seq\"', GREATEST((SELECT max(\"id\") FROM \"t_order\"), "+
+				"(SELECT last_value FROM \"t_order_id_seq\")), true) "+
 				"WHERE (SELECT max(\"id\") FROM \"t_order\") IS NOT NULL;\n", out)
 		assert.NotContains(t, out, "BEGIN", "不得输出事务包装语句")
 		assert.NotContains(t, out, "COMMIT", "不得输出事务包装语句")
-		// 咨询锁必须走在「读序列当前值」之前，否则临界区不成立（锁取了也白取）
+		// 取锁必须走「读序列当前值」之前，且只能出现一次（并回同句会让等锁的语句沿用等待前的快照）
 		assert.Less(t, strings.Index(out, "pg_advisory_xact_lock"), strings.Index(out, "last_value"),
-			"咨询锁要早于序列当前值的读取:\n%s", out)
-		assert.Contains(t, out, "CASE WHEN pg_advisory_xact_lock", "CASE 必须建立先锁后读的求值依赖")
+			"取锁要早于序列当前值的读取:\n%s", out)
+		assert.Equal(t, 1, strings.Count(out, "pg_advisory_xact_lock"), "取锁必须单独成句:\n%s", out)
+		assert.NotContains(t, out, "CASE", "取锁不得混在表达式里求值")
 		assert.NotContains(t, out, "LATERAL", "不得依赖 PG9.3+ 语法")
 	})
 
@@ -141,15 +143,19 @@ func TestAfterInsertSequenceCorrection(t *testing.T) {
 			{ColumnName: "v"},
 		})
 		assert.Equal(t, 2, bytes.Count([]byte(out), []byte("SELECT setval(")), "每个自增列各输出一条:\n"+out)
+		assert.Equal(t, 2, bytes.Count([]byte(out), []byte("pg_advisory_xact_lock")), "每个序列各有自己的取锁语句:\n"+out)
 		assert.Contains(t, out, `setval('"t_multi_id_seq"'`)
 		assert.Contains(t, out, `setval('"t_multi_ver_seq"'`)
+		// 取锁与校正成对出现且锁在前，否则后一句不成立
+		assert.Less(t, strings.Index(out, `hashtext('"t_multi_id_seq"')`), strings.Index(out, `setval('"t_multi_id_seq"'`),
+			"序列 id 的取锁必须先于其校正:\n%s", out)
 	})
 
 	// 序列名同时出现在字符串字面量（需转义）与FROM标识符位（需引用）两处，两者转义方式不同
 	t.Run("含引号表名的双位引用", func(t *testing.T) {
 		out := itAfterInsert(t, "it's_tbl", []dbi.Column{{ColumnName: "id", AutoIncrement: true}})
 		assert.Contains(t, out, `setval('"it''s_tbl_id_seq"'`, "序列名在字符串字面量内必须按字面量转义:\n"+out)
-		assert.Contains(t, out, `THEN last_value ELSE last_value END FROM "it's_tbl_id_seq"`, "序列名在FROM位必须按标识符引用:\n"+out)
+		assert.Contains(t, out, `(SELECT last_value FROM "it's_tbl_id_seq")`, "序列名在FROM位必须按标识符引用:\n"+out)
 		assert.Contains(t, out, `hashtext('"it''s_tbl_id_seq"')`, "锁键与 setval 同用一个转义后的序列名:\n"+out)
 	})
 

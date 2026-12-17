@@ -10,6 +10,10 @@ type UpdateStmt struct {
 	// 匹配集的一个非确定子集：旧值采集的回查 SELECT 按 WHERE 捞回全部匹配行，与该子集不一致，
 	// 消费方（采集层）据此 fail-closed 跳过采集，而不是生成覆盖未变更行的错误回滚
 	Limit *Limit
+	// HasReturning 标记 UPDATE ... RETURNING，供方言能力校验使用
+	HasReturning bool
+	// OutputClause T-SQL OUTPUT 子句原文（非空表示存在）
+	OutputClause string
 }
 
 func (*UpdateStmt) StmtKind() Kind { return KindUpdate }

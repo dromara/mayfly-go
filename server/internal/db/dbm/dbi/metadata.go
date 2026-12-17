@@ -501,6 +501,17 @@ type KeyProvider interface {
 	GetKeys(ctx context.Context, schema, table string) ([]KeyConstraint, error)
 }
 
+// MaterializedViewProvider 可选能力接口：物化视图的列举与定义读取。
+// 物化视图不等同普通视图（ListObjects(KindView) 不包含它），且各家系统目录/定义函数不同，
+// 故独立为可选能力接口，由支持的方言实现（如 PG 系）；上层经 MetadataReader 代理探测，
+// 不按 DbType 硬编码分支；未实现方返回 ErrUnsupportedKind。
+type MaterializedViewProvider interface {
+	// ListMaterializedViews 列出指定 schema 下的物化视图名；schema 为空表示当前模式。
+	ListMaterializedViews(ctx context.Context, schema string) ([]string, error)
+	// GetMaterializedViewDefinition 返回物化视图定义（查询体）；不存在时返回明确错误。
+	GetMaterializedViewDefinition(ctx context.Context, schema, name string) (string, error)
+}
+
 // ParseKeyRows 将统一形状的内省结果（列别名 keyName/keyType/columnName/ordinal）聚合为有序 KeyConstraint 列表。
 // 采用 information_schema 风格四列查询的方言（mysql/pgsql/mssql/oracle/dm）共用本函数，避免分组逻辑在各方言重复漂移；
 // keyType 值为 'PRIMARY KEY' 视为主键，其余按唯一键。sqlite/clickhouse 结构不同，各自组装。
@@ -572,6 +583,24 @@ func (m *MetadataReader) GetKeys(ctx context.Context, schema, table string) ([]K
 		return nil, fmt.Errorf("%w: keys", ErrUnsupportedKind)
 	}
 	return kr.GetKeys(ctx, schema, table)
+}
+
+// ListMaterializedViews 代理到 provider 的 MaterializedViewProvider 能力；方言未实现则返回 ErrUnsupportedKind。
+func (m *MetadataReader) ListMaterializedViews(ctx context.Context, schema string) ([]string, error) {
+	provider, ok := m.provider.(MaterializedViewProvider)
+	if !ok {
+		return nil, fmt.Errorf("%w: materialized view", ErrUnsupportedKind)
+	}
+	return provider.ListMaterializedViews(ctx, schema)
+}
+
+// GetMaterializedViewDefinition 代理到 provider 的 MaterializedViewProvider 能力；方言未实现则返回 ErrUnsupportedKind。
+func (m *MetadataReader) GetMaterializedViewDefinition(ctx context.Context, schema, name string) (string, error) {
+	provider, ok := m.provider.(MaterializedViewProvider)
+	if !ok {
+		return "", fmt.Errorf("%w: materialized view", ErrUnsupportedKind)
+	}
+	return provider.GetMaterializedViewDefinition(ctx, schema, name)
 }
 
 // ========== DefaultServerInfo：ServerInfo 默认实现 ==========
@@ -679,6 +708,13 @@ func GroupIndexColumns(indexes []Index) []Index {
 			// 同索引字段以逗号连接；结构化成员同步追加，避免表达式/INCLUDE 被逗号协议吞掉。
 			result[at].ColumnName += "," + idx.ColumnName
 			result[at].Columns = append(result[at].Columns, idx.Columns...)
+			// 分组首行可能只是普通列，后续列存在表达式/高级定义时能力位必须合并上抛，不得丢失
+			result[at].RequiresDefinition = result[at].RequiresDefinition || idx.RequiresDefinition
+			result[at].IsUnique = result[at].IsUnique || idx.IsUnique
+			result[at].IsPrimaryKey = result[at].IsPrimaryKey || idx.IsPrimaryKey
+			if result[at].IndexType == "" {
+				result[at].IndexType = idx.IndexType
+			}
 			continue
 		}
 		pos[idx.IndexName] = len(result)

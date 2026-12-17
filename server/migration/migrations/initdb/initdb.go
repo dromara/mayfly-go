@@ -57,7 +57,6 @@ func Migrations() []*gormigrate.Migration {
 					new(machineentity.MachineScript),
 					new(machineentity.MachineCronJob),
 					new(machineentity.MachineCronJobExec),
-					new(machineentity.MachineCmdConf),
 
 					new(dbentity.DbInstance),
 					new(dbentity.Db),
@@ -1472,24 +1471,6 @@ func initResource(tx *gorm.DB) error {
 			Type:   1,
 			Meta:   `{"component":"ops/machine/security/SecurityConfList","icon":"Setting","isKeepAlive":true,"routeName":"SecurityConfList"}`,
 			Weight: 1713875842,
-		},
-		{
-			Model:  model.Model{CreateModel: model.CreateModel{DeletedModel: model.DeletedModel{IdModel: model.IdModel{Id: 1714031981}}}},
-			Pid:    1713875842,
-			UiPath: "12sSjal1/UnWIUhW0/tEzIKecl/",
-			Name:   "menu.machineSecurityCmdSvae",
-			Code:   "cmdconf:save",
-			Type:   2,
-			Weight: 1714031981,
-		},
-		{
-			Model:  model.Model{CreateModel: model.CreateModel{DeletedModel: model.DeletedModel{IdModel: model.IdModel{Id: 1714032002}}}},
-			Pid:    1713875842,
-			UiPath: "12sSjal1/UnWIUhW0/0tJwC3Gf/",
-			Name:   "menu.machineSecurityCmdDelete",
-			Code:   "cmdconf:del",
-			Type:   2,
-			Weight: 1714032002,
 		},
 		{
 			Model:  model.Model{CreateModel: model.CreateModel{DeletedModel: model.DeletedModel{IdModel: model.IdModel{Id: 1724376022}}}},

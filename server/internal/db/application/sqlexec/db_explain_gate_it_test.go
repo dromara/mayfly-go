@@ -16,13 +16,13 @@ package sqlexec
 import (
 	"context"
 	"testing"
-	"time"
 
 	"github.com/spf13/cast"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"mayfly-go/internal/db/dbm/dbi"
+	"mayfly-go/internal/db/domain/entity"
 	flowentity "mayfly-go/internal/flow/domain/entity"
 )
 
@@ -61,7 +61,7 @@ func explainGateDelete(table string) string {
 }
 
 // explainGateApp 策略要求 DML 走工单的执行应用：只注入判定用得到的依赖
-func explainGateApp(acl TableAcl) *DbSQLExecAppImpl {
+func explainGateApp(acl TableAclGate) *DbSQLExecAppImpl {
 	governed := &flowentity.Procdef{TriggerPolicy: &flowentity.TriggerPolicy{
 		Version:         flowentity.TriggerPolicyVersion,
 		DefaultSeverity: flowentity.SeverityWarning,
@@ -115,14 +115,11 @@ func TestITExplainGateKeepsTableAcl(t *testing.T) {
 	conn.Info.Id = explainGateDbId
 	ctx := context.Background()
 
-	// 只给 explainGateSecretTable 配保护规则（空角色集合 = 对所有账号生效）
-	acl := &tableAclAppImpl{cache: map[uint64]*tableAclSnapshot{}, expires: map[uint64]time.Time{}}
-	acl.cache[explainGateDbId] = &tableAclSnapshot{
-		rules:   map[string][]uint64{explainGateSecretTable: {}},
-		allows:  map[string][]uint64{},
-		columns: map[string]map[string][]uint64{},
-	}
-	acl.expires[explainGateDbId] = time.Now().Add(time.Minute)
+	// 只给 explainGateSecretTable 配保护规则（全员主体 = 对所有账号生效）
+	acl := newTestAcl(&fakeDecisionAccess{
+		deniedTables: map[string]struct{}{explainGateSecretTable: {}},
+		hasPolicies:  true,
+	}, newFakePolicyApp(), &entity.Db{Code: "itDbCode"})
 	app := explainGateApp(acl)
 
 	err := app.AssertSqlsTableAcl(ctx, conn, []string{explainGateDelete(explainGateSecretTable)})

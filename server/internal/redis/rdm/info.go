@@ -5,6 +5,7 @@ import (
 	"fmt"
 	machineapp "mayfly-go/internal/machine/application"
 	"mayfly-go/pkg/errorx"
+	"mayfly-go/pkg/gox"
 	"mayfly-go/pkg/logx"
 	"mayfly-go/pkg/utils/netx"
 	"net"
@@ -37,19 +38,47 @@ type RedisInfo struct {
 	SshTunnelMachineId int      `json:"-"`
 }
 
-func (r *RedisInfo) Conn() (*RedisConn, error) {
-	redisMode := r.Mode
+func (re *RedisInfo) Conn() (*RedisConn, error) {
+	redisMode := re.Mode
 	if redisMode == StandaloneMode {
-		return r.connStandalone()
+		return re.connStandalone()
 	}
 	if redisMode == ClusterMode {
-		return r.connCluster()
+		return re.connCluster()
 	}
 	if redisMode == SentinelMode {
-		return r.connSentinel()
+		return re.connSentinel()
 	}
 
 	return nil, errorx.NewBiz("redis mode error")
+}
+
+// redisConnectTimeout 是建连阶段（TCP 拨号与首次探活）的预算
+const redisConnectTimeout = 8 * time.Second
+
+// pingWithBudget 在给定预算内探活；超时会关闭客户端（关闭会断开 socket，令阻塞的读立即返回）
+//
+// 不复用 pool.GracefulClose：那是关闭语义（强断后带回来的错误属于预期，应当吞掉），
+// 而探活必须如实报告失败，否则会把连不上的实例当成可用连接缓存起来
+func pingWithBudget(cli redis.UniversalClient, budget time.Duration) error {
+	done := make(chan error, 1)
+	gox.Go(func() {
+		done <- cli.Ping(context.Background()).Err()
+	}, func(panicErr error) {
+		done <- panicErr
+	})
+
+	timer := time.NewTimer(budget)
+	defer timer.Stop()
+	select {
+	case err := <-done:
+		return err
+	case <-timer.C:
+		if closeErr := cli.Close(); closeErr != nil {
+			logx.Warnf("close redis client after ping timeout failed: %v", closeErr)
+		}
+		return fmt.Errorf("redis ping timeout after %s", budget)
+	}
 }
 
 func (re *RedisInfo) connStandalone() (*RedisConn, error) {
@@ -58,7 +87,7 @@ func (re *RedisInfo) connStandalone() (*RedisConn, error) {
 		Username:     re.Username,
 		Password:     re.Password, // no password set
 		DB:           re.Db,       // use default DB
-		DialTimeout:  8 * time.Second,
+		DialTimeout:  redisConnectTimeout,
 		ReadTimeout:  -1, // Disable timeouts, because SSH does not support deadlines.
 		WriteTimeout: -1,
 		PoolSize:     2, // 连接池大小
@@ -69,8 +98,7 @@ func (re *RedisInfo) connStandalone() (*RedisConn, error) {
 	}
 
 	cli := redis.NewClient(redisOptions)
-	_, e := cli.Ping(context.Background()).Result()
-	if e != nil {
+	if e := pingWithBudget(cli, redisConnectTimeout); e != nil {
 		cli.Close()
 		return nil, errorx.NewBizf("redis standalone connection failed: %s", e.Error())
 	}
@@ -87,7 +115,7 @@ func (re *RedisInfo) connCluster() (*RedisConn, error) {
 		Addrs:        strings.Split(re.Host, ","),
 		Username:     re.Username,
 		Password:     re.Password,
-		DialTimeout:  8 * time.Second,
+		DialTimeout:  redisConnectTimeout,
 		PoolSize:     2, // 连接池大小
 		MaxIdleConns: 1,
 	}
@@ -96,8 +124,7 @@ func (re *RedisInfo) connCluster() (*RedisConn, error) {
 	}
 	cli := redis.NewClusterClient(redisClusterOptions)
 	// 测试连接
-	_, e := cli.Ping(context.Background()).Result()
-	if e != nil {
+	if e := pingWithBudget(cli, redisConnectTimeout); e != nil {
 		cli.Close()
 		return nil, errorx.NewBizf("redis cluster connection failed: %s", e.Error())
 	}
@@ -120,7 +147,7 @@ func (re *RedisInfo) connSentinel() (*RedisConn, error) {
 		SentinelUsername: re.Username,
 		SentinelPassword: re.Password, // 哨兵节点密码
 		DB:               re.Db,       // use default DB
-		DialTimeout:      8 * time.Second,
+		DialTimeout:      redisConnectTimeout,
 		ReadTimeout:      -1, // Disable timeouts, because SSH does not support deadlines.
 		WriteTimeout:     -1,
 		PoolSize:         2, // 连接池大小
@@ -131,8 +158,7 @@ func (re *RedisInfo) connSentinel() (*RedisConn, error) {
 	}
 	cli := redis.NewFailoverClient(sentinelOptions)
 
-	_, e := cli.Ping(context.Background()).Result()
-	if e != nil {
+	if e := pingWithBudget(cli, redisConnectTimeout); e != nil {
 		cli.Close()
 		return nil, errorx.NewBizf("redis sentinel connection failed: %s", e.Error())
 	}

@@ -9,6 +9,7 @@
  * 组件内 vue-i18n 的 useI18n 通过最小 messages 的真实 i18n 实例提供。
  */
 import { describe, expect, it, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
 import { defineComponent, reactive } from 'vue';
 import { flushPromises, mount } from '@vue/test-utils';
 import ElementPlus from 'element-plus';
@@ -154,6 +155,24 @@ describe('AutoForm 控件渲染与双向绑定', () => {
         expect(radios.map((r) => r.text())).toEqual(['A', 'B']);
     });
 
+    // 技术标识/用户数据只是长得像 i18n key（如对象种类 db.table 撞上「表」词条）：
+    // raw 选项必须按原文渲染，否则同一下拉里一半译一半不译，与列表/筛选的展示也对不上
+    it('raw 选项按原文渲染，不走 $t（select 与 radio 同口径）', async () => {
+        const wrapper = mountForm({
+            items: [
+                { prop: 'kind', label: 'fields.type', type: 'select', options: [{ value: 'db.table', label: 'fields.name', raw: true }] },
+                { prop: 'mode', label: 'fields.type', type: 'radio', options: [{ value: 'a', label: 'fields.name', raw: true }] },
+            ] as AutoFormItem[],
+        });
+        await flushPromises();
+
+        expect(wrapper.find('.el-radio').text()).toBe('fields.name');
+        // 下拉项 teleport 到 body，会与同文件前面用例留下的弹层混在一起：按组件树取 label 更准
+        const labels = wrapper.findAllComponents({ name: 'ElOption' }).map((opt) => opt.props('label'));
+        expect(labels).toContain('fields.name');
+        expect(labels).not.toContain('Name');
+    });
+
     it('enum 渲染枚举选项并应用 excludeValues', () => {
         const wrapper = mountForm({
             items: [
@@ -267,6 +286,30 @@ describe('AutoForm 显隐与校验联动', () => {
         expect(cb).toHaveBeenCalledWith(expect.any(Error));
         validator({}, 'good', cb);
         expect(cb).toHaveBeenCalledWith();
+    });
+
+    // required 只为星号与兜底存在；自定义 validate 的文案才是字段真正的「没填好」说明。
+    // el-form 展示首条失败规则，所以顺序错了用户就会看到「请输入作用域」这种引导输入的错误提示
+    it('required + validate 共存时自定义规则排在前（展示更准确的文案）', async () => {
+        const wrapper = mountForm({
+            items: [
+                {
+                    prop: 'scopeRefs',
+                    label: 'fields.name',
+                    type: 'custom',
+                    required: true,
+                    validate: (v) => (Array.isArray(v) && v.length > 0 ? true : 'common.scopeRequiredKey'),
+                },
+            ] as AutoFormItem[],
+        });
+        await flushPromises();
+        const rules = wrapper.findComponent({ name: 'ElForm' }).props('rules') as Record<string, Array<Record<string, unknown>>>;
+        expect(typeof rules.scopeRefs[0].validator).toBe('function');
+        expect(rules.scopeRefs[1].required).toBe(true);
+        // 空数组：两条规则都失败，首条必须是自定义文案
+        const cb = vi.fn();
+        (rules.scopeRefs[0].validator as (r: unknown, v: unknown, c: (e?: Error) => void) => void)({}, [], cb);
+        expect(cb).toHaveBeenCalledWith(new Error('common.scopeRequiredKey'));
     });
 
     it('异步 validate（Promise）：resolve true 通过，resolve string/reject 产生错误（远程重名场景）', async () => {
@@ -703,9 +746,12 @@ describe('AutoFormDrawer', () => {
         await flushPromises();
 
         expect(document.querySelector('.auto-form-drawer')?.classList.contains('auto-form-drawer--fill-body')).toBe(true);
+        // 抽屉体横向裁、纵向滚：fill 项有下限高度，字段多/视口矮时内容会顶出箱体，
+        // 两轴 hidden 会把下沿剪掉且滑不出来（内容装得下时也不会多出滚动条，不影响高度链）
         expect(Array.from(document.querySelector('.el-drawer__body')?.classList ?? [])).toEqual(
-            expect.arrayContaining(['flex', 'min-h-0', 'flex-1', 'flex-col', 'overflow-hidden!'])
+            expect.arrayContaining(['flex', 'min-h-0', 'flex-1', 'flex-col', 'overflow-x-hidden!', 'overflow-y-auto!'])
         );
+        expect(document.querySelector('.el-drawer__body')?.classList.contains('overflow-hidden!')).toBe(false);
         expect(Array.from(document.querySelector('.auto-form-drawer__form')?.classList ?? [])).toEqual(
             expect.arrayContaining(['w-full', 'flex', 'flex-1', 'min-h-0', 'flex-col'])
         );
@@ -713,6 +759,37 @@ describe('AutoFormDrawer', () => {
         expect(document.querySelector('.el-col.is-fill')).not.toBeNull();
         expect(document.querySelector('.el-form-item.is-fill')).not.toBeNull();
         expect(document.querySelector('.fill-panel')).not.toBeNull();
+        wrapper.unmount();
+    });
+
+    // fill 字段的 description 与控件插槽同为 .el-form-item__content 的直接子元素且都带 w-full，
+    // 宿主的高度链选择器必须只认插槽包裹层（带 h-full），否则说明文字会与控件均分抽屉剩余高度
+    it('fill 字段的描述文字不参与高度分配', async () => {
+        const wrapper = mount(AutoFormDrawer, {
+            props: {
+                visible: true,
+                fillBody: true,
+                items: [{ prop: 'panel', type: 'custom', fill: true, description: 'common.remark' }] as AutoFormItem[],
+            },
+            slots: { panel: '<div class="fill-panel" />' },
+            attachTo: document.body,
+            global: { plugins: [ElementPlus, i18n] },
+        });
+        await flushPromises();
+
+        const content = document.querySelector('.el-form-item.is-fill .el-form-item__content');
+        const slotWrap = content?.querySelector('div.w-full') as HTMLElement | null;
+        expect(slotWrap?.classList.contains('h-full')).toBe(true);
+        const desc = [...(content?.querySelectorAll('div.w-full') || [])].find((d) => d !== slotWrap);
+        expect(desc?.classList.contains('text-xs')).toBe(true);
+        expect(desc?.classList.contains('h-full')).toBe(false);
+        // jsdom 不跑 flex 布局，高度链本身只能钉住选择器契约（浏览器真机验证看实际尺寸）
+        const drawerSrc = readFileSync('src/components/auto-form/AutoFormDrawer.vue', 'utf8');
+        expect(drawerSrc).toContain('.el-form-item__content > .w-full.h-full');
+        // EP 的 content 默认 flex-wrap: wrap，行高由内容支撑 → 子项 flex:1 拿到的是内容高而不是剩余高
+        const contentRule = drawerSrc.match(/\.el-form-item\.is-fill \.el-form-item__content\s*\{[^}]*\}/)?.[0] ?? '';
+        expect(contentRule).toContain('flex-wrap: nowrap');
+        expect(contentRule).toContain('flex-direction: column');
         wrapper.unmount();
     });
 

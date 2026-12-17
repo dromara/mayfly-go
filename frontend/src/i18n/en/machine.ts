@@ -186,11 +186,7 @@ export default {
         categoryTips: 'support input new category and selection',
 
         // security
-        cmdConfig: 'Command Config',
-        filterCmds: 'Filter command',
         relateMachine: 'Associated machine',
-        newCmd: 'New Command',
-        cmdPlaceholder: 'Enter the command regular expression',
         hostKeys: 'Host Keys',
         hostAddr: 'Host Address',
         keyType: 'Key Type',

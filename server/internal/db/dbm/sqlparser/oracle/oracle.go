@@ -23,7 +23,7 @@ func (*OracleParser) Parse(stmt string) (result sqlstmt.Stmt, err error) {
 
 // RewritePagination Oracle 12c+ 分页改写：OFFSET-FETCH 语法
 func (p *OracleParser) RewritePagination(sql string, offset, limit int64) (string, error) {
-	return sqlstmt.OracleRewritePagination(sql, offset, limit), nil
+	return sqlstmt.OracleRewritePagination(sql, offset, limit, Config), nil
 }
 
 // ClassifyStmt 基于 AST 判定语句类型，通用逻辑（含 nil AST 兜底）收敛于 sqlstmt.ClassifyByParse

@@ -38,7 +38,7 @@ func (d *dbAppImpl) ColumnValues(ctx context.Context, dbId uint64, dbName, table
 
 	// 值补全读的是真实数据（SELECT DISTINCT 具体列），绕过表级权限就等于给了
 	// 一个逐列取值的旁路：编辑器里被挡住，输入框补全却把值捞出来
-	tableAcl := sqlexec.GetTableAclApp()
+	tableAcl := sqlexec.GetTableAclGate()
 	if err := tableAcl.AssertTablesAllowed(ctx, dbId, []string{table}); err != nil {
 		return nil, err
 	}

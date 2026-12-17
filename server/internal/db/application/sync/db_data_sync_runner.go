@@ -5,7 +5,6 @@ import (
 	"context"
 	"fmt"
 	"mayfly-go/internal/db/application/sqlexec"
-	"mayfly-go/internal/db/application/sqlutil"
 	"mayfly-go/internal/db/dbm/dbi"
 	"mayfly-go/internal/db/domain/entity"
 	"mayfly-go/internal/db/imsg"
@@ -108,20 +107,40 @@ func (app *DataSyncAppImpl) assertSyncSourceAcl(ctx context.Context, task *entit
 	if app.tableAcl == nil {
 		return nil
 	}
-	stmt, err := srcConn.GetDialect().GetSQLParser().Parse(task.DataSQL)
+	parser := srcConn.GetDialect().GetSQLParser()
+	cfg := srcConn.LexConfig()
+	stmt, err := parser.Parse(task.DataSQL)
 	if err != nil || stmt == nil {
 		return errorx.NewBiz("data sql parse failed for source acl check")
 	}
-	tables := sqlutil.StatementTables(stmt)
+	tables, resolvable := sqlexec.StatementTableScope(task.DataSQL, stmt, parser, cfg)
 	dbId := uint64(task.SrcDbId)
 	hasRules, err := app.tableAcl.HasRules(ctx, dbId)
 	if err != nil {
 		return err
 	}
-	if hasRules && len(tables) == 0 {
-		return errorx.NewBiz("source table scope is not resolvable for synchronization")
+	if hasRules {
+		// 派生子查询/CTE/条件子查询/INSERT…SELECT 等无法完整枚举来源表的形态：
+		// 同步是产物级数据搬运，不能像交互查询那样走“盲区放行 + 出口遮盖”，有规则时必须整条拒绝。
+		if !resolvable {
+			return errorx.NewBiz("source table scope is not resolvable for synchronization")
+		}
+		// 视图依赖展开与交互执行/导出共用同一份实现：只看到视图名会把底层表的保护漏掉。
+		viewScope, err := sqlexec.ExpandAclViewScope(ctx, app.tableAcl, srcConn, tables)
+		if err != nil {
+			return err
+		}
+		if !viewScope.Resolvable && !viewScope.HasView {
+			return errorx.NewBiz("source table scope is not resolvable for synchronization")
+		}
+		tables = viewScope.Tables
+		// 视图投影列与底层列映射无法静态确定：命中任一列/行规则整条拒绝；
+		// 视图定义取不到时也是不可解析，直接拒绝（不按盲区放行）。
+		if err := sqlexec.AssertViewScopeRulesAllowed(ctx, app.tableAcl, dbId, viewScope); err != nil {
+			return err
+		}
 	}
-	if err := app.tableAcl.AssertExportAllowed(ctx, dbId, tables, stmt); err != nil {
+	if err := app.tableAcl.AssertExportAllowed(ctx, dbId, tables, stmt, cfg); err != nil {
 		return err
 	}
 
@@ -342,7 +361,7 @@ func (app *DataSyncAppImpl) planSyncQuery(ctx context.Context, task *entity.Data
 	if task.SyncMode == entity.DataSyncModeIncrementalSoftDel && task.SoftDeleteField != "" && task.SoftDeleteValue != "" {
 		// 构建软删除过滤条件：排除软删除标记值等于指定值的记录
 		// 标记值使用源方言的字符串转义；标识符已由保存与运行校验限制。
-		formattedValue := escapeFnForDialect(srcConn.Info.Type)(task.SoftDeleteValue)
+		formattedValue := dbi.StringLiteralEscaper(srcConn.GetDialect())(task.SoftDeleteValue)
 		softDelFilter = fmt.Sprintf("and (%s != %s OR %s IS NULL)", task.SoftDeleteField, formattedValue, task.SoftDeleteField)
 		app.appendRunLog(syncLog, "软删除模式: 过滤条件 [%s]", softDelFilter)
 	}

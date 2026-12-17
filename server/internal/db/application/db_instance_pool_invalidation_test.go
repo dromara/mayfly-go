@@ -9,6 +9,7 @@ package application
 
 import (
 	"os"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -88,5 +89,93 @@ func TestDbInstanceAuthCertsChanged(t *testing.T) {
 	}
 	if !dbInstanceAuthCertsChanged(old, []*tagentity.ResourceAuthCert{{Name: "ac", Username: "u", Ciphertext: "new", Type: tagentity.AuthCertTypePrivate}}) {
 		t.Fatal("显式修改密码必须判为连接变化")
+	}
+}
+
+// TestInstanceDeleteInvalidatesPools 删除实例必须按实例索引回收它名下全部连接池。
+//
+// 级联的 dbApp.Delete 只盖得到还有库配置行的连接；按实例直连产生的池（取库名、元数据）
+// 没有任何配置可反推键，不在这里兜底就会留在内存里直到进程重启。
+// 关池必须排在删除事务成功之后：事务失败时配置仍在，不该把活跃会话的池拆掉
+func TestInstanceDeleteInvalidatesPools(t *testing.T) {
+	src, err := os.ReadFile("db_instance.go")
+	if err != nil {
+		t.Fatalf("read db_instance.go: %v", err)
+	}
+	body := string(src)
+
+	start := strings.Index(body, "func (app *instanceAppImpl) Delete(")
+	if start == -1 {
+		t.Fatal("instanceAppImpl.Delete 应存在")
+	}
+	fn := body[start:]
+	if end := strings.Index(fn[1:], "\nfunc "); end != -1 {
+		fn = fn[:end+1]
+	}
+
+	closePos := strings.Index(fn, "dbm.CloseInstanceConns(")
+	if closePos == -1 {
+		t.Fatal("删除实例必须按实例索引回收全部连接池，否则按库建立的池全部残留")
+	}
+	txPos := strings.Index(fn, "app.Tx(")
+	if txPos == -1 || txPos > closePos {
+		t.Fatal("关池必须发生在删除事务之后，事务失败不得拆池")
+	}
+}
+
+// TestCloseDbTakesNoDerivedLocator 关池不得再从库配置的授权允许列表反推池键。
+//
+// t_db.Database 在「全部库」模式下是空串，按它拼出的键恒为 `db-<id>:`，与真实键
+// （`db-<id>:<用户实际打开的库位>`）无交集，于是删库配置后一条池也关不到，只能等对端空闲超时。
+// 键清单的唯一真源是实例反向索引，所以 CloseDb 只能接库 id
+func TestCloseDbTakesNoDerivedLocator(t *testing.T) {
+	src, err := os.ReadFile("db.go")
+	if err != nil {
+		t.Fatalf("read db.go: %v", err)
+	}
+	body := string(src)
+
+	calls := regexp.MustCompile(`dbm\.CloseDb\([^)]*\)`).FindAllString(body, -1)
+	if len(calls) == 0 {
+		t.Fatal("库配置的保存/删除必须回收其连接池")
+	}
+	for _, call := range calls {
+		if strings.Contains(call, ",") {
+			t.Fatalf("CloseDb 不得再接收反推的库位参数（键清单来自索引）：%s", call)
+		}
+	}
+}
+
+// TestCloseDbAfterTxCommit 删改库配置的关池必须排在事务提交成功之后：
+// 事务失败时配置没变，提前拆池会让在跑的会话白白重建连接；
+// 提交成功后再失效，旧池里缓存的 TagPath/凭证才不会与新配置错位
+func TestCloseDbAfterTxCommit(t *testing.T) {
+	src, err := os.ReadFile("db.go")
+	if err != nil {
+		t.Fatalf("read db.go: %v", err)
+	}
+	body := string(src)
+
+	for name, sig := range map[string]string{
+		"SaveDb": "func (d *dbAppImpl) SaveDb(",
+		"Delete": "func (d *dbAppImpl) Delete(",
+	} {
+		start := strings.Index(body, sig)
+		if start == -1 {
+			t.Fatalf("%s 应存在", name)
+		}
+		fn := body[start:]
+		if end := strings.Index(fn[1:], "\nfunc "); end != -1 {
+			fn = fn[:end+1]
+		}
+		closePos := strings.Index(fn, "dbm.CloseDb(")
+		if closePos == -1 {
+			t.Fatalf("%s 必须回收该库配置的连接池", name)
+		}
+		// 取最后一个 d.Tx(：SaveDb 有新建/编辑两条分支，关池要排在编辑分支提交之后
+		txPos := strings.LastIndex(fn, "d.Tx(")
+		if txPos == -1 || txPos > closePos {
+			t.Fatalf("%s 的关池必须排在事务提交之后（txPos=%d, closePos=%d）", name, txPos, closePos)
+		}
 	}
 }

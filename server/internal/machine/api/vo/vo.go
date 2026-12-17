@@ -112,17 +112,3 @@ func (s MachineFileInfos) Less(i, j int) bool {
 	}
 	return s[i].Name < s[j].Name
 }
-
-type MachineCmdConfVO struct {
-	tagentity.RelateTags // 标签信息
-	model.Model
-
-	Name   string              `json:"name"`
-	Cmds   model.Slice[string] `json:"cmds" gorm:"type:varchar"` // 命令配置，要加gorm标签才会正确解析model.Slice
-	Status int8                `json:"execCmds"`                 // 状态
-	Remark string              `json:"remark"`                   // 备注
-}
-
-func (mcc *MachineCmdConfVO) GetRelateId() uint64 {
-	return mcc.Id
-}

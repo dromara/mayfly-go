@@ -207,6 +207,14 @@ describe('样式源码不变量', () => {
         const fi = stripComments(read('components/file/FileInfo.vue'));
         expect(fi, 'FileInfo 不得硬编码灰字').not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
         expect(fi, '文件大小后缀属 meta 文字，须走 xs 档（12px，不低于可读下限）').toContain('font-size: var(--font-size-xs)');
+        // 列备注是表头的辅助行，钉 2xs（10px）微型档：xs 与数据行同为 12px，用户观感反馈「跟列名抢层次」
+        const header = stripComments(read('views/ops/db/data-grid/DbTableDataHeader.vue'));
+        expect(header, '列备注须走 text-2xs 微型档（勿自行提回 xs）').toContain('header-column-comment text-2xs el-text is-truncated');
+        expect(data, '列备注行盒须锚 14px，否则表头会把备注下半截切掉').toMatch(/\.header-column-comment \{[^}]*line-height: 14px;/);
+        // 两行表头的行间距：列名行沿用单行的 30px 会让两行之间空 9px、备注顶死在表头底边
+        expect(header, '两行表头须按 showColumnComment 挂 header-stacked 收行高').toContain(`'header-stacked': showColumnComment`);
+        expect(data, '两行表头的列名行须收到 22px').toMatch(/\.header-stacked \.header-column-title \{[^}]*height: 22px;/);
+        expect(data, '两行表头总高须收到 44px（单行表头保持 30px）').toContain('showColumnComment ? 44 : 30');
     });
 
     it('内网可部署：样式源码不得引用任何外部资源（Geist 曾以 @import 阻塞首屏且零消费）', () => {
@@ -428,7 +436,6 @@ describe('样式源码不变量', () => {
 
     it('填满型弹层必须压过 EP 未分层 body 的 overflow:auto', () => {
         for (const file of [
-            'components/auto-form/AutoFormDrawer.vue',
             'components/monaco/MonacoEditorDialog.vue',
             'components/terminal/TerminalDialog.vue',
             'views/agentops/RunDetailDrawer.vue',
@@ -439,6 +446,17 @@ describe('样式源码不变量', () => {
             expect(bodyClass, `${file} 的 fill body 必须使用 important utility`).toContain('overflow-hidden!');
             expect(bodyClass, `${file} 不能保留失效的普通 overflow-hidden`).not.toMatch(/overflow-hidden["']/);
         }
+    });
+
+    // 填满型抽屉（fillBody）不能两轴都裁：fill 项有下限高度，字段多或视口矮时内容必然顶出箱体，
+    // 两轴 hidden 会把下沿剪掉且滑不出来；但横向仍必须裁（栅格负边距会顶出横向滚动条）
+    it('填满型抽屉横向裁掉、纵向可滚', () => {
+        const source = stripComments(read('components/auto-form/AutoFormDrawer.vue'));
+        const bodyClass = source.match(/:body-class=([\s\S]*?)>/)?.[1] || '';
+        expect(bodyClass).toContain('overflow-x-hidden!');
+        expect(bodyClass).toContain('overflow-y-auto!');
+        // 只声明一个轴会留着 EP body 默认的另一个轴（未分层规则比普通 utility 优先）
+        expect(bodyClass).not.toMatch(/overflow-hidden["' ]/);
     });
 
     it('语义 z-index 令牌必须同时有声明与消费者，避免再造死 token', () => {
@@ -550,9 +568,28 @@ describe('第三轮治理守卫：作用域 / 单源 / 字号 token / 弹层覆�
         expect(read('views/ops/resource/tree/TreeNodeRow.vue').match(/text-2xs text-gray-400/g)).toHaveLength(2);
         expect(read('views/ops/resource/tree/TreeFindBar.vue').match(/font-size: var\(--font-size-2xs\)/g)).toHaveLength(2);
         expect(read('views/ops/resource/TreeTypeFilter.vue')).toContain('text-2xs ml-0.5');
+        // 上传通知卡片的辅助指标同属微型标注：xs 档与文件名同为正文档，三项并排会被挤成「总大/小」断字换行
+        const fileUploadNotice = read('components/system-message/machine/MachineFileUploadProgress.vue');
+        expect(fileUploadNotice, '上传通知辅助指标须留 2xs 微型档（勿上提 xs）').toContain('gap-x-3 gap-y-1 text-2xs');
+        expect(fileUploadNotice.match(/shrink-0 whitespace-nowrap/g) ?? [], '三项辅助指标须整组禁断字换行').toHaveLength(3);
+        expect(fileUploadNotice, '辅助指标数值不得用 semibold 抢正文层次').not.toContain('font-mono font-semibold');
+        const folderUploadNotice = read('components/system-message/machine/MachineFolderUploadProgress.vue');
+        expect(folderUploadNotice.match(/text-2xs whitespace-nowrap/g) ?? [], '文件列表的体积/速率/百分比须留 2xs 微型档').toHaveLength(3);
         expect(read('theme/index.css')).toContain('--font-size-xs: 12px;');
         expect(read('theme/index.css')).toContain('--font-size-dense: 20px;');
         expect(read('theme/tailwind.css')).toContain('--text-xs: var(--font-size-xs);');
+    });
+
+    it('右下角两颗悬浮球同径 40px，通知面板锚点随球高保持 10px 间隙', () => {
+        const notif = stripComments(read('components/system-message/GlobalNotificationFab.vue'));
+        const ai = stripComments(read('views/ai/AiAssistantFab.vue'));
+        // 两颗球常驻右下角同一区域，直径不一致会被看成漏改；图标统一 14px（全站标准档）
+        expect(notif, '通知悬浮球须与 AI 助手球同径').toContain('w-[40px] h-[40px]');
+        expect(notif, '通知球图标走 SvgIcon 固定尺寸，不再叠无效 text-xl').not.toMatch(/w-\[40px\] h-\[40px\][^"]*text-xl/);
+        expect(ai, 'AI 助手球须与通知悬浮球同径').toMatch(/width: 40px;\s*height: 40px;/);
+        expect(ai, '两颗球图标统一 14px').toContain('SparklesIcon class="size-4"');
+        // 面板底边 = 球顶 + 10px：球径变了必须同步改，否则面板会压到球上
+        expect(notif, '面板与球的 10px 间隙须随球径同步').toContain('absolute bottom-[50px]');
     });
 
     it('组件容器语汇单源在 theme/common/component-container.css，消费者不得再复制布局规则', () => {
@@ -626,6 +663,24 @@ describe('第三轮治理守卫：作用域 / 单源 / 字号 token / 弹层覆�
             }
         }
         expect(offenders, `z-index 魔法值须收进 theme 的 --z-* 语义标尺: ${offenders.join(', ')}`).toEqual([]);
+    });
+});
+
+describe('分页架构守卫：全局统一分页组件是唯一来源', () => {
+    it('views 与 data-table 不得手写 el-pagination：布局/sizes/默认每页条数必须走 components/pagination', () => {
+        const files = [...sourceFiles(join(SRC, 'views'), /\.vue$/), ...sourceFiles(join(SRC, 'components/data-table'), /\.vue$/)];
+        const offenders = files.filter((file) => /<el-pagination\b/.test(stripComments(readFileSync(file, 'utf8'))));
+        expect(
+            offenders,
+            `以下文件直接使用 el-pagination，请改用 components/pagination/index.vue（统一分页唯一来源）: ${offenders.join(', ')}`,
+        ).toEqual([]);
+    });
+
+    it('统一分页组件必须带 sizes 布局并吃全局默认每页条数', () => {
+        const src = read('components/pagination/index.vue');
+        // 曾因漏掉 sizes 导致同一系统内「每页条数可调」只在部分页面成立
+        expect(src).toContain('prev, pager, next, total, sizes');
+        expect(read('components/pagination/size.ts')).toContain('defaultListPageSize');
     });
 });
 

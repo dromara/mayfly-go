@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	accessapp "mayfly-go/internal/access/application"
 	"mayfly-go/internal/machine/api/form"
 	"mayfly-go/internal/machine/api/vo"
 	"mayfly-go/internal/machine/application"
@@ -28,6 +29,7 @@ type MachineCronJob struct {
 	machineCronJobApp application.MachineCronJob `inject:"T"`
 	tagTreeRelateApp  tagapp.TagTreeRelate       `inject:"T"`
 	tagTreeApp        tagapp.TagTreeService      `inject:"T"`
+	accessApp         accessapp.Access           `inject:"T"`
 }
 
 func (mcj *MachineCronJob) ReqConfs() *req.Confs {
@@ -161,5 +163,5 @@ func (m *MachineCronJob) checkJobAccess(ctx context.Context, jobId uint64) error
 	if account == nil {
 		return errorx.NewBiz("login account not found")
 	}
-	return m.tagTreeApp.CanAccess(account.Id, tagPaths...)
+	return m.accessApp.CheckByPaths(ctx, account.Id, tagPaths...)
 }

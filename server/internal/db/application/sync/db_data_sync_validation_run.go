@@ -43,7 +43,7 @@ func (app *DataSyncAppImpl) doDataValidation(ctx context.Context, task *entity.D
 		keyColumns = append(keyColumns, targetQuote(fm["target"]))
 		srcKeyCols = append(srcKeyCols, srcQuote(fm["src"]))
 	}
-	targetTable := quoteTargetTableRef(targetConn, task.TargetTableName)
+	targetTable := dbi.QuoteTableRef(targetConn, task.TargetTableName)
 
 	// 源数据行数
 	srcCount := 0

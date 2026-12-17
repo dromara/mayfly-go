@@ -54,76 +54,22 @@ func StatementTypeByKeyword(splitter SQLSplitter, sql string) sqlstmt.StmtType {
 	if splitter == nil {
 		return ""
 	}
-	return stmtTypeFromKeyword(splitter.LeadingKeyword(sql))
+	kw := splitter.LeadingKeyword(sql)
+	// BEGIN/START 既可能是事务控制（只读），也可能是 PL/SQL/T-SQL 过程块起始（块体可含写）：
+	// 必须看整条语句的后继内容消解二义性，不能只看首词。
+	if kw == "begin" || kw == "start" {
+		if tokenizer.IsReadOnlyStatement(sql, splitter.Config()) {
+			return sqlstmt.StmtTypeOtherRead
+		}
+		return sqlstmt.StmtTypeOtherWrite
+	}
+	return stmtTypeFromKeyword(kw)
 }
 
-// astStmtType 将解析出的 AST 节点类型映射为 StmtType；未知节点返回 ok=false 以触发后续兜底
+// astStmtType 将解析出的 AST 节点映射为 StmtType；未知节点返回 ok=false 以触发后续兜底。
+// 完整语义分类统一在 sqlstmt.ClassifyStmt，方言 ClassifyStmt 与这里共用同一真源，避免两套逻辑漂移
 func astStmtType(stmt sqlstmt.Stmt) (sqlstmt.StmtType, bool) {
-	switch s := stmt.(type) {
-	case *sqlstmt.SelectStmt:
-		// SELECT ... INTO（建表/导出/变量）会写出数据或文件，不是纯读：判为写（insert），
-		// 走写通道并受 DML 审批约束，避免「SELECT INTO 建表」绕过审批（与前端 isQueryStatement 同口径）
-		if s.Into {
-			return sqlstmt.StmtTypeInsert, true
-		}
-		return sqlstmt.StmtTypeSelect, true
-	case *sqlstmt.WithStmt:
-		// WITH 主语句动词由解析器回填（数据修改型 CTE 亦是写）；未回填按查询兜底，与历史一致
-		if s.MainType != "" {
-			return s.MainType, true
-		}
-		return sqlstmt.StmtTypeSelect, true
-	case *sqlstmt.UpdateStmt:
-		return sqlstmt.StmtTypeUpdate, true
-	case *sqlstmt.DeleteStmt:
-		return sqlstmt.StmtTypeDelete, true
-	case *sqlstmt.InsertStmt:
-		return sqlstmt.StmtTypeInsert, true
-	case *sqlstmt.MergeStmt:
-		return sqlstmt.StmtTypeMerge, true
-	case *sqlstmt.ExplainStmt:
-		// EXPLAIN ANALYZE <写语句> 会真执行内层写 → 判为该写类型（s.Inner）；
-		// 纯 EXPLAIN <计划> / EXPLAIN ANALYZE <SELECT> 的 Inner 为空 → 只读
-		if s.Inner != "" {
-			return s.Inner, true
-		}
-		if s.Analyze {
-			// EXPLAIN ANALYZE <读/未知>：内层会被真正执行，可能调用有副作用函数，
-			// 不能当纯只读放行（fail-closed）
-			return sqlstmt.StmtTypeOtherWrite, true
-		}
-		return sqlstmt.StmtTypeOtherRead, true
-	case *sqlstmt.DdlStmt:
-		return sqlstmt.StmtTypeDDL, true
-	case *sqlstmt.ShowStmt:
-		// SHOW 是元信息导航语句：只读，但不是 SELECT（历史实现伪装成 SelectStmt 致类型失真）
-		return sqlstmt.StmtTypeOtherRead, true
-	case *sqlstmt.OtherStmt:
-		// 只读与否由解析期按首词白名单填好的 ReadOnly 决定（单一真源在 tokenizer 白名单）
-		if s.ReadOnly {
-			return sqlstmt.StmtTypeOtherRead, true
-		}
-		return sqlstmt.StmtTypeOtherWrite, true
-	}
-	// 通用映射：不带语义特例的语句类型在此表登记（新增语句只需补一行 Kind→StmtType）
-	if t, ok := kindStmtTypes[stmt.StmtKind()]; ok {
-		return t, true
-	}
-	return "", false
-}
-
-// kindStmtTypes 无特例语句的 Kind → StmtType 映射（表驱动）。
-// 需要额外判断的语句（SELECT INTO / WITH 主语句 / EXPLAIN 内外层 / OTHER 读写）在上面的
-// type switch 里优先处理，不进入本表。
-var kindStmtTypes = map[sqlstmt.Kind]sqlstmt.StmtType{
-	sqlstmt.KindSelect: sqlstmt.StmtTypeSelect,
-	sqlstmt.KindInsert: sqlstmt.StmtTypeInsert,
-	sqlstmt.KindUpdate: sqlstmt.StmtTypeUpdate,
-	sqlstmt.KindDelete: sqlstmt.StmtTypeDelete,
-	sqlstmt.KindMerge:  sqlstmt.StmtTypeMerge,
-	sqlstmt.KindDdl:    sqlstmt.StmtTypeDDL,
-	// SHOW 是只读导航语句（不是 SELECT）
-	sqlstmt.KindShow: sqlstmt.StmtTypeOtherRead,
+	return sqlstmt.ClassifyStmt(stmt)
 }
 
 // stmtTypeFromKeyword 按语句首个整词关键字映射 StmtType。
@@ -132,7 +78,7 @@ var kindStmtTypes = map[sqlstmt.Kind]sqlstmt.StmtType{
 // 已知写动词归 other-write、完全未知返回空串（由执行层按可能写处理）。
 func stmtTypeFromKeyword(kw string) sqlstmt.StmtType {
 	switch kw {
-	case "select", "with", "table":
+	case "select", "with", "table", "values":
 		return sqlstmt.StmtTypeSelect
 	case "insert":
 		return sqlstmt.StmtTypeInsert
@@ -175,17 +121,15 @@ func isRoutineDefinition(sql string) bool {
 	if len(fields) < 2 || fields[0] != "CREATE" {
 		return false
 	}
-	for i := 1; i < len(fields) && i < 4; i++ {
-		switch fields[i] {
+	// 跳过 OR REPLACE / DEFINER=... / TEMPORARY / UNIQUE 等修饰，遇到定义对象类型即判定；
+	// 仅看前若干个字段，避免后续过程体内的词误触发
+	for i := 1; i < len(fields) && i <= 10; i++ {
+		f := strings.Trim(fields[i], "`\"'")
+		switch f {
 		case "TRIGGER", "PROCEDURE", "PROC", "FUNCTION", "ROUTINE":
 			return true
-		case "OR", "REPLACE", "DEFINER", "ALGORITHM", "DEFINER=", "TEMPORARY":
-			continue
-		default:
-			// CREATE TABLE/VIEW/... 不是过程体定义
-			if i == 1 && fields[1] != "OR" {
-				return false
-			}
+		case "TABLE", "VIEW", "INDEX", "DATABASE", "SCHEMA", "SEQUENCE", "USER", "ROLE", "TABLESPACE", "SYNONYM":
+			return false
 		}
 	}
 	return false

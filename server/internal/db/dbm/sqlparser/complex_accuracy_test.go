@@ -329,13 +329,13 @@ func TestComplexSQLAccuracy(t *testing.T) {
 		}
 	}
 
-	run("pgsql", new(pgsql.PgsqlParser), tokenizer.PgConfig, withCommon(accPg))
-	run("mysql", new(mysql.MysqlParser), tokenizer.MysqlConfig, withCommon(accMy))
-	run("oracle", new(oracle.OracleParser), tokenizer.OracleConfig, withCommon(accOr))
-	run("dm", new(dm.DmParser), tokenizer.DmConfig, withCommon(accOr))
-	run("mssql", new(mssql.MssqlParser), tokenizer.MssqlConfig, withCommon(accMs))
-	run("sqlite", new(sqlite.SqliteParser), tokenizer.SQLiteConfig, withCommon(accSl))
-	run("clickhouse", new(clickhouse.ClickhouseParser), tokenizer.ClickhouseConfig, withCommon(accCh))
+	run("pgsql", new(pgsql.PgsqlParser), pgsql.Config, withCommon(accPg))
+	run("mysql", new(mysql.MysqlParser), mysql.Config, withCommon(accMy))
+	run("oracle", new(oracle.OracleParser), oracle.Config, withCommon(accOr))
+	run("dm", new(dm.DmParser), dm.Config, withCommon(accOr))
+	run("mssql", new(mssql.MssqlParser), mssql.Config, withCommon(accMs))
+	run("sqlite", new(sqlite.SqliteParser), sqlite.Config, withCommon(accSl))
+	run("clickhouse", new(clickhouse.ClickhouseParser), clickhouse.Config, withCommon(accCh))
 }
 
 func tablesOf(stmt sqlstmt.Stmt) []string {

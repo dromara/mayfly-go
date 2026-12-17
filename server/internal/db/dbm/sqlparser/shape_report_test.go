@@ -120,12 +120,12 @@ func shapeFields(stmt sqlstmt.Stmt) (tables, joins int, limit string, where bool
 func dialectConfig(dialect string) tokenizer.DialectConfig {
 	switch dialect {
 	case "pgsql":
-		return tokenizer.PgConfig
+		return pgsql.Config
 	case "oracle":
-		return tokenizer.OracleConfig
+		return oracle.Config
 	case "mssql":
-		return tokenizer.MssqlConfig
+		return mssql.Config
 	default:
-		return tokenizer.MysqlConfig
+		return mysql.Config
 	}
 }

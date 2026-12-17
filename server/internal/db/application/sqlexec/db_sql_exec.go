@@ -29,7 +29,6 @@ import (
 	"mayfly-go/pkg/utils/jsonx"
 	"mayfly-go/pkg/utils/stringx"
 	"strings"
-	"sync"
 	"time"
 	"unicode/utf8"
 )
@@ -143,33 +142,23 @@ type DbSQLExecAppImpl struct {
 	maskEngine    mask.MaskEngine      `inject:"T"`
 
 	flowProcdefApp flowapp.Procdef `inject:"T"`
-	tableAcl       TableAcl        `inject:"T"`
-
-	// viewCache 视图名清单的短 TTL 缓存：ACL 判定每条语句都要知道「目标表是不是视图」，
-	// 每次都查 information_schema 会给新查询（网格翻页）叠加额外的系统表开销。
-	// 只缓存「名字集合」，规则本身仍走 TableAcl 的快照缓存。
-	viewCacheMu sync.Mutex
-	viewCache   map[string]viewNamesEntry
+	tableAcl       TableAclGate    `inject:"T"`
 }
 
-// viewNamesEntry 某库的视图名集合与取数时间
-type viewNamesEntry struct {
-	names map[string]bool
-	at    time.Time
+// viewCacheInvalidator 视图清单缓存失效能力（由 TableAcl 数据面实现，见 view_scope.go）。
+type viewCacheInvalidator interface {
+	invalidateViewCache(dbId uint64)
 }
 
-func viewCacheKey(conn *dbi.DbConn) string {
-	return fmt.Sprintf("%d|%s|%s|%s", conn.Info.Id, conn.Info.Type, conn.Info.Database, conn.Info.Schema)
-}
-
+// invalidateViewCache 转发 DDL 执行后的视图缓存失效：视图清单/依赖缓存住在数据面，
+// 执行器只负责在结构变更成功后通知它，避免缓存分散在多处、失效口径各走各的。
 func (d *DbSQLExecAppImpl) invalidateViewCache(dbId uint64) {
-	d.viewCacheMu.Lock()
-	for key := range d.viewCache {
-		if strings.HasPrefix(key, fmt.Sprintf("%d|", dbId)) {
-			delete(d.viewCache, key)
-		}
+	if d.tableAcl == nil {
+		return
 	}
-	d.viewCacheMu.Unlock()
+	if invalidator, ok := d.tableAcl.(viewCacheInvalidator); ok {
+		invalidator.invalidateViewCache(dbId)
+	}
 }
 
 var _ DbSQLExec = (*DbSQLExecAppImpl)(nil)
@@ -413,11 +402,12 @@ func (d *DbSQLExecAppImpl) checkImportedSQL(ctx context.Context, procdef *flowen
 	stmt, parseErr := sp.Parse(sql)
 	// 分类口径与执行、审计同源（见 Exec），否则同一条语句在导入与交互执行下会得到不同结论
 	sqlExec := &sqlExecParam{DbConn: dbConn, SQL: sql, Stmt: stmt, Procdef: procdef}
+	// 导入执行不消费行谓词改写结果，必须走 check-only：命中行策略只能拒绝
 	if procdef == nil {
-		return d.assertTableAcl(ctx, sqlExec)
+		return d.assertTableAclCheckOnly(ctx, sqlExec)
 	}
 	stmtType := string(sqlparser.Classify(sp, dbConn.GetDialect().GetSQLSplitter(), sql, stmt, parseErr))
-	if err := d.checkSQLTrigger(ctx, sqlExec, stmtType); err != nil {
+	if err := d.checkSQLTriggerCheckOnly(ctx, sqlExec, stmtType); err != nil {
 		return err
 	}
 	// 提醒拦不住执行，但必须留痕：导入结束后界面只报「成功 N 条」，不记日志就等于无人知晓

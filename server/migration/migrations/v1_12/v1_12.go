@@ -574,12 +574,15 @@ func Migrations() []*gormigrate.Migration {
 		// ================================================================
 
 		{
-			// 机器命令的处置级别改由流程定义触发策略决定，命令配置表不再自带策略字段：
-			// 该列长期只被复制到过滤规则里打日志，从未参与任何判定
+			// 机器命令的处置级别改由流程定义触发策略决定，命令配置 表不再自带策略字段：
+			// 该列长期只被复制到过滤规则里打日志，从未参与任何判定。
+			//
+			// 实体已在 v1.12.7 退役（命令规则并入授权策略），历史迁移不得再依赖会演进的实体：
+			// 按表名判列，表或列不存在时直接跳过，保持幂等
 			ID: "v1.12.0-machine-cmd-conf-drop-stratege",
 			Migrate: func(tx *gorm.DB) error {
-				if tx.Migrator().HasColumn(&machineentity.MachineCmdConf{}, "stratege") {
-					return tx.Migrator().DropColumn(&machineentity.MachineCmdConf{}, "stratege")
+				if tx.Migrator().HasColumn("t_machine_cmd_conf", "stratege") {
+					return tx.Migrator().DropColumn("t_machine_cmd_conf", "stratege")
 				}
 				return nil
 			},
@@ -760,9 +763,17 @@ func Migrations() []*gormigrate.Migration {
 
 	// v1.12.2 批次（AgentOps 模块与配套 AI 会话隔离）、v1.12.3 批次（DB 实例 TLS 证书列）
 	// 与 v1.12.4 批次（文生 SQL 业务词典）、v1.12.5 批次（基线范围、任务资源 code 与展示快照清理）、
-	// v1.12.6 批次（机器探测与统一执行任务）依次接在本版本条目之后，与发布顺序一致；
-	// 已发布的 v1.12.0/v1.12.1 条目不得改动顺序与 ID
-	return append(append(append(append(append(ms, v1122()...), v1123()...), v1124()...), v1125()...), v1126()...)
+	// v1.12.6 批次（机器探测与统一执行任务）、v1.12.7 批次（对象级授权策略与 db ACL 统一）
+	// 依次接在本版本条目之后，与发布顺序一致；已发布的条目不得改动顺序与 ID。
+	//
+	// 逐批 append 而不是嵌套 append：批次再加一个时，嵌套式会横向长到括号配对读不出来。
+	ms = append(ms, v1122()...)
+	ms = append(ms, v1123()...)
+	ms = append(ms, v1124()...)
+	ms = append(ms, v1125()...)
+	ms = append(ms, v1126()...)
+	ms = append(ms, v1127()...)
+	return ms
 }
 
 // flowRuleSegmentResources 可复用条件组的菜单与按钮权限资源

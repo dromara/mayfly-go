@@ -241,4 +241,14 @@ const (
 
 	// 复制表：DDL/写库操作的审计留痕。新增 id 一律追加在末尾，不得插入中间重编号历史日志
 	LogDbCopyTable
+
+	// ErrWholeTableReadDeniedByRule 只有通配列规则、枚举不出具体列名时的整表拒绝。
+	// 同样追加在末尾：插入中间会重编号后续消息 id。
+	ErrWholeTableReadDeniedByRule
+
+	// ErrRowFilterUnsupported 命中行级策略但语句形态无法安全改写。追加在末尾：iota 连续。
+	ErrRowFilterUnsupported
+
+	// ErrViewReadDeniedByRule 视图依赖的表命中列/行规则，或视图定义无法解析时拒绝访问视图。追加在末尾：iota 连续。
+	ErrViewReadDeniedByRule
 )

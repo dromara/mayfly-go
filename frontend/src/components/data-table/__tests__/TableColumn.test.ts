@@ -94,8 +94,8 @@ describe('TableColumn.setAddWidth', () => {
 });
 
 describe('planRowActions / TableColumn.setActions', () => {
-    /** .el-button.is-link 的左右内边距，每格都要计入（不计会整体少算 n×4，刚好导致最后一格折行） */
-    const PAD = 4;
+    /** .el-button.is-link 的左右内边距 + 左右边框：padding 2px×2 + border 1px×2 = 6px */
+    const PAD = 6;
 
     /** 构造 n 格操作项；denied 下标的格带 ':denied' 权限码（视为无权限） */
     const items = (n: number, denied: number[] = []) =>
@@ -145,7 +145,7 @@ describe('planRowActions / TableColumn.setActions', () => {
             { key: 'b', label: 'test.longerr', group: 'state', onClick: () => undefined }, // 12 字符 → 120，同组只留它
             { key: 'c', label: 'test.action0', onClick: () => undefined }, // 120
         ]);
-        // 互斥组收敛成两格（同组留最宽的 'test.longerr'）：(120+4) + (120+4) + 1 个间距 12
+        // 互斥组收敛成两格（同组留最宽的 'test.longerr'）：(120+6) + (120+6) + 1 个间距 12
         expect(col.measureContentWidth!({})).toBe((120 + PAD) + (120 + PAD) + 12);
     });
 
@@ -174,7 +174,7 @@ describe('planRowActions / TableColumn.setActions', () => {
             { iconOnly: true }
         );
         expect(col.actionsOptions?.iconOnly).toBe(true);
-        // 两格都只算图标位 20 + 内边距 4，加 1 个间距 12
+        // 两格都只算图标位 20 + 内边距与边框 6，加 1 个间距 12
         expect(col.measureContentWidth!({})).toBe((ACTION_ICON + PAD) * 2 + 12);
     });
 
@@ -192,18 +192,18 @@ describe('planRowActions / TableColumn.setActions', () => {
         expect(col.measureContentWidth!({})).toBe((ACTION_ICON + PAD) * 3 + moreWidth + ACTION_ICON + PAD + 3 * 12);
     });
 
-    it('带边框按钮按 size 计入真实内边距（link 4px / small 22px / default 30px / large 38px）', () => {
+    it('带边框按钮按 size 计入真实内边距与边框（link 6px / small 24px / default 32px / large 40px）', () => {
         const one = [{ key: 'k', label: 'test.action0', onClick: () => undefined }];
         expect(actionsColumnWidth(one)).toBe(120 + PAD);
-        expect(actionsColumnWidth(one, { appearance: 'bordered' })).toBe(120 + 30);
-        expect(actionsColumnWidth(one, { appearance: 'plain', size: 'small' })).toBe(120 + 22);
-        expect(actionsColumnWidth(one, { appearance: 'text', size: 'large' })).toBe(120 + 38);
+        expect(actionsColumnWidth(one, { appearance: 'bordered' })).toBe(120 + 32);
+        expect(actionsColumnWidth(one, { appearance: 'plain', size: 'small' })).toBe(120 + 24);
+        expect(actionsColumnWidth(one, { appearance: 'text', size: 'large' })).toBe(120 + 40);
     });
 
     it('裸表格接缝：actionColumnProps 与 setActions 用同一宽度算法，并自己补上单元格内边距', () => {
         const list = items(2);
         const props = actionColumnProps(list);
-        // 两格（120+4）+ 1 个间距 12 + 单元格内边距 30
+        // 两格（120+6）+ 1 个间距 12 + 单元格内边距 30
         expect(props.minWidth).toBe(actionsColumnWidth(list) + 30);
         // 不能断言成 'common.operation'：那是没翻译的裸键，而本返回值会直接 v-bind 到列头，
         // 把裸键当期望等于把缺陷钉成基线。现在钉两件事：取的是字典译文，且结果不再长得像个键

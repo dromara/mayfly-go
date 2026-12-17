@@ -6,7 +6,8 @@
                     <SvgIcon :name="icon" :size="15" />
                 </span>
                 <span class="section-card__text">{{ title }}</span>
-                <span v-if="count !== undefined && count !== null" class="section-card__count">{{ count }}</span>
+                <!-- 0 是空态的另一种说法：不在标题上再挂一个 0 徽标增加噪音 -->
+                <span v-if="count !== undefined && count !== null && count !== 0" class="section-card__count">{{ count }}</span>
             </div>
             <div class="section-card__actions">
                 <slot name="actions" />

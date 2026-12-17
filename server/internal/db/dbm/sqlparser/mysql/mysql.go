@@ -21,10 +21,9 @@ func (*MysqlParser) Parse(stmt string) (result sqlstmt.Stmt, err error) {
 	return newParser(stmt).Parse()
 }
 
-// RewritePagination MySQL 分页改写：LIMIT offset, count
+// RewritePagination MySQL 分页改写：LIMIT count OFFSET offset（仅 OFFSET 时以最大 LIMIT 占位）
 func (p *MysqlParser) RewritePagination(sql string, offset, limit int64) (string, error) {
-	// MySQL 使用标准 LIMIT/OFFSET 语法
-	return sqlstmt.DefaultRewritePagination(sql, offset, limit), nil
+	return sqlstmt.MysqlRewritePagination(sql, offset, limit, Config), nil
 }
 
 // ClassifyStmt 基于 AST 判定语句类型，通用逻辑（含 nil AST 兜底）收敛于 sqlstmt.ClassifyByParse

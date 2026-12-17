@@ -9,7 +9,7 @@
         :before-close="onCancel"
         :append-to-body="props.appendToBody"
         :close-on-click-modal="props.closeOnClickModal"
-        :body-class="props.fillBody ? 'flex min-h-0 flex-1 flex-col overflow-hidden!' : undefined"
+        :body-class="props.fillBody ? 'flex min-h-0 flex-1 flex-col overflow-x-hidden! overflow-y-auto!' : undefined"
     >
         <template #header>
             <!-- 统一头部：返回箭头 + 标题（对齐 DrawerHeader 全站样式）；header-extra 插槽渲染头部右侧操作区 -->
@@ -132,7 +132,11 @@ defineExpose(exposed);
   padding: 10px 20px !important;
 }
 
-/* 显式填充契约：只有宿主开启 fillBody 时才建立 flex 高度链，普通表单布局完全不受影响。 */
+/* 显式填充契约：只有宿主开启 fillBody 时才建立 flex 高度链，普通表单布局完全不受影响。
+   两个轴都要显式声明（EP 未分层的 .el-drawer__body 默认 overflow:auto，靠普通 utility 压不住，
+   因此用带 important 的 utility）：横向继续裁掉（栅格负边距会顶出横向溢出），纵向必须可滚——
+   「不滚动」只在内容装得下时成立，而 fill 项有下限高度，字段变多或视口变矮时内容必然顶出箱体
+   （实测 84px），hidden 会把下沿剪掉且滑不出来；装得下时不出滚动条，也不影响 flex 高度链。 */
 .auto-form-drawer--fill-body .el-drawer__body {
   display: flex;
   flex-direction: column;
@@ -166,6 +170,9 @@ defineExpose(exposed);
 .auto-form-drawer--fill-body .is-fill-row > .el-col.is-fill {
   flex: 1;
   min-height: 0;
+  /* el-row 默认 flex-wrap: wrap，行高由内容支撑（align-content: stretch 只撑不收），
+     矮视口下子项 flex:1 会反过来把行撑到内容高并溢出被裁；钉成行高才拿到真实剩余空间 */
+  height: 100%;
 }
 
 .auto-form-drawer--fill-body .el-form-item.is-fill {
@@ -175,12 +182,21 @@ defineExpose(exposed);
   margin-bottom: 0;
 }
 
+/* 控件与说明文字纵向堆叠：EP 的 .el-form-item__content 默认 flex-wrap: wrap + align-items 起始对齐，
+   在换行容器里行高由内容支撑，子项 flex:1 只会拿到「内容高」而不是剩余高（树展开全部层级时
+   盒子会跟着长高、永远不出内部滚动条）。改成 nowrap 的纵向容器后行高才等于容器高 */
 .auto-form-drawer--fill-body .el-form-item.is-fill .el-form-item__content {
+  display: flex;
+  flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: stretch;
   flex: 1;
   min-height: 0;
 }
 
-.auto-form-drawer--fill-body .el-form-item.is-fill .el-form-item__content > .w-full {
+/* 只匹配 fill 字段的插槽包裹层（它带 h-full）：说明文字也是 .w-full 的直接子元素，
+   按 .w-full 匹配会让描述与控件均分高度，树只吃到一半 */
+.auto-form-drawer--fill-body .el-form-item.is-fill .el-form-item__content > .w-full.h-full {
   flex: 1;
   align-self: stretch;
   height: auto;

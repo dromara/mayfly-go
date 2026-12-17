@@ -33,6 +33,8 @@ export const staticRoutes: Array<RouteRecordRaw> = [
         name: LAYOUT_ROUTE_NAME,
         component: () => import('@/layout/index.vue'),
         redirect: URL_HOME,
+        // 菜单路由由 initRouter 按后端菜单数据 addRoute 到 layout 下；静态声明空 children
+        // 是这一挂载关系的类型契约（with-children 变体才允许与 redirect 共存）
         children: [],
     },
     {

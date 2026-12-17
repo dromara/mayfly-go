@@ -6,7 +6,12 @@ import { CELL_PADDING } from './constants';
 // 操作列格与格之间的间距：由 RowActions 的 flex gap 读（模板内联变量注入），计宽按同一值累加
 export const ACTION_BUTTON_GAP = 12;
 const ACTION_ICON_WIDTH = 20; // el-button 带 icon 时图标本身 + 与文字的间距
-const ACTION_LINK_PADDING = 4; // .el-button.is-link 的 padding: 2px（左右共 4px）
+// .el-button.is-link 的占位：左右 padding 2px×2 + 左右透明边框 1px×2。
+// 少算边框那 2px 会让四格操作把文字刚刚好顶出单元格（Element Plus 单元格 text-overflow: ellipsis），
+// 浏览器缩放/取整后 DOM 回填还可能量不到这 2px 溢出，表现为「删除…」被省略号截断。
+const ACTION_LINK_PADDING = 6;
+// 带边框按钮的左右 padding 之外还有左右各 1px 边框（与 link 同形，漏计同样会卡溢出边界）
+const ACTION_BORDER_WIDTH = 2;
 const ACTION_INLINE_MAX = 3; // 行内最多直显几格操作按钮，其余折进「更多」
 /** 折叠触发器的文案 key：计宽与渲染都读它，两处不会各自写一份字面量 */
 export const ACTION_MORE_LABEL = 'common.more';
@@ -123,7 +128,9 @@ export interface ActionOptions {
 const BUTTON_PADDING_X: Record<ActionSize, number> = { large: 19, default: 15, small: 11 };
 
 function actionButtonPadding(options: ActionOptions): number {
-    return !options.appearance || options.appearance === 'link' ? ACTION_LINK_PADDING : BUTTON_PADDING_X[options.size ?? 'default'] * 2;
+    return !options.appearance || options.appearance === 'link'
+        ? ACTION_LINK_PADDING
+        : BUTTON_PADDING_X[options.size ?? 'default'] * 2 + ACTION_BORDER_WIDTH;
 }
 
 /**

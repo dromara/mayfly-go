@@ -323,9 +323,8 @@ type sqlShape struct {
 	// 误拒 pg/oracle 的字符串拼接条件）。
 	topLevelPipes bool
 	// topLevelTail 语句在深度 0 出现 GROUP BY/HAVING/ORDER BY/LIMIT/OFFSET/集合运算等尾部子句：
-	// 追加内容会落在其后而成为非法 SQL。AST 也能判这件事，但解析器在不认识的运算符处会静默
-	// 截断整个表达式、其后的顶层子句在 AST 里彻底不存在（实测 `WHERE id % 2 = 0 ORDER BY id
-	// LIMIT 10` → OrderBy=0/Limit=nil），故必须按词扫原文。
+	// 追加内容会落在其后而成为非法 SQL。AST 也能判这件事，但解析器对未建模语法仍可能截断
+	// 表达式、其后的顶层子句在 AST 里彻底不存在，故必须按词扫原文。
 	topLevelTail bool
 }
 
@@ -345,11 +344,10 @@ var tailClauseKeywords = map[string]bool{
 // scanSQLShape 按原文词法扫描 sqlShape。splitter 提供词法能力表（与切割/解析同一份方言语义，
 // 调用方无需按方言名单选配置）。
 //
-// 为什么不拿解析器 AST 判这些形态（本轮两次实测取证，不是推测）：解析器在不认识的运算符处
-// 静默丢弃后半段表达式——`WHERE id % 2 = 0 OR id = 1` 解出的 Where.Text 只剩 "id"、Root 只剩
-// ColumnRef(id)，且其后的 ORDER BY/LIMIT 因词法位置错位而根本不进 AST（`%`/`&`/`?`/`#` 等字符
-// 甚至不产出 token，见 tokenizer.isOperatorStart/isPunctuation）。分片区间与增量条件都拼在
-// **原文**尾部，风险由原文里真实存在的结构决定，不能信有损的 AST。
+// 为什么不单独拿解析器 AST 判这些形态：解析器是宽容骨架解析，对未建模语法仍可能只建模
+// 前半段表达式（`WHERE id % 2 = 0 OR id = 1` 曾解出 Where.Text 只剩 "id"，其后的 ORDER BY/LIMIT
+// 也不进 AST）。分片区间与增量条件都拼在**原文**尾部，风险由原文里真实存在的结构决定，
+// 不能把安全性押在 AST 建模完整度上。
 //
 // 只看深度 0：深度 >0 的 OR 已被括号约束在自己的子表达式里（`WHERE a AND (b OR c)`），
 // 追加 `and (...)` 仍作用于整个 WHERE，语义正确，不能误拒。同理，无括号的 CASE 表达式内
@@ -380,9 +378,8 @@ func scanSQLShape(dataSQL string, splitter sqlparser.SQLSplitter) sqlShape {
 		if tok.Value == ";" {
 			return shape
 		}
-		// XOR 与 `||` 不按 token 类型判：XOR 不在关键字表里（被词法归为标识符，解析器也因此
-		// 在此截断），但将来任何方言把它加进 ExtraKeywords 就会变成 Keyword；`||` 是 Operator。
-		// 按词面判才能避开「判定依于类型表登记」这个隐形耦合。
+		// XOR 与 `||` 不按 token 类型判：XOR 在不同方言/配置下可能归为标识符或 Keyword，
+		// `||` 是 Operator。按词面判才能避开「判定依于类型表登记」这个隐形耦合。
 		if depth == 0 && caseDepth == 0 && inWhere {
 			switch tok.Value {
 			case "XOR":

@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	accessapp "mayfly-go/internal/access/application"
 	"mayfly-go/internal/db/api/form"
 	"mayfly-go/internal/db/api/vo"
 	"mayfly-go/internal/db/application"
@@ -28,6 +29,7 @@ type DbTransferTask struct {
 	dbTransferFileApp transfer.DbTransferFile `inject:"T"`
 	dbApp             application.Db          `inject:"T"`
 	tagApp            tagapp.TagTreeService   `inject:"T"`
+	accessApp         accessapp.Access        `inject:"T"`
 	dbSQLExecApp      sqlexec.DbSQLExec       `inject:"T"`
 	fileApp           fileapp.File            `inject:"T"`
 }
@@ -240,9 +242,9 @@ func (d *DbTransferTask) FileDel(rc *req.Ctx) {
 // 不能make(len(ids))预填零值，否则前面多出len(ids)个0会导致误删id为0的记录
 func (d *DbTransferTask) assertTaskAccess(rc *req.Ctx, task *entity.DbTransferTask) {
 	biz.IsTrue(task != nil && task.SrcDbId > 0, "transfer task source db is required")
-	assertDbResourceAccess(rc, d.dbApp, d.tagApp, uint64(task.SrcDbId))
+	assertDbResourceAccess(rc, d.dbApp, uint64(task.SrcDbId))
 	if task.Mode == entity.DbTransferTaskModeDb && task.TargetDbId > 0 {
-		assertDbResourceAccess(rc, d.dbApp, d.tagApp, uint64(task.TargetDbId))
+		assertDbResourceAccess(rc, d.dbApp, uint64(task.TargetDbId))
 	}
 }
 
@@ -277,7 +279,7 @@ func (d *DbTransferTask) FileRun(rc *req.Ctx) {
 	targetDbConn, err := d.dbApp.GetDbConn(rc.MetaCtx, fm.TargetDbId, fm.TargetDbName)
 	biz.ErrIsNilAppendErr(err, "failed to connect to the target database: %s")
 
-	biz.ErrIsNilAppendErr(d.tagApp.CanAccess(rc.GetLoginAccount().Id, targetDbConn.Info.CodePath...), "%s")
+	biz.ErrIsNilAppendErr(d.accessApp.CheckByPaths(rc.MetaCtx, rc.GetLoginAccount().Id, targetDbConn.Info.CodePath...), "%s")
 
 	filename, rawReader, err := d.fileApp.GetReader(rc.MetaCtx, tFile.FileKey)
 	biz.ErrIsNil(err)

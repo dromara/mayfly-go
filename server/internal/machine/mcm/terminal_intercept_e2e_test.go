@@ -32,7 +32,7 @@ func TestTerminalSessionCommandInterceptionE2E(t *testing.T) {
 		t.Fatalf("连接测试 SSH 服务失败: %v", err)
 	}
 	defer func() { _ = sshClient.Close() }()
-	cli := &Cli{sshClient: sshClient, Info: new(MachineInfo)}
+	cli := &Cli{sshConn: &sshConn{client: sshClient}, Info: new(MachineInfo)}
 
 	filtered := make(chan string, 16)
 	var session *TerminalSession

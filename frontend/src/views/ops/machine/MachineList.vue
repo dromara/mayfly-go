@@ -261,7 +261,8 @@ const router = useRouter();
 const terminalDialogRef = useTemplateRef<InstanceType<typeof TerminalDialog>>('terminalDialogRef');
 const dataTableRef = useTemplateRef<InstanceType<typeof DataTable>>('dataTableRef');
 const checkRouteTagPath = useRouteTagPath();
-const { editDialog, editEntity } = useEditDialog<MachineVO>('machine');
+// 实体名单源在 tag 命名空间（机器）：传 'machine' 命中的是命名空间对象，vue-i18n 会原样返回 key，抽屉标题变成「创建machine」
+const { editDialog, editEntity } = useEditDialog<MachineVO>('tag.machine');
 
 const perms = {
     addMachine: 'machine:add',
@@ -612,9 +613,10 @@ const showInfo = (info: MachineVO) => {
     infoDialog.value.visible = true;
 };
 
-/** 主机密钥信任库入口：直达安全配置页的主机密钥标签页 */
+/** 主机密钥信任库入口：直达机器安全配置页 */
 const gotoHostKeys = () => {
-    router.push({ path: '/machine/security', query: { tab: 'hostKey' } });
+    // 命令配置已并入「授权策略」，安全配置页只剩主机密钥，无需再带 tab 定位
+    router.push({ path: '/machine/security' });
 };
 
 const showProcess = (row: MachineVO) => {

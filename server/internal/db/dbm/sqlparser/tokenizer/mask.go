@@ -24,54 +24,46 @@ func MaskSQLComments(sql string, cfg DialectConfig) string {
 	var sb strings.Builder
 	sb.Grow(len(sql))
 	for i := 0; i < len(sql); {
-		r, size := utf8.DecodeRuneInString(sql[i:])
-		switch {
-		case cfg.IsLineCommentStart(sql, i):
-			end := cfg.SkipLineComment(sql, i)
-			writeMaskBlank(&sb, sql[i:end])
-			i = end
-		case cfg.IsBlockCommentStart(sql, i):
-			end, closed := cfg.SkipBlockComment(sql, i)
-			if !closed {
-				end = len(sql)
-			}
-			body := sql[i:end]
-			if !cfg.IsExecutableComment(sql, i) {
-				writeMaskBlank(&sb, body)
+		if end, kind, closed, ok := cfg.SkipRegion(sql, i); ok {
+			switch kind {
+			case RegionLineComment:
+				writeMaskBlank(&sb, sql[i:end])
 				i = end
 				continue
-			}
-			// 可执行注释：掩码 "/*!" 与其后的版本门控号，保留注释体，掩码尾部闭合符
-			prefixLen := 3
-			for prefixLen < len(body) && body[prefixLen] >= '0' && body[prefixLen] <= '9' {
-				prefixLen++
-			}
-			content := strings.TrimSuffix(body, "*/")
-			if prefixLen > len(content) {
-				prefixLen = len(content)
-			}
-			writeMaskBlank(&sb, body[:prefixLen])
-			sb.WriteString(content[prefixLen:])
-			writeMaskBlank(&sb, body[len(content):])
-			i = end
-		case cfg.AltQuoteLiteral && IsWordStart(i, sql):
-			// Oracle q'[..]' 整体是字面量，其中的 -- 与 /* 属于数据
-			if end, _, _, ok := cfg.SkipAltQuote(sql, i); ok {
+			case RegionBlockComment:
+				if !closed {
+					end = len(sql)
+				}
+				body := sql[i:end]
+				if !cfg.IsExecutableComment(sql, i) {
+					writeMaskBlank(&sb, body)
+					i = end
+					continue
+				}
+				// 可执行注释：掩码 "/*!" 与其后的版本门控号，保留注释体，掩码尾部闭合符
+				prefixLen := 3
+				for prefixLen < len(body) && body[prefixLen] >= '0' && body[prefixLen] <= '9' {
+					prefixLen++
+				}
+				content := strings.TrimSuffix(body, "*/")
+				if prefixLen > len(content) {
+					prefixLen = len(content)
+				}
+				writeMaskBlank(&sb, body[:prefixLen])
+				sb.WriteString(content[prefixLen:])
+				writeMaskBlank(&sb, body[len(content):])
+				i = end
+				continue
+			default:
+				// 字符串/引用标识符/替代引用字面量/dollar-quote 区域整体保留原文
 				sb.WriteString(sql[i:end])
 				i = end
 				continue
 			}
-			sb.WriteString(sql[i : i+size])
-			i += size
-		case cfg.IsQuoteStart(r) || (r == '$' && cfg.DollarQuote):
-			// 字符串/引用标识符/dollar-quote 区域整体保留原文
-			end, _, _ := cfg.SkipQuoted(sql, i)
-			sb.WriteString(sql[i:end])
-			i = end
-		default:
-			sb.WriteString(sql[i : i+size])
-			i += size
 		}
+		_, size := utf8.DecodeRuneInString(sql[i:])
+		sb.WriteString(sql[i : i+size])
+		i += size
 	}
 	return sb.String()
 }

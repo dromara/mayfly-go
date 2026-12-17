@@ -53,7 +53,6 @@
 import { computed, ref, reactive, toRefs, onMounted, defineAsyncComponent, watch } from 'vue';
 import { AutoForm, type AutoFormItem } from '@/components/auto-form';
 import { mqApi } from '../../api';
-import { ElMessage } from 'element-plus';
 import { useI18n } from 'vue-i18n';
 import SvgIcon from '@/components/svg-icon/index.vue';
 import MonacoEditorBox from '@/components/monaco/MonacoEditorBox';
@@ -259,16 +258,16 @@ const getEditorLangByValue = (value: string) => {
 
 <style scoped>
 .kafka-consume-message {
-  overflow: hidden;
+    overflow: hidden;
 }
 .kafka-consume-message > .el-table {
-  flex: 1;
-  min-height: 0;
+    flex: 1;
+    min-height: 0;
 }
 .kafka-consume-message .string-input-container-icon {
-  color: var(--el-color-primary);
+    color: var(--el-color-primary);
 }
 .kafka-consume-message .string-input-container-icon:hover {
-  color: var(--el-color-success);
+    color: var(--el-color-success);
 }
 </style>

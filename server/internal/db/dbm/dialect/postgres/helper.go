@@ -76,26 +76,23 @@ func (dh *DumpTxnWrapper) AfterInsert(writer io.Writer, tableName string, column
 			// 表名/列名作为标识符必须引用（并双写内部引用符），直接拼进 "%s" 会使含特殊字符的表名语法错误；
 			// 序列名处于字符串字面量内，但其内容会被pg再当对象名解析一次，故先按标识符引用再按字符串转义
 			seqIdent := dbi.DefaultQuoter.QuoteIdent(fmt.Sprintf("%s_%s_seq", tableName, column.ColumnName))
+			seqKey := dbi.QuoteEscape(seqIdent)
+			// 取锁必须自成一条语句。语句在锁上等待时用的是**等待前**的快照：把
+			// pg_advisory_xact_lock 塞进 setval 同一条语句（即使写成 CASE 求值依赖）也拦不住丢更新——
+			// 本机 pg16 实测 8 事务并发：后拿到锁的事务读到的 last_value 仍是锁持有者提交前的旧值，
+			// 于是把自己的较小 max 写回序列（终值 266 < 全表最大 304），迁移后首条业务插入就撞主键。
+			// 拆成两条后，setval 语句在拿到锁之后才开始取快照，读到的必然包含对方已提交的写入。
+			// 两条语句必须待在同一事务：导入批级提交由 dbi.ImportBatchGuard 保证不在取锁语句后切分
+			if _, err := fmt.Fprintf(writer, "SELECT pg_advisory_xact_lock(hashtext('%s'));\n", seqKey); err != nil {
+				return err
+			}
 			// 校正只增不减：setval立即生效且不随事务回滚，故序列终值等于**最后一次执行**的校正写入值。
 			// 大表按主键分片并行迁移时每段尾部都带一句校正，其max子查询只能读到本分片+他人已提交的数据，
-			// 直接写入读到的值会让“后完成但id更小”的分片把序列下调（实测300行/8分片并发下终值228而全表最大300），
-			// 迁移后首条业务插入即撞主键。
+			// 直接写入读到的值会让“后完成但id更小”的分片把序列下调，因此与本段 max 及序列当前值取 GREATEST。
 			maxExpr := fmt.Sprintf("(SELECT max(%s) FROM %s)", dbi.DefaultQuoter.QuoteIdent(column.ColumnName), dbi.DefaultQuoter.QuoteIdent(tableName))
-			// 与序列当前值取GREATEST还不够：读当前值与写回不是一个原子动作，并发下仍是丢更新。
-			// 本机 pg16 实测：B 先读到 last_value=1，A 随即 setval(100) 并提交，B 后执行 setval 时
-			// 写的是 GREATEST(50, 1)=50 → 终值 50 低于全表最大 100（旧文案认为“后执行的校正必
-			// 然看到先执行推高的当前值”，忽略了它是在对方写入**之前**读的那一份）。
-			// 因此用事务级咨询锁把「读当前值→写回」围成一个临界区：pg_advisory_xact_lock 持锁到本事务
-			// 结束，并发的另一句只能等它提交后再读，读到的必然不低于对方刚写入的值。各句写入值又不低于
-			// 自己的 max，故终值恒不低于全表最大 id。
-			// 用单条 CASE 建立求值依赖：先执行咨询锁，再在结果表达式中读取 last_value。
-			// pg_advisory_xact_lock 返回 void，void IS NULL 为 false，因此走 ELSE 的 last_value；两分支同值是有意的，
-			// 但 WHEN 中的 volatile 锁不会被优化掉，且整句不会跨导入批次提交点，也不依赖 PG9.3+ 的 LATERAL。
-			lockedNow := fmt.Sprintf("(SELECT CASE WHEN pg_advisory_xact_lock(hashtext('%s')) IS NULL THEN last_value ELSE last_value END FROM %s)",
-				dbi.QuoteEscape(seqIdent), seqIdent)
 			// 空表时max为NULL，且GREATEST会忽略NULL取到序列当前值并把is_called置true（首条插入平白跳号），故用WHERE整体跳过
-			seq := fmt.Sprintf("SELECT setval('%s', GREATEST(%s, %s), true) WHERE %s IS NOT NULL;\n",
-				dbi.QuoteEscape(seqIdent), maxExpr, lockedNow, maxExpr)
+			seq := fmt.Sprintf("SELECT setval('%s', GREATEST(%s, (SELECT last_value FROM %s)), true) WHERE %s IS NOT NULL;\n",
+				seqKey, maxExpr, seqIdent, maxExpr)
 			if _, err := writer.Write([]byte(seq)); err != nil {
 				return err
 			}

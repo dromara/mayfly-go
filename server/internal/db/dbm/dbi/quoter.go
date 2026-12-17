@@ -1,14 +1,16 @@
 package dbi
 
 import (
+	"mayfly-go/internal/db/dbm/sqlparser/tokenizer"
 	"mayfly-go/pkg/utils/collx"
 	"strings"
 )
 
 // Quoter represents a quoter to the SQL identifier. i.e. table name or column name
 type Quoter struct {
-	Prefix     byte
-	Suffix     byte
+	// IdentQuoting 标识符引用规则（生成侧首选 Prefix/Suffix + 输入侧可接受形态），
+	// 与词法分析/解析器共用 tokenizer.DialectConfig 的同一份能力位
+	tokenizer.IdentQuoting
 	IsReserved func(string) bool
 }
 
@@ -19,12 +21,19 @@ var (
 	// AlwaysReserve always reverse the word
 	AlwaysReserve = func(string) bool { return true }
 
-	// DefaultQuoter represents the default quoter
-	DefaultQuote byte = '"'
-
-	// DefaultQuoter the default quoter
-	DefaultQuoter = Quoter{DefaultQuote, DefaultQuote, AlwaysReserve}
+	// DefaultQuoter 标准 SQL 默认引用器：规则与词法器共用 tokenizer.StdConfig
+	DefaultQuoter = Quoter{
+		IdentQuoting: tokenizer.StdConfig.IdentQuoting,
+		IsReserved:   AlwaysReserve,
+	}
 )
+
+// UnquoteIdent 解码单个标识符：去壳并还原双写转义。
+// 识别哪些引用符、如何还原由嵌入的 IdentQuoting 统一维护（与词法器/解析器同源），
+// 覆盖本方言全部可接受的引用符形态（如 SQLite 反引号/双引号/方括号、MSSQL 方括号/双引号）
+func (q Quoter) UnquoteIdent(s string) string {
+	return q.IdentQuoting.UnquoteIdent(s)
+}
 
 // IsEmpty return true if no prefix and suffix
 func (q Quoter) IsEmpty() bool {
@@ -106,6 +115,8 @@ func (q Quoter) QuoteIdent(s string) string {
 }
 
 // Trim removes quotes from s
+// 仅处理本 Quoter 首选单对引用符构成的引用片段（支持点分路径），不还原双写转义；
+// 单个标识符的完整去引用（覆盖方言多种引用符形并还原双写转义）请用 UnquoteIdent
 func (q Quoter) Trim(s string) string {
 	// 仅当整体为完整引用形态时才去引用：否则真实标识符（如 mysql 的 `x 或 x`）首尾恰好存在的引用符
 	// 会被当作语法引用剔除，使后续按名查询匹配到另一张表（错表取列）或查不到

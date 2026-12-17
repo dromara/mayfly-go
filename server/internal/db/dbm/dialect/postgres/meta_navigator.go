@@ -13,16 +13,20 @@ import (
 const (
 	PGSQL_VIEWS_KEY               = "PGSQL_VIEWS"
 	PGSQL_VIEW_DDL_KEY            = "PGSQL_VIEW_DDL"
+	PGSQL_MATVIEWS_KEY            = "PGSQL_MATVIEWS"
+	PGSQL_MATVIEW_DDL_KEY         = "PGSQL_MATVIEW_DDL"
 	PGSQL_TABLE_KEYS_KEY          = "PGSQL_TABLE_KEYS"
 	PGSQL_TABLE_KEYS_STANDARD_KEY = "PGSQL_TABLE_KEYS_STANDARD"
 )
 
-// PgsqlMetadata 按需实现内核的可选能力接口 MetadataNavigator：视图与序列内省；KeyProvider：主/唯一键内省。
-// 视图与键查询留在本文件；序列的策略注册、契约探测、降级和 DDL 重建集中在 sequence_metadata.go。
+// PgsqlMetadata 按需实现内核的可选能力接口 MetadataNavigator：视图与序列内省；KeyProvider：主/唯一键内省；
+// MaterializedViewProvider：物化视图清单与定义。
+// 视图/物化视图与键查询留在本文件；序列的策略注册、契约探测、降级和 DDL 重建集中在 sequence_metadata.go。
 // 与 mysql 复用同一 dbi 契约（MetadataObject/ObjectKind/KeyConstraint）。
 var (
-	_ dbi.MetadataNavigator = (*PgsqlMetadata)(nil)
-	_ dbi.KeyProvider       = (*PgsqlMetadata)(nil)
+	_ dbi.MetadataNavigator        = (*PgsqlMetadata)(nil)
+	_ dbi.KeyProvider              = (*PgsqlMetadata)(nil)
+	_ dbi.MaterializedViewProvider = (*PgsqlMetadata)(nil)
 )
 
 // SupportedKinds pg 的 MetadataNavigator 可列举视图与序列两类
@@ -83,6 +87,35 @@ func (pd *PgsqlMetadata) ObjectDDL(ctx context.Context, schema string, kind dbi.
 		return "", errorx.NewBizf("%s not found: %s", notFound, name)
 	}
 	return cast.ToString(res[0][col]), nil
+}
+
+// ListMaterializedViews 列出指定 schema 下的物化视图名；schema 为空则内省当前模式。
+func (pd *PgsqlMetadata) ListMaterializedViews(ctx context.Context, schema string) ([]string, error) {
+	sql := fmt.Sprintf(metaSQL.Get(PGSQL_MATVIEWS_KEY), dbi.QuoteEscape(schema))
+	_, res, err := pd.di.QueryContext(ctx, sql)
+	if err != nil {
+		return nil, err
+	}
+	names := make([]string, 0, len(res))
+	for _, re := range res {
+		if name := cast.ToString(re["viewName"]); name != "" {
+			names = append(names, name)
+		}
+	}
+	return names, nil
+}
+
+// GetMaterializedViewDefinition 返回物化视图的查询定义；schema 为空则内省当前模式。
+func (pd *PgsqlMetadata) GetMaterializedViewDefinition(ctx context.Context, schema, name string) (string, error) {
+	sql := fmt.Sprintf(metaSQL.Get(PGSQL_MATVIEW_DDL_KEY), dbi.QuoteEscape(schema), dbi.QuoteEscape(name))
+	_, res, err := pd.di.QueryContext(ctx, sql)
+	if err != nil {
+		return "", err
+	}
+	if len(res) == 0 {
+		return "", errorx.NewBizf("materialized view definition not found: %s", name)
+	}
+	return cast.ToString(res[0]["viewDefinition"]), nil
 }
 
 // GetKeys 内省指定表的主键与唯一键约束。优先用 conkey 恢复准确键序；

@@ -31,7 +31,7 @@ var (
 
 // GetSshTunnelMachine 获取ssh隧道机器，方便统一管理充当ssh隧道的机器，避免创建多个ssh client
 func GetSshTunnelMachine(ctx context.Context, machineId int, getMachine func(uint64) (*MachineInfo, error)) (*SshTunnelMachine, error) {
-	pool, err := tunnelPoolGroup.GetCachePool(fmt.Sprintf("machine-tunnel-%d", machineId), func() (*SshTunnelMachine, error) {
+	pool, err := tunnelPoolGroup.GetCachePool(fmt.Sprintf("machine-tunnel-%d", machineId), func(context.Context) (*SshTunnelMachine, error) {
 		mi, err := getMachine(uint64(machineId))
 		if err != nil {
 			return nil, err
@@ -41,7 +41,17 @@ func GetSshTunnelMachine(ctx context.Context, machineId int, getMachine func(uin
 		}
 		logx.Infof("ssh tunnel machine - connect to machine for the first time - [%d][%s:%d]", machineId, mi.Ip, mi.Port)
 
-		var clients []*ssh.Client
+		var conns []*sshConn
+		// 任何一跳建链失败都要回收前面已建好的跳：这条链未进入池，没有其他回收路径
+		buildOK := false
+		defer func() {
+			if buildOK {
+				return
+			}
+			for i := len(conns) - 1; i >= 0; i-- {
+				_ = conns[i].Close()
+			}
+		}()
 
 		// 收集所有机器信息（从内到外）
 		var machines []*MachineInfo
@@ -51,19 +61,19 @@ func GetSshTunnelMachine(ctx context.Context, machineId int, getMachine func(uin
 		}
 
 		// 从最外层跳板机开始，逐层向内建立连接
-		var prev *ssh.Client
+		var prev *sshConn
 		for i := len(machines) - 1; i >= 0; i-- {
-			client, err := machines[i].GetSshClient(prev)
+			conn, err := machines[i].GetSshConn(prev)
 			if err != nil {
 				return nil, err
 			}
-			clients = append(clients, client)
-			prev = client
+			conns = append(conns, conn)
+			prev = conn
 		}
 
-		stm := &SshTunnelMachine{sshClients: clients, machineId: machineId, tunnels: map[string]*Tunnel{}}
-
-		return stm, err
+		stm := &SshTunnelMachine{conns: conns, machineId: machineId, tunnels: map[string]*Tunnel{}}
+		buildOK = true
+		return stm, nil
 	}, pool.WithIdleTimeout[*SshTunnelMachine](0), pool.WithHealthCheckInterval[*SshTunnelMachine](1*time.Minute))
 
 	if err != nil {
@@ -93,7 +103,12 @@ func closeMachineTunnel(machineId int, key string) {
 	if !ok {
 		return
 	}
-	sshTunnelMachine, err := sshTunnelMachinePool.Get(context.Background())
+
+	// 关闭路径上绝不能新建连接：缓存为空时允许新建的 Get 会反向拨号一条 ssh，
+	// 而该链路上游往往正是本次要废弃的死链路，建出来的连接也没人再回收
+	ctx, cancel := context.WithTimeout(context.Background(), pool.ConnCloseTimeout)
+	defer cancel()
+	sshTunnelMachine, err := sshTunnelMachinePool.Get(ctx, pool.WithGetNoNewConn())
 	if err != nil {
 		return
 	}
@@ -103,42 +118,54 @@ func closeMachineTunnel(machineId int, key string) {
 
 // ssh隧道机器
 type SshTunnelMachine struct {
-	machineId  int                // 隧道机器id
-	sshClients []*ssh.Client      // ssh客户端，可能跳转多个
-	tunnels    map[string]*Tunnel // 隧道id -> 隧道
+	machineId int
+	conns     []*sshConn         // ssh客户端，可能跳转多个
+	tunnels   map[string]*Tunnel // 隧道id -> 隧道
+	closed    atomic.Bool
 
+	// mutex 只保护 conns/tunnels 的读写，绝不在持锁期间做网络 IO：
+	// 关闭一条半死的 ssh 连接可能耗时数秒，持锁关闭会把所有拨号与释放一起堵住
 	mutex sync.RWMutex
 }
 
 /******************* pool.Conn impl *******************/
 
 func (stm *SshTunnelMachine) Ping() error {
-	_, _, err := stm.GetClient().SendRequest(
-		"keepalive@openssh.com",
-		true,
-		nil,
-	)
-	return err
+	// 必须带回复等待：链路半开时 keepalive 不返回，而本方法由池健康检查调用
+	return stm.lastConn().ping()
 }
 
 // Close 关闭ssh隧道机器及其所有隧道
 func (stm *SshTunnelMachine) Close() error {
 	stm.mutex.Lock()
-	defer stm.mutex.Unlock()
+	tunnels := stm.tunnels
+	conns := stm.conns
+	stm.tunnels = map[string]*Tunnel{}
+	stm.conns = nil
+	alreadyClosed := stm.closed.Swap(true)
+	stm.mutex.Unlock()
 
-	for id, tunnel := range stm.tunnels {
-		if tunnel != nil {
-			tunnel.Close()
-			delete(stm.tunnels, id)
-		}
+	if alreadyClosed {
+		return nil
 	}
 
-	if len(stm.sshClients) > 0 {
+	// 以下全是 IO，必须在锁外做
+	for id, tunnel := range tunnels {
+		if tunnel == nil {
+			continue
+		}
+		tunnel.Close()
+		logx.Infof("ssh tunnel machine - close tunnel: %s", id)
+	}
+
+	if len(conns) > 0 {
 		logx.Infof("ssh tunnel machine [%d] is not in use, close tunnel...", stm.machineId)
-		for _, sshClient := range stm.sshClients {
-			if err := sshClient.Close(); err != nil {
-				logx.Errorf("ssh tunnel machine [%d] close failed: %s", stm.machineId, err.Error())
-			}
+	}
+	// 多跳收尾共享同一份预算：各跳各用默认值会按跳数相乘，顶破外层整池关闭超时
+	deadline := time.Now().Add(pool.ConnCloseTimeout)
+	for _, conn := range conns {
+		if err := conn.closeWithin(time.Until(deadline)); err != nil {
+			logx.Errorf("ssh tunnel machine [%d] close failed: %s", stm.machineId, err.Error())
 		}
 	}
 
@@ -147,10 +174,27 @@ func (stm *SshTunnelMachine) Close() error {
 
 // GetClient 获取ssh客户端
 func (stm *SshTunnelMachine) GetClient() *ssh.Client {
-	if len(stm.sshClients) == 0 {
+	stm.mutex.RLock()
+	defer stm.mutex.RUnlock()
+	return stm.lastClientLocked()
+}
+
+// lastClientLocked 返回最后一跳（即直连目标的那一跳）的 ssh 客户端，调用方需持有锁
+func (stm *SshTunnelMachine) lastClientLocked() *ssh.Client {
+	if len(stm.conns) == 0 {
 		return nil
 	}
-	return stm.sshClients[len(stm.sshClients)-1]
+	return stm.conns[len(stm.conns)-1].client
+}
+
+// lastConn 返回最后一跳的连接句柄，用于有界 keepalive
+func (stm *SshTunnelMachine) lastConn() *sshConn {
+	stm.mutex.RLock()
+	defer stm.mutex.RUnlock()
+	if len(stm.conns) == 0 {
+		return nil
+	}
+	return stm.conns[len(stm.conns)-1]
 }
 
 // OpenSshTunnel 打开ssh隧道，返回暴露的ip和端口。
@@ -177,15 +221,28 @@ func (stm *SshTunnelMachine) openTunnel(key, localAddr, remoteAddr string) (*Tun
 	stm.mutex.Lock()
 	defer stm.mutex.Unlock()
 
-	tunnel := stm.tunnels[key]
-	// 已存在该隧道，则直接返回
-	if tunnel != nil {
-		tunnel.refCount.Add(1)
-		logx.Debugf("ssh tunnel [%s] exist, refCount: %v, localConns: %d, localAddr: %s:%d", key, tunnel.refCount.Load(), tunnel.localConns.Len(), tunnel.LocalHost, tunnel.LocalPort)
-		return tunnel, nil
+	if stm.closed.Load() {
+		return nil, errors.New("ssh tunnel machine is closed")
 	}
 
-	tunnel, err := NewTunnel(key, stm.GetClient(), localAddr, remoteAddr)
+	tunnel := stm.tunnels[key]
+	// 已存在且未关闭的隧道直接复用；已关闭但仍留在表中的条目丢弃后重建，
+	// 否则会拿到监听器已关闭的隧道（如外部直接调用 Release 后的残留条目）
+	if tunnel != nil {
+		if !tunnel.Closed.Load() {
+			tunnel.refCount.Add(1)
+			logx.Debugf("ssh tunnel [%s] exist, refCount: %v, localConns: %d, localAddr: %s:%d", key, tunnel.refCount.Load(), tunnel.localConns.Len(), tunnel.LocalHost, tunnel.LocalPort)
+			return tunnel, nil
+		}
+		delete(stm.tunnels, key)
+	}
+
+	sshClient := stm.lastClientLocked()
+	if sshClient == nil {
+		return nil, errors.New("ssh tunnel machine has no available ssh client")
+	}
+
+	tunnel, err := newTunnel(stm, key, sshClient, localAddr, remoteAddr)
 	if err != nil {
 		return nil, err
 	}
@@ -209,9 +266,28 @@ func (stm *SshTunnelMachine) closeTunnel(key string) {
 	}
 }
 
+// releaseIfUnused 供 janitor 回收无引用隧道：在锁内复核引用计数与表内归属后
+// 关闭并移除，避免与并发 openTunnel 的引用 +1 竞态，也避免已关闭隧道残留在表中
+// 被后续 openTunnel 复用。
+func (stm *SshTunnelMachine) releaseIfUnused(key string, tunnel *Tunnel) {
+	stm.mutex.Lock()
+	defer stm.mutex.Unlock()
+
+	if stm.tunnels[key] != tunnel || !tunnel.shouldClose() {
+		return
+	}
+	delete(stm.tunnels, key)
+	tunnel.Close()
+	logx.Infof("ssh tunnel machine - delete tunnel: %s", key)
+}
+
 // GetDialConn 获取通过ssh隧道连接远程地址的连接
 func (stm *SshTunnelMachine) GetDialConn(network string, addr string) (net.Conn, error) {
-	return stm.GetClient().Dial(network, addr)
+	client := stm.GetClient()
+	if client == nil {
+		return nil, errors.New("ssh tunnel machine is closed")
+	}
+	return client.Dial(network, addr)
 }
 
 type Tunnel struct {
@@ -224,12 +300,20 @@ type Tunnel struct {
 	refCount atomic.Int64 // 引用计数
 	Closed   atomic.Bool  // 是否已关闭
 
+	// owner 所属隧道机器（nil 表示独立创建，无表项需要维护）
+	owner *SshTunnelMachine
+
 	localListener net.Listener
 	localConns    collx.SM[net.Conn, any] // net.Conn -> struct{}
 }
 
 // 创建一个隧道，localAddr 为本地监听地址 host:port（port 为 0 时自动分配空闲端口）
 func NewTunnel(id string, sshClient *ssh.Client, localAddr, remoteAddr string) (*Tunnel, error) {
+	return newTunnel(nil, id, sshClient, localAddr, remoteAddr)
+}
+
+// newTunnel 创建隧道并绑定所属隧道机器（owner 可为 nil），便于 janitor 在锁内同步清理表项。
+func newTunnel(owner *SshTunnelMachine, id string, sshClient *ssh.Client, localAddr, remoteAddr string) (*Tunnel, error) {
 	localListener, err := net.Listen("tcp", localAddr)
 	if err != nil {
 		return nil, err
@@ -246,6 +330,7 @@ func NewTunnel(id string, sshClient *ssh.Client, localAddr, remoteAddr string) (
 		LocalHost:     listenAddr.IP.String(),
 		LocalPort:     listenAddr.Port,
 		RemoteAddr:    remoteAddr,
+		owner:         owner,
 		localListener: localListener,
 	}
 	tunnel.refCount.Store(1)
@@ -345,7 +430,11 @@ func (t *Tunnel) startJanitor() {
 		}
 
 		if t.shouldClose() {
-			t.Close()
+			if t.owner != nil {
+				t.owner.releaseIfUnused(t.Id, t)
+			} else {
+				t.Close()
+			}
 			return
 		}
 	}

@@ -3,7 +3,6 @@ package clickhouse
 import (
 	"mayfly-go/internal/db/dbm/sqlparser/base"
 	"mayfly-go/internal/db/dbm/sqlparser/sqlstmt"
-	"mayfly-go/internal/db/dbm/sqlparser/tokenizer"
 )
 
 // Parser ClickHouse 方言解析器。
@@ -17,7 +16,7 @@ type Parser struct {
 
 // NewParser 创建 ClickHouse 解析器
 func newParser(sql string) *Parser {
-	return &Parser{Lexer: base.NewLexer(sql, tokenizer.ClickhouseConfig)}
+	return &Parser{Lexer: base.NewLexer(sql, Config)}
 }
 
 // Parse 解析单条 SQL 语句

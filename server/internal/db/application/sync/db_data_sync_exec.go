@@ -736,10 +736,15 @@ func (app *DataSyncAppImpl) transformBatch(ctx context.Context, srcRes []map[str
 		return nil, err
 	}
 
-	// 构建 target2Src 映射供冲突检测行内使用（仅当 conflictMap 非 nil 时）
+	// 构建 target2Src 映射与方言转义/引用函数供冲突检测行内使用（仅当 conflictMap 非 nil 时）
 	var target2Src map[string]string
+	var targetEscaper func(any) string
+	var targetQuoteIdent func(string) string
 	if conflictMap != nil {
 		target2Src = sec.target2SrcMap()
+		targetDialect := targetDbConn.GetDialect()
+		targetEscaper = dbi.StringLiteralEscaper(targetDialect)
+		targetQuoteIdent = targetDialect.Quoter().QuoteIdent
 	}
 
 	targetData := make([]map[string]any, 0, len(srcRes))
@@ -753,7 +758,7 @@ func (app *DataSyncAppImpl) transformBatch(ctx context.Context, srcRes []map[str
 						if metrics != nil {
 							metrics.SkipCount++
 						}
-						pkWhere := buildPKWhereClause(srcData, target2Src, targetTableMeta, escapeFnForDialect(targetDbConn.Info.Type), targetDbConn.GetDialect().Quoter().QuoteIdent)
+						pkWhere := buildPKWhereClause(srcData, target2Src, targetTableMeta, targetEscaper, targetQuoteIdent)
 						logx.DebugContext(ctx, sec.conflictDetector.ResolveConflict(task.TaskName, pkWhere))
 						continue
 					}

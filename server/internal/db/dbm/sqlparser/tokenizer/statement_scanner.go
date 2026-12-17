@@ -74,9 +74,11 @@ type StatementScanner struct {
 	delimiter  rune
 	buf        string   // 当前语句累积文本（其起点即上一条语句的结束位置）
 	pos        int      // buf 中已扫描到的偏移
-	blockStack []string // 复合块栈（元素为入块词，"declare" 表示匿名块声明段）
+	blockStack []string // 复合块栈（元素为入块词，"declare" 声明段 / "begin" 可执行体 / "package" 包体）
 	sawSpDef   bool     // 当前语句前缀是否出现存储程序定义特征词
 	hasCode    bool     // 当前语句是否已出现非注释、非空白的代码字符
+	wordCount  int      // 当前语句已扫描的整词数（用于识别语句首词/定义头）
+	headWords  []string // 当前语句开头的前若干整词（小写，用于识别 CREATE/ALTER 定义头）
 	lineOffset int      // buf 之前已消费掉的整行数，用于错误行号定位
 	bomChecked bool     // 流起始的 UTF-8 BOM 是否已判定/剥离
 }
@@ -131,6 +133,7 @@ func (s *StatementScanner) Finish() ([]string, error) {
 	// Go 侧不设「后续存在 END」的向前探测（前端有），未闭合的误判统一由本兜底路径纠正，两端结果一致
 	if len(s.blockStack) > 0 {
 		s.blockStack, s.pos, s.hasCode, s.sawSpDef = nil, 0, false, false
+		s.wordCount, s.headWords = 0, nil
 		rest, restartErr := s.scanRange(true, false)
 		if restartErr != nil {
 			return nil, restartErr
@@ -167,7 +170,14 @@ func (s *StatementScanner) scanRange(atEOF, allowBlock bool) ([]string, error) {
 
 		// 注释与字面量区域整体跳过（原文保留在 buf 中，不参与切割）
 		if s.cfg.IsLineCommentStart(s.buf, pos) {
-			s.pos = s.cfg.SkipLineComment(s.buf, pos)
+			end := s.cfg.SkipLineComment(s.buf, pos)
+			if !atEOF && end >= len(s.buf) {
+				// 行注释尚未遇到换行（可能跨输入块）：停留在注释起始处等待后续数据，
+				// 否则 s.pos 会推进到块尾，下一块会从注释内容中间继续按代码扫描
+				s.pos = pos
+				return stmts, nil
+			}
+			s.pos = end
 			continue
 		}
 		if s.cfg.IsBlockCommentStart(s.buf, pos) {
@@ -312,44 +322,94 @@ func (s *StatementScanner) consumeWord(word string, pos, wordEnd int, allowBlock
 			return false, nil
 		}
 	}
-	if spDefinitionWords[word] {
+	// 存储程序定义特征词：仅当出现在语句定义头（CREATE/ALTER 非表/视图等对象）
+	// 或包体内部时生效，避免把列名/表名中的同名标识符当过程定义特征。
+	if spDefinitionWords[word] && (s.inRoutineHeadPrefix("create") || s.inRoutineHeadPrefix("alter") || s.topIs("package")) {
 		s.sawSpDef = true
 	}
 	if !allowBlock {
 		s.pos = wordEnd
 		return false, nil
 	}
+	// 本词处理前先记录（判首词/定义头时需看已出现的词及词数）
+	priorWords := s.wordCount
+	appendHead := func() {
+		s.wordCount++
+		if len(s.headWords) < 16 {
+			s.headWords = append(s.headWords, word)
+		}
+	}
 
 	switch word {
 	case "begin":
-		after := skipScannerSpace(s.buf, wordEnd)
-		if after >= len(s.buf) && !atEOF {
-			s.pos = pos
-			return true, nil // 尚看不到 BEGIN 后的下一个词，等待输入再判定
+		// 声明段结束进入可执行体：同一帧改为 begin（END 与之配对）；包体初始化块改为 package-begin
+		if s.topIs("declare") {
+			s.replaceTop("begin")
+			break
 		}
-		nextWord, _ := readWordLower(s.buf, after)
+		if s.topIs("package") {
+			s.replaceTop("package-begin")
+			break
+		}
+		nextWord, _, after, atDelimiter, wait := s.peekAfter(wordEnd, atEOF)
+		if wait {
+			s.pos = pos
+			return true, nil
+		}
 		// BEGIN;/BEGIN TRANSACTION 等开启事务语句无对应 END，不能入块（否则后续语句被整段吞并）
-		if after < len(s.buf) && !isDelimiterAt(s.buf, after, s.delimiter) && !txnBeginWords[nextWord] && !s.topIs("declare") {
+		if after < len(s.buf) && !atDelimiter && !txnBeginWords[nextWord] {
 			s.pushBlock("begin")
 		}
 	case "declare":
-		// PL-SQL 匿名块：DECLARE 变量段内的分号属声明结尾，仅语句起始且无块上下文时入块
-		// （T-SQL 的 DECLARE 是独立语句，BlockSQL 档位不处理）
-		if len(s.blockStack) == 0 && strings.TrimSpace(s.buf[:pos]) == "" {
+		// PL-SQL 声明段（匿名块/过程/触发器的 DECLARE 或 IS/AS 之后）：
+		//   - 语句起始的 DECLARE（含 T-SQL 历史行为/匿名块）→ declare 帧；
+		//   - 过程/触发器/包体声明：BlockProcedural 且已见定义特征词且处于语句头/包体内 → declare 帧。
+		// 声明段内的分号属声明结尾，由 declare 帧保护，直到 BEGIN 转为 begin。
+		if priorWords == 0 && len(s.blockStack) == 0 {
 			s.pushBlock("declare")
+		} else if s.cfg.BlockMode == BlockProcedural && s.sawSpDef &&
+			(len(s.blockStack) == 0 || s.topIs("package")) {
+			s.pushBlock("declare")
+		}
+	case "is", "as":
+		// Oracle 系包/过程/函数/触发器声明段起始：
+		//   - CREATE PACKAGE [BODY] ... AS/IS：包头部帧转为 package（保护包内声明的分号直到 END）；
+		//   - 过程/函数/触发器头 IS/AS：入 declare 帧（直到首个 BEGIN 转为 begin）；
+		//   - 包体内嵌套过程/函数声明（栈顶 package）：同样入 declare 帧。
+		if s.topIs("package-header") {
+			s.replaceTop("package")
+		} else if s.cfg.BlockMode == BlockProcedural && s.sawSpDef &&
+			(len(s.blockStack) == 0 || s.topIs("package")) {
+			s.pushBlock("declare")
+		}
+	case "package":
+		// CREATE PACKAGE [BODY]：进入包定义头，等 AS/IS 转为 package 帧
+		if s.cfg.BlockMode == BlockProcedural && s.inRoutineHeadPrefix("create") && !s.topIs("package-header") {
+			s.pushBlock("package-header")
+		}
+	case "type":
+		// Oracle TYPE BODY 与 PACKAGE BODY 同构（成员方法声明 + 尾随 END），
+		// 按 package 帧保护内部声明分号；CREATE TYPE ... AS OBJECT(...) 无 BODY 不占用帧。
+		if s.cfg.BlockMode == BlockProcedural && s.inRoutineHeadPrefix("create") {
+			nextWord, _, _, _, wait := s.peekAfter(wordEnd, atEOF)
+			if wait {
+				s.pos = pos
+				return true, nil // 需确认后随词是否为 BODY，等待后续输入
+			}
+			if nextWord == "body" {
+				s.pushBlock("package-header")
+			}
 		}
 	case "end":
 		if len(s.blockStack) > 0 {
-			after := skipScannerSpace(s.buf, wordEnd)
-			if after >= len(s.buf) && !atEOF {
+			closer, closerEnd, _, _, wait := s.peekAfter(wordEnd, atEOF)
+			if wait {
 				s.pos = pos
-				return true, nil // 需确认 END 后的配对词（END IF 等），等待输入
+				return true, nil // 需确认 END 后的配对词（END IF 等），等待后续输入
 			}
 			s.popBlock()
-			if IsWordStart(after, s.buf) {
-				if closer, closerEnd := readWordLower(s.buf, after); endCloserWords[closer] {
-					wordEnd = closerEnd
-				}
+			if endCloserWords[closer] {
+				wordEnd = closerEnd
 			}
 		}
 	case "case":
@@ -362,18 +422,44 @@ func (s *StatementScanner) consumeWord(word string, pos, wordEnd int, allowBlock
 		}
 		if word == "if" {
 			// IF 同时是函数名与 DDL 关键字（IF NOT EXISTS），以到下一个分隔符前是否存在 THEN 为准
-			if !atEOF && !strings.ContainsRune(s.buf[wordEnd:], s.delimiter) {
+			// （跨块注释/字符串/未闭合区域由扫描器等待后续数据后再判定）
+			hasThen, wait := s.hasThenBeforeDelimiter(wordEnd, atEOF)
+			if wait {
 				s.pos = pos
-				return true, nil // 分隔符与 THEN 的先后尚未可知，等待后续输入
+				return true, nil
 			}
-			if !hasThenBefore(s.buf, wordEnd, s.delimiter) {
+			if !hasThen {
+				appendHead()
 				break
 			}
 		}
 		s.pushBlock(word)
 	}
+	appendHead()
 	s.pos = wordEnd
 	return false, nil
+}
+
+// inRoutineHeadPrefix 判断当前词（尚未计入）之前的前缀是否为 CREATE/ALTER 定义头：
+// 首词为 firstWord 且尚未出现 TABLE/VIEW/INDEX 等非过程对象类型词。
+// 用于区分 `CREATE PACKAGE ...` 与 `CREATE TABLE t (package ...)` 这类名称/列名场景。
+func (s *StatementScanner) inRoutineHeadPrefix(firstWord string) bool {
+	if len(s.headWords) == 0 || s.headWords[0] != firstWord {
+		return false
+	}
+	for _, w := range s.headWords[1:] {
+		switch w {
+		case "table", "view", "index", "database", "schema", "user", "sequence", "synonym", "column", "tablespace", "role", "type":
+			return false
+		}
+	}
+	return true
+}
+
+func (s *StatementScanner) replaceTop(word string) {
+	if len(s.blockStack) > 0 {
+		s.blockStack[len(s.blockStack)-1] = word
+	}
 }
 
 func (s *StatementScanner) pushBlock(word string) {
@@ -396,6 +482,8 @@ func (s *StatementScanner) dropThrough(end int) {
 	s.blockStack = nil
 	s.sawSpDef = false
 	s.hasCode = false
+	s.wordCount = 0
+	s.headWords = nil
 }
 
 // unterminated 构造带行号定位的未闭合区域错误
@@ -409,25 +497,91 @@ func isDelimiterAt(sql string, i int, delimiter rune) bool {
 	return r == delimiter
 }
 
-// hasThenBefore word 之后、下一个分隔符之前是否存在 THEN（MySQL 的 IF 既是函数名也是 DDL 关键字）
-func hasThenBefore(sql string, from int, delimiter rune) bool {
-	idx := strings.IndexRune(sql[from:], delimiter)
-	to := len(sql)
-	if idx >= 0 {
-		to = from + idx
-	}
-	for i := from; i < to; {
-		if !IsWordStart(i, sql) {
-			i++
+// peekAfter 跳过空白与注释后窥视 pos 之后的第一个整词或分隔符（流式安全的只读前瞻）。
+// 返回 atDelimiter 表示下一个有效字符是语句分隔符；wait=true 表示输入不完整（词尾贴边
+// 或注释未遇换行/未闭合），调用方应停在当前位置等待后续块。
+func (s *StatementScanner) peekAfter(pos int, atEOF bool) (word string, wordEnd int, after int, atDelimiter bool, wait bool) {
+	i := pos
+	for {
+		// 跳过空白
+		for i < len(s.buf) {
+			r, size := utf8.DecodeRuneInString(s.buf[i:])
+			if !isScannerSpace(r) {
+				break
+			}
+			i += size
+		}
+		if i >= len(s.buf) {
+			return "", i, i, false, !atEOF
+		}
+		// 跳过注释（行注释需看到换行；块注释需闭合）
+		if s.cfg.IsLineCommentStart(s.buf, i) {
+			end := s.cfg.SkipLineComment(s.buf, i)
+			if end >= len(s.buf) {
+				if !atEOF {
+					return "", end, end, false, true
+				}
+				return "", len(s.buf), len(s.buf), false, false
+			}
+			i = end
 			continue
 		}
-		word, end := readWordLower(sql, i)
-		if word == "then" {
-			return true
+		if s.cfg.IsBlockCommentStart(s.buf, i) {
+			end, closed := s.cfg.SkipBlockComment(s.buf, i)
+			if !closed {
+				if !atEOF {
+					return "", end, end, false, true
+				}
+				return "", len(s.buf), len(s.buf), false, false
+			}
+			i = end
+			continue
 		}
-		i = end
+		break
 	}
-	return false
+	if isDelimiterAt(s.buf, i, s.delimiter) {
+		_, size := utf8.DecodeRuneInString(s.buf[i:])
+		return "", i + size, i, true, false
+	}
+	if !IsWordStart(i, s.buf) {
+		return "", i, i, false, false
+	}
+	word, wordEnd = readWordLower(s.buf, i)
+	if !atEOF && wordEnd >= len(s.buf) {
+		return "", wordEnd, i, false, true
+	}
+	return word, wordEnd, i, false, false
+}
+
+// hasThenBeforeDelimiter 判断 from 到下一个语句分隔符之间（词法区域之外）是否存在 THEN 整词。
+// 返回 wait=true 表示输入尚未到分隔符且末尾可能截断了词/区域，需等待后续块重扫。
+func (s *StatementScanner) hasThenBeforeDelimiter(from int, atEOF bool) (hasThen, wait bool) {
+	for i := from; i < len(s.buf); {
+		if end, _, closed, ok := s.cfg.SkipRegion(s.buf, i); ok {
+			if !closed {
+				return false, !atEOF
+			}
+			i = end
+			continue
+		}
+		r, size := utf8.DecodeRuneInString(s.buf[i:])
+		if r == s.delimiter {
+			return false, false
+		}
+		if IsWordStart(i, s.buf) {
+			word, end := readWordLower(s.buf, i)
+			if !atEOF && end >= len(s.buf) {
+				return false, true // 词尾贴边，可能尚未读完（THE → THEN）
+			}
+			if word == "then" {
+				return true, false
+			}
+			i = end
+			continue
+		}
+		i += size
+	}
+	return false, !atEOF
 }
 
 // SplitStatements 使用指定方言能力表将完整 SQL 文本切割为语句列表：

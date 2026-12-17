@@ -121,8 +121,44 @@ func (d *DbSQLExec) ExportQuery(rc *req.Ctx) {
 	rc.ReqParam = collx.Kvs("dbId", dbId, "db", reqForm.Db, "format", reqForm.Format, "sql", reqForm.SQL, "exportRows", exportRows)
 }
 
+// hiddenAuditSnapshot 审计快照的隐藏标记（与缺失快照同形）：读不出或无权展示时整份遮盖。
+const hiddenAuditSnapshot = "-"
+
+// auditSnapshotColumnNames 从审计快照 JSON（[{列: 值}]）取出去限定符的列名。
+//
+// 列级判定必须基于真实列名：只按模式枚举枚举不出通配规则（如 t_* / *.phone），
+// 那会让审计详情把受保护列的原值原样展示。
+func auditSnapshotColumnNames(raw string) ([]string, error) {
+	if strings.TrimSpace(raw) == "" || raw == hiddenAuditSnapshot {
+		return nil, nil
+	}
+	decoder := json.NewDecoder(strings.NewReader(raw))
+	decoder.UseNumber()
+	var rows []map[string]any
+	if err := decoder.Decode(&rows); err != nil {
+		return nil, err
+	}
+	seen := make(map[string]struct{})
+	names := make([]string, 0)
+	for _, row := range rows {
+		for key := range row {
+			name := key
+			if idx := strings.LastIndexByte(name, '.'); idx >= 0 {
+				name = name[idx+1:]
+			}
+			name = strings.ToLower(name)
+			if _, ok := seen[name]; ok {
+				continue
+			}
+			seen[name] = struct{}{}
+			names = append(names, name)
+		}
+	}
+	return names, nil
+}
+
 func redactAuditSnapshot(raw string, denied map[string]struct{}) (string, error) {
-	if strings.TrimSpace(raw) == "" || raw == "-" {
+	if strings.TrimSpace(raw) == "" || raw == hiddenAuditSnapshot {
 		return raw, nil
 	}
 	decoder := json.NewDecoder(strings.NewReader(raw))
@@ -170,50 +206,75 @@ func (d *DbSQLExec) DbSQLExecs(rc *req.Ctx) {
 	// 再让仓储把拒绝表从 COUNT/OFFSET 中排除。否则当前页过滤后改写 Total 会让后续记录不可达。
 	auditTables, err := d.dbSQLExecApp.ListAuditTables(rc.MetaCtx, queryCond.ScopeDbIds)
 	biz.ErrIsNil(err)
-	acl := sqlexec.GetTableAclApp()
+	acl := sqlexec.GetTableAclGate()
 	queryCond.DeniedTables, err = auditDeniedTables(rc.MetaCtx, acl, auditTables)
 	biz.ErrIsNil(err)
 
 	res, err := d.dbSQLExecApp.GetPageList(queryCond)
 	biz.ErrIsNil(err)
-	filtered := make([]*entity.DbSQLExec, 0, len(res.List))
-	for _, record := range res.List {
-		if record == nil || record.Table == "" || record.Table == "-" {
+	filtered, err := filterAuditRecords(rc.MetaCtx, acl, res.List)
+	biz.ErrIsNil(err)
+	res.List = filtered
+	rc.ResData = res
+}
+
+// filterAuditRecords 对当前页审计记录做表级与列级裁剪。
+//
+// 快照无法解析或脱敏失败时不丢行：分页 Total 已按保留记录计数，丢行会让页内条数
+// 与总数对不上且审计记录静默消失。保守按库保护面处理：该库有任一保护规则就整份
+// 快照隐藏（与未知原值不可展示同向），无规则才保留原值。
+func filterAuditRecords(ctx context.Context, acl sqlexec.TableAclGate, records []*entity.DbSQLExec) ([]*entity.DbSQLExec, error) {
+	filtered := make([]*entity.DbSQLExec, 0, len(records))
+	for _, record := range records {
+		if record == nil || record.Table == "" || record.Table == hiddenAuditSnapshot {
 			filtered = append(filtered, record)
 			continue
 		}
 		if acl != nil {
-			if err := acl.AssertTablesAllowed(rc.MetaCtx, record.DbId, []string{record.Table}); err != nil {
+			if err := acl.AssertTablesAllowed(ctx, record.DbId, []string{record.Table}); err != nil {
 				continue
 			}
 		}
 		var denied map[string]struct{}
 		if acl != nil {
-			denied, err = acl.DeniedColumns(rc.MetaCtx, record.DbId, []string{record.Table})
-			if err != nil {
-				biz.ErrIsNil(err)
+			// 列级判定必须基于快照里的真实列名：按模式枚举枚举不出通配规则
+			oldNames, oldErr := auditSnapshotColumnNames(record.OldValue)
+			newNames, newErr := auditSnapshotColumnNames(record.NewValue)
+			if oldErr != nil || newErr != nil {
+				hasRules, rulesErr := acl.HasRules(ctx, record.DbId)
+				if rulesErr != nil {
+					return nil, rulesErr
+				}
+				if hasRules {
+					record.OldValue, record.NewValue = hiddenAuditSnapshot, hiddenAuditSnapshot
+				}
+				filtered = append(filtered, record)
+				continue
+			}
+			var deniedErr error
+			denied, deniedErr = acl.DeniedColumnNames(ctx, record.DbId, []string{record.Table}, append(oldNames, newNames...))
+			if deniedErr != nil {
+				return nil, deniedErr
 			}
 		}
 		if len(denied) > 0 {
-			oldValue, err := redactAuditSnapshot(record.OldValue, denied)
-			if err != nil {
-				continue
+			oldValue, oldErr := redactAuditSnapshot(record.OldValue, denied)
+			newValue, newErr := redactAuditSnapshot(record.NewValue, denied)
+			if oldErr != nil || newErr != nil {
+				// 解析成功过的快照正常不会失败；真失败时整体隐藏而不是丢弃这条记录
+				record.OldValue, record.NewValue = hiddenAuditSnapshot, hiddenAuditSnapshot
+			} else {
+				record.OldValue, record.NewValue = oldValue, newValue
 			}
-			newValue, err := redactAuditSnapshot(record.NewValue, denied)
-			if err != nil {
-				continue
-			}
-			record.OldValue, record.NewValue = oldValue, newValue
 		}
 		filtered = append(filtered, record)
 	}
-	res.List = filtered
-	rc.ResData = res
+	return filtered, nil
 }
 
 // auditDeniedTables 按当前账号的表级可见性计算拒绝表集合；只处理审计真实出现的表，
 // 避免为每个可达库全量拉取元数据。返回表名统一小写，与仓储 LOWER(table) 判定一致。
-func auditDeniedTables(ctx context.Context, acl sqlexec.TableAcl, rows []*entity.DbSQLExec) (map[uint64][]string, error) {
+func auditDeniedTables(ctx context.Context, acl sqlexec.TableAclGate, rows []*entity.DbSQLExec) (map[uint64][]string, error) {
 	if acl == nil || len(rows) == 0 {
 		return nil, nil
 	}

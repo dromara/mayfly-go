@@ -28,6 +28,14 @@ func (s *stubDbRepo) GetPageList(*entity.DbQuery, ...string) (*model.PageResult[
 	return nil, nil
 }
 
+func (s *stubDbRepo) GetByCode(code string) (*entity.Db, error) {
+	dbs, err := s.SelectByCond(model.NewCond().Eq("code", code))
+	if err != nil || len(dbs) == 0 {
+		return nil, err
+	}
+	return dbs[0], nil
+}
+
 type stubDbInstanceRepo struct {
 	*base.RepoImpl[*entity.DbInstance]
 }

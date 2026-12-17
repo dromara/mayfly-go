@@ -3,8 +3,8 @@ package application
 import (
 	"context"
 
+	accessapp "mayfly-go/internal/access/application"
 	"mayfly-go/internal/machine/imsg"
-	tagapp "mayfly-go/internal/tag/application"
 	tagentity "mayfly-go/internal/tag/domain/entity"
 	"mayfly-go/pkg/errorx"
 )
@@ -20,8 +20,8 @@ type MachineAccess interface {
 }
 
 type machineAccessAppImpl struct {
-	machineApp Machine               `inject:"T"`
-	tagApp     tagapp.TagTreeChecker `inject:"T"`
+	machineApp Machine          `inject:"T"`
+	accessApp  accessapp.Access `inject:"T"`
 }
 
 var _ MachineAccess = (*machineAccessAppImpl)(nil)
@@ -31,7 +31,7 @@ func (m *machineAccessAppImpl) CheckById(ctx context.Context, machineId uint64) 
 	if err != nil {
 		return errorx.NewBizI(ctx, imsg.ErrMachineNotFoundById, "machineId", machineId)
 	}
-	return m.tagApp.CanAccessByCode(ctx, int8(tagentity.TagTypeMachine), machine.Code)
+	return m.accessApp.CheckByCode(ctx, int8(tagentity.TagTypeMachine), machine.Code)
 }
 
 func (m *machineAccessAppImpl) CheckByAc(ctx context.Context, authCertName string) error {
@@ -39,7 +39,7 @@ func (m *machineAccessAppImpl) CheckByAc(ctx context.Context, authCertName strin
 	if err != nil {
 		return err
 	}
-	return m.tagApp.CanAccessByCode(ctx, int8(tagentity.TagTypeAuthCert), machine.AuthCertName)
+	return m.accessApp.CheckByCode(ctx, int8(tagentity.TagTypeAuthCert), machine.AuthCertName)
 }
 
 func (m *machineAccessAppImpl) CheckDefaultById(ctx context.Context, machineId uint64) error {
@@ -47,5 +47,5 @@ func (m *machineAccessAppImpl) CheckDefaultById(ctx context.Context, machineId u
 	if err != nil {
 		return err
 	}
-	return m.tagApp.CanAccessByCode(ctx, int8(tagentity.TagTypeAuthCert), machine.AuthCertName)
+	return m.accessApp.CheckByCode(ctx, int8(tagentity.TagTypeAuthCert), machine.AuthCertName)
 }

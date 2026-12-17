@@ -2,7 +2,7 @@ package application
 
 import (
 	"context"
-	"github.com/spf13/cast"
+	accessapp "mayfly-go/internal/access/application"
 	"mayfly-go/internal/milvus/domain/entity"
 	"mayfly-go/internal/milvus/domain/repository"
 	"mayfly-go/internal/milvus/imsg"
@@ -14,10 +14,13 @@ import (
 	"mayfly-go/pkg/base"
 	"mayfly-go/pkg/biz"
 	"mayfly-go/pkg/errorx"
+	"mayfly-go/pkg/logx"
 	"mayfly-go/pkg/model"
 	"mayfly-go/pkg/req"
 	"mayfly-go/pkg/utils/collx"
 	"mayfly-go/pkg/utils/stringx"
+
+	"github.com/spf13/cast"
 )
 
 type Milvus interface {
@@ -40,6 +43,7 @@ type Milvus interface {
 type milvusAppImpl struct {
 	base.AppImpl[*entity.Milvus, repository.Milvus]
 	tagTreeApp          tagapp.TagTreeService   `inject:"T"`
+	accessApp           accessapp.Access        `inject:"T"`
 	resourceAuthCertApp tagapp.ResourceAuthCert `inject:"T"`
 }
 
@@ -64,6 +68,12 @@ func (a *milvusAppImpl) TestConn(ctx context.Context, milvus *entity.Milvus, aut
 	if err != nil {
 		return err
 	}
+	// 测试连接是独立建连（非缓存池），用完必须关闭，否则每次测试都会漏一个 gRPC 客户端
+	defer func() {
+		if closeErr := conn.Close(); closeErr != nil {
+			logx.Errorf("close milvus test connection failed: %v", closeErr)
+		}
+	}()
 	// 尝试获取数据库列表
 	_, err = conn.ListDatabases()
 	if err != nil {
@@ -115,18 +125,20 @@ func (a *milvusAppImpl) SaveMilvus(ctx context.Context, m *entity.Milvus, authCe
 	}
 	// 如果调整了ssh等会查不到旧数据，故需要根据id获取旧信息将code赋值给标签进行关联
 	if old.Code == "" {
-		old, _ = a.GetById(m.Id)
+		loaded, loadErr := a.GetById(m.Id)
+		if loadErr != nil {
+			return errorx.NewBiz("milvus not found")
+		}
+		old = loaded
 	}
 
 	// 校验当前操作者是否有权操作该资源，防止越权修改他人资源信息
-	if err := a.tagTreeApp.CanAccessByCode(ctx, resourceType, old.Code); err != nil {
+	if err := a.accessApp.CheckByCode(ctx, resourceType, old.Code); err != nil {
 		return err
 	}
 
-	// 先关闭连接
-	mvm.CloseAll(m.Id)
 	m.Code = ""
-	return a.Tx(ctx, func(ctx context.Context) error {
+	if err := a.Tx(ctx, func(ctx context.Context) error {
 		return a.UpdateById(ctx, m)
 	}, func(ctx context.Context) error {
 		return a.resourceAuthCertApp.RelateAuthCert(ctx, &tagdto.RelateAuthCert{
@@ -144,7 +156,13 @@ func (a *milvusAppImpl) SaveMilvus(ctx context.Context, m *entity.Milvus, authCe
 			ResourceTag:        a.genMilvusResourceTag(old, authCerts),
 			ParentTagCodePaths: tagCodePaths,
 		})
-	})
+	}); err != nil {
+		return err
+	}
+	// 提交成功后再关闭该实例的全部连接池：配置可能已变，下一次操作按新配置重连；
+	// 事务失败时配置未变，不得拆掉活跃会话的池
+	mvm.CloseAll(m.Id)
+	return nil
 }
 
 // Delete 删除 Milvus 实例
@@ -154,8 +172,7 @@ func (a *milvusAppImpl) Delete(ctx context.Context, id uint64) error {
 		return errorx.NewBiz("milvus not found")
 	}
 
-	mvm.CloseAll(milvusEntity.Id)
-	return a.Tx(ctx,
+	if err := a.Tx(ctx,
 		func(ctx context.Context) error {
 			return a.DeleteById(ctx, id)
 		},
@@ -170,7 +187,12 @@ func (a *milvusAppImpl) Delete(ctx context.Context, id uint64) error {
 				ResourceCode: milvusEntity.Code,
 				ResourceType: tagentity.TagType(consts.ResourceTypeMilvus),
 			})
-		})
+		}); err != nil {
+		return err
+	}
+	// 提交成功后再关闭该实例的全部连接池：事务失败时配置未变，不得拆掉活跃会话的池
+	mvm.CloseAll(milvusEntity.Id)
+	return nil
 }
 
 // GetMilvusClient 获取 Milvus 客户端
@@ -184,7 +206,7 @@ func (a *milvusAppImpl) GetMilvusConn(rc *req.Ctx) (*mvm.MilvusConn, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := a.tagTreeApp.CanAccessByCode(rc.MetaCtx, consts.ResourceTypeMilvus, milvusEntity.Code); err != nil {
+	if err := a.accessApp.CheckByCode(rc.MetaCtx, consts.ResourceTypeMilvus, milvusEntity.Code); err != nil {
 		return nil, err
 	}
 

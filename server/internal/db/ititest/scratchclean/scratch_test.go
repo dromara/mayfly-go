@@ -8,6 +8,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"mayfly-go/internal/db/dbm/dbi"
 )
 
 func TestRunAlwaysCleans(t *testing.T) {
@@ -43,6 +45,17 @@ func TestRunPanicCleans(t *testing.T) {
 		})
 	})
 	assert.True(t, called)
+}
+
+func TestScratchTargetClickHouse(t *testing.T) {
+	admin, adminSchema, targetSchema, scoped := scratchTarget(&dbi.DbInfo{Type: "clickhouse", Database: "mayfly_clickhouse_it"})
+	assert.True(t, scoped)
+	assert.Equal(t, "default", admin)
+	assert.Empty(t, adminSchema)
+	assert.Empty(t, targetSchema)
+
+	_, _, _, scoped = scratchTarget(&dbi.DbInfo{Type: "clickhouse", Database: "other_db"})
+	assert.False(t, scoped, "非受管库名不得纳入临时库隔离")
 }
 
 func TestCleanupRejectsUnownedNames(t *testing.T) {

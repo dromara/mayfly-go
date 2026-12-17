@@ -13,7 +13,7 @@ import (
 )
 
 type auditAclStub struct {
-	sqlexec.TableAcl
+	sqlexec.TableAclGate
 	visible map[uint64][]string
 }
 
@@ -43,4 +43,100 @@ func TestAuditDeniedTablesBuildsPaginationFilter(t *testing.T) {
 	denied, err := auditDeniedTables(context.Background(), acl, rows)
 	require.NoError(t, err)
 	require.Equal(t, map[uint64][]string{1: {"secret"}, 2: {"other"}}, denied)
+}
+
+type auditSnapshotGate struct {
+	sqlexec.TableAclGate
+	hasRules    bool
+	hasRulesErr error
+	denied      map[string]struct{}
+	deniedErr   error
+	deniedCols  []string
+	hasRulesHit int
+}
+
+func (g *auditSnapshotGate) AssertTablesAllowed(context.Context, uint64, []string) error {
+	return nil
+}
+
+func (g *auditSnapshotGate) HasRules(context.Context, uint64) (bool, error) {
+	g.hasRulesHit++
+	return g.hasRules, g.hasRulesErr
+}
+
+func (g *auditSnapshotGate) DeniedColumnNames(_ context.Context, _ uint64, _ []string, columns []string) (map[string]struct{}, error) {
+	g.deniedCols = columns
+	return g.denied, g.deniedErr
+}
+
+func TestAuditSnapshotColumnNames(t *testing.T) {
+	names, err := auditSnapshotColumnNames(`[{"t_order.id":1,"PHONE":"138"},{"phone":"139","note":"x"}]`)
+	require.NoError(t, err)
+	require.ElementsMatch(t, []string{"id", "phone", "note"}, names)
+
+	names, err = auditSnapshotColumnNames("")
+	require.NoError(t, err)
+	require.Empty(t, names)
+	names, err = auditSnapshotColumnNames(hiddenAuditSnapshot)
+	require.NoError(t, err)
+	require.Empty(t, names)
+
+	_, err = auditSnapshotColumnNames(`{broken`)
+	require.Error(t, err)
+}
+
+// 审计快照解析失败不得丢行（分页 Total 已计入）：库有保护规则时整份隐藏，
+// 无规则时保留原值；正常快照仍按列级拒绝集合脱敏。
+func TestFilterAuditRecordsHidesUnreadableSnapshotWithoutDroppingRow(t *testing.T) {
+	broken := &entity.DbSQLExec{DbId: 1, Table: "t_order", OldValue: `{broken`, NewValue: `[{"phone":"138"}]`}
+
+	gate := &auditSnapshotGate{hasRules: true}
+	filtered, err := filterAuditRecords(context.Background(), gate, []*entity.DbSQLExec{broken})
+	require.NoError(t, err)
+	require.Len(t, filtered, 1, "解析失败不得丢失审计记录")
+	require.Equal(t, hiddenAuditSnapshot, filtered[0].OldValue)
+	require.Equal(t, hiddenAuditSnapshot, filtered[0].NewValue)
+	require.Equal(t, 1, gate.hasRulesHit)
+
+	gate = &auditSnapshotGate{hasRules: false}
+	unprotected := &entity.DbSQLExec{DbId: 2, Table: "t_order", OldValue: `{broken`, NewValue: `[{"phone":"138"}]`}
+	filtered, err = filterAuditRecords(context.Background(), gate, []*entity.DbSQLExec{unprotected})
+	require.NoError(t, err)
+	require.Len(t, filtered, 1)
+	require.Equal(t, `{broken`, filtered[0].OldValue, "无保护规则的库保留原值")
+	require.Equal(t, `[{"phone":"138"}]`, filtered[0].NewValue)
+
+	gate = &auditSnapshotGate{denied: map[string]struct{}{"phone": {}}}
+	normal := &entity.DbSQLExec{DbId: 3, Table: "t_order", OldValue: `[{"id":1,"phone":"138"}]`, NewValue: `[{"id":1,"phone":"139"}]`}
+	filtered, err = filterAuditRecords(context.Background(), gate, []*entity.DbSQLExec{normal})
+	require.NoError(t, err)
+	require.Len(t, filtered, 1)
+	require.ElementsMatch(t, []string{"id", "phone", "id", "phone"}, gate.deniedCols)
+	require.JSONEq(t, `[{"id":1}]`, filtered[0].OldValue)
+	require.JSONEq(t, `[{"id":1}]`, filtered[0].NewValue)
+
+	// HasRules 报错必须 fail-closed 返回错误，不能悄悄保留或丢弃记录
+	gate = &auditSnapshotGate{hasRulesErr: context.DeadlineExceeded}
+	_, err = filterAuditRecords(context.Background(), gate, []*entity.DbSQLExec{{DbId: 1, Table: "t_order", OldValue: `{broken`}})
+	require.Error(t, err)
+
+	// 列级判定报错同样 fail-closed 上抛，不能把受保护列原样返回
+	gate = &auditSnapshotGate{deniedErr: context.DeadlineExceeded}
+	_, err = filterAuditRecords(context.Background(), gate, []*entity.DbSQLExec{{DbId: 1, Table: "t_order", OldValue: `[{"phone":"138"}]`}})
+	require.Error(t, err)
+}
+
+// 同一页混合不可解析快照与正常快照时，坏行只隐藏自己，不得影响其它行的保留与脱敏。
+func TestFilterAuditRecordsKeepsOtherRowsWhenOneSnapshotUnreadable(t *testing.T) {
+	broken := &entity.DbSQLExec{DbId: 1, Table: "t_order", OldValue: `{broken`, NewValue: `[{"phone":"138"}]`}
+	normal := &entity.DbSQLExec{DbId: 1, Table: "t_order", OldValue: `[{"id":1,"phone":"138"}]`, NewValue: `[{"id":1,"phone":"139"}]`}
+
+	gate := &auditSnapshotGate{hasRules: true, denied: map[string]struct{}{"phone": {}}}
+	filtered, err := filterAuditRecords(context.Background(), gate, []*entity.DbSQLExec{broken, normal})
+	require.NoError(t, err)
+	require.Len(t, filtered, 2, "坏快照不得导致同页其它审计记录丢失")
+	require.Equal(t, hiddenAuditSnapshot, filtered[0].OldValue)
+	require.Equal(t, hiddenAuditSnapshot, filtered[0].NewValue)
+	require.JSONEq(t, `[{"id":1}]`, filtered[1].OldValue)
+	require.JSONEq(t, `[{"id":1}]`, filtered[1].NewValue)
 }

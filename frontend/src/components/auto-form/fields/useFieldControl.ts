@@ -37,6 +37,8 @@ export interface FieldControlReturn {
     radioOptions: ComputedRef<AutoFormSelectOption[]>;
     /** 选项级禁用判定 */
     isOptionDisabled: (value: unknown) => boolean;
+    /** 选项标签解析（默认走 i18n，raw 选项按原文） */
+    optionLabel: (opt: AutoFormSelectOption) => string;
     /** select 选项（异步加载结果 + excludeValues 剔除） */
     selectOptions: ComputedRef<AutoFormSelectOption[]>;
     /** 异步选项加载状态 */
@@ -113,6 +115,15 @@ export const useFieldControl = (props: FieldControlProps, modelValue: Ref<any>):
     /** 选项级禁用（select / enum / radio 通用） */
     const isOptionDisabled = (optValue: unknown): boolean => props.item.optionDisabled?.(optValue, props.form) ?? false;
 
+    /**
+     * 选项标签（select / enum / radio 通用）
+     *
+     * 默认按 i18n key 解析（全站约定）；声明了 raw 的选项按原文返回：技术标识与用户数据只是
+     * 长得像 key，撞名时被静默换成不相干的译文（对象种类 db.table 翻成「表」而同下拉的 db.column
+     * 仍是原文）比显示原文更难排查。
+     */
+    const optionLabel = (opt: AutoFormSelectOption): string => (opt.raw ? opt.label : t(opt.label));
+
     // ── select 异步选项加载 ──
 
     const state = reactive({
@@ -169,6 +180,7 @@ export const useFieldControl = (props: FieldControlProps, modelValue: Ref<any>):
         enumValues,
         radioOptions,
         isOptionDisabled,
+        optionLabel,
         selectOptions,
         state,
         watchOptionsLoader,

@@ -46,7 +46,7 @@
                 </button>
             </div>
 
-            <HomeEmpty v-else icon="CircleCheckFilled" :title="$t('home.noTodo')" :desc="$t('home.noTodoDesc')" />
+            <HomeEmpty v-else icon="CircleCheckFilled" variant="compact" :title="$t('home.noTodo')" :desc="$t('home.noTodoDesc')" />
         </div>
     </SectionCard>
 </template>

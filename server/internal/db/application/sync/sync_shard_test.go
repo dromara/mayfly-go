@@ -39,8 +39,8 @@ func TestRefuseShardScan(t *testing.T) {
 		{"top level or root", "SELECT id, name FROM t WHERE a = 1 OR b = 2", true},
 		{"top level xor root", "SELECT id, name FROM t WHERE a = 1 XOR b = 2", true},
 		{"or with in-subquery branch", "SELECT id FROM t WHERE a IN (SELECT id FROM t2) OR b = 2", true},
-		// 解析器在不认识的运算符（% MOD XOR）处会静默丢弃后的表达式，AST 判形看不到那个 OR：
-		// 这一例就是本轮审查发现的误放行原形（真实执行时该语句会产出 N 倍重复行）
+		// 运算符之后的顶层 OR：形态判定按原文词法扫描，不依赖 AST 是否完整建模复杂表达式，
+		// 避免解析器对未建模语法丢子句时误放行（真实执行时该语句会产出 N 倍重复行）
 		{"or after unmodelled operator", "SELECT id, name FROM t WHERE id % 2 = 0 OR id = 1", true},
 		// 括号已经把整个条件包起来：追加的 AND 作用于括号结果，语义仍正确，剥掉括号会误拒
 		{"parenthesised or root stays shardable", "SELECT id, name FROM t WHERE (a = 1 OR b = 2)", false},
@@ -49,10 +49,10 @@ func TestRefuseShardScan(t *testing.T) {
 		// 窗口列取值由本次查询可见行集决定，分片会静默改变它
 		{"window function", "SELECT id, ROW_NUMBER() OVER (ORDER BY amount DESC) rn FROM t", true},
 		{"window function lowercase", "SELECT id, SUM(x) OVER () s FROM t", true},
-		// 取模本身不是风险：它只让 AST 截断，没有顶层 OR 时仍应可分片
+		// 取模本身不是风险：没有顶层 OR 时仍应可分片
 		{"unmodelled operator without or", "SELECT id, name FROM t WHERE id % 2 = 0", false},
-		// 本轮发现的另一个误放行原形：解析器在 % 处截断后，其后的 ORDER BY/LIMIT 根本不进 AST，
-		// 拿 AST 拦不到 → 区间拼到 LIMIT 之后直接语法错误（模式 3 下发生在 TRUNCATE 之后）
+		// 运算符之后的顶层 ORDER BY/LIMIT 同样必须拦：否则区间条件拼到 LIMIT 之后直接语法错误
+		// （模式 3 下发生在 TRUNCATE 之后）
 		{"order by after unmodelled operator", "SELECT id, name FROM t WHERE id % 2 = 0 ORDER BY name", true},
 		{"limit after unmodelled operator", "SELECT id, name FROM t WHERE id % 2 = 0 LIMIT 10", true},
 		// mysql/Doris/StarRocks 默认 sql_mode 下 `||` 就是 OR，同样会被追加的 AND 越过；
@@ -138,20 +138,24 @@ func TestScanSQLShape(t *testing.T) {
 	assert.Equal(t, worstCaseShape, scanSQLShape("SELECT id FROM t WHERE (a = 1 OR b = 2", mysqlSplitter()))
 }
 
-// 解析器在不认识的运算符处静默截断——钉住这个行为本身，否则后来人仍会以为 AST 判形可用。
-// 重点不只是 Where.Text 变短，而是其后的顶层子句也从 AST 里彻底消失（那才是分片误放行的根源）。
-func TestParserTruncatesUnmodelledOperators(t *testing.T) {
+// 解析器必须完整消费 XOR/取模等运算符，Where 原文与后续顶层子句都不能丢（曾出现
+// 在不认识的运算符处静默截断，导致后续 ORDER BY/LIMIT 不进 AST）。
+// 同步门禁仍保留 scanSQLShape 词法兜底，不把安全性押在 AST 建模完整度上。
+func TestParserConsumesOperatorsWithoutTruncation(t *testing.T) {
 	sel := parseSelect(t, "SELECT id FROM t WHERE a = 1 XOR b = 2")
 	require.NotNil(t, sel.Where, "解析器必须仍给出 Where 节点")
-	assert.NotContains(t, sel.Where.Text, "XOR", "实测：解析器在 XOR 处丢弃了后半段表达式: %s", sel.Where.Text)
+	assert.Contains(t, sel.Where.Text, "XOR", "Where 必须完整保留布尔运算符右侧: %s", sel.Where.Text)
+	assert.Contains(t, sel.Where.Text, "b = 2", "Where 必须完整消费到表达式结尾: %s", sel.Where.Text)
 
-	truncated := parseSelect(t, "SELECT id FROM t WHERE id % 2 = 0 ORDER BY id LIMIT 10")
-	require.NotNil(t, truncated.Where)
-	assert.Equal(t, "id", truncated.Where.Text, "实测：取模之后的表达式被整段丢弃")
-	assert.Empty(t, truncated.OrderBy, "实测：截断后的顶层 ORDER BY 不进 AST，拿 AST 拦不到")
-	assert.Nil(t, truncated.Limit, "实测：截断后的顶层 LIMIT 不进 AST，拿 AST 拦不到")
+	full := parseSelect(t, "SELECT id FROM t WHERE id % 2 = 0 ORDER BY id LIMIT 10")
+	require.NotNil(t, full.Where)
+	assert.Equal(t, "id % 2 = 0", full.Where.Text, "取模表达式必须完整进入 Where")
+	require.Len(t, full.OrderBy, 1, "顶层 ORDER BY 必须进入 AST")
+	assert.Equal(t, "id", full.OrderBy[0].Text)
+	require.NotNil(t, full.Limit, "顶层 LIMIT 必须进入 AST")
+	assert.Equal(t, 10, full.Limit.Count)
 
-	// 同一条语句去掉 % 后子句完整解析，证明上面的空值来自截断而非本方言不支持这些子句
+	// 不含运算符的等价语句同样完整解析，确保上面的用例不受运算符分支影响
 	intact := parseSelect(t, "SELECT id FROM t WHERE status = 1 ORDER BY id LIMIT 10")
 	require.Len(t, intact.OrderBy, 1)
 	require.NotNil(t, intact.Limit)

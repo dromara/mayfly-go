@@ -16,6 +16,14 @@ func newTestSQLGenerator() *SQLGenerator {
 	return &SQLGenerator{DefaultSQLGenerator: dbi.DefaultSQLGenerator{QuoterFn: (&MssqlDialect{}).Quoter}, di: &dbi.DbInfo{Type: DbTypeMssql, Backend: meta}}
 }
 
+// TestMssqlQuoterUnquoteIdent T-SQL 接受方括号与双引号引用符，Quoter.UnquoteIdent 需覆盖两种形态并还原双写转义
+func TestMssqlQuoterUnquoteIdent(t *testing.T) {
+	q := (&MssqlDialect{}).Quoter()
+	assert.Equal(t, "a]b", q.UnquoteIdent("[a]]b]"))
+	assert.Equal(t, `a"b`, q.UnquoteIdent(`"a""b"`))
+	assert.Equal(t, "`a`", q.UnquoteIdent("`a`"))
+}
+
 func TestMssqlQuoteTableName(t *testing.T) {
 	gen := newTestSQLGenerator()
 	quote := gen.di.GetDialect().Quoter().Quote

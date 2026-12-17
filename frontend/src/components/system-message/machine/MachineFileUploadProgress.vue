@@ -40,28 +40,30 @@
         </div>
 
         <!-- 详细信息 -->
+        <!-- 辅助指标走 2xs 微型档：xs 与上方文件名同为可读正文档，三项并排时既抢层次又会把标签挤到断字换行。 -->
+        <!-- 整组 nowrap + 可收缩换行：放不下时整组下移，禁止「总大/小」这类词中断行 -->
         <div class="bg-gray-50 dark:bg-gray-800 rounded-md px-3 py-2">
-            <div class="flex items-center justify-between text-xs gap-4">
-                <span class="flex items-center gap-1.5 text-gray-600 dark:text-muted-foreground font-medium">
-                    <SvgIcon name="Files" :size="14" />
+            <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-2xs">
+                <span class="flex items-center gap-1 shrink-0 whitespace-nowrap text-gray-600 dark:text-muted-foreground">
+                    <SvgIcon name="Files" :size="12" />
                     {{ $t('components.terminal.machineFileUpload.totalSize') }}
-                    <span class="font-mono font-semibold text-gray-800 dark:text-gray-200">
+                    <span class="font-mono font-medium text-gray-800 dark:text-gray-200">
                         {{ formatByteSize(progress.totalSize) }}
                     </span>
                 </span>
 
-                <span class="flex items-center gap-1.5 text-gray-600 dark:text-muted-foreground font-medium">
-                    <SvgIcon name="Upload" :size="14" />
+                <span class="flex items-center gap-1 shrink-0 whitespace-nowrap text-gray-600 dark:text-muted-foreground">
+                    <SvgIcon name="Upload" :size="12" />
                     {{ $t('components.terminal.machineFileUpload.uploaded') }}
-                    <span class="font-mono font-semibold text-gray-800 dark:text-gray-200">
+                    <span class="font-mono font-medium text-gray-800 dark:text-gray-200">
                         {{ formatByteSize(progress.uploadedSize) }}
                     </span>
                 </span>
 
-                <span class="flex items-center gap-1.5 text-gray-600 dark:text-muted-foreground font-medium">
-                    <SvgIcon name="Odometer" :size="14" />
+                <span class="flex items-center gap-1 shrink-0 whitespace-nowrap text-gray-600 dark:text-muted-foreground">
+                    <SvgIcon name="Odometer" :size="12" />
                     {{ $t('components.terminal.machineFileUpload.speed') }}
-                    <span class="font-mono font-semibold text-primary">
+                    <span class="font-mono font-medium text-primary">
                         {{ speed }}
                     </span>
                 </span>

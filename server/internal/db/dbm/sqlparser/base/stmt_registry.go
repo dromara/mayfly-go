@@ -38,10 +38,16 @@ var sharedStatementSpecs = []stmtSpec{
 		Kind:       sqlstmt.KindSelect,
 		PolicyType: sqlstmt.StmtTypeSelect,
 		Match: func(l *Lexer) bool {
-			// 外层括号形态按查询降级保留原文（括号内非 SELECT 时骨架自行兜底）
-			return l.Current().IsKeyword("SELECT") || l.Current().Value == "("
+			// 查询起始：SELECT / TABLE t / VALUES / 外层括号内的查询表达式；
+			// 括号内非查询（如 (CALL p())）不得因首字符是 '(' 就被误判为 SELECT
+			return l.isSelectQueryStartAt(l.Pos)
 		},
-		Parse: func(l *Lexer) sqlstmt.Stmt { s, _ := l.parseSelectStatement(); return s },
+		Parse: func(l *Lexer) sqlstmt.Stmt {
+			if s, ok := l.parseSelectStatement(); ok && s != nil {
+				return s
+			}
+			return l.ParseOtherStmt()
+		},
 	},
 	{
 		Name:       "insert",
@@ -105,8 +111,9 @@ var sharedStatementSpecs = []stmtSpec{
 		Name:       "with",
 		Kind:       sqlstmt.KindWith,
 		PolicyType: sqlstmt.StmtTypeSelect,
-		Match:      func(l *Lexer) bool { return l.Current().IsKeyword("WITH") },
-		Parse:      func(l *Lexer) sqlstmt.Stmt { return l.ParseWithStmt() },
+		// WITH 及括号包裹的 (WITH ...) 查询；括号内 WITH 由 ParseWithStmt 的 token 扫描判主类型/内嵌写
+		Match: func(l *Lexer) bool { return l.isWithQueryStartAt(l.Pos) },
+		Parse: func(l *Lexer) sqlstmt.Stmt { return l.ParseWithStmt() },
 	},
 	{
 		Name:       "ddl",

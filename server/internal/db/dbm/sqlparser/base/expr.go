@@ -10,9 +10,11 @@ import (
 // 同时启用反引号与双引号标识符（覆盖mysql/pgsql/dm/oracle各方言的引用符形态），
 // 单引号字符串字面量、注释、$tag$引用由tokenizer统一跳过
 var exprDialectConfig = tokenizer.DialectConfig{
-	BacktickAsIdentifier:    true,
-	DoubleQuoteAsIdentifier: true,
-	DollarQuote:             true,
+	IdentQuoting: tokenizer.IdentQuoting{
+		BacktickAsIdentifier:    true,
+		DoubleQuoteAsIdentifier: true,
+	},
+	DollarQuote: true,
 }
 
 // ExprQualifiedPair 表达式文本中的限定名对（如 u.phone、`t`.`col`、"u"."PHONE"）

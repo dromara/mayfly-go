@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"mayfly-go/internal/db/dbm/sqlparser/pgsql"
 	"mayfly-go/internal/db/dbm/sqlparser/tokenizer"
 
 	"github.com/stretchr/testify/assert"
@@ -13,7 +14,7 @@ import (
 // dollar-quote、E 串、嵌套块注释、双写引号；注释一律原样保留
 func pgSplitAll(t *testing.T, sql string) []string {
 	t.Helper()
-	return splitAll(t, NewSplitter(tokenizer.PgConfig), sql)
+	return splitAll(t, NewSplitter(pgsql.Config), sql)
 }
 
 func TestPgSplitterBasic(t *testing.T) {
@@ -45,7 +46,7 @@ func TestPgSplitterEscapeString(t *testing.T) {
 	// E'' 双写引号依然生效
 	assert.Equal(t, []string{`insert into t values (E'it''s;x')`}, pgSplitAll(t, `insert into t values (E'it''s;x');`))
 	// E'\'' ：被转义的引号不闭合，其后整段处于字符串内直至EOF未闭合 → 明确报错（pg词法行为一致）
-	_, err := splitErrAll(t, NewSplitter(tokenizer.PgConfig), `insert into t values (E'\'); insert into t values ('x');`)
+	_, err := splitErrAll(t, NewSplitter(pgsql.Config), `insert into t values (E'\'); insert into t values ('x');`)
 	assertUnterminated(t, err, 1, tokenizer.KindString)
 	// 注释原样保留，其两侧空白不变
 	assert.Equal(t, []string{`insert /* E */ into t values (E'a;b')`},
@@ -82,7 +83,7 @@ END $$;`
 	// dollar-quote外的分号正常切割
 	assert.Equal(t, []string{`select $$a$$`, "select 2"}, pgSplitAll(t, `select $$a$$; select 2;`))
 	// 未闭合的 dollar-quote
-	_, err := splitErrAll(t, NewSplitter(tokenizer.PgConfig), "select $$abc;")
+	_, err := splitErrAll(t, NewSplitter(pgsql.Config), "select $$abc;")
 	assertUnterminated(t, err, 1, tokenizer.KindDollarQuote)
 }
 

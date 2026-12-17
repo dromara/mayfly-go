@@ -2,6 +2,7 @@ package application
 
 import (
 	"context"
+	accessapp "mayfly-go/internal/access/application"
 	"mayfly-go/internal/mq/kafka/domain/entity"
 	"mayfly-go/internal/mq/kafka/domain/repository"
 	"mayfly-go/internal/mq/kafka/imsg"
@@ -12,6 +13,7 @@ import (
 	tagentity "mayfly-go/internal/tag/domain/entity"
 	"mayfly-go/pkg/base"
 	"mayfly-go/pkg/errorx"
+	"mayfly-go/pkg/logx"
 	"mayfly-go/pkg/model"
 	"mayfly-go/pkg/utils/stringx"
 )
@@ -38,6 +40,7 @@ type kafkaAppImpl struct {
 	base.AppImpl[*entity.Kafka, repository.Kafka]
 
 	tagTreeApp tagapp.TagTreeService `inject:"T"`
+	accessApp  accessapp.Access      `inject:"T"`
 }
 
 var _ Kafka = (*kafkaAppImpl)(nil)
@@ -53,8 +56,7 @@ func (d *kafkaAppImpl) Delete(ctx context.Context, id uint64) error {
 		return errorx.NewBiz("kafka not found")
 	}
 
-	kfm.CloseConn(id)
-	return d.Tx(ctx,
+	if err := d.Tx(ctx,
 		func(ctx context.Context) error {
 			return d.DeleteById(ctx, id)
 		},
@@ -63,7 +65,12 @@ func (d *kafkaAppImpl) Delete(ctx context.Context, id uint64) error {
 				Type: tagentity.TagTypeMqKafka,
 				Code: kafkaEntity.Code,
 			}})
-		})
+		}); err != nil {
+		return err
+	}
+	// 提交成功后再关闭缓存连接：事务失败时配置未变，不得拆掉活跃会话的池
+	kfm.CloseConn(id)
+	return nil
 }
 
 func (d *kafkaAppImpl) TestConn(me *entity.Kafka) error {
@@ -71,8 +78,13 @@ func (d *kafkaAppImpl) TestConn(me *entity.Kafka) error {
 	if err != nil {
 		return err
 	}
-	_, err = conn.GetTopics()
-	if err != nil {
+	// 测试连接是独立建连（非缓存池），用完必须关闭，否则每次测试都会漏一个客户端
+	defer func() {
+		if closeErr := conn.Close(); closeErr != nil {
+			logx.Errorf("close kafka test connection failed: %v", closeErr)
+		}
+	}()
+	if _, err = conn.GetTopics(); err != nil {
 		return err
 	}
 	return nil
@@ -111,18 +123,20 @@ func (d *kafkaAppImpl) SaveKafka(ctx context.Context, m *entity.Kafka, tagCodePa
 	}
 	// 如果调整了ssh等会查不到旧数据，故需要根据id获取旧信息将code赋值给标签进行关联
 	if oldKafka.Code == "" {
-		oldKafka, _ = d.GetById(m.Id)
+		loaded, loadErr := d.GetById(m.Id)
+		if loadErr != nil {
+			return errorx.NewBiz("kafka not found")
+		}
+		oldKafka = loaded
 	}
 
 	// 校验当前操作者是否有权操作该资源，防止越权修改他人资源信息
-	if err := d.tagTreeApp.CanAccessByCode(ctx, consts.ResourceTypeMqKafka, oldKafka.Code); err != nil {
+	if err := d.accessApp.CheckByCode(ctx, consts.ResourceTypeMqKafka, oldKafka.Code); err != nil {
 		return err
 	}
 
-	// 先关闭连接
-	kfm.CloseConn(m.Id)
 	m.Code = ""
-	return d.Tx(ctx, func(ctx context.Context) error {
+	if err := d.Tx(ctx, func(ctx context.Context) error {
 		return d.UpdateById(ctx, m)
 	}, func(ctx context.Context) error {
 		if oldKafka.Name != m.Name {
@@ -138,7 +152,13 @@ func (d *kafkaAppImpl) SaveKafka(ctx context.Context, m *entity.Kafka, tagCodePa
 			},
 			ParentTagCodePaths: tagCodePaths,
 		})
-	})
+	}); err != nil {
+		return err
+	}
+	// 提交成功后再关闭缓存连接：配置可能已变，下一次操作按新配置重连；
+	// 事务失败时配置未变，不得拆掉活跃会话的池
+	kfm.CloseConn(m.Id)
+	return nil
 }
 
 func (d *kafkaAppImpl) GetKafkaConn(ctx context.Context, id uint64) (*kfm.KafkaConn, error) {
@@ -147,7 +167,7 @@ func (d *kafkaAppImpl) GetKafkaConn(ctx context.Context, id uint64) (*kfm.KafkaC
 	if err != nil {
 		return nil, errorx.NewBiz("kafka not found")
 	}
-	if err := d.tagTreeApp.CanAccessByCode(ctx, consts.ResourceTypeMqKafka, me.Code); err != nil {
+	if err := d.accessApp.CheckByCode(ctx, consts.ResourceTypeMqKafka, me.Code); err != nil {
 		return nil, err
 	}
 

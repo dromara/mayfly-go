@@ -13,7 +13,6 @@ func InitIoc() {
 	ioc.Register(new(machineScriptAppImpl))
 	ioc.Register(new(machineCronJobAppImpl))
 	ioc.Register(new(machineTermOpAppImpl))
-	ioc.Register(new(machineCmdConfAppImpl))
 	ioc.Register(new(machineHostKeyAppImpl))
 	ioc.Register(new(machineBatchExecImpl))
 	ioc.Register(new(machineMetricAppImpl))
@@ -60,10 +59,6 @@ func GetMachineCronJobApp() MachineCronJob {
 
 func GetMachineTermOpApp() MachineTermOp {
 	return ioc.Get[MachineTermOp]()
-}
-
-func GetMachineCmdConfApp() MachineCmdConf {
-	return ioc.Get[MachineCmdConf]()
 }
 
 func GetMachineHostKeyApp() MachineHostKey {

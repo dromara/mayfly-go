@@ -2,6 +2,7 @@ package application
 
 import (
 	"context"
+	accessapp "mayfly-go/internal/access/application"
 	"mayfly-go/internal/db/application/dto"
 	"mayfly-go/internal/db/application/mask"
 	"mayfly-go/internal/db/application/sqlexec"
@@ -87,11 +88,12 @@ type dbAppImpl struct {
 	dbInstanceApp       Instance                `inject:"T"`
 	dbSQLExecApp        sqlexec.DbSQLExec       `inject:"T"`
 	tagApp              tagapp.TagTreeService   `inject:"T"`
+	accessApp           accessapp.Access        `inject:"T"`
 	resourceAuthCertApp tagapp.ResourceAuthCert `inject:"T"`
 	// maskApp 查询结果脱敏引擎：dump 与交互式查询必须共用同一个引擎实例，
 	// 否则两边会因规则缓存/豁免角色配置不一致而对同一列给出不一致的结论
-	maskApp  mask.MaskEngine  `inject:"T"`
-	tableAcl sqlexec.TableAcl `inject:"T"`
+	maskApp  mask.MaskEngine      `inject:"T"`
+	tableAcl sqlexec.TableAclGate `inject:"T"`
 }
 
 var _ Db = (*dbAppImpl)(nil)
@@ -117,7 +119,7 @@ func (d *dbAppImpl) SaveDb(ctx context.Context, dbEntity *entity.Db) error {
 		}
 		// 新建同样要过资源可达：功能码只说明「能建库」，挂到哪个凭证下必须判「能不能碰那个凭证」，
 		// 否则任何持码账号都能把库挂进他人凭证下污染资源树（与编辑分支的 old.Code 校验同一口径）
-		if err := d.tagApp.CanAccessByCode(ctx, int8(tagentity.TagTypeAuthCert), authCert.Name); err != nil {
+		if err := d.accessApp.CheckByCode(ctx, int8(tagentity.TagTypeAuthCert), authCert.Name); err != nil {
 			return err
 		}
 		dbEntity.Code = stringx.RandLower(10)
@@ -150,13 +152,13 @@ func (d *dbAppImpl) SaveDb(ctx context.Context, dbEntity *entity.Db) error {
 	}
 
 	// 校验当前操作者是否有权操作该资源，防止越权修改他人资源信息
-	if err := d.tagApp.CanAccessByCode(ctx, int8(tagentity.TagTypeDb), old.Code); err != nil {
+	if err := d.accessApp.CheckByCode(ctx, int8(tagentity.TagTypeDb), old.Code); err != nil {
 		return err
 	}
 	// 换挂凭证等于改变资源的授权面：新凭证同样必须可达，否则可把库挪进他人凭证下藏起来。
 	// 判定必须在关连接等副作用之前，被拒时不留半截状态
 	if authCert.Name != old.AuthCertName {
-		if err := d.tagApp.CanAccessByCode(ctx, int8(tagentity.TagTypeAuthCert), authCert.Name); err != nil {
+		if err := d.accessApp.CheckByCode(ctx, int8(tagentity.TagTypeAuthCert), authCert.Name); err != nil {
 			return err
 		}
 	}
@@ -166,15 +168,9 @@ func (d *dbAppImpl) SaveDb(ctx context.Context, dbEntity *entity.Db) error {
 	// 比较新旧数据库列表，需要将移除的数据库相关联的信息删除
 	_, delDb, _ := collx.ArrayCompare(newDbs, oldDbs)
 
-	// 先简单关闭可能存在的旧库连接（可能改了关联标签导致DbConn.Info.TagPath与修改后的标签不一致、导致操作权限校验出错）
-	for _, v := range oldDbs {
-		// 关闭数据库连接
-		dbm.CloseDb(dbEntity.Id, v)
-	}
-
 	// 防止误传修改
 	dbEntity.Code = ""
-	return d.Tx(ctx, func(ctx context.Context) error {
+	if err := d.Tx(ctx, func(ctx context.Context) error {
 		return d.UpdateById(ctx, dbEntity)
 	}, func(ctx context.Context) error {
 		for _, v := range delDb {
@@ -193,7 +189,16 @@ func (d *dbAppImpl) SaveDb(ctx context.Context, dbEntity *entity.Db) error {
 			return d.tagApp.ChangeParentTag(ctx, tagentity.TagTypeDb, old.Code, tagentity.TagTypeAuthCert, authCert.Name)
 		}
 		return nil
-	})
+	}); err != nil {
+		return err
+	}
+
+	// 提交成功后失效旧连接池：改了关联标签会让池里缓存的 DbConn.Info.TagPath
+	// 与新标签不一致（权限校验会错）；事务失败时配置未变，不得拆掉活跃会话的池。
+	// 键清单取自实例索引，不按 t_db.Database 逐个拼键：池键是调用方实际打开的库位，
+	// 而该字段在「全部库」模式下是空串，拼出来必然关不到
+	dbm.CloseDb(dbId)
+	return nil
 }
 
 func (d *dbAppImpl) Delete(ctx context.Context, id uint64) error {
@@ -201,16 +206,10 @@ func (d *dbAppImpl) Delete(ctx context.Context, id uint64) error {
 	if err != nil {
 		return errorx.NewBiz("db not found")
 	}
-	if err := d.tagApp.CanAccessByCode(ctx, int8(tagentity.TagTypeDb), db.Code); err != nil {
+	if err := d.accessApp.CheckByCode(ctx, int8(tagentity.TagTypeDb), db.Code); err != nil {
 		return err
 	}
-	dbs := strings.Split(db.Database, " ")
-	for _, v := range dbs {
-		// 关闭连接
-		dbm.CloseDb(id, v)
-	}
-
-	return d.Tx(ctx,
+	if err := d.Tx(ctx,
 		func(ctx context.Context) error {
 			return d.DeleteById(ctx, id)
 		},
@@ -224,7 +223,14 @@ func (d *dbAppImpl) Delete(ctx context.Context, id uint64) error {
 				ResourceCode: db.Code,
 				ResourceType: tagentity.TagTypeDb,
 			})
-		})
+		}); err != nil {
+		return err
+	}
+
+	// 提交成功后关闭该库配置下真实存在的连接池：池键只能从索引取，
+	// 按 t_db.Database 的授权允许列表反推会在「全部库」模式下反推出空库位而漏关
+	dbm.CloseDb(id)
+	return nil
 }
 
 func (d *dbAppImpl) GetDbConn(ctx context.Context, dbId uint64, dbName string) (*dbi.DbConn, error) {
@@ -234,7 +240,7 @@ func (d *dbAppImpl) GetDbConn(ctx context.Context, dbId uint64, dbName string) (
 	if err != nil {
 		return nil, errorx.NewBiz("db not found")
 	}
-	if err := d.tagApp.CanAccessByCode(ctx, int8(tagentity.TagTypeDb), db.Code); err != nil {
+	if err := d.accessApp.CheckByCode(ctx, int8(tagentity.TagTypeDb), db.Code); err != nil {
 		return nil, err
 	}
 

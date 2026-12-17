@@ -35,6 +35,10 @@ type Team interface {
 
 	IsExistMember(ctx context.Context, teamId, accounId uint64) (bool, error)
 
+	// GetTeamIdsByAccountId 账号当前有效的团队 id（授权主体解析入口）。
+	// 只返回仍在有效期内的团队：过期团队不再授予任何资源，不能作为策略主体继续生效。
+	GetTeamIdsByAccountId(ctx context.Context, accountId uint64) ([]uint64, error)
+
 	DeleteTag(tx context.Context, teamId, tagId uint64) error
 }
 
@@ -159,6 +163,13 @@ func (p *teamAppImpl) DeleteMember(ctx context.Context, teamId, accountId uint64
 
 func (p *teamAppImpl) IsExistMember(ctx context.Context, teamId, accounId uint64) (bool, error) {
 	return p.teamMemberRepo.IsExist(ctx, teamId, accounId)
+}
+
+func (p *teamAppImpl) GetTeamIdsByAccountId(_ context.Context, accountId uint64) ([]uint64, error) {
+	if accountId == 0 {
+		return nil, nil
+	}
+	return p.GetRepo().SelectTeamIdsByAccountId(accountId)
 }
 
 //--------------- 标签相关接口 ---------------

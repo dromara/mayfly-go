@@ -183,6 +183,28 @@ func TestPreWriteHandle_EditedLineWithoutEchoIsBlocked(t *testing.T) {
 	}
 }
 
+// 回归：屏幕上的旧命令行不能当作「编辑后」的实际命令。
+// 先输入无害的 ls（旧屏已显示），再按方向键取历史并立即回车、而编辑后的回显尚未到达，
+// 旧实现会直接读到旧屏的 ls 并放行；现在必须等待新回显，等不到则 fail-closed。
+func TestPreWriteHandle_EditedLineIgnoresStaleScreen(t *testing.T) {
+	var judged []string
+	handler := &TerminalHandler{
+		Parser: NewParser(120, 40),
+		Filters: []CmdFilterFunc{func(cmd string) (string, error) {
+			judged = append(judged, cmd)
+			return "", nil
+		}},
+	}
+	handler.Parser.AppendOutData([]byte("root@host:~# ls"))
+	_, _ = handler.PreWriteHandle([]byte("\x1b[A"))
+	if _, err := handler.PreWriteHandle([]byte{CR}); err == nil {
+		t.Fatal("编辑后的回显未到达时不得采信旧屏幕命令")
+	}
+	if len(judged) != 0 {
+		t.Fatalf("旧屏幕命令不得进入过滤器, got %v", judged)
+	}
+}
+
 // ==================== 输入行解析器 ====================
 
 func TestLineEditor_Feed(t *testing.T) {
@@ -196,10 +218,13 @@ func TestLineEditor_Feed(t *testing.T) {
 		{name: "普通输入", input: "ls -la\r", wantText: "ls -la", wantLines: 1},
 		{name: "带引号", input: "echo 'a b'\r", wantText: "echo 'a b'", wantLines: 1},
 		{name: "退格", input: "lsx\x7f\r", wantText: "ls", wantLines: 1},
+		{name: "退格删除完整 UTF-8 字符", input: "echo 你好\x7f\r", wantText: "echo 你", wantLines: 1},
 		{name: "ctrl+u 清行", input: "rm -rf /\x15ls\r", wantText: "ls", wantLines: 1},
 		{name: "ctrl+w 删词", input: "rm -rf\x17 /tmp\r", wantText: "rm /tmp", wantLines: 1},
 		{name: "ctrl+c 放弃行", input: "rm -rf /\x03ls\r", wantText: "ls", wantLines: 1},
 		{name: "方向键视为行编辑", input: "\x1b[A", wantText: "", wantEdit: true, wantLines: 0},
+		{name: "左右方向键只是移动光标", input: "ls\x1b[D\x1b[C", wantText: "ls", wantEdit: false, wantLines: 0},
+		{name: "光标移动后再输入视为行编辑", input: "ls\x1b[Dx\r", wantText: "lsx", wantEdit: true, wantLines: 1},
 		{name: "Tab 补全视为行编辑", input: "cat /etc/sh\t", wantText: "cat /etc/sh", wantEdit: true, wantLines: 0},
 		{name: "bracketed paste 不算行编辑", input: "\x1b[200~ls\x1b[201~", wantText: "ls", wantLines: 0},
 		{name: "多行一次到达", input: "a\rb\r", wantText: "a", wantLines: 2},
@@ -207,7 +232,7 @@ func TestLineEditor_Feed(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			var e lineEditor
-			events := e.feed([]byte(tt.input))
+			events := e.feed([]byte(tt.input), 0)
 			lines := make([]inputLine, 0, len(events))
 			for _, ev := range events {
 				if ev.line != nil {

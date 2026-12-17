@@ -58,8 +58,6 @@ export default {
         machineCronJobSvae: 'Cron Job-Save',
         machineCronJobDelete: 'Cron Job-Delete',
         machineSecurityConfig: 'Security Config',
-        machineSecurityCmdSvae: 'Cmd Config-Save',
-        machineSecurityCmdDelete: 'Cmd Config-Delete',
 
         db: 'Database',
         dbms: 'DBMS',
@@ -172,6 +170,7 @@ export default {
         sysConf: 'System Config',
         sysConfBase: 'Base Permission',
         sysConfSave: 'Save System Config',
+        accessPolicy: 'Access Policies',
         opLog: 'Operation Log',
         opLogBase: 'Base Permission',
 

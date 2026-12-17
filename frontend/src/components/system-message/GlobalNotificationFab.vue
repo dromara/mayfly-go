@@ -1,14 +1,15 @@
 <template>
     <div v-if="globalNotificationState.activeCount > 0" class="fixed z-[var(--z-fullscreen)]" :style="{ bottom: position.bottom + 'px', right: position.right + 'px' }">
         <el-badge :value="globalNotificationState.activeCount" :max="99" class="cursor-move" @mousedown="startDrag">
+            <!-- 40px 与 AI 助手球同尺寸：两颗球常驻右下角同一区域，直径不一致会看着像漏改 -->
             <el-button
                 circle
                 type="primary"
-                class="w-[50px] h-[50px] text-xl shadow-lg transition-all duration-300"
+                class="w-[40px] h-[40px] shadow-lg transition-all duration-300"
                 :class="{ 'hover:scale-110 hover:shadow-xl': !isDragging }"
                 @click="toggleNotificationPanel"
             >
-                <SvgIcon name="Bell" />
+                <SvgIcon name="Bell" :size="14" />
             </el-button>
         </el-badge>
 
@@ -16,7 +17,7 @@
         <Transition name="slide-fade">
             <div
                 v-if="isPanelVisible"
-                class="absolute bottom-[60px] right-0 w-[420px] max-h-[500px] bg-white dark:bg-gray-800 rounded-lg shadow-2xl overflow-hidden z-[var(--z-floating-panel)]"
+                class="absolute bottom-[50px] right-0 w-[420px] max-h-[500px] bg-white dark:bg-gray-800 rounded-lg shadow-2xl overflow-hidden z-[var(--z-floating-panel)]"
             >
                 <div class="flex justify-between items-center p-3 bg-gray-50 dark:bg-gray-900 border-b border-gray-200 dark:border-gray-700">
                     <h3 class="m-0 text-base font-semibold text-gray-800 dark:text-gray-200">{{ $t('components.sysmsg.notifications.title') }}</h3>

@@ -205,16 +205,23 @@ describe('同步与迁移列表资源路径展示', () => {
 
 describe('TagCodePath 异步路径', () => {
     it('快速切换 code 时丢弃旧响应，不覆盖新资源路径', async () => {
-        type TagInfo = { codePath: string; name: string };
+        type TagInfo = { code: string; codePath: string; name: string };
         let resolveFirst!: (value: TagInfo[]) => void;
         const firstResponse = new Promise<TagInfo[]>((resolve) => {
             resolveFirst = resolve;
         });
         tagMocks.listByQuery.mockReset();
         tagMocks.listByQuery.mockImplementation((params: { codes?: string; tagPaths?: string[] }) => {
+            // 真实接口回包带 code（合批加载器按 codePath 与 code 两个维度建索引分发）
             if (params.codes === 'first') return firstResponse;
-            if (params.codes === 'second') return Promise.resolve([{ codePath: 'default/second/', name: 'Second' }]);
-            return Promise.resolve((params.tagPaths ?? []).map((codePath) => ({ codePath, name: codePath.endsWith('/second/') ? 'Second' : 'Default' })));
+            if (params.codes === 'second') return Promise.resolve([{ code: 'second', codePath: 'default/second/', name: 'Second' }]);
+            return Promise.resolve(
+                (params.tagPaths ?? []).map((codePath) => ({
+                    code: codePath.split('/').filter(Boolean).pop() ?? '',
+                    codePath,
+                    name: codePath.endsWith('/second/') ? 'Second' : 'Default',
+                }))
+            );
         });
 
         const wrapper = mount(TagCodePath, {
@@ -232,7 +239,7 @@ describe('TagCodePath 异步路径', () => {
         await flushPromises();
         expect(wrapper.text()).toContain('Second');
 
-        resolveFirst([{ codePath: 'default/first/', name: 'First' }]);
+        resolveFirst([{ code: 'first', codePath: 'default/first/', name: 'First' }]);
         await flushPromises();
         expect(wrapper.text()).toContain('Second');
         expect(wrapper.text()).not.toContain('First');

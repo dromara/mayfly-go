@@ -62,15 +62,8 @@
             </template>
         </el-table>
 
-        <el-pagination
-            class="mt-2 flex justify-end"
-            layout="prev, pager, next, total"
-            size="small"
-            :total="total"
-            :page-size="pageSize"
-            v-model:current-page="pageNum"
-            @current-change="getFiles"
-        />
+        <!-- 分页走全局统一组件：此前手写 el-pagination 漏掉 sizes，每页条数在本表无法调整 -->
+        <Pagination v-model:page-num="pageNum" v-model:page-size="pageSize" :total="total" small @page-change="getFiles" @size-change="onPageSizeChange" />
     </div>
 </template>
 
@@ -78,6 +71,8 @@
 import { computed, reactive, toRefs, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import EnumSelect from '@/components/enum-select/EnumSelect.vue';
+import Pagination from '@/components/pagination/index.vue';
+import { resolveDefaultPageSize } from '@/components/pagination/size';
 import { Msg, useI18nDeleteConfirm } from '@/hooks/useI18n';
 import { machineApi } from '../api';
 import { FileTypeEnum } from '../enums';
@@ -102,7 +97,8 @@ const state = reactive({
     confs: [] as MachineFileVO[],
     total: 0,
     pageNum: 1,
-    pageSize: 8,
+    // 默认每页条数吃全局配置（按屏高估算），与其它列表页同一口径
+    pageSize: resolveDefaultPageSize(),
 });
 
 const { loading, total, pageNum, pageSize } = toRefs(state);
@@ -129,6 +125,12 @@ const typeLabel = (type: number) => (type === FileTypeEnum.Directory.value ? t('
 
 /** 目录配置进文件管理器，文件配置看内容，按钮文字直接说清去向 */
 const openLabel = (conf: MachineFileVO) => (conf.type === FileTypeEnum.Directory.value ? t('machine.openFileManager') : t('common.preview'));
+
+// 每页条数改变：回到第一页（分页器已由 v-model 写入新值）
+function onPageSizeChange() {
+    state.pageNum = 1;
+    getFiles();
+}
 
 // 必须用函数声明（提升）：下面的 watch 是 immediate 的，setup 同步阶段就要调用它，
 // 写成 const 箭头函数会命中 TDZ 抛「Cannot access 'getFiles' before initialization」

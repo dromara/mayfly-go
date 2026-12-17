@@ -3,7 +3,6 @@ package mssql
 import (
 	"mayfly-go/internal/db/dbm/sqlparser/base"
 	"mayfly-go/internal/db/dbm/sqlparser/sqlstmt"
-	"mayfly-go/internal/db/dbm/sqlparser/tokenizer"
 )
 
 // Parser SQL Server（T-SQL）方言解析器。
@@ -17,7 +16,7 @@ type Parser struct {
 
 // newParser 创建 SQL Server 语法解析器（对外入口是本包的 MssqlParser，它额外实现分页改写与语句分类能力）
 func newParser(sql string) *Parser {
-	return &Parser{Lexer: base.NewLexer(sql, tokenizer.MssqlConfig)}
+	return &Parser{Lexer: base.NewLexer(sql, Config)}
 }
 
 // Parse 解析单条 SQL 语句

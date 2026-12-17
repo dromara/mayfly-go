@@ -129,12 +129,24 @@ describe('isQueryStatement 只读/写入归类', () => {
         '  select 1',
         'WITH cte AS (SELECT 1) SELECT * FROM cte',
         'TABLE orders', // mssql 的 TABLE 查询
-        '(SELECT 1) UNION (SELECT 2)', // 括号查询/UNION，后端按 SelectStmt 解析
+        '(SELECT 1) UNION (SELECT 2)', // 括号查询按括号内真实首词判型
         'SHOW TABLES',
         'SHOW CREATE TABLE t',
         'DESC users',
         'DESCRIBE users',
         'EXPLAIN SELECT * FROM t',
+        'EXPLAIN SELECT analyze FROM t', // 内层查询里的同名列不是 ANALYZE 选项
+        'EXPLAIN (ANALYZE false, BUFFERS) DELETE FROM t', // PG 括号选项显式关闭 ANALYZE
+        'EXPLAIN (ANALYZE = off) DELETE FROM t',
+        "EXPLAIN (ANALYZE 'false') DELETE FROM t",
+        'EXPLAIN FORMAT=JSON SELECT * FROM t',
+        'EXPLAIN QUERY PLAN SELECT * FROM t',
+        'EXPLAIN PLAN FOR SELECT * FROM t',
+        'EXPLAIN (SELECT * FROM t)', // 括号包裹的内层查询不是选项组
+        'VALUES (1), (2)', // 行值查询（需有结果集，后端按 SelectStmt/select 分类）
+        '(SELECT * FROM t FOR UPDATE)', // 括号包裹的行锁查询仍为读
+        'WITH c AS (SELECT * FROM t FOR UPDATE) SELECT * FROM c', // 锁子句 UPDATE 不算写入
+        'SELECT * FROM t FOR NO KEY UPDATE', // 行锁子句不算写入
         // 前导注释必须先剥离再取首词
         '-- 查一下\nSELECT * FROM t',
         '/* 统计 */ SELECT COUNT(*) FROM t',
@@ -156,8 +168,11 @@ describe('isQueryStatement 只读/写入归类', () => {
         'TRUNCATE TABLE t',
         'GRANT SELECT ON t TO u',
         "COMMENT ON COLUMN t.c IS '备注'",
-        // 裸 VALUES 后端归未识别→doExec（写入通道），前端一致按非查询
-        'VALUES (1), (2)',
+        // 括号内为写语句/过程调用：不得因首字符是 '(' 而放行
+        '(CALL p())',
+        '(DELETE FROM t WHERE id = 1)',
+        '(WITH d AS (DELETE FROM t RETURNING id) SELECT * FROM d)',
+        '(SELECT * INTO bak FROM t)',
         // 整词边界：以关键字开头的标识符不是对应语句
         'table_name = 1',
         'selected_count > 0',
@@ -194,9 +209,15 @@ describe('isQueryStatement 首词只读但体内藏写入', () => {
         'WITH d AS (DELETE FROM t RETURNING id) SELECT * FROM d',
         'WITH u AS (UPDATE t SET a = 1 RETURNING *) SELECT * FROM u',
         'WITH i AS (INSERT INTO t VALUES (1) RETURNING *) SELECT * FROM i',
+        'WITH x AS (SELECT 1) SELECT * INTO bak_users FROM x',
         'SELECT * INTO bak_users FROM users',
+        'SELECT * FROM t WHERE id IN (WITH d AS (DELETE FROM u RETURNING id) SELECT id FROM d)',
         'EXPLAIN ANALYZE DELETE FROM t WHERE id = 1',
         'EXPLAIN (ANALYZE, BUFFERS) UPDATE t SET a = 1',
+        'EXPLAIN (ANALYZE true) DELETE FROM t',
+        'EXPLAIN (ANALYZE = on) DELETE FROM t',
+        'EXPLAIN (ANALYZE false, ANALYZE true) DELETE FROM t', // 重复选项以后者为准
+        'EXPLAIN (ANALYZE) SELECT * FROM t',
     ])('体内写入 → 非查询(false): %s', (sql) => {
         expect(isQueryStatement(sql)).toBe(false);
     });

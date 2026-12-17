@@ -60,4 +60,10 @@ const (
 	LevelStructSaveName
 	LevelStructDelName
 	LevelAdminName
+
+	// ErrMongoCollectionAccessDenied 集合级对象策略拒绝。追加在末尾：id 由 iota 连续生成。
+	ErrMongoCollectionAccessDenied
+	// ErrMongoScriptUnsupported 配置了集合策略时拒绝服务端 JavaScript：$where/$function/$accumulator
+	// 可绕过集合目标的静态解析访问其它集合。同样追加在末尾以保持既有 id 不变。
+	ErrMongoScriptUnsupported
 )

@@ -75,9 +75,17 @@ func (di *EsInfo) Conn(ctx context.Context) (*EsConn, map[string]any, error) {
 		return nil, nil, errorx.NewBizf("es ssh failed: %s", err.Error())
 	}
 
+	// 建连失败时回收已打开的 ssh 隧道引用，避免试探连接反复失败把隧道计数漏光
+	cleanupTunnel := func() {
+		if di.SshTunnelMachineId > 0 {
+			mcm.CloseSshTunnel(di)
+		}
+	}
+
 	// 尝试获取es版本信息，调用接口：get /
 	res, err := di.Ping()
 	if err != nil {
+		cleanupTunnel()
 		logx.Errorf("es ping failed: %s, err:%s", di.baseUrl, err.Error())
 		return nil, nil, errorx.NewBizf("es ping failed: %s", err.Error())
 	}
@@ -85,6 +93,7 @@ func (di *EsInfo) Conn(ctx context.Context) (*EsConn, map[string]any, error) {
 	esc := &EsConn{Id: di.InstanceId, Info: di}
 	err = esc.StartProxy()
 	if err != nil {
+		cleanupTunnel()
 		logx.Errorf("es porxy failed: %s, err:%s", di.baseUrl, err.Error())
 		return nil, nil, err
 	}

@@ -1,6 +1,8 @@
 package pgsql
 
 import (
+	"strings"
+
 	"mayfly-go/internal/db/dbm/sqlparser/base"
 	"mayfly-go/internal/db/dbm/sqlparser/sqlstmt"
 	"mayfly-go/internal/db/dbm/sqlparser/tokenizer"
@@ -19,7 +21,7 @@ type Parser struct {
 
 // NewParser 创建 PostgreSQL 解析器
 func newParser(sql string) *Parser {
-	return &Parser{Lexer: base.NewLexer(sql, tokenizer.PgConfig)}
+	return &Parser{Lexer: base.NewLexer(sql, Config)}
 }
 
 // Parse 解析单条 SQL 语句
@@ -51,27 +53,34 @@ func (p *Parser) parseStatement() sqlstmt.Stmt {
 // 既有行（数据丢失），故标记为冲突处理形态，由采集层 fail-closed 跳过插入快照
 func (p *Parser) parseInsert() sqlstmt.Stmt {
 	start := p.Pos
-	table, columns, valueRows := p.ParseInsertHead()
+	table, columns, valueRows, outputClause := p.ParseInsertHead()
 
-	hasConflict := false
+	var conflict *sqlstmt.ConflictClause
 	if p.Current().IsKeyword("ON") {
+		onStart := p.Pos
 		p.Consume()
 		if p.Current().IsKeyword("CONFLICT") {
-			hasConflict = true
 			p.Consume()
 			// 冲突目标与 DO 动作不建模，消费到 RETURNING 或语句结束
 			for !p.Current().IsEOF() && !p.Current().IsKeyword("RETURNING") {
 				p.Consume()
 			}
+			conflict = &sqlstmt.ConflictClause{
+				Feature: tokenizer.FeatureInsertOnConflict,
+				Text:    strings.TrimSpace(p.TextFromExclusive(onStart)),
+			}
 		}
 	}
-	p.ParseReturning()
+	hasReturning := p.ParseReturning()
 
 	return &sqlstmt.InsertStmt{
 		Base:              sqlstmt.Base{Text: p.TextFrom(start)},
 		Table:             table,
 		Columns:           columns,
 		ValueRows:         valueRows,
-		HasConflictClause: hasConflict,
+		HasConflictClause: conflict != nil,
+		HasReturning:      hasReturning,
+		Conflict:          conflict,
+		OutputClause:      outputClause,
 	}
 }

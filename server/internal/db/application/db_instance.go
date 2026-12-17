@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	accessapp "mayfly-go/internal/access/application"
 	"mayfly-go/internal/db/application/dto"
 	"mayfly-go/internal/db/dbm"
 	"mayfly-go/internal/db/dbm/dbi"
@@ -66,6 +67,7 @@ type instanceAppImpl struct {
 	base.AppImpl[*entity.DbInstance, repository.Instance]
 
 	tagApp              tagapp.TagTreeService     `inject:"T"`
+	accessApp           accessapp.Access          `inject:"T"`
 	resourceAuthCertApp tagapp.ResourceAuthCert   `inject:"T"`
 	dbApp               Db                        `inject:"T"`
 	baselineRepo        repository.SchemaBaseline `inject:"T"`
@@ -101,7 +103,7 @@ func (app *instanceAppImpl) TestConn(ctx context.Context, instanceEntity *entity
 		if getErr != nil {
 			return nil, errorx.NewBiz("db instance not found")
 		}
-		if err := app.tagApp.CanAccessByCode(ctx, consts.ResourceTypeDbInstance, stored.Code); err != nil {
+		if err := app.accessApp.CheckByCode(ctx, consts.ResourceTypeDbInstance, stored.Code); err != nil {
 			return nil, err
 		}
 		old = stored
@@ -198,7 +200,7 @@ func (app *instanceAppImpl) SaveDbInstance(ctx context.Context, instance *dto.Sa
 	}
 
 	// 校验当前操作者是否有权操作该资源，防止越权修改他人资源信息
-	if err := app.tagApp.CanAccessByCode(ctx, resourceType, oldInstance.Code); err != nil {
+	if err := app.accessApp.CheckByCode(ctx, resourceType, oldInstance.Code); err != nil {
 		return 0, err
 	}
 
@@ -311,7 +313,7 @@ func (app *instanceAppImpl) Delete(ctx context.Context, instanceId uint64) error
 		return errorx.NewBizf("failed to list dbs of instance: %s", err.Error())
 	}
 
-	return app.Tx(ctx, func(ctx context.Context) error {
+	if err := app.Tx(ctx, func(ctx context.Context) error {
 		return app.DeleteById(ctx, instanceId)
 	}, func(ctx context.Context) error {
 		// 删除该实例关联的授权凭证信息
@@ -332,7 +334,16 @@ func (app *instanceAppImpl) Delete(ctx context.Context, instanceId uint64) error
 			}
 		}
 		return nil
-	})
+	}); err != nil {
+		return err
+	}
+
+	// 实例已删，必须按实例反向索引回收它名下全部连接池：级联的 dbApp.Delete 只能盖到
+	// 还有库配置行的那部分，而按实例直连产生的池（取库名/元数据等）没有任何配置可反推，
+	// 不在此一次清干净就会留在内存里直到进程重启
+	dbm.CloseInstanceConns(instance.Id)
+
+	return nil
 }
 
 func (app *instanceAppImpl) GetDatabases(ctx context.Context, ed *entity.DbInstance, authCert *tagentity.ResourceAuthCert) ([]string, error) {
@@ -563,7 +574,7 @@ func (app *instanceAppImpl) assertAuthCertAccess(ctx context.Context, ac *tagent
 	if ac.ResourceCode == "" {
 		return nil
 	}
-	return app.tagApp.CanAccessByCode(ctx, int8(ac.ResourceType), ac.ResourceCode)
+	return app.accessApp.CheckByCode(ctx, int8(ac.ResourceType), ac.ResourceCode)
 }
 
 // assertAuthCertBranchAccess 凭证所属资源的浏览型鉴权（允许授权落在该资源的子树内），
@@ -575,7 +586,7 @@ func (app *instanceAppImpl) assertAuthCertBranchAccess(ctx context.Context, ac *
 	if ac.ResourceCode == "" {
 		return nil
 	}
-	return app.tagApp.CanAccessBranchByCode(ctx, int8(ac.ResourceType), ac.ResourceCode)
+	return app.accessApp.CheckBranchByCode(ctx, int8(ac.ResourceType), ac.ResourceCode)
 }
 
 // resolveInstanceNetwork 根据实例配置计算实际连接网络协议。

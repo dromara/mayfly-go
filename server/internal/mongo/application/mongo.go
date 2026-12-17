@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 
+	accessapp "mayfly-go/internal/access/application"
 	"mayfly-go/internal/mongo/domain/entity"
 	"mayfly-go/internal/mongo/domain/repository"
 	"mayfly-go/internal/mongo/imsg"
@@ -41,6 +42,7 @@ type mongoAppImpl struct {
 	base.AppImpl[*entity.Mongo, repository.Mongo]
 
 	tagTreeApp tagapp.TagTreeService `inject:"T"`
+	accessApp  accessapp.Access      `inject:"T"`
 }
 
 var _ Mongo = (*mongoAppImpl)(nil)
@@ -56,8 +58,7 @@ func (d *mongoAppImpl) Delete(ctx context.Context, id uint64) error {
 		return errorx.NewBizI(ctx, imsg.ErrMongoNotFound)
 	}
 
-	mgm.CloseConn(id)
-	return d.Tx(ctx,
+	if err := d.Tx(ctx,
 		func(ctx context.Context) error {
 			return d.DeleteById(ctx, id)
 		},
@@ -66,7 +67,12 @@ func (d *mongoAppImpl) Delete(ctx context.Context, id uint64) error {
 				Type: tagentity.TagTypeMongo,
 				Code: mongoEntity.Code,
 			}})
-		})
+		}); err != nil {
+		return err
+	}
+	// 提交成功后再关闭缓存连接：事务失败时配置未变，不得拆掉活跃会话的池
+	mgm.CloseConn(id)
+	return nil
 }
 
 // TestConn 校验连接配置。
@@ -148,17 +154,14 @@ func (d *mongoAppImpl) updateMongo(ctx context.Context, m *entity.Mongo, tagCode
 	}
 
 	// 校验当前操作者是否有权操作该资源，防止越权修改他人资源信息
-	if err := d.tagTreeApp.CanAccessByCode(ctx, consts.ResourceTypeMongo, oldMongo.Code); err != nil {
+	if err := d.accessApp.CheckByCode(ctx, consts.ResourceTypeMongo, oldMongo.Code); err != nil {
 		return err
 	}
 
 	// code 是资源标签关联的锚点，更新时保持原值；旧实现把它置空后再反查旧记录，多一步且易错
 	m.Code = oldMongo.Code
 
-	// 先关闭缓存连接：连接参数可能已变，下一次操作按新配置重连
-	mgm.CloseConn(m.Id)
-
-	return d.Tx(ctx, func(ctx context.Context) error {
+	if err := d.Tx(ctx, func(ctx context.Context) error {
 		return d.UpdateById(ctx, m)
 	}, func(ctx context.Context) error {
 		if oldMongo.Name != m.Name {
@@ -174,7 +177,13 @@ func (d *mongoAppImpl) updateMongo(ctx context.Context, m *entity.Mongo, tagCode
 			},
 			ParentTagCodePaths: tagCodePaths,
 		})
-	})
+	}); err != nil {
+		return err
+	}
+	// 提交成功后再关闭缓存连接：连接参数可能已变，下一次操作按新配置重连；
+	// 事务失败时配置未变，不得拆掉活跃会话的池
+	mgm.CloseConn(m.Id)
+	return nil
 }
 
 func (d *mongoAppImpl) GetMongoConn(ctx context.Context, id uint64) (*mgm.MongoConn, error) {
@@ -183,7 +192,7 @@ func (d *mongoAppImpl) GetMongoConn(ctx context.Context, id uint64) (*mgm.MongoC
 	if err != nil {
 		return nil, errorx.NewBizI(ctx, imsg.ErrMongoNotFound)
 	}
-	if err := d.tagTreeApp.CanAccessByCode(ctx, consts.ResourceTypeMongo, me.Code); err != nil {
+	if err := d.accessApp.CheckByCode(ctx, consts.ResourceTypeMongo, me.Code); err != nil {
 		return nil, err
 	}
 

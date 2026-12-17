@@ -2,11 +2,11 @@ package application
 
 import (
 	"context"
+	accessapp "mayfly-go/internal/access/application"
 	"mayfly-go/internal/machine/config"
 	"mayfly-go/internal/machine/domain/entity"
 	"mayfly-go/internal/machine/domain/repository"
 	"mayfly-go/internal/machine/mcm"
-	tagapp "mayfly-go/internal/tag/application"
 	tagentity "mayfly-go/internal/tag/domain/entity"
 	"mayfly-go/pkg/base"
 	"mayfly-go/pkg/gox"
@@ -82,7 +82,7 @@ type MachineMetric interface {
 type machineMetricAppImpl struct {
 	base.AppImpl[*entity.MachineMetric, repository.MachineMetric]
 
-	tagApp tagapp.TagTreeService `inject:"T"`
+	accessApp accessapp.Access `inject:"T"`
 }
 
 var _ MachineMetric = (*machineMetricAppImpl)(nil)
@@ -147,7 +147,7 @@ func (m *machineMetricAppImpl) HealthOverview(ctx context.Context) ([]*MachineHe
 	res := make([]*MachineHealth, 0, len(machines))
 	for _, ma := range machines {
 		// 仅返回登录账号可访问的机器，避免向低权限用户泄露全量机器清单
-		if err := m.tagApp.CanAccessByCode(ctx, int8(tagentity.TagTypeMachine), ma.Code); err != nil {
+		if err := m.accessApp.CheckByCode(ctx, int8(tagentity.TagTypeMachine), ma.Code); err != nil {
 			continue
 		}
 		item := &MachineHealth{

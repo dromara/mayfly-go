@@ -2,11 +2,11 @@ package application
 
 import (
 	"context"
+	accessapp "mayfly-go/internal/access/application"
 	fileapp "mayfly-go/internal/file/application"
 	"mayfly-go/internal/machine/application/dto"
 	"mayfly-go/internal/machine/domain/entity"
 	"mayfly-go/internal/machine/imsg"
-	tagapp "mayfly-go/internal/tag/application"
 	tagentity "mayfly-go/internal/tag/domain/entity"
 	"mayfly-go/pkg/errorx"
 	"mayfly-go/pkg/i18n"
@@ -40,10 +40,10 @@ type MachineBatchFile interface {
 }
 
 type machineBatchFileAppImpl struct {
-	machineApp     Machine               `inject:"T"`
-	machineFileApp MachineFile           `inject:"T"`
-	tagApp         tagapp.TagTreeService `inject:"T"`
-	fileApp        fileapp.File          `inject:"T"`
+	machineApp     Machine          `inject:"T"`
+	machineFileApp MachineFile      `inject:"T"`
+	accessApp      accessapp.Access `inject:"T"`
+	fileApp        fileapp.File     `inject:"T"`
 }
 
 var _ MachineBatchFile = (*machineBatchFileAppImpl)(nil)
@@ -130,7 +130,7 @@ func (b *machineBatchFileAppImpl) dispatchOne(ctx context.Context, machineId uin
 	}
 
 	// 逐台访问权校验：与批量执行同一资源级隔离
-	if err := b.tagApp.CanAccessByCode(ctx, int8(tagentity.TagTypeMachine), me.Code); err != nil {
+	if err := b.accessApp.CheckByCode(ctx, int8(tagentity.TagTypeMachine), me.Code); err != nil {
 		res.Error = err.Error()
 		return res
 	}

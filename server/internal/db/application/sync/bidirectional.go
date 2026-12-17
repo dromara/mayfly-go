@@ -299,17 +299,6 @@ func (sec *syncExecContext) target2SrcMap() map[string]string {
 	return m
 }
 
-// escapeFnForDialect 根据数据库类型返回合适的字符串字面量转义函数。
-// MySQL/ClickHouse 默认模式下反斜杠是转义字符，必须双写；其余方言用标准SQL（仅转义单引号）。
-func escapeFnForDialect(dbType dbi.DbType) func(any) string {
-	switch string(dbType) {
-	case "mysql", "clickhouse":
-		return dbi.SQLValueStringEscapeBackslash
-	default:
-		return dbi.SQLValueString
-	}
-}
-
 // buildPKWhereClause 根据源行数据和字段映射构建目标表主键 WHERE 子句。
 // 用于冲突检测时按主键查询目标行。
 // target2Src 为目标列→源列的反向映射；escapeFn 按目标方言转义字符串值（MySQL用反斜杠转义，其余标准SQL）。
@@ -456,8 +445,11 @@ func (app *DataSyncAppImpl) batchLoadConflictTargetRows(
 	targetDbConn := sec.targetConn
 	targetTableMeta := sec.targetTableMeta
 
-	// 构建一次 target2Src 映射，供整批使用
+	// 构建一次 target2Src 映射与方言转义/引用函数，供整批使用
 	target2Src := sec.target2SrcMap()
+	targetDialect := targetDbConn.GetDialect()
+	escaper := dbi.StringLiteralEscaper(targetDialect)
+	quoteIdent := targetDialect.Quoter().QuoteIdent
 
 	// 收集所有源行的主键值和 WHERE 条件
 	type pkEntry struct {
@@ -470,7 +462,7 @@ func (app *DataSyncAppImpl) batchLoadConflictTargetRows(
 		if pkKey == "" {
 			continue
 		}
-		pkWhere := buildPKWhereClause(srcData, target2Src, targetTableMeta, escapeFnForDialect(targetDbConn.Info.Type), targetDbConn.GetDialect().Quoter().QuoteIdent)
+		pkWhere := buildPKWhereClause(srcData, target2Src, targetTableMeta, escaper, quoteIdent)
 		if pkWhere == "" {
 			continue
 		}
@@ -482,7 +474,6 @@ func (app *DataSyncAppImpl) batchLoadConflictTargetRows(
 	}
 
 	// 构建 SELECT 列：时间戳字段 + 主键列
-	quoteIdent := targetDbConn.GetDialect().Quoter().QuoteIdent
 	selectCols := quoteIdent(task.BiDirTimestampField)
 	for _, pkCol := range targetTableMeta.UniqueColumns {
 		selectCols += ", " + quoteIdent(pkCol)
@@ -503,7 +494,7 @@ func (app *DataSyncAppImpl) batchLoadConflictTargetRows(
 			orConditions[i] = e.clause
 		}
 		batchSQL := fmt.Sprintf("SELECT %s FROM %s WHERE %s",
-			selectCols, task.TargetTableName, strings.Join(orConditions, " OR "))
+			selectCols, dbi.QuoteTableRef(targetDbConn, task.TargetTableName), strings.Join(orConditions, " OR "))
 
 		if _, err := targetDbConn.WalkQueryRows(ctx, batchSQL, func(row map[string]any, cols []*dbi.QueryColumn) error {
 			targetRow := make(map[string]any, len(row))

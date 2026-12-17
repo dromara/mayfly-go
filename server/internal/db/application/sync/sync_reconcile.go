@@ -17,9 +17,19 @@ func needsDeleteReconcile(mode entity.DataSyncMode) bool {
 	return mode == entity.DataSyncModeIncrementalHardDel || mode == entity.DataSyncModeIncrementalSoftDel
 }
 
+// supportsDeleteReconciliation 按方言可选能力判断删除对账是否可用，不在应用层枚举方言名。
+func supportsDeleteReconciliation(dbType dbi.DbType) bool {
+	if dialect := dbi.GetDialect(dbType); dialect != nil {
+		if capability, ok := dialect.(dbi.DeleteReconcileCapability); ok {
+			return capability.SupportsDeleteReconciliation()
+		}
+	}
+	return true
+}
+
 func validateReconcileKeys(dbType dbi.DbType, meta *dbi.TargetTableMeta, columns []dbi.Column) error {
-	if dbType == "clickhouse" {
-		return fmt.Errorf("delete reconciliation requires synchronous deletion, unsupported for clickhouse")
+	if !supportsDeleteReconciliation(dbType) {
+		return fmt.Errorf("delete reconciliation requires synchronous deletion, unsupported for %s", dbType)
 	}
 	if meta == nil || len(meta.UniqueColumns) == 0 {
 		return fmt.Errorf("delete reconciliation requires a mapped primary key or a single non-null unique key")
@@ -76,10 +86,17 @@ func (app *DataSyncAppImpl) reconcileDeletes(ctx context.Context, sec *syncExecC
 	gen := conn.GetDialect().GetSQLGenerator()
 	var statements []string
 	if len(sec.reconcileKeys) == 0 {
-		if conn.Info.Type == "clickhouse" {
-			return fmt.Errorf("empty-source delete reconciliation is not supported for clickhouse")
+		// 空源全删走方言事务内清表能力：不支持的方言（如 ClickHouse）透明返回 ErrUnsupportedSQL，
+		// 不在应用层按 DbType 硬编码判断
+		clearer := dbi.GetTransactionalClearer(gen)
+		if clearer == nil {
+			return fmt.Errorf("empty-source delete reconciliation is not supported for %s", conn.Info.Type)
 		}
-		statements = []string{"DELETE FROM " + quoteTargetTableRef(conn, task.TargetTableName)}
+		var err error
+		statements, err = clearer.GenDeleteAll(task.TargetTableName)
+		if err != nil {
+			return fmt.Errorf("generate empty-source delete reconciliation for table %q: %w", task.TargetTableName, err)
+		}
 	} else {
 		var err error
 		statements, err = gen.GenBatchDelete(task.TargetTableName, sec.targetTableMeta.UniqueColumns, sec.reconcileKeys, sec.targetTableMeta)

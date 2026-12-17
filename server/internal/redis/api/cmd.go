@@ -26,7 +26,7 @@ func (r *Redis) RunCmd(rc *req.Ctx) {
 	}
 
 	redisConn := r.getRedisConn(rc)
-	biz.ErrIsNilAppendErr(r.tagApp.CanAccess(rc.GetLoginAccount().Id, redisConn.Info.CodePath...), "%s")
+	biz.ErrIsNilAppendErr(r.accessApp.CheckByPaths(rc.MetaCtx, rc.GetLoginAccount().Id, redisConn.Info.CodePath...), "%s")
 	rc.ReqParam = collx.Kvs("redis", redisConn.Info, "cmd", cmdReq.Cmd)
 
 	event.PublishResourceOp(rc.MetaCtx, redisConn.Info.CodePath)

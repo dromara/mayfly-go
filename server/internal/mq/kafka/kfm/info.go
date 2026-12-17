@@ -5,6 +5,7 @@ import (
 	"fmt"
 	machineapp "mayfly-go/internal/machine/application"
 	"mayfly-go/pkg/logx"
+	"mayfly-go/pkg/pool"
 	"mayfly-go/pkg/utils/netx"
 	"net"
 	"strings"
@@ -34,7 +35,10 @@ type KafkaInfo struct {
 }
 
 func (mi *KafkaInfo) Conn() (*KafkaConn, error) {
-	opts := mi.BuildBaseOpts()
+	opts, err := mi.BuildBaseOpts(context.Background())
+	if err != nil {
+		return nil, err
+	}
 
 	// 创建客户端
 	client, err := kgo.NewClient(opts...)
@@ -44,13 +48,16 @@ func (mi *KafkaInfo) Conn() (*KafkaConn, error) {
 
 	kac := kadm.NewClient(client)
 
-	// 测试连接 - 获取 broker 列表来验证连接
-	brokers, err := kac.ListBrokers(context.Background())
+	// 测试连接 - 获取 broker 列表来验证连接（带预算，避免对端半死时建连协程永久挂起）
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+	brokers, err := kac.ListBrokers(ctx)
 	if err != nil {
+		closeKafkaClientQuietly(mi.Name, client)
 		return nil, fmt.Errorf("failed to list brokers: %w", err)
 	}
 	if len(brokers) == 0 {
-		client.Close()
+		closeKafkaClientQuietly(mi.Name, client)
 		return nil, fmt.Errorf("no available brokers")
 	}
 
@@ -65,7 +72,19 @@ func (mi *KafkaInfo) Conn() (*KafkaConn, error) {
 	}, nil
 }
 
-func (mi *KafkaInfo) BuildBaseOpts() []kgo.Opt {
+// closeKafkaClientQuietly 关闭创建过程失败时的 kafka 客户端：关闭可能等待在途请求，必须带预算
+func closeKafkaClientQuietly(name string, client *kgo.Client) {
+	if client == nil {
+		return
+	}
+	if err := pool.BoundedClose(func() error { client.Close(); return nil }); err != nil {
+		logx.Errorf("close kafka client [%s] failed: %v", name, err)
+	}
+}
+
+// BuildBaseOpts 构建基础配置。配置了 SSH 隧道时，隧道获取失败必须返回错误而不是静默直连：
+// 静默降级会让本应经跳板转发的连接直接出网。
+func (mi *KafkaInfo) BuildBaseOpts(ctx context.Context) ([]kgo.Opt, error) {
 
 	// 构建基础配置（复用 KafkaInfo.Conn 的逻辑）
 	opts := []kgo.Opt{
@@ -100,22 +119,21 @@ func (mi *KafkaInfo) BuildBaseOpts() []kgo.Opt {
 
 	// SSH 隧道
 	if mi.SshTunnelMachineId > 0 {
-		stm, err := machineapp.GetMachineApp().GetSshTunnelMachine(context.Background(), mi.SshTunnelMachineId)
+		stm, err := machineapp.GetMachineApp().GetSshTunnelMachine(ctx, mi.SshTunnelMachineId)
 		if err != nil {
-			logx.Errorf("获取 ssh隧道失败：%v", err)
-		} else {
-			dialFn := func(ctx context.Context, network, address string) (net.Conn, error) {
-				sshConn, err := stm.GetDialConn(network, address)
-				if err != nil {
-					return nil, err
-				}
-				return &netx.WrapSshConn{Conn: sshConn}, nil
-			}
-			opts = append(opts, kgo.Dialer(dialFn))
+			return nil, fmt.Errorf("failed to get ssh tunnel for kafka [%s]: %w", mi.Name, err)
 		}
+		dialFn := func(ctx context.Context, network, address string) (net.Conn, error) {
+			sshConn, err := stm.GetDialConn(network, address)
+			if err != nil {
+				return nil, err
+			}
+			return &netx.WrapSshConn{Conn: sshConn}, nil
+		}
+		opts = append(opts, kgo.Dialer(dialFn))
 	}
 
-	return opts
+	return opts, nil
 }
 
 type KafkaSshProxyDialer struct {

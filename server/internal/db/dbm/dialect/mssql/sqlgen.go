@@ -16,6 +16,9 @@ type SQLGenerator struct {
 
 // quoteTableName 生成带schema的表名，如 [schema].[table]；schema为空（如仅生成SQL的伪连接场景）时退化为 [table]
 func (sg *SQLGenerator) quoteTableName(quote func(string) string, tableName string) string {
+	if formatter, ok := sg.di.GetDialect().(dbi.TableRefFormatter); ok {
+		return formatter.FormatTableRef(sg.di.Schema, tableName)
+	}
 	if schema := sg.di.Schema; schema != "" {
 		return fmt.Sprintf("%s.%s", quote(schema), quote(tableName))
 	}

@@ -40,7 +40,7 @@
 
 <script lang="ts" setup>
 import { TagResourceTypeEnum } from '@/common/commonEnum';
-import { tagApi } from '@/views/ops/tag/api';
+import { loadTagCodeInfos, loadTagPathInfos } from './tagPathBatch';
 import type { TagTree } from '@/views/ops/tag/types';
 import { computed, nextTick, onMounted, ref, watch, type PropType } from 'vue';
 import TagPathItem from './TagPathItem.vue';
@@ -128,6 +128,26 @@ const paths = computed<string[]>(() => {
     return value ? [value] : [];
 });
 
+/** props.path 的路径字符串视图：code 与 path 同时传入时两条通道要合并展示 */
+const propPathValues = computed<string[]>(() => {
+    const value = props.path;
+    if (Array.isArray(value)) {
+        return value.map((p) => (typeof p === 'string' ? p : p.codePath)).filter(Boolean);
+    }
+    return value ? [value] : [];
+});
+
+/** 合并路径入口与编码反查出的路径（去重、保序），两条通道互不覆盖 */
+function mergedCodePaths(tagInfos: TagTree[]): string[] {
+    const merged = new Set<string>(propPathValues.value);
+    for (const info of tagInfos) {
+        if (info.codePath) {
+            merged.add(info.codePath);
+        }
+    }
+    return [...merged];
+}
+
 onMounted(() => {
     codePath.value = props.path;
     if (!props.showPopover) {
@@ -161,13 +181,14 @@ watch(
 const setCodePaths = async (seq: number) => {
     try {
         if (props.code) {
-            const tagInfos = await tagApi.listByQuery.request({ codes: props.code });
+            const tagInfos = await loadTagCodeInfos(splitCodes(props.code));
             if (seq !== codePathSeq) return;
-            if (tagInfos.length == 0) {
+            const merged = mergedCodePaths(tagInfos);
+            if (merged.length == 0) {
                 clear();
                 return;
             }
-            codePath.value = tagInfos;
+            codePath.value = merged;
         }
 
         if (paths.value.length === 0) {
@@ -175,7 +196,7 @@ const setCodePaths = async (seq: number) => {
             return;
         }
 
-        const tagInfos = (await getAllCodePaths(paths.value)) || {};
+        const tagInfos = await loadTagPaths(paths.value);
         if (seq !== codePathSeq) return;
         allTagInfos = tagInfos;
         codePaths.value = paths.value.map((path) => parseTagPath(path));
@@ -195,10 +216,11 @@ const loadPopoverTagInfo = async () => {
 
     try {
         if (props.code) {
-            const tagInfos = await tagApi.listByQuery.request({ codes: props.code });
+            const tagInfos = await loadTagCodeInfos(splitCodes(props.code));
             if (seq !== codePathSeq) return;
-            if (tagInfos.length > 0) {
-                codePath.value = tagInfos;
+            const merged = mergedCodePaths(tagInfos);
+            if (merged.length > 0) {
+                codePath.value = merged;
             }
         }
 
@@ -206,7 +228,7 @@ const loadPopoverTagInfo = async () => {
             return;
         }
 
-        const tagInfos = (await getAllCodePaths(paths.value)) || {};
+        const tagInfos = await loadTagPaths(paths.value);
         if (seq !== codePathSeq) return;
         popoverTagInfos.value = tagInfos;
         codePaths.value = paths.value.map((path) => parseTagPathWithInfo(path, popoverTagInfos.value));
@@ -411,34 +433,25 @@ function getAllCodePath(codePath: string) {
     return result;
 }
 
+/** `code` 入参可以是逗号分隔的多个编码（列表把一行挂的多个编码一次传入） */
+function splitCodes(codes: string): string[] {
+    return codes
+        .split(',')
+        .map((code) => code.trim())
+        .filter(Boolean);
+}
+
 /**
- * 完善标签路径信息
- * @param codePaths 标签路径
- * @returns
+ * 完善标签路径信息：多个路径的层级段去重后交给合批加载器（同帧内多行合并成一次接口调用）
  */
-async function getAllCodePaths(codePaths: string[]) {
-    if (!codePaths) return;
-    const allCodePaths: string[] = [];
-
-    // 收集所有层级路径并去重
+async function loadTagPaths(codePaths: string[]) {
+    const allCodePaths = new Set<string>();
     for (const codePath of codePaths) {
-        allCodePaths.push(...getAllCodePath(codePath));
+        for (const path of getAllCodePath(codePath)) {
+            allCodePaths.add(path);
+        }
     }
-
-    const codepath2CodeInfo: TagInfoMap = {};
-    // 去重
-    const uniqueCodePaths = [...new Set(allCodePaths)];
-    if (uniqueCodePaths.length == 0) {
-        return codepath2CodeInfo;
-    }
-
-    const tagInfos = await tagApi.listByQuery.request({ tagPaths: uniqueCodePaths });
-
-    for (const tagInfo of tagInfos) {
-        codepath2CodeInfo[tagInfo.codePath] = tagInfo;
-    }
-
-    return codepath2CodeInfo;
+    return loadTagPathInfos([...allCodePaths]);
 }
 </script>
 

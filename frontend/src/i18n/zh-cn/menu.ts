@@ -58,8 +58,6 @@ export default {
         machineCronJobSvae: '机器-计划任务-保存',
         machineCronJobDelete: '机器-计划任务-删除',
         machineSecurityConfig: '安全配置',
-        machineSecurityCmdSvae: '机器-命令配置-保存',
-        machineSecurityCmdDelete: '机器-命令配置-删除',
 
         db: '数据库',
         dbms: 'DBMS',
@@ -172,6 +170,7 @@ export default {
         sysConf: '系统配置',
         sysConfBase: '基本权限',
         sysConfSave: '保存配置',
+        accessPolicy: '授权策略',
         opLog: '操作日志',
         opLogBase: '基本权限',
 

@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"mayfly-go/internal/db/dbm/sqlparser"
+	"mayfly-go/internal/db/dbm/sqlparser/mysql"
 	"mayfly-go/internal/db/dbm/sqlparser/tokenizer"
 )
 
@@ -120,7 +121,7 @@ func TestComplexValueInsertNotMissplit(t *testing.T) {
 
 		// 目标为mysql：值用反斜杠转义，语句用mysql切割器
 		myScript := "INSERT INTO `t` (a) VALUES (" + SQLValueStringEscapeBackslash(s) + ");"
-		myStmts := splitStmts(t, sqlparser.NewSplitter(tokenizer.MysqlConfig), myScript)
+		myStmts := splitStmts(t, sqlparser.NewSplitter(mysql.Config), myScript)
 		require.Len(t, myStmts, 1, "mysql语句被错切, 原值=%q", s)
 		assert.Equal(t, myScript[:len(myScript)-1], myStmts[0], "切割改写了语句内容")
 	}

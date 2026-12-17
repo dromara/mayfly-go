@@ -17,7 +17,9 @@
             >
                 {{ t(item.titleKey) }}
             </button>
-            <span class="ml-auto text-xs text-muted-foreground">{{ t('db.draft.barMaterial', { selection: materials.selection.length, statement: materials.statement.length }) }}</span>
+            <span class="ml-auto text-xs text-muted-foreground">{{
+                t('db.draft.barMaterial', { selection: materials.selection.length, statement: materials.statement.length })
+            }}</span>
             <!-- 常驻关闭入口：Esc 已经与焦点无关，但鼠标用户需要一个看得见的「不要了」 -->
             <button type="button" class="bar-close" :title="t('common.close')" @click="onClose">
                 <SvgIcon name="Close" class="text-xs" />
@@ -76,7 +78,12 @@
 
         <div v-else-if="draft.state.result" class="flex flex-col gap-1">
             <div class="flex flex-wrap items-center gap-2">
-                <el-tag v-if="draft.state.result.verification !== ''" :type="verificationTagType(draft.state.result.verification)" size="small" disable-transitions>
+                <el-tag
+                    v-if="draft.state.result.verification !== ''"
+                    :type="verificationTagType(draft.state.result.verification)"
+                    size="small"
+                    disable-transitions
+                >
                     {{ t(`db.draft.verification_${draft.state.result.verification}`) }}
                 </el-tag>
                 <el-tag type="info" size="small" disable-transitions>{{ draft.state.result.dialect }}</el-tag>
@@ -87,7 +94,9 @@
 
             <!-- 散文产物（解释）没有可采纳的语句，只读展示 -->
             <div v-if="prose" class="max-h-40 overflow-auto whitespace-pre-wrap break-words rounded border p-2 text-xs leading-5">{{ prose }}</div>
-            <pre v-else-if="adoptText" class="max-h-40 overflow-auto whitespace-pre-wrap break-all rounded border p-2 font-mono text-xs leading-5">{{ adoptText }}</pre>
+            <pre v-else-if="adoptText" class="max-h-40 overflow-auto whitespace-pre-wrap break-all rounded border p-2 font-mono text-xs leading-5">{{
+                adoptText
+            }}</pre>
 
             <div v-for="warning in draft.state.result.warnings ?? []" :key="warning" class="text-xs text-warning-readable">{{ warning }}</div>
             <!-- 校验只覆盖表列存在与权限，覆盖不到取值语义；结论标签不能替代业务确认 -->
@@ -118,7 +127,7 @@
  */
 import { computed, nextTick, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { ElMessage } from 'element-plus';
+import { Msg } from '@/hooks/useI18n';
 import { canRunWithoutPrompt, listDraftIntents } from './draftIntents';
 import {
     MAX_PROMPT_LENGTH,
@@ -225,7 +234,7 @@ const submit = async () => {
         refine: adoptText.value,
     });
     if (issue) {
-        ElMessage.warning(t(issue.key, issue.params ?? {}));
+        Msg.warning(issue.key, issue.params ?? {});
         return;
     }
     const text = prompt.value.trim();

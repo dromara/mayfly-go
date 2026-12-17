@@ -23,6 +23,17 @@ import (
 //
 // 断言口径：executed 必须与「应被数据库执行的语句」逐条、按序、原文一致。
 
+// TestImportBatchKeepsAdvisoryLockWithFollowingStmt PG 取咨询锁与紧随其后的 setval 必须留在同一事务：
+// 批级导入恰好在取锁语句后提交会释放咨询锁，后续 setval 失去并发保护。
+func TestImportBatchKeepsAdvisoryLockWithFollowingStmt(t *testing.T) {
+	dialect := dbi.GetDialect("postgres")
+	require.NotNil(t, dialect)
+	assert.True(t, keepImportBatchOpen(dialect, "SELECT pg_advisory_xact_lock(hashtext('\"t_order_id_seq\"'))"))
+	assert.False(t, keepImportBatchOpen(dialect, "SELECT setval('\"t_order_id_seq\"', 1, true)"))
+	assert.False(t, keepImportBatchOpen(dialect, "INSERT INTO t (note) VALUES ('pg_advisory_xact_lock(')"),
+		"字面量中的同名文本不得触发保批")
+}
+
 // dumpExecuted 驱动生产同一条「切割 → 过滤」决策链（iterImportStmts），返回将被执行的语句列表
 // （真实链路中每条 executed 都会 TxExec，此处不连库，只验证决策正确性）
 func dumpExecuted(t *testing.T, dbType dbi.DbType, sql string) []string {

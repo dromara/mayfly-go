@@ -150,7 +150,7 @@
  */
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { ElMessage } from 'element-plus';
+import { Msg } from '@/hooks/useI18n';
 import { listDraftIntents } from './draftIntents';
 import {
     MAX_PROMPT_LENGTH,
@@ -274,8 +274,8 @@ const onGenerate = async (refine = false) => {
         promptOptional: activeIntent.value?.promptOptional ?? false,
     });
     if (issue) {
-        // 没有插值参数的原因也要给一个空对象：t() 的重载不接受 undefined
-        ElMessage.warning(t(issue.key, issue.params ?? {}));
+        // 没有插值参数的原因也要给一个空对象：Msg 的 t() 重载不接受 undefined
+        Msg.warning(issue.key, issue.params ?? {});
         return;
     }
     // 请求体只由 buildDraftPayload 装配：字段映射（statement → anchorStatement）与

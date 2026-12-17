@@ -32,7 +32,7 @@ func TestGovernLookupIgnoresOperatorVisibility(t *testing.T) {
 // TestNoStaleRelateApiLeft 旧的按可见性过滤的关联查询不能留成第二入口：
 // 留着就会有人在新调用点顺手选错，把治理查询写成受可见性影响的那条
 func TestNoStaleRelateApiLeft(t *testing.T) {
-	for _, file := range []string{"tag_tree_relate.go", "../../flow/application/procdef.go", "../../machine/application/machine_cmd_conf.go"} {
+	for _, file := range []string{"tag_tree_relate.go", "../../flow/application/procdef.go", "../../machine/application/machine_trigger.go"} {
 		content, err := os.ReadFile(filepath.Clean(file))
 		require.NoError(t, err)
 		require.NotContains(t, string(content), "GetRelateIds(", filepath.Clean(file)+" 仍引用已废弃的关联查询入口")

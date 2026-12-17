@@ -725,10 +725,10 @@ describe('切割回归：复合语句块 BEGIN..END', () => {
             expected: ['IF 1=1 SELECT 1', 'ELSE SELECT 2'],
         },
         {
-            name: 'DECLARE 为独立语句（mssql）',
+            name: 'DECLARE 与后续块同批（mssql，变量作用域不拆分）',
             sql: 'DECLARE @i INT; WHILE @i < 10 BEGIN SET @i = @i + 1; END;\nSELECT 4;',
             dbType: 'mssql',
-            expected: ['DECLARE @i INT', 'WHILE @i < 10 BEGIN SET @i = @i + 1; END', 'SELECT 4'],
+            expected: ['DECLARE @i INT; WHILE @i < 10 BEGIN SET @i = @i + 1; END', 'SELECT 4'],
         },
         {
             name: 'Oracle 匿名块 DECLARE..BEGIN..END',
@@ -766,6 +766,39 @@ describe('切割回归：复合语句块 BEGIN..END', () => {
             sql: 'BEGIN; INSERT INTO t VALUES(1); COMMIT;',
             dbType: 'sqlite',
             expected: ['BEGIN', 'INSERT INTO t VALUES(1)', 'COMMIT'],
+        },
+        {
+            name: 'Oracle CREATE PROCEDURE 声明段不切割',
+            sql: 'CREATE OR REPLACE PROCEDURE p IS x NUMBER; BEGIN x := 1; END;\nSELECT 1 FROM dual;',
+            dbType: 'oracle',
+            expected: ['CREATE OR REPLACE PROCEDURE p IS x NUMBER; BEGIN x := 1; END', 'SELECT 1 FROM dual'],
+        },
+        {
+            name: 'Oracle CREATE PACKAGE 整体一条（含声明分号）',
+            sql: 'CREATE OR REPLACE PACKAGE pkg AS PROCEDURE p; FUNCTION f RETURN NUMBER; END;\nSELECT 1 FROM dual;',
+            dbType: 'oracle',
+            expected: ['CREATE OR REPLACE PACKAGE pkg AS PROCEDURE p; FUNCTION f RETURN NUMBER; END', 'SELECT 1 FROM dual'],
+        },
+        {
+            name: 'Oracle PACKAGE BODY 嵌套过程与初始化块',
+            sql: 'CREATE OR REPLACE PACKAGE BODY pkg AS\n  PROCEDURE p IS\n  BEGIN\n    x := 1;\n  END;\n  FUNCTION f RETURN NUMBER IS\n  BEGIN\n    RETURN 1;\n  END;\nBEGIN\n  x := 2;\nEND pkg;\nSELECT 1 FROM dual;',
+            dbType: 'oracle',
+            expected: [
+                'CREATE OR REPLACE PACKAGE BODY pkg AS\n  PROCEDURE p IS\n  BEGIN\n    x := 1;\n  END;\n  FUNCTION f RETURN NUMBER IS\n  BEGIN\n    RETURN 1;\n  END;\nBEGIN\n  x := 2;\nEND pkg',
+                'SELECT 1 FROM dual',
+            ],
+        },
+        {
+            name: 'Oracle TRIGGER DECLARE 声明段',
+            sql: 'CREATE OR REPLACE TRIGGER tr BEFORE INSERT ON t FOR EACH ROW\nDECLARE\n  x NUMBER;\nBEGIN\n  x := 1;\nEND;\nSELECT 1 FROM dual;',
+            dbType: 'oracle',
+            expected: ['CREATE OR REPLACE TRIGGER tr BEFORE INSERT ON t FOR EACH ROW\nDECLARE\n  x NUMBER;\nBEGIN\n  x := 1;\nEND', 'SELECT 1 FROM dual'],
+        },
+        {
+            name: 'Oracle TYPE BODY 整体一条',
+            sql: 'CREATE OR REPLACE TYPE BODY t AS\n  MEMBER PROCEDURE p IS BEGIN NULL; END;\nEND;\nSELECT 1 FROM dual;',
+            dbType: 'oracle',
+            expected: ['CREATE OR REPLACE TYPE BODY t AS\n  MEMBER PROCEDURE p IS BEGIN NULL; END;\nEND', 'SELECT 1 FROM dual'],
         },
         {
             name: 'CASE 表达式不入口（clickhouse，blockMode=none）',

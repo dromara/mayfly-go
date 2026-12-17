@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	accessapp "mayfly-go/internal/access/application"
 	"mayfly-go/internal/db/api/form"
 	"mayfly-go/internal/db/api/vo"
 	"mayfly-go/internal/db/application"
@@ -42,6 +43,7 @@ type Db struct {
 	dbSQLExecApp    sqlexec.DbSQLExec             `inject:"T"`
 	dbDataImportApp application.DbDataImport      `inject:"T"`
 	tagApp          tagapp.TagTreeService         `inject:"T"`
+	accessApp       accessapp.Access              `inject:"T"`
 	exportTicketApp application.DbExportTicketApp `inject:"T"`
 }
 
@@ -204,7 +206,7 @@ func (d *Db) ExecSQL(rc *req.Ctx) {
 
 	dbConn, err := d.dbApp.GetDbConn(ctx, dbId, form.Db)
 	biz.ErrIsNil(err)
-	biz.ErrIsNilAppendErr(d.tagApp.CanAccess(rc.GetLoginAccount().Id, dbConn.Info.CodePath...), "%s")
+	biz.ErrIsNilAppendErr(d.accessApp.CheckByPaths(rc.MetaCtx, rc.GetLoginAccount().Id, dbConn.Info.CodePath...), "%s")
 	execReq.DbConn = dbConn
 
 	event.PublishResourceOp(rc.MetaCtx, dbConn.Info.CodePath)
@@ -225,7 +227,7 @@ func (d *Db) ExecSQLFile(rc *req.Ctx) {
 
 	dbConn, err := d.dbApp.GetDbConn(rc.MetaCtx, dbId, dbName)
 	biz.ErrIsNil(err)
-	biz.ErrIsNilAppendErr(d.tagApp.CanAccess(rc.GetLoginAccount().Id, dbConn.Info.CodePath...), "%s")
+	biz.ErrIsNilAppendErr(d.accessApp.CheckByPaths(rc.MetaCtx, rc.GetLoginAccount().Id, dbConn.Info.CodePath...), "%s")
 	rc.ReqParam = fmt.Sprintf("filename: %s -> %s", filename, dbConn.Info.GetLogDesc())
 
 	body := rc.GetRequest().Body
@@ -268,7 +270,7 @@ func (d *Db) DumpSQL(rc *req.Ctx) {
 	dbName := rc.Query("db")
 	dbConn, err := d.dbApp.GetDbConn(rc.MetaCtx, dbId, dbName)
 	biz.ErrIsNil(err)
-	biz.ErrIsNilAppendErr(d.tagApp.CanAccess(rc.GetLoginAccount().Id, dbConn.Info.CodePath...), "%s")
+	biz.ErrIsNilAppendErr(d.accessApp.CheckByPaths(rc.MetaCtx, rc.GetLoginAccount().Id, dbConn.Info.CodePath...), "%s")
 
 	d.streamDump(rc, &dumpRequest{
 		DbConn:   dbConn,
@@ -297,7 +299,7 @@ func (d *Db) DownloadExportTicket(rc *req.Ctx) {
 	dbName := ticket.DbName
 	dbConn, err := d.dbApp.GetDbConn(rc.MetaCtx, dbId, dbName)
 	biz.ErrIsNil(err)
-	biz.ErrIsNilAppendErr(d.tagApp.CanAccess(rc.GetLoginAccount().Id, dbConn.Info.CodePath...), "%s")
+	biz.ErrIsNilAppendErr(d.accessApp.CheckByPaths(rc.MetaCtx, rc.GetLoginAccount().Id, dbConn.Info.CodePath...), "%s")
 
 	d.streamDump(rc, &dumpRequest{
 		DbConn:     dbConn,
@@ -352,7 +354,7 @@ func (d *Db) streamDump(rc *req.Ctx, req *dumpRequest) {
 	}
 	// 列级权限：整表导出会把无权列一起写进文件，且文件看不出缺列，只能整条拒绝。
 	// 工单通道同样要过——权限是硬边界，审批不能替数据所有者做主
-	biz.ErrIsNil(sqlexec.AssertDumpTablesAllowed(rc.MetaCtx, sqlexec.GetTableAclApp(), dbId, exportTables))
+	biz.ErrIsNil(sqlexec.AssertDumpTablesAllowed(rc.MetaCtx, sqlexec.GetTableAclGate(), dbId, exportTables))
 
 	if needData {
 
@@ -452,7 +454,8 @@ func (d *Db) TableInfos(rc *req.Ctx) {
 
 	// 表级保护是「拒绝访问」：表名若照常出现在清单与补全里，用户会写出必然被拒的语句。
 	// 与列级口径保持一致（c-metadata 已过滤无权列）。
-	if tableAcl := sqlexec.GetTableAclApp(); tableAcl != nil && len(res) > 0 {
+	if len(res) > 0 {
+		tableAcl := sqlexec.GetTableAclGate()
 		names := make([]string, 0, len(res))
 		for _, table := range res {
 			names = append(names, table.TableName)
@@ -489,7 +492,8 @@ func (d *Db) MetaObjects(rc *req.Ctx) {
 	}
 	biz.ErrIsNilAppendErr(err, "list metadata objects error: %s")
 	// 视图同样可能被加入保护名单：名字继续列出来，用户点开会拿到「无权访问」
-	if tableAcl := sqlexec.GetTableAclApp(); tableAcl != nil && len(objects) > 0 {
+	if len(objects) > 0 {
+		tableAcl := sqlexec.GetTableAclGate()
 		names := make([]string, 0, len(objects))
 		for _, object := range objects {
 			names = append(names, object.Name)
@@ -590,7 +594,11 @@ func (d *Db) ColumnMetadata(rc *req.Ctx) {
 	// 列级权限也要管元数据：列被保护时，结果集里已经没有它的值，若还从元数据把列名
 	// 下发出去，界面上会留下一个永远空白的列、编辑器补全也会继续提示它——
 	// 两者都会让人以为「只是暂时没数据」，而这层保护的本意是「这一列不存在」。
-	denied, aclErr := sqlexec.GetTableAclApp().DeniedColumns(rc.MetaCtx, getDbId(rc), []string{tn})
+	names := make([]string, 0, len(res))
+	for _, column := range res {
+		names = append(names, column.ColumnName)
+	}
+	denied, aclErr := sqlexec.GetTableAclGate().DeniedColumnNames(rc.MetaCtx, getDbId(rc), []string{tn}, names)
 	if aclErr != nil {
 		biz.ErrIsNil(aclErr)
 	}
@@ -676,7 +684,7 @@ func (d *Db) CopyTable(rc *req.Ctx) {
 	// 带数据复制会把源表整表搬进一张不受保护的新表（INSERT ... SELECT *），
 	// 是表级权限的旁路；只复制结构时不读行数据，不必拦
 	if copy.CopyData {
-		tableAcl := sqlexec.GetTableAclApp()
+		tableAcl := sqlexec.GetTableAclGate()
 		biz.ErrIsNil(tableAcl.AssertTablesAllowed(rc.MetaCtx, form.Id, []string{copy.TableName}))
 		// 复制的是整行：表上存在无权列时同样会绕过列保护
 		biz.ErrIsNil(tableAcl.AssertWholeTableAllowed(rc.MetaCtx, form.Id, []string{copy.TableName}))
@@ -762,22 +770,22 @@ func requireAdmin(rc *req.Ctx) {
 }
 
 // assertDbResourceAccess 功能权限只说明“能操作这类资源”，资源标签才说明“能操作哪一个库”。
-func assertDbResourceAccess(rc *req.Ctx, dbApp application.Db, tagApp tagapp.TagTreeChecker, dbId uint64) *entity.Db {
+func assertDbResourceAccess(rc *req.Ctx, dbApp application.Db, dbId uint64) *entity.Db {
 	biz.IsTrue(dbId > 0, "dbId error")
 	db, err := dbApp.GetById(dbId)
 	biz.ErrIsNil(err)
 	biz.IsTrue(db != nil && db.Code != "", "db not found")
-	biz.ErrIsNil(tagApp.CanAccessByCode(rc.MetaCtx, int8(tagentity.TagTypeDb), db.Code))
+	biz.ErrIsNil(accessapp.GetAccess().CheckByCode(rc.MetaCtx, int8(tagentity.TagTypeDb), db.Code))
 	return db
 }
 
 // assertInstanceResourceAccess 实例级配置与连接信息统一按实例资源校验。
-func assertInstanceResourceAccess(rc *req.Ctx, instanceApp application.Instance, tagApp tagapp.TagTreeChecker, instanceId uint64) *entity.DbInstance {
+func assertInstanceResourceAccess(rc *req.Ctx, instanceApp application.Instance, instanceId uint64) *entity.DbInstance {
 	biz.IsTrue(instanceId > 0, "instanceId error")
 	instance, err := instanceApp.GetById(instanceId)
 	biz.ErrIsNil(err)
 	biz.IsTrue(instance != nil && instance.Code != "", "db instance not found")
-	biz.ErrIsNil(tagApp.CanAccessByCode(rc.MetaCtx, consts.ResourceTypeDbInstance, instance.Code))
+	biz.ErrIsNil(accessapp.GetAccess().CheckByCode(rc.MetaCtx, consts.ResourceTypeDbInstance, instance.Code))
 	return instance
 }
 
@@ -786,7 +794,7 @@ func assertTableMetadataAccess(rc *req.Ctx, dbId uint64, tables ...string) {
 	if len(tables) == 0 {
 		return
 	}
-	biz.ErrIsNil(sqlexec.GetTableAclApp().AssertTablesAllowed(rc.MetaCtx, dbId, tables))
+	biz.ErrIsNil(sqlexec.GetTableAclGate().AssertTablesAllowed(rc.MetaCtx, dbId, tables))
 }
 
 // accessibleDbIds 返回当前账号可达的库 id；空集合必须按“什么都看不到”处理，不能退化成全量查询。

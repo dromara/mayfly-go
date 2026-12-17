@@ -18,7 +18,7 @@ func TestTokenizerBasic(t *testing.T) {
 
 func TestTokenizerMySQLBacktick(t *testing.T) {
 	sql := "SELECT `id`, `name` FROM `users`"
-	tok := New(sql, DialectConfig{BacktickAsIdentifier: true})
+	tok := New(sql, DialectConfig{IdentQuoting: IdentQuoting{BacktickAsIdentifier: true}})
 	found := false
 	for _, token := range tok.Tokens {
 		if token.Type == TokenIdentifier && token.Value == "`id`" {
@@ -33,7 +33,7 @@ func TestTokenizerMySQLBacktick(t *testing.T) {
 
 func TestTokenizerPostgresDoubleQuote(t *testing.T) {
 	sql := `SELECT "id", "name" FROM "users"`
-	tok := New(sql, DialectConfig{DoubleQuoteAsIdentifier: true})
+	tok := New(sql, DialectConfig{IdentQuoting: IdentQuoting{DoubleQuoteAsIdentifier: true}})
 	found := false
 	for _, token := range tok.Tokens {
 		if token.Type == TokenIdentifier && token.Value == `"id"` {

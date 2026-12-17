@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"mayfly-go/pkg/errorx"
 	"mayfly-go/pkg/logx"
+	"mayfly-go/pkg/pool"
 	"mayfly-go/pkg/utils/stringx"
 	"sort"
 	"strconv"
@@ -29,17 +30,36 @@ type KafkaConn struct {
 
 /******************* pool.Conn impl *******************/
 
+// Close 关闭 Kafka 客户端与管理端。
+//
+// franz-go 的 Close 会等在途请求与重试收尾，对端半死时没有上界；而它跑在连接池回收路径上，
+// 一条挂住就让整池关不完，因此每段都套上池层的关闭预算并如实上报超时
 func (kc *KafkaConn) Close() error {
+	if kc == nil {
+		return nil
+	}
+
+	var closeErr error
 	if kc.Client != nil {
-		kc.Client.Close()
+		cli := kc.Client
 		kc.Client = nil
+		if err := pool.BoundedClose(func() error { cli.Close(); return nil }); err != nil {
+			logx.Errorf("close kafka client [%s] failed: %v", kc.Id, err)
+			closeErr = err
+		}
 	}
 
 	if kc.Ac != nil {
-		kc.Ac.Close()
+		ac := kc.Ac
 		kc.Ac = nil
+		if err := pool.BoundedClose(func() error { ac.Close(); return nil }); err != nil {
+			logx.Errorf("close kafka admin client [%s] failed: %v", kc.Id, err)
+			if closeErr == nil {
+				closeErr = err
+			}
+		}
 	}
-	return nil
+	return closeErr
 }
 
 func (kc *KafkaConn) Ping() error {

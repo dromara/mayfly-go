@@ -50,7 +50,7 @@ func GetQueryTableDDL() (tool.InvokableTool, error) {
 				return nil, err
 			}
 
-			if err := sqlexec.GetTableAclApp().AssertTablesAllowed(ctx, uint64(param.DbId), param.TableNames); err != nil {
+			if err := sqlexec.GetTableAclGate().AssertTablesAllowed(ctx, uint64(param.DbId), param.TableNames); err != nil {
 				return nil, tools.NewToolError(err, tools.RecoverNone)
 			}
 			ddls := make(map[string]string, len(param.TableNames))

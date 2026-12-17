@@ -7,10 +7,11 @@ import (
 	"mayfly-go/internal/machine/mcm/ansiterm"
 	"mayfly-go/pkg/errorx"
 	"mayfly-go/pkg/i18n"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
+	"unicode"
+	"unicode/utf8"
 )
 
 // 命令过滤函数，若返回error，则不执行该命令
@@ -25,8 +26,8 @@ const (
 
 // echoWaitTimeout 等待终端回显出命令文本的上限。
 //
-// 终端回显要经过 pty 回传与刷新节拍，判定读不到回显时只能短暂等待；
-// 超过上限仍读不到，就按「无法确认命令」拒绝执行 —— 判不出命令时放行等于没有拦截
+// 终端回显要经过 pty 回传与刷新节拍；等待由输出事件（AppendOutData）唤醒，
+// 不会主动轮询。超过上限仍读不到，就按「无法确认命令」拒绝执行 —— 判不出命令时放行等于没有拦截
 const echoWaitTimeout = 300 * time.Millisecond
 
 type ExecutedCmd struct {
@@ -47,10 +48,11 @@ type TerminalHandler struct {
 	// 但把语言取出来单独存一份，避免会话生命周期与请求生命周期耦合
 	Lang string
 
-	editor        lineEditor     // 输入行解析器：还原用户这一行实际输入了什么
-	logical       string         // 跨物理行拼接出的逻辑命令（反斜杠续行、未闭合引号、悬挂操作符）
-	logicalEdited bool           // 逻辑命令中含被 readline 编辑过的行
-	heredocs      []heredocDelim // 待结束的 heredoc 定界符队列（正文行不判定、不留痕）
+	editor             lineEditor     // 输入行解析器：还原用户这一行实际输入了什么
+	logical            string         // 跨物理行拼接出的逻辑命令（反斜杠续行、未闭合引号、悬挂操作符）
+	logicalEdited      bool           // 逻辑命令中含被 readline 编辑过的行
+	logicalEditVersion uint64         // 逻辑命令中最近一次内容型编辑对应的终端输出版本
+	heredocs           []heredocDelim // 待结束的 heredoc 定界符队列（正文行不判定、不留痕）
 
 	// OnCmdRecorded 命令记录变更后的回调（每次记录或拦截都会触发）。
 	// 用于把命令记录增量落库：进程异常退出时，已执行的命令不能丢
@@ -65,13 +67,12 @@ type TerminalHandler struct {
 // 也可能只是半个命令（用户正在输入）。此前只有内容恰好是单个回车的数据包才会进入判定，
 // 其余整包放行 —— 粘贴多行与初始命令因此完全绕过拦截与留痕。
 func (tf *TerminalHandler) PreWriteHandle(p []byte) (notice string, err error) {
-	tf.Parser.AppendInputData(p)
-
 	// 第一阶段：逐行判定，先不记录。一个数据包可能含多条命令（粘贴多行），
 	// 必须等整包都判完再统一记录：只要其中一条被拦，整包都不会转发给远端，
 	// 先前「已通过」的命令实际也没执行，不能记成已执行
 	var results []*lineJudgment
-	for _, event := range tf.editor.feed(p) {
+	outputVersion := tf.Parser.OutputVersion()
+	for _, event := range tf.editor.feed(p, outputVersion) {
 		if event.aborted {
 			// Ctrl+C：shell 丢弃了当前未完成的命令（续行、未闭合引号、heredoc 正文都就此作废）。
 			// 不清掉的话，残留的前缀会被拼到下一条命令上，判定与记录都会失真
@@ -117,9 +118,7 @@ func (tf *TerminalHandler) PreWriteHandle(p []byte) (notice string, err error) {
 		}
 	}
 
-	// 一条命令处理完：输入缓冲与已渲染的输出都可以丢弃，
-	// 否则两者会随会话时长一直增长
-	tf.Parser.ResetInput()
+	// 一条命令处理完：已渲染的输出可以丢弃，否则会随会话时长一直增长
 	tf.Parser.TrimFedOutput()
 
 	if blockedIdx >= 0 {
@@ -154,7 +153,7 @@ func (tf *TerminalHandler) handleInputLine(line inputLine) (*lineJudgment, error
 	if tf.Parser.EditorMode() {
 		tf.resetPendingInput()
 		if escapeCmd, ok := parseShellEscape(line.text); ok {
-			return tf.judgeCmd(escapeCmd, false), nil
+			return tf.judgeCmd(escapeCmd, false, 0), nil
 		}
 		return nil, nil
 	}
@@ -170,6 +169,9 @@ func (tf *TerminalHandler) handleInputLine(line inputLine) (*lineJudgment, error
 	// 是否拼完整由 ShellCommandComplete 统一判断（续行/未闭合引号/悬挂操作符）
 	tf.logical += line.text + "\n"
 	tf.logicalEdited = tf.logicalEdited || line.edited
+	if line.edited && line.editVersion > tf.logicalEditVersion {
+		tf.logicalEditVersion = line.editVersion
+	}
 	if !ShellCommandComplete(tf.logical) {
 		// 逻辑命令未完成：等下一行接上（shell 侧此时也还没执行任何东西）
 		return nil, nil
@@ -179,8 +181,10 @@ func (tf *TerminalHandler) handleInputLine(line inputLine) (*lineJudgment, error
 	// 内部换行（未闭合引号的多行命令）保留，那是命令的真实组成
 	cmd := strings.TrimRight(NormalizeLogicalCommand(tf.logical), " \t\n\r")
 	edited := tf.logicalEdited
+	editVersion := tf.logicalEditVersion
 	tf.logical = ""
 	tf.logicalEdited = false
+	tf.logicalEditVersion = 0
 
 	if strings.TrimSpace(cmd) == "" && !edited {
 		// 空命令（直接回车）：没有命令可判，也不留痕。
@@ -189,15 +193,15 @@ func (tf *TerminalHandler) handleInputLine(line inputLine) (*lineJudgment, error
 		return nil, nil
 	}
 
-	return tf.judgeCmd(cmd, edited), nil
+	return tf.judgeCmd(cmd, edited, editVersion), nil
 }
 
 // judgeCmd 对一条命令走过滤器判定，返回判定结果（不在此记录，由 PreWriteHandle 统一记录）。
 //
 // 判定对象与执行对象、留痕对象必须是同一条命令：
 // 判了什么就执行什么、记的也是它 —— 记录与实际执行对不上，审计就没有意义
-func (tf *TerminalHandler) judgeCmd(cmd string, edited bool) *lineJudgment {
-	judged, err := tf.resolveJudgedCmd(cmd, edited)
+func (tf *TerminalHandler) judgeCmd(cmd string, edited bool, editVersion uint64) *lineJudgment {
+	judged, err := tf.resolveJudgedCmd(cmd, edited, editVersion)
 	if err != nil {
 		// 判不出命令内容（行编辑过但回显读不到）：fail-closed 拒绝，同样留痕
 		return &lineJudgment{cmd: cmd, err: err, reason: i18n.TL(tf.Lang, imsg.TerminalCmdUnconfirmed)}
@@ -228,7 +232,7 @@ func (tf *TerminalHandler) judgeCmd(cmd string, edited bool) *lineJudgment {
 //   - 被 readline 编辑过（补全、历史、光标移动）时，可见文本只是前缀甚至与实际命令无关，
 //     只能以终端回显为准；回显读不到时判不出命令，此时必须 fail-closed 拒绝，
 //     绝不能因为「取不到」就放行
-func (tf *TerminalHandler) resolveJudgedCmd(cmd string, edited bool) (string, error) {
+func (tf *TerminalHandler) resolveJudgedCmd(cmd string, edited bool, editVersion uint64) (string, error) {
 	if !edited {
 		return cmd, nil
 	}
@@ -236,10 +240,8 @@ func (tf *TerminalHandler) resolveJudgedCmd(cmd string, edited bool) (string, er
 	if strings.ContainsAny(cmd, "\n\r") {
 		return "", tf.unconfirmedErr()
 	}
-	screenCmd, ok := tf.Parser.PromptCmd()
-	if !ok || screenCmd == "" {
-		screenCmd, ok = tf.Parser.WaitPromptCmd(echoWaitTimeout)
-	}
+	// 必须等待比编辑发生时刻更新的回显：屏幕上的旧命令行不能当作本次编辑后的实际命令
+	screenCmd, ok := tf.Parser.WaitPromptCmdAfter(editVersion, echoWaitTimeout)
 	if !ok || screenCmd == "" {
 		return "", tf.unconfirmedErr()
 	}
@@ -248,7 +250,7 @@ func (tf *TerminalHandler) resolveJudgedCmd(cmd string, edited bool) (string, er
 
 // unconfirmedErr 判不出命令内容时的拒绝提示（fail-closed）
 func (tf *TerminalHandler) unconfirmedErr() error {
-	return errorx.NewBiz(fmt.Sprintf("\r\n%s%s", tf.Parser.Ps1, GetErrorContent(i18n.TL(tf.Lang, imsg.TerminalCmdUnconfirmed))))
+	return errorx.NewBiz("\r\n" + GetErrorContent(i18n.TL(tf.Lang, imsg.TerminalCmdUnconfirmed)))
 }
 
 // recordCmd 记录一条命令（已执行的与被拦截的都记）
@@ -274,7 +276,7 @@ func (tf *TerminalHandler) recordCmd(cmd string, blocked bool, reason string) {
 // 只给一句「已被禁止」的话，操作者根本看不出到底哪条命令被拦了
 func (tf *TerminalHandler) blockedMsg(cmd string, filterErr error) string {
 	msg := i18n.TL(tf.Lang, imsg.TerminalCmdBlocked, "cmd", cmd)
-	return fmt.Sprintf("\r\n%s%s（%s）", tf.Parser.Ps1, GetErrorContent(msg), filterErr.Error())
+	return fmt.Sprintf("\r\n%s（%s）", GetErrorContent(msg), filterErr.Error())
 }
 
 // resetPendingInput 清空未完成的逻辑命令与 heredoc 队列。
@@ -283,6 +285,7 @@ func (tf *TerminalHandler) blockedMsg(cmd string, filterErr error) string {
 func (tf *TerminalHandler) resetPendingInput() {
 	tf.logical = ""
 	tf.logicalEdited = false
+	tf.logicalEditVersion = 0
 	tf.heredocs = nil
 }
 
@@ -335,9 +338,7 @@ func (tf *TerminalHandler) HandleRead(data []byte) error {
 
 type Parser struct {
 	Output     *ansiterm.ByteStream
-	InputData  []byte
 	OutputData []byte
-	Ps1        string
 
 	// editorMode 远端是否正在运行全屏程序（vim/less/top/nano…）。
 	// 此时的键盘输入属于该程序而不是 shell，不是 shell 命令
@@ -348,6 +349,12 @@ type Parser struct {
 	// 模拟器不是幂等的：同一段输出喂两次，屏幕上就会出现两份，
 	// 命令提取因此会把提示符当成命令的一部分（记录里出现 "root@host:~# ls"）
 	fedLen int
+	// outputChanged 输出变更通知：AppendOutData 写入/重置输出时非阻塞唤醒等待者。
+	// 容量 1 合并连续通知，惰性初始化以兼容直接构造的 Parser。
+	outputChanged chan struct{}
+	// outputVersion 输出写入次数（AppendOutData 每次递增）：编辑行判定据此要求
+	// 「编辑发生之后」的新回显，避免把编辑前的旧命令行当成实际命令
+	outputVersion uint64
 }
 
 func NewParser(width, height int) *Parser {
@@ -383,30 +390,36 @@ var (
 		[]byte("\x1b[?1047l"),
 		[]byte("\x1b[?47l"),
 	}
-
-	// promptEndRe 匹配 shell 提示符并捕获后续命令内容。
-	// (?m) 多行模式使 ^ 匹配每行开头，支持从多行输出中定位最后一行的提示符。
-	// 提示符以 #、$ 或 > 结尾，兼容 user@host:path#、host#、$、> 等常见格式。
-	// ANSI 终端模拟器已处理转义序列，Display() 输出为纯文本，无需额外清理。
-	promptEndRe = regexp.MustCompile(`(?m:^[\w@.:-]*[^$#>\n]*[$#>][\s]*([\w\W]*))`)
 )
-
-func (p *Parser) AppendInputData(data []byte) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if len(p.InputData) == 0 {
-		// 如 "root@cloud-s0ervh-hh87:~# " 获取前一段用户名等提示内容
-		p.Ps1 = p.getOutputLocked()
-	}
-	p.InputData = append(p.InputData, data...)
-}
 
 func (p *Parser) AppendOutData(data []byte) {
 	p.mu.Lock()
-	defer p.mu.Unlock()
-	// 非编辑等状态，则追加输出内容
-	if !p.stateLocked(data) {
+	editorMode, reset := p.stateLocked(data)
+	// 进入全屏程序时不保留输出；退出时 stateLocked 已按退出标记之后的字节重建了
+	// OutputData（同一数据包可能紧跟 shell 提示符），不能再把整包追加一遍造成重复。
+	if !editorMode && !reset {
 		p.OutputData = append(p.OutputData, data...)
+	}
+	p.outputVersion++
+	p.notifyOutputChangedLocked()
+	p.mu.Unlock()
+}
+
+// OutputVersion 当前终端输出版本号（每次 AppendOutData 递增）
+func (p *Parser) OutputVersion() uint64 {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.outputVersion
+}
+
+// notifyOutputChangedLocked 通知等待输出的调用方（调用方须持有 p.mu）。
+func (p *Parser) notifyOutputChangedLocked() {
+	if p.outputChanged == nil {
+		p.outputChanged = make(chan struct{}, 1)
+	}
+	select {
+	case p.outputChanged <- struct{}{}:
+	default:
 	}
 }
 
@@ -428,19 +441,63 @@ func (p *Parser) PromptCmd() (string, bool) {
 
 // WaitPromptCmd 等待终端回显出命令文本。
 //
-// 回显要经过 pty 回传与刷新节拍，判定时往往还读不到；
-// 这里轮询等待一小段时间，等到就返回，超时则返回 false（调用方按 fail-closed 处理）
+// 回显要经过 pty 回传与刷新节拍，判定时往往还读不到；这里等待输出变更事件，
+// 由 AppendOutData 写入时立即唤醒（不再 10ms 轮询），超时返回 false（调用方按 fail-closed 处理）
 func (p *Parser) WaitPromptCmd(timeout time.Duration) (string, bool) {
-	deadline := time.Now().Add(timeout)
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
 	for {
-		cmd, ok := p.PromptCmd()
-		if ok && cmd != "" {
+		p.mu.Lock()
+		if p.outputChanged == nil {
+			p.outputChanged = make(chan struct{}, 1)
+		}
+		changed := p.outputChanged
+		s := strings.TrimSpace(p.getOutputLocked())
+		cmd, hit := "", false
+		if s != "" {
+			cmd, hit = extractCmdAfterPrompt(s)
+		}
+		p.mu.Unlock()
+		if hit && cmd != "" {
 			return cmd, true
 		}
-		if !time.Now().Before(deadline) {
+		select {
+		case <-changed:
+		case <-timer.C:
 			return "", false
 		}
-		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// WaitPromptCmdAfter 等待终端在 minVersion 之后产生新回显并提取出非空命令。
+// 行编辑过的命令必须用它而不是直接读当前屏幕：旧屏幕上的命令行可能是本次编辑前的内容，
+// 直接采信会让「方向键取历史后立即回车」以旧命令通过判定。
+func (p *Parser) WaitPromptCmdAfter(minVersion uint64, timeout time.Duration) (string, bool) {
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	for {
+		p.mu.Lock()
+		if p.outputChanged == nil {
+			p.outputChanged = make(chan struct{}, 1)
+		}
+		changed := p.outputChanged
+		ready := p.outputVersion > minVersion
+		cmd, hit := "", false
+		if ready {
+			s := strings.TrimSpace(p.getOutputLocked())
+			if s != "" {
+				cmd, hit = extractCmdAfterPrompt(s)
+			}
+		}
+		p.mu.Unlock()
+		if ready && hit && cmd != "" {
+			return cmd, true
+		}
+		select {
+		case <-changed:
+		case <-timer.C:
+			return "", false
+		}
 	}
 }
 
@@ -454,16 +511,6 @@ func (p *Parser) SetSize(rows, cols int) {
 	if rows > 0 && cols > 0 {
 		p.Output.Listener.Resize(rows, cols)
 	}
-}
-
-// ResetInput 清空已结束命令的输入缓冲。
-//
-// 输入缓冲只用于判断「这是不是新的一行的第一个输入」，
-// 不清空的话它会随会话时长一直增长，且提示符只在会话开头捕获一次
-func (p *Parser) ResetInput() {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	p.InputData = nil
 }
 
 // TrimFedOutput 丢弃已经渲染进屏幕的输出字节。
@@ -516,40 +563,61 @@ func parseOutput(data []string) (output []string) {
 func (p *Parser) State(b []byte) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return p.stateLocked(b)
+	editorMode, _ := p.stateLocked(b)
+	return editorMode
 }
 
-// stateLocked 检测全屏程序（vim/less/top…）的进入/退出状态（调用方须持有 p.mu）
-func (p *Parser) stateLocked(b []byte) bool {
-	if !p.editorMode && matchMark(b, altScreenEnterMarks) {
-		p.editorMode = true
-	}
-	if p.editorMode && matchMark(b, altScreenExitMarks) {
+// stateLocked 检测全屏程序（vim/less/top…）的进入/退出状态（调用方须持有 p.mu）。
+// 第二个返回值表示本次调用是否执行了退出重置（OutputData 已按退出标记后的字节重建）：
+// 调用方此时不得再把整包输出追加回来。
+func (p *Parser) stateLocked(b []byte) (editorMode bool, reset bool) {
+	pos := 0
+	lastResetEnd := -1
+	for pos < len(b) {
+		if !p.editorMode {
+			idx, end := firstMark(b, pos, altScreenEnterMarks)
+			if idx < 0 {
+				break
+			}
+			p.editorMode = true
+			pos = end
+			continue
+		}
+		idx, end := firstMark(b, pos, altScreenExitMarks)
+		if idx < 0 {
+			break
+		}
 		// 退出全屏程序：重置终端输入输出
 		p.Output.Listener.Reset()
 		p.OutputData = nil
-		p.InputData = nil
 		// 已喂给模拟器的字节数必须一并归零：否则后续输出因 fedLen 偏大而不再渲染
 		p.fedLen = 0
 		p.editorMode = false
-		// 退出标记之后可能紧跟着 shell 提示符（同一数据包里 vim 退出 + 提示符回显）。
-		// 整包丢弃会连提示符一起丢掉，行编辑命令的回显提取就没了依据；保留退出标记后的字节
-		if end := lastMarkEnd(b, altScreenExitMarks); end >= 0 && end < len(b) {
-			p.OutputData = append([]byte(nil), b[end:]...)
-		}
+		reset = true
+		lastResetEnd = end
+		pos = end
 	}
-	return p.editorMode
+	// 退出标记之后可能紧跟着 shell 提示符（同一数据包里 vim 退出 + 提示符回显）。
+	// 保留最后一次退出后的字节；若包内又进入全屏程序，则保持清空（AppendOutData 不追加）
+	if reset && !p.editorMode && lastResetEnd >= 0 && lastResetEnd < len(b) {
+		p.OutputData = append([]byte(nil), b[lastResetEnd:]...)
+	}
+	return p.editorMode, reset
 }
 
-// lastMarkEnd 返回字节流中最后一个匹配标记的结束下标（无匹配返回 -1）
-func lastMarkEnd(b []byte, marks [][]byte) int {
-	last := -1
+// firstMark 在 b[start:] 中查找最早出现的任一标记，返回起始下标与结束下标（无匹配返回 -1,-1）
+func firstMark(b []byte, start int, marks [][]byte) (int, int) {
+	bestIdx, bestEnd := -1, -1
 	for _, m := range marks {
-		if idx := bytes.LastIndex(b, m); idx >= 0 && idx+len(m) > last {
-			last = idx + len(m)
+		if idx := bytes.Index(b[start:], m); idx >= 0 {
+			idx += start
+			if bestIdx < 0 || idx < bestIdx {
+				bestIdx = idx
+				bestEnd = idx + len(m)
+			}
 		}
 	}
-	return last
+	return bestIdx, bestEnd
 }
 
 // EditorMode 远端是否正在运行全屏程序（vim/less/top…）。
@@ -574,16 +642,67 @@ func matchMark(p []byte, marks [][]byte) bool {
 
 // extractCmdAfterPrompt 从包含 shell 提示符的文本中提取实际命令。
 //
-// 第二个返回值表示是否命中提示符。未命中时返回空串而不是整行原文：
-// 整行原文可能是上一条命令的输出或远端 banner，拿它当命令判定会误伤，
-// 也会让执行命令记录里出现根本不是命令的内容
+// 从最后一行向前找：PromptCmd 传入的是屏幕最后一行，直接调用可能带多行输出，
+// 只有当前命令行才代表正在输入的命令。第二个返回值表示是否命中提示符；
+// 未命中时返回空串而不是整行原文：整行原文可能是上一条命令的输出或远端 banner，
+// 拿它当命令判定会误伤，也会让执行命令记录里出现根本不是命令的内容
 func extractCmdAfterPrompt(s string) (string, bool) {
-	matches := promptEndRe.FindStringSubmatch(s)
-	if matches == nil {
-		// 未匹配到标准提示符：不猜，返回未命中
-		return "", false
+	lines := strings.Split(strings.ReplaceAll(s, "\r\n", "\n"), "\n")
+	for i := len(lines) - 1; i >= 0; i-- {
+		line := strings.TrimRight(lines[i], "\r")
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		if cmd, ok := cmdAfterPromptLine(line); ok {
+			return strings.TrimSpace(cmd), true
+		}
 	}
-	return strings.TrimSpace(matches[1]), true
+	return "", false
+}
+
+// cmdAfterPromptLine 在单行里找 shell 提示符结尾标记并返回其后的命令文本。
+//
+// ANSI 终端模拟器已处理转义序列，Display() 输出为纯文本。支持的提示符结尾：
+// $ # >（bash/sh/root/PS2）与 %（zsh）、❯ ➜ λ »（starship/fish 等）。
+// 防误判：
+//   - % 前一位是数字（50% complete）或后一位不是空白/行尾，不算提示符；
+//   - # / $ 后紧跟数字（#1 issue、$100）不算提示符；
+//   - 其他标记沿用既有行为（标记后内容原样作为命令候选）
+func cmdAfterPromptLine(line string) (string, bool) {
+	for idx, r := range line {
+		_, size := utf8.DecodeRuneInString(line[idx:])
+		next := idx + size
+		switch r {
+		case '%':
+			if idx > 0 {
+				prev, _ := utf8.DecodeLastRuneInString(line[:idx])
+				if unicode.IsDigit(prev) {
+					continue
+				}
+			}
+			if !promptFollowedBySpace(line, next) {
+				continue
+			}
+			return line[next:], true
+		case '#', '$':
+			if next < len(line) && line[next] >= '0' && line[next] <= '9' {
+				continue
+			}
+			return line[next:], true
+		case '>':
+			return line[next:], true
+		case '❯', '➜', 'λ', '»':
+			if !promptFollowedBySpace(line, next) {
+				continue
+			}
+			return line[next:], true
+		}
+	}
+	return "", false
+}
+
+func promptFollowedBySpace(line string, next int) bool {
+	return next >= len(line) || line[next] == ' ' || line[next] == '\t'
 }
 
 // GetErrorContent 包装返回终端错误消息

@@ -10,6 +10,8 @@ type MergeStmt struct {
 	// Target 是 MERGE INTO 之后的目标表名（不含引号，可能带 schema 限定）。
 	// 表级策略/访问控制据此覆盖 MERGE，而不是只能按语句类型整体判定。
 	Target string
+	// HasOutput 标记 T-SQL MERGE ... OUTPUT 子句（仅标记，不展开结构）
+	HasOutput bool
 }
 
 func (*MergeStmt) StmtKind() Kind { return KindMerge }

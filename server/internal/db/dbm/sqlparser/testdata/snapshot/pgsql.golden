@@ -163,7 +163,7 @@ SELECT a FROM start
 ### from-using-as-name
 SELECT a FROM using WHERE using = 1
   = *sqlstmt.SelectStmt
-  text="SELECT a FROM using"
+  text="SELECT a FROM using WHERE using = 1"
   distinct=false
   item[0] kind=1 text="a" col="a" alias="" tbl=""
   where=<nil>
@@ -286,7 +286,7 @@ SELECT a.id FROM t1 a CROSS JOIN t2 b
 ### join-straight
 SELECT a.id FROM t1 a STRAIGHT_JOIN t2 b ON a.id = b.id WHERE a.id > 1
   = *sqlstmt.SelectStmt
-  text="SELECT a.id FROM t1 a STRAIGHT_JOIN t2 b ON"
+  text="SELECT a.id FROM t1 a STRAIGHT_JOIN t2 b"
   distinct=false
   item[0] kind=1 text="a.id" col="id" alias="" tbl="a"
   from[0] schema="" name="t1" alias="a"
@@ -404,7 +404,7 @@ SELECT id FROM t WHERE id NOT IN (SELECT id FROM t2 WHERE s = 1)
   where text="id NOT IN (SELECT id FROM t2 WHERE s = 1)" tree=(id NOT IN (SUBQUERY))
     inSubquery:
       = *sqlstmt.SelectStmt
-      text="SELECT id FROM t2 WHERE s = 1)"
+      text="SELECT id FROM t2 WHERE s = 1"
       distinct=false
       item[0] kind=1 text="id" col="id" alias="" tbl=""
       from[0] schema="" name="t2" alias=""
@@ -424,9 +424,9 @@ SELECT id FROM t WHERE EXISTS (SELECT 1 FROM t2 WHERE t2.id = t.id)
   where text="EXISTS (SELECT 1 FROM t2 WHERE t2.id = t.id)" tree=(EXISTS (SUBQUERY))
     existsSubquery:
       = *sqlstmt.SelectStmt
-      text="SELECT 1 FROM t2 WHERE t2.id = t.id)"
+      text="SELECT 1 FROM t2 WHERE t2.id = t.id"
       distinct=false
-      item[0] kind=1 text="1" col="1" alias="" tbl=""
+      item[0] kind=2 text="1" col="1" alias="" tbl=""
       from[0] schema="" name="t2" alias=""
       where text="t2.id = t.id" tree=(t2.id = t.id)
       having=<nil>
@@ -510,7 +510,7 @@ SELECT id FROM t WHERE price > (SELECT AVG(price) FROM t2)
   where text="price > (SELECT AVG(price) FROM t2)" tree=(price > (SUBQUERY))
     scalarSubquery:
       = *sqlstmt.SelectStmt
-      text="SELECT AVG(price) FROM t2)"
+      text="SELECT AVG(price) FROM t2"
       distinct=false
       item[0] kind=2 text="AVG(price)" col="AVG(price)" alias="" tbl=""
       from[0] schema="" name="t2" alias=""
@@ -756,7 +756,7 @@ SELECT a FROM t1 INTERSECT SELECT a FROM t2
 ### set-minus
 SELECT a FROM t1 MINUS SELECT a FROM t2
   = *sqlstmt.SelectStmt
-  text="SELECT a FROM t1 MINUS SELECT"
+  text="SELECT a FROM t1 MINUS SELECT a FROM t2"
   distinct=false
   item[0] kind=1 text="a" col="a" alias="" tbl=""
   from[0] schema="" name="t1" alias="MINUS"
@@ -777,7 +777,7 @@ SELECT a FROM t1 UNION SELECT a FROM t2 UNION SELECT a FROM t3 ORDER BY a LIMIT 
   limit count=3 offset=0 text="LIMIT 3"
   union[0] op=UNION all=false text="UNION SELECT a FROM t2"
     = *sqlstmt.SelectStmt
-    text="SELECT a FROM t2 UNION"
+    text="SELECT a FROM t2"
     distinct=false
     item[0] kind=1 text="a" col="a" alias="" tbl=""
     from[0] schema="" name="t2" alias=""
@@ -839,7 +839,7 @@ SELECT id INTO bak_users FROM users WHERE id > 1
 ### hier-connect-by
 SELECT id, name FROM t START WITH mgr IS NULL CONNECT BY PRIOR id = mgr
   = *sqlstmt.SelectStmt
-  text="SELECT id, name FROM t START WITH"
+  text="SELECT id, name FROM t START WITH mgr IS NULL CONNECT BY PRIOR id = mgr"
   distinct=false
   item[0] kind=1 text="id" col="id" alias="" tbl=""
   item[1] kind=1 text="name" col="name" alias="" tbl=""
@@ -855,19 +855,20 @@ SELECT id FROM t WHERE st = 1 START WITH mgr IS NULL CONNECT BY PRIOR id = mgr
   distinct=false
   item[0] kind=1 text="id" col="id" alias="" tbl=""
   from[0] schema="" name="t" alias=""
-  where text="st = 1" tree=(st = 1)
+  where text="st = 1 START WITH mgr IS NULL CONNECT BY PRIOR id = mgr" tree=<degraded>
   having=<nil>
   limit=<nil>
 
 ### hier-order-siblings
 SELECT id FROM t START WITH mgr IS NULL CONNECT BY PRIOR id = mgr ORDER SIBLINGS BY name
   = *sqlstmt.SelectStmt
-  text="SELECT id FROM t START WITH"
+  text="SELECT id FROM t START WITH mgr IS NULL CONNECT BY PRIOR id = mgr ORDER SIBLINGS BY name"
   distinct=false
   item[0] kind=1 text="id" col="id" alias="" tbl=""
   from[0] schema="" name="t" alias="START"
   where=<nil>
   having=<nil>
+  orderBy[0] text="name" desc=false
   limit=<nil>
 
 ### lock-for-update
@@ -1226,7 +1227,7 @@ DELETE FROM t WHERE id IN (SELECT id FROM t2 WHERE st = 1)
   where text="id IN (SELECT id FROM t2 WHERE st = 1)" tree=(id IN (SUBQUERY))
     inSubquery:
       = *sqlstmt.SelectStmt
-      text="SELECT id FROM t2 WHERE st = 1)"
+      text="SELECT id FROM t2 WHERE st = 1"
       distinct=false
       item[0] kind=1 text="id" col="id" alias="" tbl=""
       from[0] schema="" name="t2" alias=""

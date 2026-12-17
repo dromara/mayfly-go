@@ -75,7 +75,7 @@ func (d *Db) ImportData(rc *req.Ctx) {
 
 	dbConn, err := d.dbApp.GetDbConn(rc.MetaCtx, dbId, dbName)
 	biz.ErrIsNil(err)
-	biz.ErrIsNilAppendErr(d.tagApp.CanAccess(rc.GetLoginAccount().Id, dbConn.Info.CodePath...), "%s")
+	biz.ErrIsNilAppendErr(d.accessApp.CheckByPaths(rc.MetaCtx, rc.GetLoginAccount().Id, dbConn.Info.CodePath...), "%s")
 
 	fileHeader, err := rc.FormFile("file")
 	biz.ErrIsNilAppendErr(err, "read upload file error: %s")

@@ -7,9 +7,9 @@ import (
 
 	"gorm.io/gorm"
 
+	accessapp "mayfly-go/internal/access/application"
 	"mayfly-go/internal/machine/domain/entity"
 	"mayfly-go/internal/machine/domain/repository"
-	tagapp "mayfly-go/internal/tag/application"
 	tagentity "mayfly-go/internal/tag/domain/entity"
 	"mayfly-go/pkg/contextx"
 	"mayfly-go/pkg/gormx"
@@ -25,15 +25,17 @@ func (s *deleteAccessMachineRepoStub) GetById(uint64, ...string) (*entity.Machin
 	return s.machine, nil
 }
 
-type deleteAccessTagStub struct {
-	tagapp.TagTreeService
+// deleteAccessStub 只覆写 CheckByCode：删除必须经统一授权入口判定，
+// 其它入口被调用即说明接线越界（嵌入 nil 接口后调用会 panic，正好暴露）
+type deleteAccessStub struct {
+	accessapp.Access
 	err          error
 	calls        int
 	resourceType int8
 	resourceCode string
 }
 
-func (s *deleteAccessTagStub) CanAccessByCode(_ context.Context, resourceType int8, resourceCode string) error {
+func (s *deleteAccessStub) CheckByCode(_ context.Context, resourceType int8, resourceCode string) error {
 	s.calls++
 	s.resourceType = resourceType
 	s.resourceCode = resourceCode
@@ -53,9 +55,9 @@ func (s *deleteAccessMachineFileStub) DeleteByCond(context.Context, any) error {
 // TestDeleteChecksResourceAccessBeforeMutation 资源访问校验必须发生在关闭连接和级联删除之前
 func TestDeleteChecksResourceAccessBeforeMutation(t *testing.T) {
 	accessErr := errors.New("resource access denied")
-	tagApp := &deleteAccessTagStub{err: accessErr}
+	accessStub := &deleteAccessStub{err: accessErr}
 	fileApp := &deleteAccessMachineFileStub{}
-	app := &machineAppImpl{tagApp: tagApp, machineFileApp: fileApp}
+	app := &machineAppImpl{accessApp: accessStub, machineFileApp: fileApp}
 	app.Repo = &deleteAccessMachineRepoStub{machine: &entity.Machine{Code: "machine-code"}}
 
 	ctx := contextx.WithLoginAccount(context.Background(), &model.LoginAccount{Id: 7, Username: "member"})
@@ -65,8 +67,8 @@ func TestDeleteChecksResourceAccessBeforeMutation(t *testing.T) {
 	if !errors.Is(err, accessErr) {
 		t.Fatalf("删除应返回资源访问错误，实际=%v", err)
 	}
-	if tagApp.calls != 1 || tagApp.resourceType != int8(tagentity.TagTypeMachine) || tagApp.resourceCode != "machine-code" {
-		t.Fatalf("资源访问校验调用不正确: calls=%d type=%d code=%q", tagApp.calls, tagApp.resourceType, tagApp.resourceCode)
+	if accessStub.calls != 1 || accessStub.resourceType != int8(tagentity.TagTypeMachine) || accessStub.resourceCode != "machine-code" {
+		t.Fatalf("资源访问校验调用不正确: calls=%d type=%d code=%q", accessStub.calls, accessStub.resourceType, accessStub.resourceCode)
 	}
 	if fileApp.calls != 0 {
 		t.Fatalf("访问被拒绝后不应级联删除文件，实际调用=%d", fileApp.calls)

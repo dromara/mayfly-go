@@ -20,6 +20,9 @@ type EsConn struct {
 /******************* pool.Conn impl *******************/
 
 func (d *EsConn) Close() error {
+	if d == nil || d.Info == nil {
+		return nil
+	}
 	mcm.CloseSshTunnel(d.Info)
 	return nil
 }

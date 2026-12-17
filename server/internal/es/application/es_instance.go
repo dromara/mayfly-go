@@ -3,6 +3,7 @@ package application
 import (
 	"context"
 	"fmt"
+	accessapp "mayfly-go/internal/access/application"
 	"mayfly-go/internal/es/application/dto"
 	"mayfly-go/internal/es/domain/entity"
 	"mayfly-go/internal/es/domain/repository"
@@ -44,6 +45,7 @@ type instanceAppImpl struct {
 	base.AppImpl[*entity.EsInstance, repository.EsInstance]
 
 	tagApp              tagapp.TagTreeService   `inject:"T"`
+	accessApp           accessapp.Access        `inject:"T"`
 	resourceAuthCertApp tagapp.ResourceAuthCert `inject:"T"`
 }
 
@@ -60,12 +62,12 @@ func (app *instanceAppImpl) DoConn(ctx context.Context, instanceId uint64, fn fu
 	if err != nil {
 		return errorx.NewBiz("es instance not found")
 	}
-	if err := app.tagApp.CanAccessByCode(ctx, consts.ResourceTypeEsInstance, instance.Code); err != nil {
+	if err := app.accessApp.CheckByCode(ctx, consts.ResourceTypeEsInstance, instance.Code); err != nil {
 		return err
 	}
 
-	p, err := poolGroup.GetCachePool(fmt.Sprintf("es-%d", instanceId), func() (*esi.EsConn, error) {
-		return app.createConn(context.Background(), instanceId)
+	p, err := poolGroup.GetCachePool(fmt.Sprintf("es-%d", instanceId), func(ctx context.Context) (*esi.EsConn, error) {
+		return app.createConn(ctx, instanceId)
 	})
 
 	if err != nil {
@@ -141,9 +143,13 @@ func (app *instanceAppImpl) TestConn(ctx context.Context, instance *entity.EsIns
 		return nil, err
 	}
 
-	_, res, err := ei.Conn(ctx)
+	conn, res, err := ei.Conn(ctx)
 	if err != nil {
 		return nil, err
+	}
+	// 测试连接是独立建连（非缓存池），用完必须关闭以释放 ssh 隧道引用
+	if closeErr := conn.Close(); closeErr != nil {
+		return nil, closeErr
 	}
 	return res, nil
 
@@ -201,11 +207,11 @@ func (app *instanceAppImpl) SaveInst(ctx context.Context, instance *dto.SaveEsIn
 	}
 
 	// 校验当前操作者是否有权操作该资源，防止越权修改他人资源信息
-	if err := app.tagApp.CanAccessByCode(ctx, resourceType, oldInstance.Code); err != nil {
+	if err := app.accessApp.CheckByCode(ctx, resourceType, oldInstance.Code); err != nil {
 		return 0, err
 	}
 
-	return oldInstance.Id, app.Tx(ctx, func(ctx context.Context) error {
+	if err := app.Tx(ctx, func(ctx context.Context) error {
 		return app.UpdateById(ctx, instanceEntity)
 	}, func(ctx context.Context) error {
 		return app.resourceAuthCertApp.RelateAuthCert(ctx, &tagdto.RelateAuthCert{
@@ -215,7 +221,7 @@ func (app *instanceAppImpl) SaveInst(ctx context.Context, instance *dto.SaveEsIn
 		})
 	}, func(ctx context.Context) error {
 		if instanceEntity.Name != oldInstance.Name {
-			if err := app.tagApp.UpdateTagName(ctx, tagentity.TagTypeDbInstance, oldInstance.Code, instanceEntity.Name); err != nil {
+			if err := app.tagApp.UpdateTagName(ctx, tagentity.TagTypeEsInstance, oldInstance.Code, instanceEntity.Name); err != nil {
 				return err
 			}
 		}
@@ -223,7 +229,12 @@ func (app *instanceAppImpl) SaveInst(ctx context.Context, instance *dto.SaveEsIn
 			ResourceTag:        app.genEsInstanceResourceTag(oldInstance, authCerts),
 			ParentTagCodePaths: tagCodePaths,
 		})
-	})
+	}); err != nil {
+		return 0, err
+	}
+	// 提交成功后再关闭该实例的连接池：配置可能已变，下一次操作按新配置重连
+	poolGroup.Close(fmt.Sprintf("es-%d", oldInstance.Id))
+	return oldInstance.Id, nil
 }
 
 func (app *instanceAppImpl) genEsInstanceResourceTag(ei *entity.EsInstance, authCerts []*tagentity.ResourceAuthCert) *tagdto.ResourceTag {
@@ -252,9 +263,7 @@ func (app *instanceAppImpl) Delete(ctx context.Context, instanceId uint64) error
 		return errorx.NewBiz("db instnace not found")
 	}
 
-	poolGroup.Close(fmt.Sprintf("es-%d", instanceId))
-
-	return app.Tx(ctx, func(ctx context.Context) error {
+	if err := app.Tx(ctx, func(ctx context.Context) error {
 		// 删除该实例
 		return app.DeleteById(ctx, instanceId)
 	}, func(ctx context.Context) error {
@@ -269,5 +278,10 @@ func (app *instanceAppImpl) Delete(ctx context.Context, instanceId uint64) error
 			ResourceCode: instance.Code,
 			ResourceType: tagentity.TagType(consts.ResourceTypeEsInstance),
 		})
-	})
+	}); err != nil {
+		return err
+	}
+	// 提交成功后再关闭该实例的连接池：事务失败时配置未变，不得拆掉活跃会话的池
+	poolGroup.Close(fmt.Sprintf("es-%d", instanceId))
+	return nil
 }

@@ -18,11 +18,6 @@ type MachineFileOp struct {
 	Path         string `json:"path" form:"path"`                                     // 文件路径
 }
 
-type SaveMachineCmdConf struct {
-	CmdConf   *entity.MachineCmdConf
-	CodePaths []string
-}
-
 type SaveMachineCronJob struct {
 	CronJob   *entity.MachineCronJob
 	CodePaths []string

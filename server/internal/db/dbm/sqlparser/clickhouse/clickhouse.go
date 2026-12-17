@@ -24,7 +24,7 @@ func (*ClickhouseParser) Parse(stmt string) (result sqlstmt.Stmt, err error) {
 
 // RewritePagination ClickHouse 分页改写：LIMIT count OFFSET offset
 func (p *ClickhouseParser) RewritePagination(sql string, offset, limit int64) (string, error) {
-	return sqlstmt.DefaultRewritePagination(sql, offset, limit), nil
+	return sqlstmt.DefaultRewritePagination(sql, offset, limit, Config), nil
 }
 
 // ClassifyStmt 基于 AST 判定语句类型，通用逻辑（含 nil AST 兜底）收敛于 sqlstmt.ClassifyByParse

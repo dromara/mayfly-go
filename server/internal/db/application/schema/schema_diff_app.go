@@ -64,8 +64,8 @@ const (
 
 // SchemaDiffAppImpl 结构对比用例的实现；dbApp 由 IOC 注入（主包 dbAppImpl 天然满足窄接口）
 type SchemaDiffAppImpl struct {
-	dbApp    DbConnReader     `inject:"T"`
-	tableAcl sqlexec.TableAcl `inject:"T"`
+	dbApp    DbConnReader         `inject:"T"`
+	tableAcl sqlexec.TableAclGate `inject:"T"`
 }
 
 var _ SchemaDiff = (*SchemaDiffAppImpl)(nil)

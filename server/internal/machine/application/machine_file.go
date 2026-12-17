@@ -180,7 +180,11 @@ func (m *machineFileAppImpl) GetDirSize(ctx context.Context, opParam *dto.Machin
 		return "", err
 	}
 
-	res, err := mcli.Run(fmt.Sprintf("du -sh %s", shellQuote(path)))
+	cmd := fmt.Sprintf("du -sh %s", shellQuote(path))
+	if _, cmdErr := CheckMachineCmd(ctx, mcli.Info.CodePath, cmd); cmdErr != nil {
+		return "", cmdErr
+	}
+	res, err := mcli.Run(cmd)
 	if err != nil {
 		// 若存在目录为空，则可能会返回如下内容。最后一行即为真正目录内容所占磁盘空间大小
 		//du: cannot access ‘/proc/19087/fd/3’: No such file or directory\n
@@ -213,7 +217,11 @@ func (m *machineFileAppImpl) FileStat(ctx context.Context, opParam *dto.MachineF
 		return "", err
 	}
 
-	return mcli.Run(fmt.Sprintf("stat -L %s", shellQuote(path)))
+	cmd := fmt.Sprintf("stat -L %s", shellQuote(path))
+	if _, cmdErr := CheckMachineCmd(ctx, mcli.Info.CodePath, cmd); cmdErr != nil {
+		return "", cmdErr
+	}
+	return mcli.Run(cmd)
 }
 
 func (m *machineFileAppImpl) MkDir(ctx context.Context, opParam *dto.MachineFileOp) (*mcm.MachineInfo, error) {
@@ -401,7 +409,11 @@ func (m *machineFileAppImpl) RemoveFile(ctx context.Context, opParam *dto.Machin
 	for i, p := range path {
 		quotedPaths[i] = shellQuote(p)
 	}
-	res, err := mcli.Run(fmt.Sprintf("rm -rf %s", strings.Join(quotedPaths, " ")))
+	cmd := fmt.Sprintf("rm -rf %s", strings.Join(quotedPaths, " "))
+	if _, cmdErr := CheckMachineCmd(ctx, minfo.CodePath, cmd); cmdErr != nil {
+		return nil, cmdErr
+	}
+	res, err := mcli.Run(cmd)
 	if err == nil {
 		return minfo, nil
 	}
@@ -460,7 +472,11 @@ func (m *machineFileAppImpl) Copy(ctx context.Context, opParam *dto.MachineFileO
 	for i, p := range path {
 		quotedPaths[i] = shellQuote(p)
 	}
-	res, err := mcli.Run(fmt.Sprintf("cp -r %s %s", strings.Join(quotedPaths, " "), shellQuote(toPath)))
+	cmd := fmt.Sprintf("cp -r %s %s", strings.Join(quotedPaths, " "), shellQuote(toPath))
+	if _, cmdErr := CheckMachineCmd(ctx, mi.CodePath, cmd); cmdErr != nil {
+		return nil, cmdErr
+	}
+	res, err := mcli.Run(cmd)
 	if err != nil {
 		return mi, errors.New(res)
 	}
@@ -495,7 +511,11 @@ func (m *machineFileAppImpl) Mv(ctx context.Context, opParam *dto.MachineFileOp,
 	for i, p := range path {
 		quotedPaths[i] = shellQuote(p)
 	}
-	res, err := mcli.Run(fmt.Sprintf("mv %s %s", strings.Join(quotedPaths, " "), shellQuote(toPath)))
+	cmd := fmt.Sprintf("mv %s %s", strings.Join(quotedPaths, " "), shellQuote(toPath))
+	if _, cmdErr := CheckMachineCmd(ctx, mi.CodePath, cmd); cmdErr != nil {
+		return nil, cmdErr
+	}
+	res, err := mcli.Run(cmd)
 	if err != nil {
 		return mi, errorx.NewBiz(res)
 	}

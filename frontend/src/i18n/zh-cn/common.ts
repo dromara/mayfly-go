@@ -536,6 +536,10 @@ export default {
             actionScope: '当前选中「{label}」',
         },
 
+        // 颜色值校验（主题色工具函数共用）
+        invalidHexColor: '颜色值格式错误（应为 #RRGGBB）',
+        invalidRgbColor: 'RGB 颜色值错误（每项应为 0-255）',
+
         // 系统消息通知
         sysmsg: {
             notifications: {

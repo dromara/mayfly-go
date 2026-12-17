@@ -48,14 +48,14 @@ func v1123() []*gormigrate.Migration {
 		},
 
 		{
-			// 表访问控制表。
+			// 表访问控制表（已下线）。
 			//
-			// 规则按 (库, 表, 角色集合) 存一行：角色集合进 json 列而不是拆成关系表，
-			// 是因为它只参与「是否命中」的一次性判定，没有按角色反查表的需求。
-			// AutoMigrate 对已有表按列比对补齐、对全新库直接建出目标结构，天然幂等。
+			// v1.12.7 起表/列 ACL 统一为对象级策略（t_resource_policy 的 db.table / db.column），
+			// 旧表在该批次迁移里迁完即删。这里保留 ID 只为 gormigrate 记账：新装不再建旧表，
+			// 已建过旧表的库由 v1.12.7 的迁移负责搬迁与删除。
 			ID: "v1.12.3-db-table-acl",
 			Migrate: func(tx *gorm.DB) error {
-				return tx.AutoMigrate(&dbentity.DbTableAcl{})
+				return nil
 			},
 			Rollback: migrationx.NoopRollback,
 		},
@@ -95,25 +95,21 @@ func v1123() []*gormigrate.Migration {
 		},
 
 		{
-			// 表访问控制补「规则类型」列：1 禁止（默认）/ 2 允许。
-			//
-			// 老数据没有这一列，按默认值 1（黑名单）解释，语义不变；
-			// 只有管理员显式加了 allow 规则，该库才切换到「白名单 + 默认拒绝」
+			// 表访问控制补「规则类型」列（已下线）：旧表由 v1.12.7 搬迁后删除，
+			// 新装不再存在该表，无需补列。
 			ID: "v1.12.3-db-table-acl-effect",
 			Migrate: func(tx *gorm.DB) error {
-				if tx.Migrator().HasColumn(&dbentity.DbTableAcl{}, "effect") {
-					return nil
-				}
-				return tx.Migrator().AddColumn(&dbentity.DbTableAcl{}, "Effect")
+				return nil
 			},
 			Rollback: migrationx.NoopRollback,
 		},
 
 		{
-			// 列级访问控制表（与表级同构，粒度到列）。
+			// 列级访问控制表（已下线）：规则统一为 db.column 对象策略，
+			// 旧表由 v1.12.7 搬迁后删除。
 			ID: "v1.12.3-db-column-acl",
 			Migrate: func(tx *gorm.DB) error {
-				return tx.AutoMigrate(&dbentity.DbColumnAcl{})
+				return nil
 			},
 			Rollback: migrationx.NoopRollback,
 		},

@@ -1,21 +1,22 @@
 <template>
     <el-card shadow="never" class="hero">
-        <div class="hero__decor" aria-hidden="true"></div>
-
         <div class="hero__content">
             <div class="hero__main">
-                <UserAvatarUpload :username="username" :name="name" :photo="photo" :size="64" />
+                <UserAvatarUpload :username="username" :name="name" :photo="photo" :size="48" />
 
                 <div class="hero__intro">
                     <div class="hero__title-row">
                         <h1 class="hero__title">{{ greetingText }}</h1>
                         <span v-if="roleText" class="hero__role">{{ roleText }}</span>
                     </div>
-                    <p class="hero__subtitle">{{ $t('home.heroSubtitle') }}</p>
                     <div class="hero__meta">
                         <span class="hero__meta-item">
                             <SvgIcon name="User" :size="13" />
                             {{ username }}
+                        </span>
+                        <span class="hero__meta-item">
+                            <SvgIcon name="Calendar" :size="13" />
+                            {{ dateText }}
                         </span>
                         <span v-if="lastLoginTime" class="hero__meta-item">
                             <SvgIcon name="Clock" :size="13" />
@@ -29,15 +30,9 @@
                 </div>
             </div>
 
-            <div class="hero__side">
-                <div class="hero__clock">
-                    <span class="hero__clock-time">{{ clock }}</span>
-                    <span class="hero__clock-date">{{ dateText }}</span>
-                </div>
-                <div class="hero__actions">
-                    <el-button :loading="refreshing" icon="Refresh" circle :title="$t('home.refresh')" @click="$emit('refresh')" />
-                    <el-button icon="User" @click="$emit('navigate-personal')">{{ $t('home.personalCenter') }}</el-button>
-                </div>
+            <div class="hero__actions">
+                <el-button :loading="refreshing" icon="Refresh" circle :title="$t('home.refresh')" @click="$emit('refresh')" />
+                <el-button icon="User" @click="$emit('navigate-personal')">{{ $t('home.personalCenter') }}</el-button>
             </div>
         </div>
     </el-card>
@@ -79,7 +74,6 @@ onUnmounted(() => window.clearInterval(timer));
 const greeting = computed(() => t(greetingKeyOf(now.value)));
 // 用户信息尚未回填时不拼一个空名字（会显示成「下午好，」）
 const greetingText = computed(() => (props.name ? t('home.greetingName', { greeting: greeting.value, name: props.name }) : greeting.value));
-const clock = computed(() => dayjs(now.value).format('HH:mm'));
 const dateText = computed(() => {
     const localeCode = locale.value === 'en' ? 'en-US' : 'zh-CN';
     const weekday = new Intl.DateTimeFormat(localeCode, { weekday: 'long' }).format(now.value);
@@ -88,42 +82,28 @@ const dateText = computed(() => {
 </script>
 
 <style scoped>
+/* 紧凑单行 Hero：问候与身份 + 两个动作；大号时钟与副标语属于装饰信息，已移除 */
 .hero {
-  --el-card-border-radius: 18px;
-  position: relative;
-  overflow: hidden;
+  --el-card-border-radius: 16px;
 }
-
-/* 装饰层独立成 div 而非 ::before：玻璃主题把 .el-card::before 用作了背板模糊层，占用同一伪元素会把它覆盖掉 */
-.hero__decor {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background: radial-gradient(60% 120% at 8% 0%, color-mix(in srgb, var(--el-color-primary) 22%, transparent), transparent 62%), radial-gradient(50% 110% at 88% 0%, color-mix(in srgb, var(--el-color-success) 16%, transparent), transparent 66%), linear-gradient(120deg, color-mix(in srgb, var(--el-color-primary) 6%, transparent), transparent 55%);
-  opacity: 0.9;
+.hero :deep(.el-card__body) {
+  padding: 14px 18px;
 }
 
 .hero__content {
-  position: relative;
-  z-index: 1;
   display: flex;
-  flex-direction: column;
-  gap: 20px;
+  flex-wrap: wrap;
+  align-items: center;
   justify-content: space-between;
-}
-@container (min-width: 900px) {
-  .hero__content {
-    flex-direction: row;
-    align-items: center;
-    gap: 24px;
-  }
+  gap: 12px 24px;
 }
 
 .hero__main {
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 14px;
   min-width: 0;
+  flex: 1;
 }
 
 .hero__intro {
@@ -134,12 +114,12 @@ const dateText = computed(() => {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 10px;
+  gap: 8px;
 }
 
 .hero__title {
   margin: 0;
-  font-size: clamp(20px, 1.6vw, 24px);
+  font-size: var(--font-size-xl);
   font-weight: 700;
   line-height: 1.3;
   letter-spacing: -0.01em;
@@ -161,18 +141,12 @@ const dateText = computed(() => {
   text-overflow: ellipsis;
 }
 
-.hero__subtitle {
-  margin: 6px 0 0;
-  font-size: var(--font-size-sm);
-  color: var(--el-text-color-secondary);
-}
-
 .hero__meta {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 6px 14px;
-  margin-top: 10px;
+  gap: 4px 12px;
+  margin-top: 6px;
 }
 
 .hero__meta-item {
@@ -183,54 +157,20 @@ const dateText = computed(() => {
   color: var(--app-text-meta);
 }
 
-.hero__side {
-  display: flex;
-  align-items: center;
-  gap: 20px;
-  flex-shrink: 0;
-}
-
-.hero__clock {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  line-height: 1.1;
-}
-
-.hero__clock-time {
-  font-size: var(--font-size-4xl);
-  font-weight: 700;
-  letter-spacing: -0.02em;
-  font-variant-numeric: tabular-nums;
-  color: var(--el-text-color-primary);
-}
-
-.hero__clock-date {
-  margin-top: 4px;
-  font-size: var(--font-size-xs);
-  color: var(--el-text-color-secondary);
-}
-
 .hero__actions {
   display: flex;
   align-items: center;
   gap: 8px;
+  flex-shrink: 0;
 }
 
-@container (max-width: 899px) {
-  .hero__side {
-    justify-content: space-between;
-  }
-  .hero__clock {
-    align-items: flex-start;
-  }
-}
 @container (max-width: 560px) {
   .hero__main {
     align-items: flex-start;
   }
-  .hero__clock-time {
-    font-size: var(--font-size-2xl);
+  .hero__actions {
+    width: 100%;
+    justify-content: flex-end;
   }
 }
 </style>

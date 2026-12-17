@@ -37,13 +37,13 @@ func TestGetSshClientViaSocks5(t *testing.T) {
 		Proxy:           &netx.Socks5Config{Addr: socksAddr},
 	}
 
-	client, err := mi.GetSshClient(nil)
+	conn, err := mi.GetSshConn(nil)
 	if err != nil {
 		t.Fatalf("经 SOCKS5 建 SSH 连接失败: %v", err)
 	}
-	defer func() { _ = client.Close() }()
+	defer func() { _ = conn.Close() }()
 
-	session, err := client.NewSession()
+	session, err := conn.client.NewSession()
 	if err != nil {
 		t.Fatalf("new session: %v", err)
 	}
@@ -80,7 +80,7 @@ func TestGetSshClientProxyUnreachable(t *testing.T) {
 		Proxy: &netx.Socks5Config{Addr: closedTCPAddr(t)},
 	}
 
-	if _, err := mi.GetSshClient(nil); err == nil {
+	if _, err := mi.GetSshConn(nil); err == nil {
 		t.Fatal("代理不可达时应返回错误")
 	}
 }

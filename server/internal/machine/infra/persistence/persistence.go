@@ -11,7 +11,6 @@ func InitIoc() {
 	ioc.Register(newMachineCronJobRepo())
 	ioc.Register(newMachineCronJobExecRepo())
 	ioc.Register(newMachineTermOpRepoImpl())
-	ioc.Register(newMachineCmdConfRepo())
 	ioc.Register(newMachineHostKeyRepo())
 	ioc.Register(newMachineMetricRepo())
 	ioc.Register(newMachineProbeRepo())

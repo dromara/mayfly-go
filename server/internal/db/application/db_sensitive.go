@@ -8,7 +8,7 @@ package application
 // 一次挡住几十列，运维第二天就把它整体关掉。
 //
 // 与既有能力的关系：
-//   - 列保护（t_db_column_acl）负责「这一列不给看」，本功能标出「建议纳入」；
+//   - 列保护（db.column 策略）负责「这一列不给看」，本功能标出「建议纳入」；
 //   - 脱敏（mask-rules）负责「看得到但值被掩码」，本功能不重复判断已有脱敏规则，
 //     因为脱敏规则是全局列名模式匹配，判断结果会随策略变化而漂移，误标比不标更糟。
 
@@ -138,7 +138,7 @@ func (d *dbAppImpl) ScanSensitiveColumns(ctx context.Context, dbId uint64, dbNam
 	for _, table := range tables {
 		names = append(names, table.TableName)
 	}
-	visible, err := sqlexec.GetTableAclApp().VisibleTables(ctx, dbId, names)
+	visible, err := sqlexec.GetTableAclGate().VisibleTables(ctx, dbId, names)
 	if err != nil {
 		return nil, err
 	}
@@ -162,7 +162,7 @@ func (d *dbAppImpl) ScanSensitiveColumns(ctx context.Context, dbId uint64, dbNam
 
 	// 已受保护的列：一次取库级规则，避免逐列回表
 	protected := make(map[string]struct{})
-	columnRules, err := sqlexec.GetTableAclApp().ListColumns(dbId)
+	columnRules, err := sqlexec.GetColumnAclAdmin().ListColumns(ctx, dbId)
 	if err != nil {
 		// 规则读不出来不影响「发现」本身，但要在日志里留痕：
 		// 否则界面上所有列都显示「未保护」，运维会重复配一遍
@@ -173,16 +173,20 @@ func (d *dbAppImpl) ScanSensitiveColumns(ctx context.Context, dbId uint64, dbNam
 	}
 
 	for _, table := range tables {
-		denied, denyErr := sqlexec.GetTableAclApp().DeniedColumns(ctx, dbId, []string{table.TableName})
-		if denyErr != nil {
-			return nil, denyErr
-		}
 		columns, colErr := conn.Metadata().GetColumns(table.TableName)
 		if colErr != nil {
 			// 单表取列失败不终止整次扫描：权限不足或视图定义无效的表会一直失败，
 			// 让整次扫描连带失败等于「一张坏表挡住整个库的发现」
 			logx.WarnfContext(ctx, "sensitive scan: failed to read columns of table %s: %s", table.TableName, colErr.Error())
 			continue
+		}
+		names := make([]string, 0, len(columns))
+		for _, column := range columns {
+			names = append(names, column.ColumnName)
+		}
+		denied, denyErr := sqlexec.GetTableAclGate().DeniedColumnNames(ctx, dbId, []string{table.TableName}, names)
+		if denyErr != nil {
+			return nil, denyErr
 		}
 		for _, column := range columns {
 			if _, blocked := denied[strings.ToLower(column.ColumnName)]; blocked {

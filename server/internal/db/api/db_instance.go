@@ -1,6 +1,7 @@
 package api
 
 import (
+	accessapp "mayfly-go/internal/access/application"
 	"mayfly-go/internal/db/api/form"
 	"mayfly-go/internal/db/api/vo"
 	"mayfly-go/internal/db/application"
@@ -24,6 +25,7 @@ type Instance struct {
 	dbApp               application.Db          `inject:"T"`
 	resourceAuthCertApp tagapp.ResourceAuthCert `inject:"T"`
 	tagApp              tagapp.TagTreeService   `inject:"T"`
+	accessApp           accessapp.Access        `inject:"T"`
 }
 
 func (d *Instance) ReqConfs() *req.Confs {
@@ -93,7 +95,7 @@ func (d *Instance) TestConn(rc *req.Ctx) {
 	form, instance := rc.BindJsonAndCopyTo[form.InstanceForm, entity.DbInstance]()
 	biz.IsTrue(len(form.AuthCerts) > 0 && form.AuthCerts[0] != nil, "auth cert cannot be empty")
 	if instance.Id > 0 {
-		assertInstanceResourceAccess(rc, d.instanceApp, d.tagApp, instance.Id)
+		assertInstanceResourceAccess(rc, d.instanceApp, instance.Id)
 	}
 	res, err := d.instanceApp.TestConn(rc.MetaCtx, instance, form.AuthCerts[0], form.TlsMaterial)
 	biz.ErrIsNil(err)
@@ -120,7 +122,7 @@ func (d *Instance) SaveInstance(rc *req.Ctx) {
 // GetInstance 获取数据库实例密码，由于数据库是加密存储，故提供该接口展示原文密码
 // @router /api/instances/:instance [GET]
 func (d *Instance) GetInstance(rc *req.Ctx) {
-	dbEntity := assertInstanceResourceAccess(rc, d.instanceApp, d.tagApp, getInstanceId(rc))
+	dbEntity := assertInstanceResourceAccess(rc, d.instanceApp, getInstanceId(rc))
 	rc.ResData = dbEntity
 }
 
@@ -133,7 +135,7 @@ func (d *Instance) DeleteInstance(rc *req.Ctx) {
 
 	for _, v := range ids {
 		id := cast.ToUint64(v)
-		assertInstanceResourceAccess(rc, d.instanceApp, d.tagApp, id)
+		assertInstanceResourceAccess(rc, d.instanceApp, id)
 		biz.ErrIsNilAppendErr(d.instanceApp.Delete(rc.MetaCtx, id), "delete db instance failed: %s")
 	}
 }

@@ -1,5 +1,5 @@
 <template>
-    <el-card shadow="never" class="stat-tile" :class="[`stat-tile--${tone}`, { 'is-clickable': clickable }]">
+    <el-card shadow="never" class="stat-tile" :class="[`stat-tile--${tone}`, { 'is-clickable': clickable, 'is-zero': isZero }]">
         <div
             class="stat-tile__inner"
             :role="clickable ? 'button' : undefined"
@@ -29,6 +29,7 @@
 
 <script lang="ts" setup>
 import SvgIcon from '@/components/svg-icon/index.vue';
+import { computed } from 'vue';
 
 /** 指标色调：只影响图标底色与强调色，文字仍走主题文本色以保证暗色/玻璃主题下的对比度 */
 type StatTone = 'primary' | 'danger' | 'warning' | 'success';
@@ -58,6 +59,9 @@ const props = withDefaults(
 const emit = defineEmits<{
     (e: 'select'): void;
 }>();
+
+/** 0 值弱化：数字与图标底座收起强调色，让有数据的指标先被看见 */
+const isZero = computed(() => !props.loading && !props.failed && props.value === 0);
 
 const onClick = () => {
     if (props.clickable) {
@@ -91,6 +95,14 @@ const onClick = () => {
 }
 .stat-tile--success {
   --tile-tone: var(--el-color-success);
+}
+.stat-tile.is-zero .stat-tile__value {
+  font-weight: 600;
+  color: var(--app-text-meta);
+}
+.stat-tile.is-zero .stat-tile__icon {
+  color: var(--app-text-meta);
+  background: var(--el-fill-color);
 }
 
 .stat-tile__inner {

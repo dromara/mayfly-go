@@ -10,12 +10,12 @@ package api
 // sqldraft.Terms.ListForSchema，两个视图不共用一个查询语义。
 
 import (
+	accessapp "mayfly-go/internal/access/application"
 	"mayfly-go/internal/db/api/form"
 	"mayfly-go/internal/db/application"
 	"mayfly-go/internal/db/application/sqldraft"
 	"mayfly-go/internal/db/domain/entity"
 	"mayfly-go/internal/db/imsg"
-	tagapp "mayfly-go/internal/tag/application"
 	tagentity "mayfly-go/internal/tag/domain/entity"
 	"mayfly-go/pkg/biz"
 	"mayfly-go/pkg/req"
@@ -25,9 +25,9 @@ import (
 )
 
 type DbAiTerm struct {
-	termsApp sqldraft.Terms        `inject:"T"`
-	dbApp    application.Db        `inject:"T"`
-	tagApp   tagapp.TagTreeService `inject:"T"`
+	termsApp  sqldraft.Terms   `inject:"T"`
+	dbApp     application.Db   `inject:"T"`
+	accessApp accessapp.Access `inject:"T"`
 }
 
 // assertDbAccess 资源可达校验：权限码只说明「能改配置」，不说明「能改哪个库的配置」。
@@ -36,7 +36,7 @@ func (d *DbAiTerm) assertDbAccess(rc *req.Ctx, dbId uint64) {
 	db, err := d.dbApp.GetById(dbId)
 	biz.ErrIsNil(err)
 	biz.IsTrue(db != nil && db.Code != "", "db not found")
-	biz.ErrIsNilAppendErr(d.tagApp.CanAccessByCode(rc.MetaCtx, int8(tagentity.TagTypeDb), db.Code), "%s")
+	biz.ErrIsNilAppendErr(d.accessApp.CheckByCode(rc.MetaCtx, int8(tagentity.TagTypeDb), db.Code), "%s")
 }
 
 func (d *DbAiTerm) ReqConfs() *req.Confs {

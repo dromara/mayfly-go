@@ -3,6 +3,7 @@ package main
 import (
 	"flag"
 	"fmt"
+	_ "mayfly-go/internal/access/init"
 	_ "mayfly-go/internal/agentops/init"
 	_ "mayfly-go/internal/ai/init"
 	_ "mayfly-go/internal/alert/init"

@@ -13,6 +13,9 @@ const (
 	TokenNumber
 	TokenOperator
 	TokenPunctuation
+	// TokenParameter 位置/占位参数（如 PG $1、JDBC ?、命名参数 :name）：不是字面量，
+	// 不可被当作可确定求值的值（INSERT 回滚快照等据此 fail-closed）
+	TokenParameter
 )
 
 // Token 是一个词法单元
@@ -63,8 +66,10 @@ var Keywords = map[string]bool{
 	"REFERENCES": true, "UNIQUE": true, "DEFAULT": true, "AUTO_INCREMENT": true,
 	"COMMENT": true, "ENGINE": true, "CHARSET": true, "COLLATE": true,
 	"GRANT": true, "REVOKE": true, "RENAME": true, "ANALYZE": true, "TRUNCATE": true,
-	"REPLACE":   true,
-	"RETURNING": true, "ONLY": true, "SIMILAR": true, "ESCAPE": true,
+	"REPLACE": true,
+	// ONLY 不在此列：它只在 PG 系的 `FROM ONLY t` 是表修饰保留字（登记在 pgsql 的 ExtraKeywords）；
+	// 其余方言的 `FETCH ... ROWS ONLY` 由分页骨架按结构位置消费，only 可作裸表名/列名
+	"RETURNING": true, "SIMILAR": true, "ESCAPE": true,
 	"INTERVAL": true, "CAST": true,
 	// ON CONFLICT 语法相关关键字（pgsql/dm等方言）
 	"CONFLICT": true, "DO": true, "NOTHING": true, "CONSTRAINT": true,

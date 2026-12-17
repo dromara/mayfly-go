@@ -45,9 +45,10 @@ var Zh_CN = map[i18n.MsgId]string{
 	ErrSlowQueryUnavailable: "该实例无法提供慢查询统计：{{.reason}}",
 	ErrLockWaitUnavailable:  "该实例无法提供锁等待链：{{.reason}}。请确认 performance_schema 已开启且版本支持",
 
-	ErrColumnAccessDenied:      "无权访问列【{{.column}}】（已被管理员列入保护名单）",
-	ErrWholeTableReadDenied:    "该表存在无权查看的列（{{.columns}}），整表导出/复制会绕过列保护；请改用查询导出并显式选择列",
-	ErrColumnAclColumnRequired: "请选择要保护的列",
+	ErrColumnAccessDenied:         "无权访问列【{{.column}}】（已被管理员列入保护名单）",
+	ErrWholeTableReadDeniedByRule: "该表存在受保护列（规则含通配模式），整表导出/复制会绕过列保护；请改用查询导出并显式选择列",
+	ErrWholeTableReadDenied:       "该表存在无权查看的列（{{.columns}}），整表导出/复制会绕过列保护；请改用查询导出并显式选择列",
+	ErrColumnAclColumnRequired:    "请选择要保护的列",
 
 	ErrTableAccessDenied:        "无权访问表【{{.table}}】（已被管理员列入保护名单）",
 	ErrTableAclRolesUnavailable: "无法确认当前账号的角色，表级权限按拒绝处理",
@@ -220,4 +221,6 @@ var Zh_CN = map[i18n.MsgId]string{
 	ErrAiTermNotFound:                "业务词典条目不存在",
 	ErrSqlDraftNoTableSource:         "语句没有引用任何表，无法核对它是否回答了这个问题；若这就是你要的常量或函数结果，可忽略",
 	LogDbCopyTable:                   "DB-复制表",
+	ErrRowFilterUnsupported:          "该表配置了行级策略，当前语句无法安全注入行过滤（仅支持单表查询；UPDATE/DELETE、子查询、关联、CTE 等一律拒绝）",
+	ErrViewReadDeniedByRule:          "该视图依赖的表配置了列或行访问策略（或视图定义无法解析），无法静态确认视图列与底层列的对应关系，已拒绝访问该视图；请改为直接查询底层表并显式选择有权列",
 }

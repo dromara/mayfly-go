@@ -38,7 +38,7 @@ func TestTerminalSessionCharsetRoundTrip(t *testing.T) {
 		t.Fatalf("连接测试 SSH 服务失败: %v", err)
 	}
 	defer func() { _ = sshClient.Close() }()
-	cli := &Cli{sshClient: sshClient, Info: new(MachineInfo)}
+	cli := &Cli{sshConn: &sshConn{client: sshClient}, Info: new(MachineInfo)}
 
 	sessionErr := make(chan error, 1)
 	filteredCommands := make(chan string, 1)

@@ -16,7 +16,9 @@ import (
 )
 
 type MongoInfo struct {
-	Id   uint64 `json:"id"`
+	Id uint64 `json:"id"`
+	// Code 实例编码：对象策略作用域按它精确/路径匹配
+	Code string `json:"code"`
 	Name string `json:"name"`
 
 	Uri string `json:"-"`

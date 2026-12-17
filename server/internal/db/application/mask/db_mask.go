@@ -390,10 +390,7 @@ func (m *MaskAppImpl) buildRowMasker(ctx context.Context, dbConn *dbi.DbConn, st
 		return nil, err
 	}
 
-	config := tokenizer.StdConfig
-	if splitter := dbConn.GetDialect().GetSQLSplitter(); splitter != nil {
-		config = splitter.Config()
-	}
+	config := dbConn.LexConfig()
 	resolver := newMaskViewResolver(ctx, dbConn, dbConn.GetDialect().GetSQLParser(), config)
 	return buildRowMaskerFromPlan(plan, dbConn.Info.DbCode, dbConn.Info.Database, stmt, columns, dbConn.GetDialect().GetSQLParser(), config, resolver), nil
 }

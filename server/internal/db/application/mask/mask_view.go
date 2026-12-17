@@ -2,14 +2,13 @@ package mask
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
 	"mayfly-go/internal/db/dbm/dbi"
 	"mayfly-go/internal/db/dbm/sqlparser"
 	"mayfly-go/internal/db/dbm/sqlparser/tokenizer"
-
-	"github.com/spf13/cast"
 )
 
 // maskViewResolver 在血缘构建时按需展开视图定义；普通表不会触发元数据查询。
@@ -73,14 +72,11 @@ func (r *maskViewResolver) resolve(schema, table string) (*queryLineage, bool, e
 
 	var ddl string
 	if r.matviews[schema][strings.ToLower(table)] {
-		_, rows, err := r.conn.QueryContext(r.ctx, `SELECT pg_get_viewdef(c.oid) AS "viewDefinition" FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relkind = 'm' AND n.nspname = COALESCE(NULLIF($1, ''), current_schema()) AND c.relname = $2`, schema, table)
+		// 物化视图定义经方言可选能力接口读取，应用层不直接拼接任何方言系统目录 SQL
+		ddl, err = r.conn.Metadata().GetMaterializedViewDefinition(r.ctx, schema, table)
 		if err != nil {
 			return nil, false, err
 		}
-		if len(rows) == 0 {
-			return nil, false, fmt.Errorf("materialized view definition not found: %s.%s", schema, table)
-		}
-		ddl = cast.ToString(rows[0]["viewDefinition"])
 	} else {
 		ddl, err = r.conn.Metadata().ObjectDDL(r.ctx, schema, dbi.KindView, table)
 		if err != nil {
@@ -116,22 +112,21 @@ func (r *maskViewResolver) viewNames(schema string) (map[string]bool, error) {
 	for _, view := range views {
 		names[strings.ToLower(view.Name)] = true
 	}
-	r.names[schema] = names
-	if dbi.SameSyntaxFamily(r.conn.Info.Type, "postgres") {
-		_, rows, err := r.conn.QueryContext(r.ctx, "SELECT schemaname, matviewname FROM pg_matviews WHERE schemaname = COALESCE(NULLIF($1, ''), current_schema())", schema)
-		if err != nil {
-			return nil, err
-		}
-		matviews := make(map[string]bool, len(rows))
-		for _, row := range rows {
-			name := strings.ToLower(cast.ToString(row["matviewname"]))
-			if name != "" {
-				matviews[name] = true
-				names[name] = true
-			}
-		}
-		r.matviews[schema] = matviews
+	matviews := make(map[string]bool)
+	// 物化视图经方言可选能力接口读取：不支持的方言（ErrUnsupportedKind）忽略，普通视图仍可展开
+	matviewNames, err := r.conn.Metadata().ListMaterializedViews(r.ctx, schema)
+	if err != nil && !errors.Is(err, dbi.ErrUnsupportedKind) {
+		return nil, err
 	}
+	for _, name := range matviewNames {
+		lower := strings.ToLower(name)
+		if lower != "" {
+			matviews[lower] = true
+			names[lower] = true
+		}
+	}
+	r.names[schema] = names
+	r.matviews[schema] = matviews
 	return names, nil
 }
 

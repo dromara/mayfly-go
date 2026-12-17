@@ -32,24 +32,24 @@ func functionBody(t *testing.T, source, signature string) string {
 	return rest[:end]
 }
 
-// TestCmdRuleBaselineStaysWired 机器命令必须仍在策略之外兜住命令过滤规则。
+// TestCmdRuleBaselineStaysWired 机器命令必须仍在触发策略之外兜住授权策略命中。
 //
-// 「命令过滤规则」早于触发策略存在，命中即拒绝；接进策略后它变成一个可配置的检查项，
+// 命令管控规则（machine.command 策略）命中即拒绝；接进触发策略后它变成一个可配置的检 查项，
 // 于是「未绑定流程定义」与「绑了但没勾这条」两种情况都可能让规则静默失效。
 // 基线判定必须留在三个入口共用的 CheckMachineCmd 里，而不是某个入口自己实现一遍
 func TestCmdRuleBaselineStaysWired(t *testing.T) {
 	source := readSource(t, "machine_trigger.go")
 
 	checkCmd := functionBody(t, source, "func CheckMachineCmd(")
-	for _, call := range []string{"rejectUngovernedCmdRule(", "GetProcdefByCodePath(", "CheckProcdefTrigger("} {
+	for _, call := range []string{"rejectUngovernedCmdPolicy(", "GetProcdefByCodePath(", "CheckProcdefTrigger("} {
 		if !strings.Contains(checkCmd, call) {
 			t.Fatalf("CheckMachineCmd must still call %s, got:\n%s", call, checkCmd)
 		}
 	}
 
-	baseline := functionBody(t, source, "func rejectUngovernedCmdRule(")
+	baseline := functionBody(t, source, "func rejectUngovernedCmdPolicy(")
 	// 已被策略纳管则以配置为准（管理员可以降级），未纳管才兜底拦截
-	for _, fact := range []string{"CheckConfigured(", "MatchCmdRule(", "imsg.TerminalCmdDisable"} {
+	for _, fact := range []string{"CheckConfigured(", "machineCmdDenied(", "imsg.TerminalCmdDisable"} {
 		if !strings.Contains(baseline, fact) {
 			t.Fatalf("the cmd-rule baseline must keep %s, got:\n%s", fact, baseline)
 		}

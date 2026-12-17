@@ -2,6 +2,7 @@ package application
 
 import (
 	"context"
+	accessapp "mayfly-go/internal/access/application"
 	"mayfly-go/internal/docker/application/dto"
 	"mayfly-go/internal/docker/dkm"
 	"mayfly-go/internal/docker/domain/entity"
@@ -12,6 +13,7 @@ import (
 	tagentity "mayfly-go/internal/tag/domain/entity"
 	"mayfly-go/pkg/base"
 	"mayfly-go/pkg/errorx"
+	"mayfly-go/pkg/logx"
 	"mayfly-go/pkg/model"
 	"mayfly-go/pkg/utils/stringx"
 )
@@ -34,7 +36,8 @@ type Container interface {
 type containerAppImpl struct {
 	base.AppImpl[*entity.Container, repository.Container]
 
-	tagApp tagapp.TagTreeService `inject:"T"`
+	tagApp    tagapp.TagTreeService `inject:"T"`
+	accessApp accessapp.Access      `inject:"T"`
 }
 
 var _ Container = (*containerAppImpl)(nil)
@@ -82,16 +85,19 @@ func (c *containerAppImpl) SaveContainer(ctx context.Context, saveContainer *dto
 		return errorx.NewBizI(ctx, imsg.ErrContainerConfExist)
 	}
 	if oldContainer.Code == "" {
-		oldContainer, _ = c.GetById(container.Id)
+		loaded, loadErr := c.GetById(container.Id)
+		if loadErr != nil {
+			return errorx.NewBiz("container not found")
+		}
+		oldContainer = loaded
 	}
 
 	// 校验当前操作者是否有权操作该资源，防止越权修改他人资源信息
-	if err := c.tagApp.CanAccessByCode(ctx, int8(resourceType), oldContainer.Code); err != nil {
+	if err := c.accessApp.CheckByCode(ctx, int8(resourceType), oldContainer.Code); err != nil {
 		return err
 	}
 
-	dkm.CloseCli(oldContainer.Id)
-	return c.Tx(ctx, func(ctx context.Context) error {
+	if err := c.Tx(ctx, func(ctx context.Context) error {
 		if err := c.UpdateById(ctx, container); err != nil {
 			return err
 		}
@@ -110,7 +116,14 @@ func (c *containerAppImpl) SaveContainer(ctx context.Context, saveContainer *dto
 			},
 			ParentTagCodePaths: tagCodePaths,
 		})
-	})
+	}); err != nil {
+		return err
+	}
+	// 提交成功后再关闭缓存客户端：连接参数可能已变，事务失败时配置未变，不得拆掉活跃会话
+	if closeErr := dkm.CloseCli(container.Id); closeErr != nil {
+		logx.Errorf("[docker] close container[%d] cli pool failed: %v", container.Id, closeErr)
+	}
+	return nil
 }
 
 func (c *containerAppImpl) DeleteContainer(ctx context.Context, id uint64) error {
@@ -119,8 +132,7 @@ func (c *containerAppImpl) DeleteContainer(ctx context.Context, id uint64) error
 		return err
 	}
 
-	dkm.CloseCli(id)
-	return c.Tx(ctx, func(ctx context.Context) error {
+	if err := c.Tx(ctx, func(ctx context.Context) error {
 		if err := c.DeleteById(ctx, id); err != nil {
 			return err
 		}
@@ -131,8 +143,14 @@ func (c *containerAppImpl) DeleteContainer(ctx context.Context, id uint64) error
 				Type: tagentity.TagTypeContainer,
 			},
 		})
-	})
-
+	}); err != nil {
+		return err
+	}
+	// 提交成功后再关闭缓存客户端：事务失败时配置未变，不得拆掉活跃会话
+	if closeErr := dkm.CloseCli(id); closeErr != nil {
+		logx.Errorf("[docker] close container[%d] cli pool failed: %v", id, closeErr)
+	}
+	return nil
 }
 
 func (c *containerAppImpl) GetContainerCli(ctx context.Context, id uint64) (*dkm.Client, error) {
@@ -141,7 +159,7 @@ func (c *containerAppImpl) GetContainerCli(ctx context.Context, id uint64) (*dkm
 	if err != nil {
 		return nil, err
 	}
-	if err := c.tagApp.CanAccessByCode(ctx, int8(tagentity.TagTypeContainer), containerConf.Code); err != nil {
+	if err := c.accessApp.CheckByCode(ctx, int8(tagentity.TagTypeContainer), containerConf.Code); err != nil {
 		return nil, err
 	}
 

@@ -31,8 +31,11 @@ type ResourceAuthCert interface {
 	//GetRealAuthCert 获取真实可连接鉴权的授权凭证，主要用于资源测试连接时
 	GetRealAuthCert(authCert *entity.ResourceAuthCert) (*entity.ResourceAuthCert, error)
 
-	// GetResourceAuthCert 获取资源授权凭证，优先获取默认账号，若不存在默认账号则返回特权账号，都不存在则返回第一个
+	// GetResourceAuthCert 获取资源授权凭证，优先获取默认账号，若不存在默认账号则返回 特权账号，都不存在则返回第一个
 	GetResourceAuthCert(resourceType entity.TagType, resourceCode string) (*entity.ResourceAuthCert, error)
+
+	// ListResourceAuthCerts 列出某资源名下的全部授权凭证（不脱敏：调用方只取名称等元信息）
+	ListResourceAuthCerts(resourceType entity.TagType, resourceCode string) ([]*entity.ResourceAuthCert, error)
 
 	// FillAuthCertByAcs 根据授权凭证列表填充资源的授权凭证信息
 	//  - authCerts 授权凭证列表
@@ -248,6 +251,13 @@ func (r *resourceAuthCertAppImpl) GetRealAuthCert(authCert *entity.ResourceAuthC
 	}
 
 	return authCert, nil
+}
+
+func (r *resourceAuthCertAppImpl) ListResourceAuthCerts(resourceType entity.TagType, resourceCode string) ([]*entity.ResourceAuthCert, error) {
+	return r.ListByCond(&entity.ResourceAuthCert{
+		ResourceType: int8(resourceType),
+		ResourceCode: resourceCode,
+	})
 }
 
 func (r *resourceAuthCertAppImpl) GetResourceAuthCert(resourceType entity.TagType, resourceCode string) (*entity.ResourceAuthCert, error) {

@@ -12,7 +12,6 @@ import (
 	"mayfly-go/internal/db/dbm/sqlparser/pgsql"
 	"mayfly-go/internal/db/dbm/sqlparser/sqlite"
 	"mayfly-go/internal/db/dbm/sqlparser/sqlstmt"
-	"mayfly-go/internal/db/dbm/sqlparser/tokenizer"
 )
 
 // TestOtherStmtReadWriteSplit 未建模语句的读写分流：写语句不得再落只读通道。
@@ -29,7 +28,7 @@ func TestOtherStmtReadWriteSplit(t *testing.T) {
 		"sqlite":     new(sqlite.SqliteParser),
 		"clickhouse": new(clickhouse.ClickhouseParser),
 	}
-	splitter := sqlparser.NewSplitter(tokenizer.MysqlConfig)
+	splitter := sqlparser.NewSplitter(mysql.Config)
 
 	cases := []struct {
 		sql  string
@@ -67,7 +66,7 @@ func TestOtherStmtReadWriteSplit(t *testing.T) {
 // 不能返回只读类型——否则新方言/新语法会以「未知」为名溜进只读通道。
 func TestUnknownLeadingKeywordIsNotReadOnly(t *testing.T) {
 	parser := new(mysql.MysqlParser)
-	splitter := sqlparser.NewSplitter(tokenizer.MysqlConfig)
+	splitter := sqlparser.NewSplitter(mysql.Config)
 	sql := "SOME_FUTURE_STATEMENT x"
 	stmt, err := parser.Parse(sql)
 	got := sqlparser.Classify(parser, splitter, sql, stmt, err)
@@ -82,7 +81,7 @@ func TestUnknownLeadingKeywordIsNotReadOnly(t *testing.T) {
 // "SELECT 1; DELETE FROM t" 曾会被判为 select 而整体交给驱动执行（PG simple query 会真删）。
 func TestMultiStatementIsNotReadOnly(t *testing.T) {
 	parser := new(mysql.MysqlParser)
-	splitter := sqlparser.NewSplitter(tokenizer.MysqlConfig)
+	splitter := sqlparser.NewSplitter(mysql.Config)
 	for _, sql := range []string{"SELECT 1; DELETE FROM t", "SELECT 1; DROP TABLE t"} {
 		stmt, err := parser.Parse(sql)
 		got := sqlparser.Classify(parser, splitter, sql, stmt, err)

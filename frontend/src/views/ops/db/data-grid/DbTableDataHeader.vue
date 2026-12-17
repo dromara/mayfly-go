@@ -26,15 +26,16 @@
                 <span class="text-[8px]!" v-else>{{ column.dataTypeSubscript }}</span>
             </div>
 
-            <div v-if="showColumnTip">
+            <!-- 两行表头走 header-stacked：列名行不再占满单行时的 30px，否则两行之间空 9px、备注顶在表头底边 -->
+            <div v-if="showColumnTip" :class="{ 'header-stacked': showColumnComment }">
                 <div class="header-column-title">
                     <b :title="column.remark" class="el-text cursor-pointer">
                         {{ column.title }}
                     </b>
                 </div>
 
-                <!-- 字段备注信息 -->
-                <div v-if="showColumnComment" class="header-column-comment text-xs el-text el-text--small is-truncated">
+                <!-- 字段备注信息：走 2xs 微型档而非 xs，xs 与数据行同尺寸会让辅助行跟列名抢层次 -->
+                <div v-if="showColumnComment" class="header-column-comment text-2xs el-text is-truncated">
                     {{ column.columnComment }}
                 </div>
             </div>

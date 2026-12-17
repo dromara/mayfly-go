@@ -91,6 +91,4 @@ const { items, state, confirming, onCancel, onConfirm, exposed } = useAutoFormHo
 });
 defineExpose(exposed);
 </script>
-<style scoped>
-
-</style>
+<style scoped></style>

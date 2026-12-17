@@ -28,7 +28,79 @@ func ClassifyByParse(parse func(string) (Stmt, error), sql string) (StmtType, er
 	if stmt == nil {
 		return "", nil
 	}
+	if t, ok := ClassifyStmt(stmt); ok {
+		return t, nil
+	}
 	return DefaultClassifyStmt(stmt.StmtKind()), nil
+}
+
+// ClassifyStmt 基于 AST 节点语义判定语句类型（完整语义，不是仅按 Kind 粗糙映射）：
+//   - SELECT 内嵌写（数据修改 CTE / 嵌套写）优先按写类型，SELECT INTO 判为写（insert）；
+//   - WITH 按主语句实际类型（数据修改 CTE / 主语句为 DML 时不是 select）；
+//   - EXPLAIN ANALYZE 会真执行：内层为写则判该写类型，否则 fail-closed 按 other-write；
+//   - 未建模的 OtherStmt 按解析期 ReadOnly 分流为 other-read/other-write。
+//
+// 返回 ok=false 表示该节点类型无分类映射，由调用方兜底。
+// 该函数是方言 ClassifyStmt 与 sqlparser.Classify 共用的单一分类真源。
+func ClassifyStmt(stmt Stmt) (StmtType, bool) {
+	if stmt == nil {
+		return "", false
+	}
+	switch s := stmt.(type) {
+	case *SelectStmt:
+		if s.WriteType != "" {
+			return s.WriteType, true
+		}
+		if s.Into {
+			return StmtTypeInsert, true
+		}
+		return StmtTypeSelect, true
+	case *WithStmt:
+		if s.MainType != "" {
+			return s.MainType, true
+		}
+		return StmtTypeSelect, true
+	case *UpdateStmt:
+		return StmtTypeUpdate, true
+	case *DeleteStmt:
+		return StmtTypeDelete, true
+	case *InsertStmt:
+		return StmtTypeInsert, true
+	case *MergeStmt:
+		return StmtTypeMerge, true
+	case *ExplainStmt:
+		if s.Inner != "" {
+			return s.Inner, true
+		}
+		if s.Analyze {
+			return StmtTypeOtherWrite, true
+		}
+		return StmtTypeOtherRead, true
+	case *DdlStmt:
+		return StmtTypeDDL, true
+	case *ShowStmt:
+		return StmtTypeOtherRead, true
+	case *OtherStmt:
+		if s.ReadOnly {
+			return StmtTypeOtherRead, true
+		}
+		return StmtTypeOtherWrite, true
+	}
+	if t, ok := kindStmtTypes[stmt.StmtKind()]; ok {
+		return t, true
+	}
+	return "", false
+}
+
+// kindStmtTypes 无特例语句的 Kind → StmtType 映射（表驱动）
+var kindStmtTypes = map[Kind]StmtType{
+	KindSelect: StmtTypeSelect,
+	KindInsert: StmtTypeInsert,
+	KindUpdate: StmtTypeUpdate,
+	KindDelete: StmtTypeDelete,
+	KindMerge:  StmtTypeMerge,
+	KindDdl:    StmtTypeDDL,
+	KindShow:   StmtTypeOtherRead,
 }
 
 // DefaultClassifyStmt 基于 AST 的默认语句分类：把 Kind 映射为 StmtType。

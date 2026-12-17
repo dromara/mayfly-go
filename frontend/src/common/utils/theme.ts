@@ -1,10 +1,10 @@
-import { ElMessage } from 'element-plus';
+import { Msg } from '@/hooks/useI18n';
 
 // hex颜色转rgb颜色
 export function hexToRgb(str: string): number[] {
     const reg = /^\#?[0-9A-Fa-f]{6}$/;
     if (!reg.test(str)) {
-        ElMessage({ type: 'warning', message: '输入错误的hex' });
+        Msg.warning('common.invalidHexColor');
         return [0, 0, 0];
     }
     const matched = str.replace('#', '').match(/../g)!;
@@ -15,7 +15,7 @@ export function hexToRgb(str: string): number[] {
 export function rgbToHex(r: number, g: number, b: number): string {
     const reg = /^\d{1,3}$/;
     if (!reg.test(String(r)) || !reg.test(String(g)) || !reg.test(String(b))) {
-        ElMessage({ type: 'warning', message: '输入错误的rgb颜色值' });
+        Msg.warning('common.invalidRgbColor');
         return '#000000';
     }
     const hexs = [r.toString(16), g.toString(16), b.toString(16)];
@@ -27,7 +27,7 @@ export function rgbToHex(r: number, g: number, b: number): string {
 export function getDarkColor(color: string, level: number): string {
     const reg = /^\#?[0-9A-Fa-f]{6}$/;
     if (!reg.test(color)) {
-        ElMessage({ type: 'warning', message: '输入错误的hex颜色值' });
+        Msg.warning('common.invalidHexColor');
         return '#000000';
     }
     const rgb = hexToRgb(color);
@@ -39,7 +39,7 @@ export function getDarkColor(color: string, level: number): string {
 export function getLightColor(color: string, level: number): string {
     const reg = /^\#?[0-9A-Fa-f]{6}$/;
     if (!reg.test(color)) {
-        ElMessage({ type: 'warning', message: '输入错误的hex颜色值' });
+        Msg.warning('common.invalidHexColor');
         return '#000000';
     }
     const rgb = hexToRgb(color);

@@ -5,8 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"mayfly-go/pkg/errorx"
+	"mayfly-go/pkg/gox"
 	"mayfly-go/pkg/logx"
+	"mayfly-go/pkg/pool"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/pkg/sftp"
@@ -19,72 +22,130 @@ import (
 var ErrRunTimeout = errors.New("the command execution timed out")
 
 // Cli 机器客户端
+//
+// Cli 会被多个使用方（终端、sftp、状态采集、批量执行）与池回收方并发持有，
+// 所以 sshConn/sftpClient 必须经 mu 访问：关闭时两个字段会被摘空，裸读写是数据竞争
 type Cli struct {
 	Info *MachineInfo // 机器信息
 
-	sshClient  *ssh.Client  // ssh客户端
+	mu         sync.Mutex
+	sshConn    *sshConn     // ssh连接（含底层网络连接，关闭时用于强制断开）
 	sftpClient *sftp.Client // sftp客户端
+}
+
+// currentConn 返回当前 ssh 连接；已关闭时返回 nil
+func (c *Cli) currentConn() *sshConn {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.sshConn
 }
 
 /******************* pool.Conn impl *******************/
 
 func (c *Cli) Ping() error {
-	_, _, err := c.sshClient.SendRequest(
-		"keepalive@openssh.com",
-		true,
-		nil,
-	)
-	return err
+	return c.currentConn().ping()
 }
 
-// Close 关闭client并从缓存中移除，如果使用隧道则也关闭
+// Close 关闭client并从缓存中移除，如果使用隧道则也关闭。
+//
+// 返回的错误只用于如实上报「没关干净」（超过关闭预算，底层资源仍被那次关闭持有）；
+// 池回收路径会记录它并在下一轮健康检查重试
 func (c *Cli) Close() error {
 	m := c.Info
 	logx.Debugf("close machine cli -> id=%d, name=%s, ip=%s", m.Id, m.Name, m.Ip)
-	if c.sshClient != nil {
-		c.sshClient.Close()
-		c.sshClient = nil
+
+	// 先把引用摘走：本方法可能在池回收路径上与其它协程并发触发，关闭后不得再被复用
+	c.mu.Lock()
+	sshConn := c.sshConn
+	sftpClient := c.sftpClient
+	c.sshConn = nil
+	c.sftpClient = nil
+	c.mu.Unlock()
+
+	// 顺序有意为之：先给 sftp 一次优雅关闭的机会——它的 Close 会走 channel 层，
+	// 向对端发 SSH_MSG_CHANNEL_CLOSE，跳板机的会话审计与子系统资源回收依赖它拿到干净结束；
+	// 健康链路上这一步是毫秒级。对端静默时它内部的 wg.Wait 没有上界，
+	// 由 pool.GracefulClose 的优雅窗口兜住（窗口过后强断底层，让阻塞的读写立即失败）。
+	// 两个收尾的预算与错误语义统一收在池层，本模块只负责提供「怎么打断」
+	// 关闭预算按一次 Cli.Close 共享：sftp 与 ssh 两段收尾合进同一份 ConnCloseTimeout，
+	// 不把各段的默认预算相加——两段相加会顶破外层整池关闭超时，让回收被误报超时
+	deadline := time.Now().Add(pool.ConnCloseTimeout)
+	var closeErr error
+	if sftpClient != nil {
+		if err := pool.GracefulCloseWithin(time.Until(deadline), sshConn.forceDisconnect, sftpClient.Close); err != nil {
+			closeErr = err
+			logx.Errorf("close machine[%d] sftp client failed: %v", m.Id, err)
+		}
 	}
-	if c.sftpClient != nil {
-		c.sftpClient.Close()
-		c.sftpClient = nil
+	// 到这一步 sftp 已收尾（或已强断）：再关 ssh 客户端，仍是「先优雅、再有界强断」
+	if err := sshConn.closeWithin(time.Until(deadline)); err != nil {
+		if closeErr == nil {
+			closeErr = err
+		}
+		logx.Errorf("close machine[%d] ssh client failed: %v", m.Id, err)
 	}
 
 	CloseSshTunnel(m)
 
-	return nil
+	return closeErr
 }
 
 // GetSftpCli 获取sftp client
 func (c *Cli) GetSftpCli() (*sftp.Client, error) {
-	if c.sshClient == nil {
+	c.mu.Lock()
+	sshConn, sftpClient := c.sshConn, c.sftpClient
+	c.mu.Unlock()
+	if sshConn == nil {
 		return nil, errorx.NewBiz("please connect to the machine client first")
 	}
-	sftpclient := c.sftpClient
-	// 如果sftpClient为nil，则连接
-	if sftpclient == nil {
-		sc, serr := sftp.NewClient(c.sshClient)
-		if serr != nil {
-			return nil, errorx.NewBizf("failed to obtain the sftp client: %s", serr.Error())
-		}
-		sftpclient = sc
-		c.sftpClient = sftpclient
+	if sftpClient != nil {
+		return sftpClient, nil
 	}
 
-	return sftpclient, nil
+	// 建 sftp 客户端要握一次手，不在锁内做；并发首用时先落地的那条生效，另一条当场关掉
+	created, serr := sftp.NewClient(sshConn.client)
+	if serr != nil {
+		return nil, errorx.NewBizf("failed to obtain the sftp client: %s", serr.Error())
+	}
+
+	c.mu.Lock()
+	if c.sftpClient != nil {
+		existing := c.sftpClient
+		c.mu.Unlock()
+		_ = pool.BoundedClose(created.Close)
+		return existing, nil
+	}
+	if c.sshConn != sshConn {
+		// 期间被关闭：这条 sftp 属于已废弃的连接
+		c.mu.Unlock()
+		_ = pool.BoundedClose(created.Close)
+		return nil, errorx.NewBiz("please connect to the machine client first")
+	}
+	c.sftpClient = created
+	c.mu.Unlock()
+
+	return created, nil
 }
 
 // GetSession 获取session
 func (c *Cli) GetSession() (*ssh.Session, error) {
-	if c.sshClient == nil {
+	conn := c.currentConn()
+	if conn == nil {
 		return nil, errorx.NewBiz("please connect to the machine client first")
 	}
-	session, err := c.sshClient.NewSession()
+	session, err := conn.client.NewSession()
 	if err != nil {
 		return nil, errorx.NewBizf("the acquisition session failed: %s, please try again later...", err.Error())
 	}
 	return session, nil
 }
+
+// 内建只读命令的单一真源：调用方前置 CheckMachineCmd 时必须传同一份命令文本，
+// 否则策略按另一串文本判定会与实际执行漂移。
+const (
+	UsersShell  = "cat /etc/passwd"
+	GroupsShell = "cat /etc/group"
+)
 
 // Run 执行shell
 //   - shell shell脚本命令
@@ -139,13 +200,17 @@ func (c *Cli) RunWithTimeout(timeout time.Duration, shell string) (string, error
 
 // RunWithContext 在上下文取消或超时时关闭底层 SSH 客户端，覆盖会话创建与命令执行全过程。
 // 调用方应使用独立连接，避免取消影响共享连接池中的其它会话。
+//
+// 取消/超时是紧急路径，走 interrupt：优先断底层句柄，缺句柄时后台关客户端。
+// 不走 pool.GracefulClose 是为了语义清晰且不赌 SDK 内部行为（当前 x/crypto 的 Close
+// 会先关 socket 再等 kexLoop 退出，此处无需那层等待）
 func (c *Cli) RunWithContext(ctx context.Context, timeout time.Duration, shell string) (string, error) {
 	type runResult struct {
 		output string
 		err    error
 	}
 	done := make(chan runResult, 1)
-	go func() {
+	gox.Go(func() {
 		session, err := c.GetSession()
 		if err != nil {
 			done <- runResult{err: err}
@@ -154,7 +219,9 @@ func (c *Cli) RunWithContext(ctx context.Context, timeout time.Duration, shell s
 		defer session.Close()
 		output, runErr := session.CombinedOutput(strings.ReplaceAll(shell, "\r\n", "\n"))
 		done <- runResult{output: string(output), err: runErr}
-	}()
+	}, func(panicErr error) {
+		done <- runResult{err: panicErr}
+	})
 
 	var timeoutC <-chan time.Time
 	var timer *time.Timer
@@ -168,7 +235,9 @@ func (c *Cli) RunWithContext(ctx context.Context, timeout time.Duration, shell s
 	case result := <-done:
 		return result.output, result.err
 	case <-ctx.Done():
-		_ = c.sshClient.Close()
+		if conn := c.currentConn(); conn != nil {
+			conn.interrupt()
+		}
 		select {
 		case result := <-done:
 			return result.output, ctx.Err()
@@ -176,7 +245,9 @@ func (c *Cli) RunWithContext(ctx context.Context, timeout time.Duration, shell s
 			return "", ctx.Err()
 		}
 	case <-timeoutC:
-		_ = c.sshClient.Close()
+		if conn := c.currentConn(); conn != nil {
+			conn.interrupt()
+		}
 		select {
 		case result := <-done:
 			return result.output, ErrRunTimeout
@@ -188,10 +259,8 @@ func (c *Cli) RunWithContext(ctx context.Context, timeout time.Duration, shell s
 
 // GetAllStats 获取机器的所有状态信息。
 //
-// 采集失败必须回 error，不能返一个空壳：旧写法每条失败分支都 `return stats`（已 new 好的零值结构），
-// 调用方无法区分「采样成功且指标真是 0」与「根本没采到」，于是采集器把空壳当有效数据写进缓存并打
-// 「saved to cache」，下游机器告警拿到 cpu/mem 全 0，只会静默漏报而不会报错（真机实测到脚本执行失败与
-// 输出分段不足两条路径都走这里）
+// 采集失败必须回 error，不能返一个空壳：调用方无法区分「采样成功且指标真是 0」与
+// 「根本没采到」，带零值写进缓存后下游机器告警拿到 cpu/mem 全 0，只会静默漏报而不会报错
 func (c *Cli) GetAllStats() (*Stats, error) {
 	res, err := c.Run(StatsShell)
 	if err != nil {
@@ -216,7 +285,7 @@ func (c *Cli) GetAllStats() (*Stats, error) {
 
 // GetUsers 读取/etc/passwd，获取系统所有用户信息
 func (c *Cli) GetUsers() ([]*UserInfo, error) {
-	res, err := c.Run("cat /etc/passwd")
+	res, err := c.Run(UsersShell)
 	if err != nil {
 		return nil, err
 	}
@@ -242,7 +311,7 @@ func (c *Cli) GetUsers() ([]*UserInfo, error) {
 
 // GetGroups 读取/etc/group，获取系统所有组信息
 func (c *Cli) GetGroups() ([]*GroupInfo, error) {
-	res, err := c.Run("cat /etc/group")
+	res, err := c.Run(GroupsShell)
 	if err != nil {
 		return nil, err
 	}

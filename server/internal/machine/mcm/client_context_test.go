@@ -50,8 +50,9 @@ func newExecTestClient(t *testing.T, addr string) *Cli {
 	t.Helper()
 	sshClient, err := ssh.Dial("tcp", addr, &ssh.ClientConfig{User: "exec-test", HostKeyCallback: ssh.InsecureIgnoreHostKey()})
 	require.NoError(t, err)
-	t.Cleanup(func() { _ = sshClient.Close() })
-	return &Cli{sshClient: sshClient, Info: new(MachineInfo)}
+	conn := &sshConn{client: sshClient}
+	t.Cleanup(func() { _ = conn.Close() })
+	return &Cli{sshConn: conn, Info: new(MachineInfo)}
 }
 
 func startExecSSHServer(t *testing.T, handle func(ssh.Channel, string)) string {

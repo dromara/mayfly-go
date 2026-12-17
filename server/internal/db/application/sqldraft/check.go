@@ -133,7 +133,7 @@ func (identifierChecker) Check(ctx context.Context, cc *checkCtx) []Finding {
 	}
 
 	// 表达式整词引用：只判「是否触碰受限列」，不判存在性（避免把函数名当列名）
-	for _, ref := range sqlutil.StatementColumnRefs(cc.stmt) {
+	for _, ref := range sqlutil.StatementColumnRefs(cc.stmt, dbi.DialectConfigOf(cc.dialect)) {
 		if ref.Column == "" || strings.HasPrefix(ref.Column, "*") {
 			continue
 		}
@@ -236,7 +236,8 @@ func strictColumnRefs(stmt sqlstmt.Stmt) []sqlutil.ColumnRef {
 				return
 			}
 			for _, item := range one.Items {
-				if item.IsStar() || item.ColumnName == "" {
+				// 只取结构化列项（表达式项即使带原文列名也无法安全判“不存在”）
+				if item.IsStar() || item.Kind != sqlstmt.SelectItemColumn || item.ColumnName == "" {
 					continue
 				}
 				refs = append(refs, sqlutil.ColumnRef{Table: item.TableAlias, Column: item.ColumnName})
@@ -518,7 +519,7 @@ func (aclChecker) Check(ctx context.Context, cc *checkCtx) []Finding {
 	}
 	tables := sqlutil.StatementTables(cc.stmt)
 	resolvable := len(tables) > 0 && !isUnresolvableShape(cc.stmt)
-	refs := sqlutil.StatementColumnRefs(cc.stmt)
+	refs := sqlutil.StatementColumnRefs(cc.stmt, dbi.DialectConfigOf(cc.dialect))
 	if err := cc.acl.AssertStatementAllowed(ctx, cc.dbId, tables, resolvable, refs); err != nil {
 		// 原始错误可能含无权列名：这里刻意不透传，只回通用码
 		return []Finding{{

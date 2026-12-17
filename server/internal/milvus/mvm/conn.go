@@ -7,6 +7,7 @@ import (
 	"mayfly-go/internal/milvus/api/vo"
 	"mayfly-go/pkg/biz"
 	"mayfly-go/pkg/errorx"
+	"mayfly-go/pkg/pool"
 	"mayfly-go/pkg/utils/timex"
 	"slices"
 	"strconv"
@@ -34,9 +35,16 @@ type MilvusConn struct {
 // Close 关闭连接
 func (mc *MilvusConn) Close() error {
 	if mc.cli != nil {
-		_ = mc.cli.Close(context.Background())
+		// gRPC 客户端关闭会等在途调用，链路半死时无上界；它跑在连接池回收路径上，必须限时
+		ctx, cancel := context.WithTimeout(context.Background(), pool.ConnCloseTimeout)
+		defer cancel()
+
+		cli := mc.cli
+		// 先摘走引用：无论关闭是否成功都不能再被复用
 		mc.cli = nil
 		mc.Service = nil
+		// 外层再加一道硬预算：Close 对 ctx 的遵守取决于 gRPC 内部阶段
+		_ = pool.BoundedClose(func() error { return cli.Close(ctx) })
 	}
 	return nil
 }

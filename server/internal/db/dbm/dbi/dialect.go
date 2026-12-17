@@ -2,6 +2,7 @@ package dbi
 
 import (
 	"mayfly-go/internal/db/dbm/sqlparser"
+	"mayfly-go/internal/db/dbm/sqlparser/tokenizer"
 	"time"
 )
 
@@ -84,4 +85,48 @@ func (pd *DefaultDialect) GetSQLParser() sqlparser.SQLParser {
 
 func (pd *DefaultDialect) GetSQLSplitter() sqlparser.SQLSplitter {
 	return nil
+}
+
+// ImportBatchGuard 可选能力：方言可声明某条语句必须与紧随其后的语句在同一事务内执行，
+// 批级导入提交不能落在两者之间（例如 PG 的 pg_advisory_xact_lock 与其后的 setval 构成
+// 事务级临界区，跨提交拆开会释放咨询锁使并发校正失去保护）。
+// 未实现该接口的方言按普通语句处理。
+type ImportBatchGuard interface {
+	// KeepImportBatchOpen 当前语句执行后是否不得立刻结束当前导入批次
+	KeepImportBatchOpen(stmt string) bool
+}
+
+// TableRefFormatter 可选能力接口：方言如何把表名渲染为手写 SQL 中的完整引用形式。
+// 多数方言只需 Quoter().QuoteIdent(table)；SQL Server 还需当前连接默认架构前缀
+// （[schema].[table]），否则手写语句与生成语句可能指向不同架构下的同名表。
+// 应用层经 QuoteTableRef 统一获取，不按 DbType 硬编码分支（开闭原则）。
+type TableRefFormatter interface {
+	// FormatTableRef 按方言规则返回带连接默认架构（schema）的表引用；schema 为空时退化为仅表名
+	FormatTableRef(schema, table string) string
+}
+
+// QuoteTableRef 返回表在手写 SQL（冲突键探测/删除对账/数据校验等）中的引用形式。
+// 方言实现 TableRefFormatter 时按其规则结合当前连接 schema 生成，否则退化为标识符引用。
+func QuoteTableRef(conn *DbConn, table string) string {
+	if conn == nil || conn.Info == nil {
+		return table
+	}
+	dialect := conn.GetDialect()
+	if formatter, ok := dialect.(TableRefFormatter); ok {
+		return formatter.FormatTableRef(conn.Info.Schema, table)
+	}
+	return dialect.Quoter().QuoteIdent(table)
+}
+
+// DialectConfigOf 返回方言的 SQL 词法能力表（与解析/切割共用同一份 tokenizer.DialectConfig）。
+// 方言或切割器缺失时回退标准 SQL 能力表，供按原词扫描的上层判定保持可用。
+func DialectConfigOf(dialect SQLDialect) tokenizer.DialectConfig {
+	if dialect == nil {
+		return tokenizer.StdConfig
+	}
+	splitter := dialect.GetSQLSplitter()
+	if splitter == nil {
+		return tokenizer.StdConfig
+	}
+	return splitter.Config()
 }

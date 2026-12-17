@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	accessapp "mayfly-go/internal/access/application"
 	"mayfly-go/internal/pkg/utils"
 	"mayfly-go/internal/redis/api/form"
 	"mayfly-go/internal/redis/api/vo"
@@ -27,6 +28,7 @@ type Redis struct {
 	redisApp    application.Redis     `inject:"T"`
 	keyValueApp application.KeyValue  `inject:"T"`
 	tagApp      tagapp.TagTreeService `inject:"T"`
+	accessApp   accessapp.Access      `inject:"T"`
 }
 
 func (rs *Redis) ReqConfs() *req.Confs {
@@ -293,7 +295,7 @@ func (r *Redis) getRedisConn(rc *req.Ctx) *rdm.RedisConn {
 	ri, err := r.redisApp.GetRedisConn(rc.MetaCtx, id, db)
 	biz.ErrIsNil(err)
 
-	biz.ErrIsNilAppendErr(r.tagApp.CanAccess(rc.GetLoginAccount().Id, ri.Info.CodePath...), "%s")
+	biz.ErrIsNilAppendErr(r.accessApp.CheckByPaths(rc.MetaCtx, rc.GetLoginAccount().Id, ri.Info.CodePath...), "%s")
 	return ri
 }
 

@@ -626,6 +626,96 @@
         "/*!40101 SET NAMES utf8mb4 */",
         "SELECT 1"
       ]
+    },
+    {
+      "name": "oracle-CREATE-PROCEDURE-IS-声明段不切割",
+      "dbType": "oracle",
+      "sql": "CREATE OR REPLACE PROCEDURE p IS x NUMBER; BEGIN x := 1; END;\nSELECT 1 FROM dual;",
+      "expected": [
+        "CREATE OR REPLACE PROCEDURE p IS x NUMBER; BEGIN x := 1; END",
+        "SELECT 1 FROM dual"
+      ]
+    },
+    {
+      "name": "oracle-CREATE-FUNCTION-IS-声明段不切割",
+      "dbType": "oracle",
+      "sql": "CREATE OR REPLACE FUNCTION f RETURN NUMBER IS\n  v NUMBER;\nBEGIN\n  v := 1;\n  RETURN v;\nEND;\nSELECT f() FROM dual;",
+      "expected": [
+        "CREATE OR REPLACE FUNCTION f RETURN NUMBER IS\n  v NUMBER;\nBEGIN\n  v := 1;\n  RETURN v;\nEND",
+        "SELECT f() FROM dual"
+      ]
+    },
+    {
+      "name": "oracle-CREATE-PACKAGE-规范声明整体一条",
+      "dbType": "oracle",
+      "sql": "CREATE OR REPLACE PACKAGE pkg AS PROCEDURE p; FUNCTION f RETURN NUMBER; END;\nSELECT 1 FROM dual;",
+      "expected": [
+        "CREATE OR REPLACE PACKAGE pkg AS PROCEDURE p; FUNCTION f RETURN NUMBER; END",
+        "SELECT 1 FROM dual"
+      ]
+    },
+    {
+      "name": "oracle-PACKAGE-BODY-嵌套过程与初始化块",
+      "dbType": "oracle",
+      "sql": "CREATE OR REPLACE PACKAGE BODY pkg AS\n  PROCEDURE p IS\n  BEGIN\n    x := 1;\n  END;\n  FUNCTION f RETURN NUMBER IS\n  BEGIN\n    RETURN 1;\n  END;\nBEGIN\n  x := 2;\nEND pkg;\nSELECT 1 FROM dual;",
+      "expected": [
+        "CREATE OR REPLACE PACKAGE BODY pkg AS\n  PROCEDURE p IS\n  BEGIN\n    x := 1;\n  END;\n  FUNCTION f RETURN NUMBER IS\n  BEGIN\n    RETURN 1;\n  END;\nBEGIN\n  x := 2;\nEND pkg",
+        "SELECT 1 FROM dual"
+      ]
+    },
+    {
+      "name": "dm-PACKAGE-BODY-兼容切割",
+      "dbType": "dm",
+      "sql": "CREATE OR REPLACE PACKAGE BODY pkg AS\n  PROCEDURE p IS BEGIN NULL; END;\nEND;\nSELECT 1 FROM dual;",
+      "expected": [
+        "CREATE OR REPLACE PACKAGE BODY pkg AS\n  PROCEDURE p IS BEGIN NULL; END;\nEND",
+        "SELECT 1 FROM dual"
+      ]
+    },
+    {
+      "name": "oracle-TRIGGER-DECLARE-声明段不切割",
+      "dbType": "oracle",
+      "sql": "CREATE OR REPLACE TRIGGER tr BEFORE INSERT ON t FOR EACH ROW\nDECLARE\n  x NUMBER;\nBEGIN\n  x := 1;\nEND;\nSELECT 1 FROM dual;",
+      "expected": [
+        "CREATE OR REPLACE TRIGGER tr BEFORE INSERT ON t FOR EACH ROW\nDECLARE\n  x NUMBER;\nBEGIN\n  x := 1;\nEND",
+        "SELECT 1 FROM dual"
+      ]
+    },
+    {
+      "name": "oracle-TRIGGER-无DECLARE块",
+      "dbType": "oracle",
+      "sql": "CREATE OR REPLACE TRIGGER tr BEFORE INSERT ON t FOR EACH ROW\nBEGIN\n  NULL;\nEND;\nSELECT 1 FROM dual;",
+      "expected": [
+        "CREATE OR REPLACE TRIGGER tr BEFORE INSERT ON t FOR EACH ROW\nBEGIN\n  NULL;\nEND",
+        "SELECT 1 FROM dual"
+      ]
+    },
+    {
+      "name": "oracle-TYPE-BODY-成员方法声明不切割",
+      "dbType": "oracle",
+      "sql": "CREATE OR REPLACE TYPE BODY t AS\n  MEMBER PROCEDURE p IS BEGIN NULL; END;\n  MEMBER FUNCTION f RETURN NUMBER IS BEGIN RETURN 1; END;\nEND;\nSELECT 1 FROM dual;",
+      "expected": [
+        "CREATE OR REPLACE TYPE BODY t AS\n  MEMBER PROCEDURE p IS BEGIN NULL; END;\n  MEMBER FUNCTION f RETURN NUMBER IS BEGIN RETURN 1; END;\nEND",
+        "SELECT 1 FROM dual"
+      ]
+    },
+    {
+      "name": "oracle-表列名含-package-trigger-不误入包块",
+      "dbType": "oracle",
+      "sql": "CREATE TABLE t (package NUMBER, trigger VARCHAR2(10));\nSELECT * FROM t;",
+      "expected": [
+        "CREATE TABLE t (package NUMBER, trigger VARCHAR2(10))",
+        "SELECT * FROM t"
+      ]
+    },
+    {
+      "name": "mssql-DECLARE-与后续块同批（变量作用域）",
+      "dbType": "mssql",
+      "sql": "DECLARE @i INT; WHILE @i < 10 BEGIN SET @i = @i + 1; END;\nSELECT 4;",
+      "expected": [
+        "DECLARE @i INT; WHILE @i < 10 BEGIN SET @i = @i + 1; END",
+        "SELECT 4"
+      ]
     }
   ]
 }

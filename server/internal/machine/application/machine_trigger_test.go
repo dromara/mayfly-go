@@ -2,9 +2,9 @@ package application
 
 import (
 	"context"
-	"strings"
 	"testing"
 
+	accessentity "mayfly-go/internal/access/domain/entity"
 	flowentity "mayfly-go/internal/flow/domain/entity"
 	"mayfly-go/internal/flow/domain/trigger"
 )
@@ -70,18 +70,18 @@ func TestMachinePolicyWithoutRulesUsesFallback(t *testing.T) {
 	}
 }
 
-// 黑名单检查项按机器标签取命令配置：同一条命令在不同机器上结论可以不同，
+// 黑名单检查项按机器标签取授权策略：同一条命令在不同机器上结论可以不同，
 // 这是「按资源就近生效」的语义，不能退化成全局开关
 func TestMachineBlacklistUsesResourceScopedRules(t *testing.T) {
 	def, ok := trigger.CheckOf(machineCheckBlacklisted)
 	if !ok {
 		t.Fatalf("the blacklist check must be registered")
 	}
-	// 命令配置取不到时必须冒错而不是返回「未命中」：
-	// 静默判不命中等于「查不到黑名单就放行」，是安全规则的 fail-open
+	// 授权引擎不可用时必须冒错而不是返回「未命中」：
+	// 静默判不命中等于「查不到策略就放行」，是安全规则的 fail-open
 	tc := trigger.NewContext(context.Background(), MachineRunCmdFlowBizType, 1, map[string]string{machineFieldCmdText: "rm -rf /"}, nil)
 	if _, err := def.Evaluate(context.Background(), tc, nil); err == nil {
-		t.Fatalf("an unavailable command configuration must surface as an error so the engine fails closed")
+		t.Fatalf("an unavailable access engine must surface as an error so the engine fails closed")
 	}
 
 	// 引擎侧确认：无法判定要抬到该场景最严的可用级别（机器场景没有审批通道，即「禁止执行」）
@@ -184,18 +184,13 @@ func TestMachineScenarioHasNoApprovalChannel(t *testing.T) {
 	}
 }
 
-// 命令过滤表达式在保存时就要拒掉坏正则：
-// 一旦落库，运行期只能选择跳过该规则（安全规则静默失效）或按命中处理（误拦正常命令）
+// 命令管控表达式在保存时就要拒掉坏正则：
+// 一旦落库，运行期只能选择跳过该规则（安全规则静默失效）或按命中处理（误拦正常 命令）
 func TestValidateCmdPatternsRejectsBrokenPattern(t *testing.T) {
-	app := &machineCmdConfAppImpl{}
-	if err := app.ValidateCmdPatterns([]string{"rm\\s+-rf", "shutdown"}); err != nil {
+	if err := accessentity.ValidateRegexPattern("rm\\s+-rf"); err != nil {
 		t.Fatalf("valid patterns must pass, got %v", err)
 	}
-	err := app.ValidateCmdPatterns([]string{"([unclosed"})
-	if err == nil {
+	if err := accessentity.ValidateRegexPattern("([unclosed"); err == nil {
 		t.Fatalf("an uncompilable pattern must be rejected at save time")
-	}
-	if !strings.Contains(err.Error(), "invalid") {
-		t.Fatalf("the rejection must report the offending pattern, got %v", err)
 	}
 }

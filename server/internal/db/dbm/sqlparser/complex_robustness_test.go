@@ -23,13 +23,13 @@ func TestComplexSQLRobustness(t *testing.T) {
 		parser sqlparser.SQLParser
 		cfg    tokenizer.DialectConfig
 	}{
-		{"mysql", new(mysql.MysqlParser), tokenizer.MysqlConfig},
-		{"pgsql", new(pgsql.PgsqlParser), tokenizer.PgConfig},
-		{"oracle", new(oracle.OracleParser), tokenizer.OracleConfig},
-		{"dm", new(dm.DmParser), tokenizer.DmConfig},
-		{"mssql", new(mssql.MssqlParser), tokenizer.MssqlConfig},
-		{"sqlite", new(sqlite.SqliteParser), tokenizer.SQLiteConfig},
-		{"clickhouse", new(clickhouse.ClickhouseParser), tokenizer.ClickhouseConfig},
+		{"mysql", new(mysql.MysqlParser), mysql.Config},
+		{"pgsql", new(pgsql.PgsqlParser), pgsql.Config},
+		{"oracle", new(oracle.OracleParser), oracle.Config},
+		{"dm", new(dm.DmParser), dm.Config},
+		{"mssql", new(mssql.MssqlParser), mssql.Config},
+		{"sqlite", new(sqlite.SqliteParser), sqlite.Config},
+		{"clickhouse", new(clickhouse.ClickhouseParser), clickhouse.Config},
 	}
 
 	longIn := "1" + strings.Repeat(",1", 999)

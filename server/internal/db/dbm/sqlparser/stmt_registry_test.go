@@ -5,7 +5,6 @@ import (
 
 	"mayfly-go/internal/db/dbm/sqlparser"
 	"mayfly-go/internal/db/dbm/sqlparser/mysql"
-	"mayfly-go/internal/db/dbm/sqlparser/tokenizer"
 )
 
 // TestSharedStmtRegistry 注册表的完整性：每种共享语句都能分发解析，且策略选项覆盖
@@ -29,7 +28,7 @@ func TestSharedStmtRegistry(t *testing.T) {
 
 	// 每种语句一个最小样例：必须能分发到对应解析函数（不被方言兜底成 OtherStmt）
 	parser := new(mysql.MysqlParser)
-	splitter := sqlparser.NewSplitter(tokenizer.MysqlConfig)
+	splitter := sqlparser.NewSplitter(mysql.Config)
 	cases := map[string]string{
 		"select":  "SELECT 1",
 		"insert":  "INSERT INTO t (id) VALUES (1)",

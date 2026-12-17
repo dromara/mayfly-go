@@ -184,16 +184,6 @@ export interface MachineExecTaskForm {
     retryTimes?: number;
 }
 
-/** 机器命令配置实体 (对应 entity.MachineCmdConf) */
-export interface MachineCmdConf {
-    id: number;
-    name: string;
-    cmds: string[];
-    status: number;
-    remark: string;
-    createTime: string;
-    creator: string;
-}
 
 // ==================== Form ====================
 
@@ -265,15 +255,6 @@ export interface MachineCronJobForm {
     codePaths?: string[];
 }
 
-/** 机器命令配置表单 (对应 form.MachineCmdConfForm) */
-export interface MachineCmdConfForm {
-    id?: number;
-    name: string;
-    cmds: string[];
-    status?: number;
-    remark?: string;
-    codePaths?: string[];
-}
 
 // ==================== VO ====================
 
@@ -390,16 +371,6 @@ export interface MachineGroupInfo {
     gname: string;
 }
 
-/** 机器命令配置视图 (对应 vo.MachineCmdConfVO) */
-export interface MachineCmdConfVO extends RelateTags {
-    id: number;
-    name: string;
-    cmds: string[];
-    status: number;
-    remark: string;
-    createTime: string;
-    creator: string;
-}
 
 /** 主机公钥信任记录 (对应 entity.MachineHostKey)，由连接时自动采集（TOFU） */
 export interface MachineHostKeyVO {

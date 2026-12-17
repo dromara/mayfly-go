@@ -19,49 +19,59 @@
         </button>
     </div>
 
-    <HomeEmpty v-else icon="Lock" :title="$t('home.noQuickAction')" :desc="$t('home.noQuickActionDesc')" tone="primary" />
+    <HomeEmpty v-else icon="Lock" variant="compact" :title="$t('home.noQuickAction')" :desc="$t('home.noQuickActionDesc')" tone="primary" />
 </template>
 
 <script lang="ts" setup>
 import { hasPerm } from '@/components/auth/auth';
 import SvgIcon from '@/components/svg-icon/index.vue';
 import { computed } from 'vue';
+import type { QuickActionItem } from '../types';
 import HomeEmpty from './HomeEmpty.vue';
-
-/** 快捷入口项：路由名用于跳转，权限码决定是否展示（菜单授权时会连带下发基础权限码） */
-export interface QuickActionItem {
-    key: string;
-    icon: string;
-    tone: 'primary' | 'success' | 'warning' | 'danger';
-    titleKey: string;
-    descKey: string;
-    routeName: string;
-    /** 基础权限码：没有该码说明连对应菜单都没授权，入口不应展示 */
-    permission: string;
-}
 
 defineEmits<{
     (e: 'navigate', action: QuickActionItem): void;
 }>();
 
+const createIntent = { intent: 'create' };
+
+/**
+ * 权限码与各资源列表页「新建」按钮同源（MachineList 的 perms.addMachine、
+ * InstanceList 的 perms.saveInstance），保证首页入口与列表页入口同进同退：
+ * 只有查询/操作资源权限的账号看不到任何创建动作
+ */
+
 const actions: QuickActionItem[] = [
     {
-        key: 'resource',
-        icon: 'Menu',
+        key: 'newMachine',
+        icon: 'Monitor',
         tone: 'primary',
-        titleKey: 'home.goMyResource',
-        descKey: 'home.goMyResourceDesc',
-        routeName: 'ResourceOp',
-        permission: 'resource:base',
+        titleKey: 'home.newMachine',
+        descKey: 'home.newMachineDesc',
+        mode: 'dialog',
+        dialog: 'machine',
+        permission: 'machine:add',
     },
     {
-        key: 'alert',
-        icon: 'Bell',
-        tone: 'danger',
-        titleKey: 'home.goAlerts',
-        descKey: 'home.goAlertsDesc',
-        routeName: 'AlertEventList',
-        permission: 'alert:event',
+        key: 'newDatabase',
+        icon: 'Coin',
+        tone: 'primary',
+        titleKey: 'home.newDatabase',
+        descKey: 'home.newDatabaseDesc',
+        mode: 'dialog',
+        dialog: 'dbInstance',
+        permission: 'db:instance:save',
+    },
+    {
+        key: 'startFlow',
+        icon: 'Tickets',
+        tone: 'warning',
+        titleKey: 'home.startFlow',
+        descKey: 'home.startFlowDesc',
+        mode: 'route',
+        routeName: 'ProcinstList',
+        query: createIntent,
+        permission: 'flow:base',
     },
     {
         key: 'ai',
@@ -69,25 +79,35 @@ const actions: QuickActionItem[] = [
         tone: 'success',
         titleKey: 'home.goAiAssistant',
         descKey: 'home.goAiAssistantDesc',
+        mode: 'route',
         routeName: 'AiAssistant',
         permission: 'ai:chat',
     },
-    {
-        key: 'flow',
-        icon: 'Document',
-        tone: 'primary',
-        titleKey: 'home.goFlow',
-        descKey: 'home.goFlowDesc',
-        routeName: 'ProcinstList',
-        permission: 'flow:base',
-    },
 ];
 
+/** 没有任何创建/高频动作权限时，退回最通用的导航入口 */
+const fallbackAction: QuickActionItem = {
+    key: 'resource',
+    icon: 'Menu',
+    tone: 'primary',
+    titleKey: 'home.goMyResource',
+    descKey: 'home.goMyResourceDesc',
+    mode: 'route',
+    routeName: 'ResourceOp',
+    permission: 'resource:base',
+};
+
 /**
- * 入口可见性只看基础权限码：没有权限码说明对应菜单本身就没有授权，
- * 不需要再叠路由/菜单结构判断（这样每个入口的配置也只有一条）
+ * 动作可见性只看权限码：没有对应权限码就说明做不了这个动作，入口直接不渲染。
+ * 菜单被下线导致路由缺失的异常配置由跳转前的 router.hasRoute 兜底报错，不参与显隐判据
  */
-const visibleActions = computed(() => actions.filter((action) => hasPerm(action.permission)));
+const visibleActions = computed(() => {
+    const available = actions.filter((action) => hasPerm(action.permission));
+    if (available.length) {
+        return available;
+    }
+    return hasPerm(fallbackAction.permission) ? [fallbackAction] : [];
+});
 </script>
 
 <style scoped>

@@ -7,7 +7,14 @@ import (
 )
 
 func newTestLexer() *Lexer {
-	return NewLexer("", tokenizer.DialectConfig{})
+	// 单元测试覆盖通用引用符形态：显式打开三种标识符引用符能力位
+	return NewLexer("", tokenizer.DialectConfig{
+		IdentQuoting: tokenizer.IdentQuoting{
+			BacktickAsIdentifier:    true,
+			DoubleQuoteAsIdentifier: true,
+			BracketQuote:            true,
+		},
+	})
 }
 
 // TestExtractColumnAndAlias 列名/别名提取：AS定位必须忽略括号内与字符串字面量内的AS
@@ -53,6 +60,8 @@ func TestExtractColumnName(t *testing.T) {
 		{"db.t.phone", "phone"},
 		{"`phone`", "phone"},
 		{`"PHONE"`, "PHONE"},
+		{"[a]]b]", "a]b"},
+		{"[t].[phone]", "phone"},
 		{"  t.`phone`  ", "phone"},
 		{"", ""},
 	}

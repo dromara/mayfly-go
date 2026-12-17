@@ -49,6 +49,15 @@ export type AutoFormData = Record<string, any>;
 export interface AutoFormSelectOption {
     value: string | number | boolean;
     label: string;
+    /**
+     * 标签按原文展示，不走 i18n
+     *
+     * 选项标签默认是 i18n key（全站约定）。但有些选项的取值本身就是技术标识或用户数据
+     * （注册表键、账号名），它们只是恰好长得像 key：走 $t() 会在撞上同名 key 时被静默
+     * 换成不相干的译文（如对象种类 db.table 被翻成「表」，而同一下拉里的 db.column 仍是原文），
+     * 声明 raw 后这些选项一律按原值展示。
+     */
+    raw?: boolean;
     /** 选项禁用（如联动约束：某选项在特定表单值下不可选） */
     disabled?: boolean;
 }

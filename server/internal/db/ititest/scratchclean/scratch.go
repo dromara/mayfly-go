@@ -94,6 +94,8 @@ func scratchTarget(info *dbi.DbInfo) (adminDB, adminSchema, targetSchema string,
 		return "postgres", "", "", true
 	case info.Type == "mssql" && info.Database == "mayfly_it/dbo":
 		return "master", "dbo", "dbo", true
+	case info.Type == "clickhouse" && info.Database == "mayfly_clickhouse_it":
+		return "default", "", "", true
 	default:
 		return "", "", "", false
 	}

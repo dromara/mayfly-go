@@ -54,7 +54,7 @@ func GetQueryTables() (tool.InvokableTool, error) {
 			for _, table := range tables {
 				names = append(names, table.TableName)
 			}
-			visible, err := sqlexec.GetTableAclApp().VisibleTables(ctx, uint64(param.DbId), names)
+			visible, err := sqlexec.GetTableAclGate().VisibleTables(ctx, uint64(param.DbId), names)
 			if err != nil {
 				return nil, tools.NewToolError(err, tools.RecoverNone)
 			}

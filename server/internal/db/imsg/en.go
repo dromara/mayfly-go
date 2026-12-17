@@ -44,9 +44,10 @@ var En = map[i18n.MsgId]string{
 	ErrSlowQueryUnavailable: "Slow query statistics unavailable on this instance: {{.reason}}",
 	ErrLockWaitUnavailable:  "Lock wait chains are unavailable on this instance: {{.reason}}. Check that performance_schema is enabled and the version supports it",
 
-	ErrColumnAccessDenied:      "Access to column {{.column}} is denied (it is on the administrator's protected list)",
-	ErrWholeTableReadDenied:    "This table has columns you may not read ({{.columns}}); exporting or copying the whole table would bypass column protection. Use query export with explicit columns instead",
-	ErrColumnAclColumnRequired: "Select a column to protect",
+	ErrColumnAccessDenied:         "Access to column {{.column}} is denied (it is on the administrator's protected list)",
+	ErrWholeTableReadDeniedByRule: "This table has protected columns (wildcard rules); exporting or copying the whole table would bypass column protection. Use query export with explicit columns instead",
+	ErrWholeTableReadDenied:       "This table has columns you may not read ({{.columns}}); exporting or copying the whole table would bypass column protection. Use query export with explicit columns instead",
+	ErrColumnAclColumnRequired:    "Select a column to protect",
 
 	ErrTableAccessDenied:        "Access to table {{.table}} is denied (it is on the administrator's protected list)",
 	ErrTableAclRolesUnavailable: "The account's roles could not be resolved, so table-level access is denied",
@@ -215,4 +216,6 @@ var En = map[i18n.MsgId]string{
 	ErrAiTermNotFound:                "glossary entry not found",
 	ErrSqlDraftNoTableSource:         "the statement references no table, so it cannot be verified against the schema; ignore this if a constant or function result is what you wanted",
 	LogDbCopyTable:                   "DB - Copy Table",
+	ErrRowFilterUnsupported:          "row-level policy is configured but this statement cannot be safely rewritten (only single-table SELECT is supported; UPDATE/DELETE, subqueries, joins and CTEs are rejected)",
+	ErrViewReadDeniedByRule:          "a table this view depends on has column or row access policies (or the view definition cannot be resolved), so the mapping between view columns and base columns cannot be determined statically; access to the view is denied. Query the base table directly with explicit allowed columns instead",
 }

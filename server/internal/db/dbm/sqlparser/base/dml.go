@@ -11,7 +11,36 @@ import (
 	"strings"
 
 	"mayfly-go/internal/db/dbm/sqlparser/sqlstmt"
+	"mayfly-go/internal/db/dbm/sqlparser/tokenizer"
 )
+
+// tryConsumeOutputClause 解析并捕获 T-SQL `OUTPUT <expr>[, ...] [INTO target]` 子句（DML）。
+// 仅在当前位置为 OUTPUT 词值时触发（mssql 已登记为关键字，其他方言按词值守卫不会误触）；
+// 消费到下一个 DML 子句头（WHERE/VALUES/SELECT/FROM/SET/...）或语句结束，返回原文与是否命中。
+func (l *Lexer) tryConsumeOutputClause() (string, bool) {
+	if !l.config.Supports(tokenizer.FeatureOutputClause) || !l.IsWord("OUTPUT") {
+		return "", false
+	}
+	next := l.Peek(1)
+	if next.IsEOF() || next.Value == "," || next.Value == ")" || next.Value == ";" {
+		return "", false
+	}
+	start := l.Pos
+	l.Consume() // OUTPUT
+	for !l.Current().IsEOF() {
+		if l.Current().Value == ";" {
+			break
+		}
+		if l.Current().IsKeyword("WHERE", "VALUES", "SELECT", "DEFAULT", "FROM", "SET", "USING", "ORDER", "LIMIT", "RETURNING", "ON") {
+			break
+		}
+		if l.trySkipBracketGroup() {
+			continue
+		}
+		l.Consume()
+	}
+	return strings.TrimSpace(l.TextFromConsumed(start)), true
+}
 
 // parseColumnList 解析括号包裹的列名清单，如 INSERT 的 (col1, col2)。
 // 接受标识符与该方言下以字符串形态出现的引用名（pg/Oracle 系双引号、mysql ANSI_QUOTES）
@@ -41,13 +70,33 @@ func (l *Lexer) parseColumnList() []string {
 // 返回 nil 表示「来源不是可确定求值的纯字面量」（SELECT 来源，或 VALUES 含函数/表达式/子查询/占位符），
 // 这些形态的最终写入值只有执行后才知道，采集层据此放弃生成 INSERT 回滚而不是猜。
 func (l *Lexer) parseInsertSource() []sqlstmt.InsertValueRow {
-	if l.Current().IsKeyword("VALUES") {
+	if l.Current().IsKeyword("VALUES") || l.IsWord("VALUE") {
+		// MySQL 允许 VALUE 作 VALUES 的同义词
 		l.Consume()
 		return l.ParseInsertValueRows()
+	}
+	if l.IsWord("DEFAULT") && l.PeekIsWord(1, "VALUES") {
+		l.Consume()
+		l.Consume()
+		return nil
 	}
 	if l.Current().IsKeyword("SELECT") {
 		// INSERT INTO ... SELECT ...：整段消费，来源值不在此判定
 		l.parseSelectStatement()
+		return nil
+	}
+	if l.Current().IsKeyword("WITH") {
+		// INSERT INTO t WITH cte AS (...) SELECT ...：消费到冲突子句/ RETURNING 边界，
+		// 让方言插入解析仍能看到 ON CONFLICT / ON DUPLICATE KEY UPDATE
+		for !l.Current().IsEOF() && l.Current().Value != ";" {
+			if l.trySkipBracketGroup() {
+				continue
+			}
+			if l.Current().IsKeyword("ON", "RETURNING") {
+				break
+			}
+			l.Consume()
+		}
 	}
 	return nil
 }
@@ -61,6 +110,16 @@ func (l *Lexer) parseSetAssignments() []sqlstmt.Assignment {
 	l.Consume()
 	for !l.Current().IsEOF() && !l.IsExprEnd() {
 		before := l.Pos
+		if l.Current().Value == "(" {
+			if tuple, ok := l.parseTupleAssignment(); ok {
+				assignments = append(assignments, tuple...)
+				if l.Current().Value == "," {
+					l.Consume()
+				}
+				continue
+			}
+			l.Pos = before
+		}
 		assign := l.parseAssignment()
 		if assign != nil {
 			assignments = append(assignments, *assign)
@@ -78,13 +137,68 @@ func (l *Lexer) parseSetAssignments() []sqlstmt.Assignment {
 	return assignments
 }
 
+// parseTupleAssignment 解析 SQL 元组赋值：SET (a, b) = (1, 2) / (a, b) = (SELECT ...)。
+// 展开为逐列 Assignment（共享同一 RHS 值文本），使回滚旧值采集/列引用抽取拿到真实列名。
+// 形态不成立时复位位置并返回 ok=false。
+func (l *Lexer) parseTupleAssignment() ([]sqlstmt.Assignment, bool) {
+	start := l.Pos
+	if l.Current().Value != "(" {
+		return nil, false
+	}
+	l.Consume()
+	cols := make([]string, 0, 2)
+	for !l.Current().IsEOF() && l.Current().Value != ")" {
+		if l.Current().Value == "," {
+			l.Consume()
+			continue
+		}
+		if !l.IsUsableName() {
+			l.Pos = start
+			return nil, false
+		}
+		cols = append(cols, l.Unquote(l.Consume().Value))
+	}
+	if l.Current().Value != ")" || len(cols) == 0 {
+		l.Pos = start
+		return nil, false
+	}
+	l.Consume() // )
+	if l.Current().Value != "=" {
+		l.Pos = start
+		return nil, false
+	}
+	l.Consume() // =
+	valStart := l.Pos
+	for !l.Current().IsEOF() && l.Current().Value != "," && !l.IsExprEnd() {
+		if l.trySkipBracketGroup() {
+			continue
+		}
+		l.Consume()
+	}
+	if l.Pos == valStart {
+		l.Pos = start
+		return nil, false
+	}
+	valText := l.TextFromConsumed(valStart)
+	rawText := l.TextFromConsumed(start)
+	out := make([]sqlstmt.Assignment, 0, len(cols))
+	for _, col := range cols {
+		out = append(out, sqlstmt.Assignment{
+			Column: col,
+			Value:  &sqlstmt.Expr{Text: valText},
+			Text:   rawText,
+		})
+	}
+	return out, true
+}
+
 // parseAssignment 解析一个 SET 赋值：column = expr。解析不出 '=' 时复位位置并返回 nil。
 func (l *Lexer) parseAssignment() *sqlstmt.Assignment {
 	start := l.Pos
-	var colText strings.Builder
+	colTokens := make([]string, 0, 3)
 	for !l.Current().IsEOF() && l.Current().Value != "=" && l.Current().Value != "," &&
-		!l.Current().IsKeyword("WHERE") && l.Current().Value != ";" {
-		colText.WriteString(l.Consume().Value)
+		!l.IsExprEnd() && l.Current().Value != ";" {
+		colTokens = append(colTokens, l.Consume().Value)
 	}
 	if l.Current().Value != "=" {
 		l.Pos = start
@@ -93,20 +207,19 @@ func (l *Lexer) parseAssignment() *sqlstmt.Assignment {
 	l.Consume() // =
 
 	// 值的扫描在逗号、分号或下一个子句头部结束（IsExprEnd 覆盖 FROM/WHERE/ORDER/LIMIT/RETURNING 等）；
-	// 括号内的子查询整体跳过，所以其中的 FROM 等词不会被误判为边界
+	// 括号/方括号/花括号内的表达式整体跳过，内部逗号不拆分赋值
 	valStart := l.Pos
 	for !l.Current().IsEOF() && l.Current().Value != "," && !l.IsExprEnd() {
-		if l.Current().Value == "(" {
-			l.SkipParentheses()
+		if l.trySkipBracketGroup() {
 			continue
 		}
 		l.Consume()
 	}
 
 	return &sqlstmt.Assignment{
-		Column: l.Unquote(strings.TrimSpace(colText.String())),
-		Value:  &sqlstmt.Expr{Text: l.TextFromExclusive(valStart)},
-		Text:   l.TextFromExclusive(start),
+		Column: l.joinColumnPath(colTokens),
+		Value:  &sqlstmt.Expr{Text: l.TextFromConsumed(valStart)},
+		Text:   l.TextFromConsumed(start),
 	}
 }
 
@@ -177,6 +290,8 @@ func (l *Lexer) ParseUpdate() sqlstmt.Stmt {
 
 	tables := l.parseDmlTableRefs()
 	assignments := l.parseSetAssignments()
+	// T-SQL UPDATE ... SET ... OUTPUT ... [FROM] [WHERE]
+	outputClause, _ := l.tryConsumeOutputClause()
 
 	if l.Current().IsKeyword("FROM") {
 		// pg/SQLite 的多表更新来源表
@@ -187,14 +302,16 @@ func (l *Lexer) ParseUpdate() sqlstmt.Stmt {
 
 	where := l.parseDmlCond()
 	limit := l.parseDmlRowLimitTail()
-	l.ParseReturning()
+	hasReturning := l.ParseReturning()
 
 	return &sqlstmt.UpdateStmt{
-		Base:   sqlstmt.Base{Text: l.TextFrom(start)},
-		Tables: tables,
-		Set:    assignments,
-		Where:  where,
-		Limit:  limit,
+		Base:         sqlstmt.Base{Text: l.TextFrom(start)},
+		Tables:       tables,
+		Set:          assignments,
+		Where:        where,
+		Limit:        limit,
+		HasReturning: hasReturning,
+		OutputClause: outputClause,
 	}
 }
 
@@ -224,15 +341,20 @@ func (l *Lexer) ParseDelete() sqlstmt.Stmt {
 		tables = append(tables, l.parseDmlTableRefs()...)
 	}
 
+	// T-SQL DELETE ... OUTPUT ... WHERE
+	outputClause, _ := l.tryConsumeOutputClause()
+
 	where := l.parseDmlCond()
 	limit := l.parseDmlRowLimitTail()
-	l.ParseReturning()
+	hasReturning := l.ParseReturning()
 
 	return &sqlstmt.DeleteStmt{
-		Base:   sqlstmt.Base{Text: l.TextFrom(start)},
-		Tables: dedupeTableRefs(tables),
-		Where:  where,
-		Limit:  limit,
+		Base:         sqlstmt.Base{Text: l.TextFrom(start)},
+		Tables:       dedupeTableRefs(tables),
+		Where:        where,
+		Limit:        limit,
+		HasReturning: hasReturning,
+		OutputClause: outputClause,
 	}
 }
 
@@ -244,17 +366,19 @@ func (l *Lexer) ParseDelete() sqlstmt.Stmt {
 // 用 ParseInsertHead 自行组装并补 HasConflictClause
 func (l *Lexer) parseInsert() sqlstmt.Stmt {
 	start := l.Pos
-	table, columns, valueRows := l.ParseInsertHead()
-	l.ParseReturning()
+	table, columns, valueRows, outputClause := l.ParseInsertHead()
+	hasReturning := l.ParseReturning()
 	return &sqlstmt.InsertStmt{
-		Base:      sqlstmt.Base{Text: l.TextFrom(start)},
-		Table:     table,
-		Columns:   columns,
-		ValueRows: valueRows,
+		Base:         sqlstmt.Base{Text: l.TextFrom(start)},
+		Table:        table,
+		Columns:      columns,
+		ValueRows:    valueRows,
+		HasReturning: hasReturning,
+		OutputClause: outputClause,
 	}
 }
 
-func (l *Lexer) ParseInsertHead() (sqlstmt.TableRef, []string, []sqlstmt.InsertValueRow) {
+func (l *Lexer) ParseInsertHead() (sqlstmt.TableRef, []string, []sqlstmt.InsertValueRow, string) {
 	l.Consume() // INSERT | REPLACE
 	// 语句级修饰词（mysql 的 INSERT DELAYED / INSERT IGNORE 等）必须在此消费，
 	// 否则紧随其后的 INTO 与表引用会被这个关键字 token 打断；
@@ -269,7 +393,7 @@ func (l *Lexer) ParseInsertHead() (sqlstmt.TableRef, []string, []sqlstmt.InsertV
 	if l.Current().IsKeyword("ALL") {
 		l.Consume()
 		l.SkipToStatementEnd()
-		return sqlstmt.TableRef{}, nil, nil
+		return sqlstmt.TableRef{}, nil, nil, ""
 	}
 	// SQLite 的 INSERT OR REPLACE / OR IGNORE / OR ROLLBACK 冲突解决子句：
 	// 动作词在 SQLite 不是保留字（REPLACE 除外），故按词值匹配后随位；是否构成 upsert 由方言自行判定
@@ -281,8 +405,21 @@ func (l *Lexer) ParseInsertHead() (sqlstmt.TableRef, []string, []sqlstmt.InsertV
 		l.Consume()
 	}
 	tableRef := l.parseTableRef()
+	// MySQL INSERT INTO t SET a = 1, b = 'x'：赋值式插入
+	if l.Current().IsKeyword("SET") {
+		assigns := l.parseSetAssignments()
+		columns := make([]string, 0, len(assigns))
+		for _, assign := range assigns {
+			if assign.Column != "" {
+				columns = append(columns, assign.Column)
+			}
+		}
+		return tableRef, columns, nil, ""
+	}
 	columns := l.parseColumnList()
-	return tableRef, columns, l.parseInsertSource()
+	// T-SQL INSERT INTO t (cols) OUTPUT ... VALUES/SELECT
+	outputClause, _ := l.tryConsumeOutputClause()
+	return tableRef, columns, l.parseInsertSource(), outputClause
 }
 
 // parseDmlCond 解析 DML 的 WHERE 条件；当前不是 WHERE 时返回 nil

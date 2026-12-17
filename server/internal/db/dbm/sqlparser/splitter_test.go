@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"mayfly-go/internal/db/dbm/sqlparser/mysql"
 	"mayfly-go/internal/db/dbm/sqlparser/tokenizer"
 
 	"github.com/stretchr/testify/assert"
@@ -38,7 +39,7 @@ func stdSplitter(delimiter ...rune) SQLSplitter {
 }
 
 func mysqlSplitter(delimiter ...rune) SQLSplitter {
-	return NewSplitter(tokenizer.MysqlConfig, delimiter...)
+	return NewSplitter(mysql.Config, delimiter...)
 }
 
 // 各方言切割器装配断言：标准SQL方言（sqlite/postgres/mssql/oracle）反斜杠为普通字符，

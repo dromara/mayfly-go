@@ -187,11 +187,7 @@ export default {
         categoryTips: '支持输入新分类并选择',
 
         // security
-        cmdConfig: '命令配置',
-        filterCmds: '过滤命令',
         relateMachine: '关联机器',
-        newCmd: '新建命令',
-        cmdPlaceholder: '请输入命令正则表达式',
         hostKeys: '主机密钥',
         hostAddr: '主机地址',
         keyType: '公钥类型',

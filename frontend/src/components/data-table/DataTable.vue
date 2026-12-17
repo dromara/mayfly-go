@@ -104,7 +104,7 @@
                                 :aria-label="$t('common.reset')"
                                 @click="reset"
                             />
-                            
+
                             <!-- 箭头固定用 ArrowUp，展开态旋转 180° 过渡，避免图标硬切换 -->
                             <el-button
                                 v-if="showToolButton('search') && props.searchItems?.length > 1"
@@ -248,19 +248,17 @@
                 </el-table>
             </div>
 
-            <!-- 分页条：仅分页且确有取数 api 时出现；静态 :data 列表（无 api）自动隐藏；异步「假空不显示」阶段随表格隐藏，不留孤立分页器 -->
-            <el-row v-if="showTable && props.pageable && !!props.pageApi" class="mt-4" justify="end">
-                <el-pagination
-                    :small="props.size == 'small'"
-                    @current-change="pageNumChange"
-                    @size-change="pageSizeChange"
-                    layout="prev, pager, next, total, sizes"
-                    :total="total"
-                    v-model:current-page="queryForm.pageNum"
-                    v-model:page-size="queryForm.pageSize"
-                    :page-sizes="pageSizes"
-                />
-            </el-row>
+            <!-- 分页条：仅分页且确有取数 api 时出现；静态 :data 列表（无 api）自动隐藏；异步「假空不显示」阶段随表格隐藏，不留孤立分页器。
+                 渲染走全局统一分页组件（components/pagination）：布局/sizes/默认每页条数的唯一来源 -->
+            <Pagination
+                v-if="showTable && props.pageable && !!props.pageApi"
+                v-model:page-num="pageNumModel"
+                v-model:page-size="pageSizeModel"
+                :total="total"
+                :small="props.size == 'small'"
+                @page-change="pageNumChange"
+                @size-change="pageSizeChange"
+            />
         </component>
     </div>
 </template>
@@ -271,13 +269,13 @@ import { TableColumn } from './index';
 import RowActions from './RowActions.vue';
 import { useColumnAutoWidth } from './useColumnAutoWidth';
 import { resolveCellRenderer } from './cellRenderers';
-import { useThemeConfig } from '@/store/themeConfig';
-import { storeToRefs } from 'pinia';
 import Api from '@/common/Api';
 import SearchForm from '@/components/data-table/SearchForm/index.vue';
 import { SearchItem } from './SearchForm/index';
 import SearchFormItem from './SearchForm/components/SearchFormItem.vue';
 import SvgIcon from '@/components/svg-icon/index.vue';
+import Pagination from '@/components/pagination/index.vue';
+import { resolveDefaultPageSize } from '@/components/pagination/size';
 import { usePageTable } from '@/hooks/usePageTable';
 import { ElCard, ElInput, type TableInstance } from 'element-plus';
 
@@ -354,7 +352,15 @@ const someColumnsSelected = computed(() => tableColumns.some((c) => c.show === 1
 // 接收 searchItems 并设置为响应式
 const tableSearchItems = reactive<SearchItem[]>(props.searchItems);
 
-const { themeConfig } = storeToRefs(useThemeConfig());
+// 统一分页组件的 v-model 适配：queryForm 是宽松的 Record，分页器需要 number
+const pageNumModel = computed({
+    get: () => Number(queryForm.value.pageNum) || 1,
+    set: (val: number) => (queryForm.value.pageNum = val),
+});
+const pageSizeModel = computed({
+    get: () => Number(queryForm.value.pageSize) || 0,
+    set: (val: number) => (queryForm.value.pageSize = val),
+});
 
 // 是否显示搜索模块
 const isShowSearch = ref(props.showSearch);
@@ -404,12 +410,11 @@ let { tableData, total, loading, search, reset, getTableData, handlePageNumChang
 );
 
 const state = reactive({
-    pageSizes: [] as number[], // 可选每页显示的数据量
     // 输入框宽度
     formatVal: '', // 格式化后的值
 });
 
-const { pageSizes, formatVal } = toRefs(state);
+const { formatVal } = toRefs(state);
 
 /** 表格包裹层：DOM 实测单元格内容宽的取量入口 */
 const tableWrapRef = useTemplateRef<HTMLElement>('tableWrapRef');
@@ -450,18 +455,13 @@ onMounted(async () => {
     }
 
     let pageSize = queryForm.value.pageSize as number;
-    // 如果pageSize设为0，则使用系统全局配置的pageSize
+    // pageSize 为 0 时用全局默认值（按屏幕高度估算）；可选项由统一分页组件按当前值推导
     if (!pageSize) {
-        pageSize = themeConfig.value.defaultListPageSize;
-        // 可能storage已经存在配置json，则可能没值，需要清storage重试
-        if (!pageSize) {
-            pageSize = 10;
-        }
+        pageSize = resolveDefaultPageSize();
     }
 
     queryForm.value.pageNum = 1;
     queryForm.value.pageSize = pageSize;
-    state.pageSizes = [pageSize, pageSize * 2, pageSize * 3, pageSize * 4, pageSize * 5];
 
     if (!props.lazy) {
         await getTableData();
@@ -499,162 +499,172 @@ defineExpose({
 </script>
 <style scoped>
 .search-form-collapse {
-  display: grid;
-  grid-template-rows: 0fr;
-  opacity: 0;
-  visibility: hidden;
-  transform: translateY(-6px);
-  pointer-events: none;
-  transition: grid-template-rows 0.3s ease-out, opacity 0.25s ease-out, transform 0.3s ease-out, visibility 0s linear 0.3s;
+    display: grid;
+    grid-template-rows: 0fr;
+    opacity: 0;
+    visibility: hidden;
+    transform: translateY(-6px);
+    pointer-events: none;
+    transition:
+        grid-template-rows 0.3s ease-out,
+        opacity 0.25s ease-out,
+        transform 0.3s ease-out,
+        visibility 0s linear 0.3s;
 }
 .search-form-collapse .search-form-collapse-inner {
-  min-height: 0;
-  overflow: hidden;
+    min-height: 0;
+    overflow: hidden;
 }
 .search-form-collapse.is-open {
-  grid-template-rows: 1fr;
-  opacity: 1;
-  visibility: visible;
-  transform: none;
-  pointer-events: auto;
-  transition: grid-template-rows 0.3s ease-out, opacity 0.25s ease-out, transform 0.3s ease-out, visibility 0s;
+    grid-template-rows: 1fr;
+    opacity: 1;
+    visibility: visible;
+    transform: none;
+    pointer-events: auto;
+    transition:
+        grid-template-rows 0.3s ease-out,
+        opacity 0.25s ease-out,
+        transform 0.3s ease-out,
+        visibility 0s;
 }
 
 .data-table__toolbar {
-  margin-bottom: 12px;
+    margin-bottom: 12px;
 }
 
 /* 默认空态：图标+主文案居中成组，替代 EP 默认的一行小字；
    图标是有意义图形（≥3:1），吃 meta 可读档而非 placeholder 弱灰 */
 .dt-empty {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-  padding: 32px 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    padding: 32px 0;
 }
 .dt-empty__icon {
-  color: var(--app-text-meta);
+    color: var(--app-text-meta);
 }
 .dt-empty__text {
-  color: var(--el-text-color-regular);
-  font-size: var(--font-size-sm);
+    color: var(--el-text-color-regular);
+    font-size: var(--font-size-sm);
 }
 
 :deep(th.el-table__cell) {
-  background-color: var(--el-fill-color-light);
+    background-color: var(--el-fill-color-light);
 }
 
 .simple-search-field {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  height: 32px;
-  padding: 0 8px;
-  border-radius: 6px;
-  /* 字段选择器是按钮语义（dropdown）而非输入语义：不套输入框边框，
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 32px;
+    padding: 0 8px;
+    border-radius: 6px;
+    /* 字段选择器是按钮语义（dropdown）而非输入语义：不套输入框边框，
      宽度贴合「字段名+小箭头」内容，避免固定宽在短字段名后拖出空白。 */
-  font-weight: 500;
-  color: var(--el-text-color-regular);
-  cursor: pointer;
-  user-select: none;
-  transition: background-color 0.15s ease-out;
+    font-weight: 500;
+    color: var(--el-text-color-regular);
+    cursor: pointer;
+    user-select: none;
+    transition: background-color 0.15s ease-out;
 }
 /* hover/展开只叠一层浅底（背景三档语汇），文字保持常规色：
    染成主色会让字段名读作链接、抢过表格里的操作链接。 */
 .simple-search-field:hover,
 .simple-search-field.is-open {
-  background-color: var(--el-fill-color-light);
+    background-color: var(--el-fill-color-light);
 }
 .simple-search-field.is-static {
-  /* 单项时字段名不可切换，是纯标签：去掉内边距与 hover 底，贴合文字。 */
-  padding: 0;
-  cursor: default;
+    /* 单项时字段名不可切换，是纯标签：去掉内边距与 hover 底，贴合文字。 */
+    padding: 0;
+    cursor: default;
 }
 .simple-search-field.is-static:hover {
-  background: none;
-  color: var(--el-text-color-regular);
+    background: none;
+    color: var(--el-text-color-regular);
 }
 
 /* select 默认按基线对齐，行内布局会多出约 1.4px 的下伸间隙；顶对齐后与 input 保持同一 32px 高度。 */
 .simple-search-bar :deep(.el-select) {
-  vertical-align: top;
+    vertical-align: top;
 }
 
 .simple-search-field-arrow {
-  color: var(--el-text-color-secondary);
-  transition: transform 0.2s ease-out, color 0.15s ease-out;
+    color: var(--el-text-color-secondary);
+    transition:
+        transform 0.2s ease-out,
+        color 0.15s ease-out;
 }
 .simple-search-field:hover .simple-search-field-arrow {
-  color: var(--el-text-color-regular);
+    color: var(--el-text-color-regular);
 }
 .simple-search-field-arrow.is-open {
-  transform: rotate(180deg);
+    transform: rotate(180deg);
 }
 
 .simple-search-bar .el-form-item {
-  margin-bottom: 0;
+    margin-bottom: 0;
 }
 
 .search-toggle-icon {
-  transition: transform 0.3s ease-out;
+    transition: transform 0.3s ease-out;
 }
 .search-toggle-icon.is-open {
-  transform: rotate(180deg);
+    transform: rotate(180deg);
 }
 
 .pt-fade-enter-active,
 .pt-fade-leave-active {
-  transition: opacity 0.2s ease-out;
+    transition: opacity 0.2s ease-out;
 }
 
 .pt-fade-enter-from,
 .pt-fade-leave-to {
-  opacity: 0;
+    opacity: 0;
 }
 
 :global(.data-table-field-menu) {
-  /* 菜单左缘对齐触发器（placement=bottom-start）。固定 150px 比触发器宽时会向左溢，
+    /* 菜单左缘对齐触发器（placement=bottom-start）。固定 150px 比触发器宽时会向左溢，
      像一块没对齐的浮层；宽度改由字段名内容决定，只保底 120px。 */
-  min-width: 120px;
-  border-radius: 8px;
+    min-width: 120px;
+    border-radius: 8px;
 }
 
 :global(.data-table-field-menu .el-dropdown-menu) {
-  padding: 4px;
+    padding: 4px;
 }
 
 :global(.data-table-field-menu .el-dropdown-menu__item) {
-  padding: 6px 10px;
-  /* 内外圆角协调：外层 8px 的内衬里用 4px，避免 item 圆角大于浮层圆角 */
-  border-radius: 4px;
+    padding: 6px 10px;
+    /* 内外圆角协调：外层 8px 的内衬里用 4px，避免 item 圆角大于浮层圆角 */
+    border-radius: 4px;
 }
 
 :global(.data-table-field-menu .el-dropdown-menu__item.is-current) {
-  color: var(--el-color-primary);
-  font-weight: 600;
+    color: var(--el-color-primary);
+    font-weight: 600;
 }
 
 .field-menu-check {
-  display: inline-flex;
-  width: 14px;
-  margin-right: 6px;
-  vertical-align: -2px;
+    display: inline-flex;
+    width: 14px;
+    margin-right: 6px;
+    vertical-align: -2px;
 }
 
 :global(.data-table-column-config) {
-  max-width: 450px;
-  max-height: 550px;
-  overflow: auto;
+    max-width: 450px;
+    max-height: 550px;
+    overflow: auto;
 }
 
 :global(.data-table-column-config .column-config-item) {
-  padding: 2px 0;
+    padding: 2px 0;
 }
 
 :global(.data-table-column-config .column-config-header) {
-  margin-bottom: 4px;
-  padding-bottom: 6px;
-  border-bottom: 1px solid var(--el-border-color-lighter);
+    margin-bottom: 4px;
+    padding-bottom: 6px;
+    border-bottom: 1px solid var(--el-border-color-lighter);
 }
 </style>

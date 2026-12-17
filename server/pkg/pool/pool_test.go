@@ -58,17 +58,18 @@ PoolGroup 并发测试：
 
 // mockConn 实现 Conn 接口
 type mockConn struct {
-	id      int
-	closed  bool
-	pingErr error
-	mu      sync.Mutex
+	id       int
+	closed   bool
+	pingErr  error
+	closeErr error
+	mu       sync.Mutex
 }
 
 func (c *mockConn) Close() error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.closed = true
-	return nil
+	return c.closeErr
 }
 
 func (c *mockConn) Ping() error {
@@ -88,7 +89,7 @@ func newMockConn(id int) *mockConn {
 
 func TestChanPool_Basic(t *testing.T) {
 	var idGen int
-	pool := NewChannelPool(func() (*mockConn, error) {
+	pool := NewChannelPool(func(context.Context) (*mockConn, error) {
 		idGen++
 		return newMockConn(idGen), nil
 	}, WithMaxConns[*mockConn](2), WithIdleTimeout[*mockConn](time.Second))
@@ -112,7 +113,7 @@ func TestChanPool_Basic(t *testing.T) {
 }
 
 func TestChanPool_WaitTimeout(t *testing.T) {
-	pool := NewChannelPool(func() (*mockConn, error) {
+	pool := NewChannelPool(func(context.Context) (*mockConn, error) {
 		return newMockConn(1), nil
 	}, WithMaxConns[*mockConn](1), WithWaitTimeout[*mockConn](100*time.Millisecond))
 
@@ -132,20 +133,43 @@ func TestChanPool_WaitTimeout(t *testing.T) {
 }
 
 func TestChanPool_ContextCancel(t *testing.T) {
-	pool := NewChannelPool(func() (*mockConn, error) {
+	pool := NewChannelPool(func(context.Context) (*mockConn, error) {
 		return newMockConn(1), nil
 	}, WithMaxConns[*mockConn](1))
+	defer pool.Close()
 
 	ctx, cancel := context.WithCancel(context.Background())
-	conn, _ := pool.Get(ctx)
+	conn, err := pool.Get(ctx)
+	if err != nil {
+		t.Fatalf("Get 失败: %v", err)
+	}
+	// 成功借出后所有权已归调用方：ctx 取消不得自动归还（否则会与调用方的 Put 重复归还）
 	cancel()
-	time.Sleep(10 * time.Millisecond) // 等待归还
-	_ = pool.Put(conn)
-	pool.Close()
+	time.Sleep(10 * time.Millisecond)
+	if got := pool.Stats().IdleConns; got != 0 {
+		t.Fatalf("ctx 取消后连接不应自动回到池中，实际空闲数=%d", got)
+	}
+	if err := pool.Put(conn); err != nil {
+		t.Fatalf("Put 失败: %v", err)
+	}
+	if got := pool.Stats().IdleConns; got != 1 {
+		t.Fatalf("归还后空闲数应为 1，实际 %d", got)
+	}
+	if poolStats := pool.Stats(); poolStats.TotalConns != 1 {
+		t.Fatalf("重复归还不得把计数弄乱，TotalConns=%d", poolStats.TotalConns)
+	}
+	back, err := pool.Get(context.Background())
+	if err != nil || back != conn {
+		t.Fatalf("归还的连接应可复用，err=%v", err)
+	}
+	if back.Ping() != nil {
+		t.Fatal("归还的连接不应被误关闭")
+	}
+	_ = pool.Put(back)
 }
 
 func TestChanPool_Resize(t *testing.T) {
-	pool := NewChannelPool(func() (*mockConn, error) {
+	pool := NewChannelPool(func(context.Context) (*mockConn, error) {
 		return newMockConn(1), nil
 	}, WithMaxConns[*mockConn](2))
 	ctx := context.Background()
@@ -158,7 +182,7 @@ func TestChanPool_Resize(t *testing.T) {
 }
 
 func TestChanPool_HealthCheck(t *testing.T) {
-	pool := NewChannelPool(func() (*mockConn, error) {
+	pool := NewChannelPool(func(context.Context) (*mockConn, error) {
 		return newMockConn(1), nil
 	}, WithMaxConns[*mockConn](1), WithIdleTimeout[*mockConn](10*time.Millisecond), WithHealthCheckInterval[*mockConn](10*time.Millisecond))
 	ctx := context.Background()
@@ -176,31 +200,29 @@ func TestChanPool_HealthCheck(t *testing.T) {
 
 func TestCachePool_Basic(t *testing.T) {
 	var idGen int
-	// 缓存池语义：缓存满时复用现有连接（CachePool.Put 为空实现，不走归还流程），
-	// 故 MaxConns 必须为 1 才能验证“第二次 Get 复用同一连接”
-	pool := NewCachePool(func() (*mockConn, error) {
+	// 缓存池语义：连接可被多方同时持有，MaxConns=1 时第二次 Get 直接复用同一条
+	pool := NewCachePool(func(context.Context) (*mockConn, error) {
 		idGen++
 		return newMockConn(idGen), nil
 	}, WithMaxConns[*mockConn](1), WithIdleTimeout[*mockConn](time.Second))
 
 	ctx := context.Background()
 	conn1, _ := pool.Get(ctx)
-	_ = pool.Put(conn1)
 	conn2, _ := pool.Get(ctx)
 	if conn1 != conn2 {
 		t.Fatal("缓存池应复用同一连接")
 	}
-	_ = pool.Put(conn2)
 	pool.Close()
 }
 
 func TestCachePool_TimeoutCleanup(t *testing.T) {
-	pool := NewCachePool(func() (*mockConn, error) {
+	pool := NewCachePool(func(context.Context) (*mockConn, error) {
 		return newMockConn(1), nil
 	}, WithMaxConns[*mockConn](1), WithIdleTimeout[*mockConn](10*time.Millisecond), WithHealthCheckInterval[*mockConn](10*time.Millisecond))
 	ctx := context.Background()
-	conn, _ := pool.Get(ctx)
-	_ = pool.Put(conn)
+	if _, err := pool.Get(ctx); err != nil {
+		t.Fatalf("取连接失败: %v", err)
+	}
 	time.Sleep(30 * time.Millisecond)
 	stats := pool.Stats()
 	if stats.TotalConns != 0 {
@@ -209,41 +231,163 @@ func TestCachePool_TimeoutCleanup(t *testing.T) {
 	pool.Close()
 }
 
-func TestCachePool_OverMaxConns(t *testing.T) {
-	var idGen int
-	pool := NewCachePool(func() (*mockConn, error) {
-		idGen++
-		return newMockConn(idGen), nil
-	}, WithMaxConns[*mockConn](1))
+// TestCachePool_NeverExceedsMaxConns 上限必须是真的：MaxConns=1 时反复取连接
+// 只能复用同一条，既不能超建连接也不能多跑一次工厂
+func TestCachePool_NeverExceedsMaxConns(t *testing.T) {
+	var created atomic.Int64
+	pool := NewCachePool(func(context.Context) (*mockConn, error) {
+		created.Add(1)
+		return newMockConn(int(created.Load())), nil
+	}, WithMaxConns[*mockConn](1), WithIdleTimeout[*mockConn](time.Hour))
+	defer pool.Close()
+
 	ctx := context.Background()
-	conn1, _ := pool.Get(ctx)
-	_ = pool.Put(conn1)
-	conn2, _ := pool.Get(ctx)
-	_ = pool.Put(conn2)
-	if conn1 != conn2 {
-		t.Fatal("缓存池应复用同一连接")
+	first, err := pool.Get(ctx)
+	if err != nil {
+		t.Fatalf("首次取连接失败: %v", err)
 	}
-	// 放入第二个不同连接，最老的会被清理
-	conn3 := newMockConn(999)
-	_ = pool.Put(conn3)
-	if pool.Stats().TotalConns != 1 {
-		t.Fatal("超出最大连接数应只保留一个")
+	for i := 0; i < 5; i++ {
+		conn, err := pool.Get(ctx)
+		if err != nil {
+			t.Fatalf("第 %d 次取连接失败: %v", i+1, err)
+		}
+		if conn != first {
+			t.Fatal("MaxConns=1 时多次 Get 必须复用同一条，不得超建")
+		}
 	}
-	pool.Close()
+	if got := pool.Stats().TotalConns; got != 1 {
+		t.Fatalf("池内应始终只有 1 条连接，实际 %d", got)
+	}
+	if n := created.Load(); n != 1 {
+		t.Fatalf("工厂只应被调用一次，实际 %d 次", n)
+	}
 }
 
-func TestCachePool_Resize(t *testing.T) {
-	pool := NewCachePool(func() (*mockConn, error) {
-		return newMockConn(1), nil
-	}, WithMaxConns[*mockConn](2))
+// TestCachePoolCountMatchesCache 锁定计数器与实际缓存条目始终一致：
+// 不一致会让上限判断失真（要么疯狂超建，要么复用不到）。
+// 覆盖 Store/Delete/Clear 三个写点，以及并发对同一 key 的重复删除
+func TestCachePoolCountMatchesCache(t *testing.T) {
+	var idGen atomic.Int64
+	pool := NewCachePool(func(context.Context) (*mockConn, error) {
+		return newMockConn(int(idGen.Add(1))), nil
+	}, WithMaxConns[*mockConn](4), WithIdleTimeout[*mockConn](time.Hour))
+
 	ctx := context.Background()
-	conn1, _ := pool.Get(ctx)
-	_ = pool.Put(conn1)
-	pool.Resize(1)
-	if pool.Stats().TotalConns != 1 {
-		t.Fatal("Resize 后应只保留一个连接")
+	// 填到上限，每次都应新建（尚未填满前）
+	for i := 0; i < 4; i++ {
+		if _, err := pool.Get(ctx); err != nil {
+			t.Fatalf("第 %d 次 Get 失败: %v", i+1, err)
+		}
 	}
+	if pool.count.Load() != 4 || int64(pool.cache.Len()) != 4 {
+		t.Fatalf("填满后计数应=4且与实际一致，实际 count=%d cache.Len=%d", pool.count.Load(), pool.cache.Len())
+	}
+	// 满池后再 Get 应复用不新增，计数不变
+	if _, err := pool.Get(ctx); err != nil {
+		t.Fatalf("满池复用 Get 失败: %v", err)
+	}
+	if pool.count.Load() != 4 {
+		t.Fatalf("满池复用不得改变计数，实际 count=%d", pool.count.Load())
+	}
+
+	// 并发触发 closeConn 摘除同一条：只有一个能减计数，不能减成负数
+	e := newCacheEntry(newMockConn(999), time.Now())
+	key := "dup-key"
+	pool.cache.Store(key, e)
+	pool.count.Add(1)
+	var wg sync.WaitGroup
+	for i := 0; i < 8; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			pool.closeConn(key, e, true)
+		}()
+	}
+	wg.Wait()
+	if _, existed := pool.cache.Load(key); existed {
+		t.Fatal("并发 closeConn 后条目应已被摘除")
+	}
+	if pool.count.Load() != 4 {
+		// 回到填满时的 4（刚才临时 +1 的那条只应被减一次）
+		t.Fatalf("重复删同一 key 不得把计数多减，期望回到 4，实际 %d", pool.count.Load())
+	}
+
+	// Close 后计数归零
 	pool.Close()
+	if pool.count.Load() != 0 {
+		t.Fatalf("Close 后计数应归零，实际 %d", pool.count.Load())
+	}
+}
+
+// TestPoolGroupDoesNotClobberCallerOptions 锁定池不会写穿调用方的选项切片。
+//
+// 可变参数透传的是调用方切片的底层数组，池内部复制后再追加组归属；本用例验证
+// 预留容量未被占用（同一个 opts 复用于多个池时才不会串上另一个池的组归属），
+// 且复制后组归属与调用方选项仍然生效
+func TestPoolGroupDoesNotClobberCallerOptions(t *testing.T) {
+	group := NewPoolGroup[*mockConn]()
+	factory := func(context.Context) (*mockConn, error) { return newMockConn(1), nil }
+
+	opts := make([]Option[*mockConn], 1, 4)
+	opts[0] = WithIdleTimeout[*mockConn](time.Minute)
+	spare := opts[:cap(opts)]
+	for i := 1; i < len(spare); i++ {
+		spare[i] = nil
+	}
+
+	if _, err := group.GetCachePool("caller-opts", factory, opts...); err != nil {
+		t.Fatalf("建池失败: %v", err)
+	}
+
+	// 预留容量必须仍是空的（未被池内部写入）
+	for i := 1; i < len(spare); i++ {
+		if spare[i] != nil {
+			t.Fatalf("池内部越界写入了调用方 opts 的预留容量 [%d]，复用同一切片会串上另一个池的组归属", i)
+		}
+	}
+
+	// 复制不等于丢失：组归属必须仍然生效，否则池永远不会被组回收
+	got, ok := group.Get("caller-opts")
+	if !ok {
+		t.Fatal("池未注册到组")
+	}
+	cp, ok := got.(*CachePool[*mockConn])
+	if !ok {
+		t.Fatalf("预期 *CachePool，实际 %T", got)
+	}
+	if cp.config.Group != group || cp.config.GroupKey != "caller-opts" {
+		t.Fatalf("复制选项后组归属丢失：group 相等=%v, key=%q",
+			cp.config.Group == group, cp.config.GroupKey)
+	}
+	if cp.config.IdleTimeout != time.Minute {
+		t.Fatalf("调用方选项应仍生效，实际 IdleTimeout=%v", cp.config.IdleTimeout)
+	}
+	cp.Close()
+}
+
+// TestReleaserCapabilityBoundary 锁定两种池的能力位边界：
+//   - 共享式池不能提供归还，否则调用方会以为「用完 Put 回去」有效（它本就该用到出错为止）
+//   - 借还式池必须提供归还，否则借出的连接再也回不到池里
+func TestReleaserCapabilityBoundary(t *testing.T) {
+	cachePool := NewCachePool(func(context.Context) (*mockConn, error) {
+		return newMockConn(1), nil
+	})
+	defer cachePool.Close()
+
+	chanPool := NewChannelPool(func(context.Context) (*mockConn, error) {
+		return newMockConn(1), nil
+	})
+	defer chanPool.Close()
+
+	var shared Pool[*mockConn] = cachePool
+	var borrowed Pool[*mockConn] = chanPool
+
+	if _, ok := shared.(Releaser[*mockConn]); ok {
+		t.Fatal("CachePool 不应实现 Releaser：共享式连接没有归还语义")
+	}
+	if _, ok := borrowed.(Releaser[*mockConn]); !ok {
+		t.Fatal("ChanPool 必须实现 Releaser，否则借出的连接无法归还")
+	}
 }
 
 // ========== PoolGroup 并发测试 ==========
@@ -261,7 +405,7 @@ func TestPoolGroup_Concurrent(t *testing.T) {
 			defer wg.Done()
 			for j := 0; j < iterations; j++ {
 				key := fmt.Sprintf("pool_%d", id)
-				pool, err := group.GetChanPool(key, func() (Conn, error) {
+				pool, err := group.GetChanPool(key, func(context.Context) (Conn, error) {
 					return newMockConn(id), nil
 				})
 				if err != nil {
@@ -290,7 +434,7 @@ func TestPoolGroup_Concurrent(t *testing.T) {
 // ========== 压力测试 ==========
 
 func BenchmarkChanPool_Concurrent(b *testing.B) {
-	pool := NewChannelPool(func() (*mockConn, error) {
+	pool := NewChannelPool(func(context.Context) (*mockConn, error) {
 		return newMockConn(1), nil
 	}, WithMaxConns[*mockConn](100))
 
@@ -309,7 +453,7 @@ func BenchmarkChanPool_Concurrent(b *testing.B) {
 }
 
 func BenchmarkCachePool_Concurrent(b *testing.B) {
-	pool := NewCachePool(func() (*mockConn, error) {
+	pool := NewCachePool(func(context.Context) (*mockConn, error) {
 		return newMockConn(1), nil
 	}, WithMaxConns[*mockConn](100))
 
@@ -321,7 +465,9 @@ func BenchmarkCachePool_Concurrent(b *testing.B) {
 			if err != nil {
 				b.Fatal(err)
 			}
-			_ = pool.Put(conn)
+			if conn == nil {
+				b.Fatal("取到了空连接")
+			}
 		}
 	})
 	pool.Close()
@@ -334,7 +480,7 @@ func TestChanPool_Stress(t *testing.T) {
 		iterations = 1000
 	)
 
-	pool := NewChannelPool(func() (*mockConn, error) {
+	pool := NewChannelPool(func(context.Context) (*mockConn, error) {
 		return newMockConn(1), nil
 	}, WithMaxConns[*mockConn](20), WithWaitTimeout[*mockConn](time.Second))
 
@@ -391,7 +537,7 @@ func TestCachePool_Stress(t *testing.T) {
 		iterations = 1000
 	)
 
-	pool := NewCachePool(func() (*mockConn, error) {
+	pool := NewCachePool(func(context.Context) (*mockConn, error) {
 		return newMockConn(1), nil
 	}, WithMaxConns[*mockConn](20), WithIdleTimeout[*mockConn](time.Minute))
 
@@ -405,16 +551,15 @@ func TestCachePool_Stress(t *testing.T) {
 			defer wg.Done()
 			for j := 0; j < iterations; j++ {
 				ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
-				conn, err := pool.Get(ctx)
+				_, err := pool.Get(ctx)
 				if err != nil {
 					atomic.AddInt32(&errCount, 1)
 					cancel()
 					continue
 				}
 
-				// 模拟使用连接
+				// 共享式连接用到出错为止，不存在归还一步
 				time.Sleep(time.Millisecond)
-				_ = pool.Put(conn)
 				atomic.AddInt32(&successCount, 1)
 				cancel()
 			}
@@ -432,7 +577,7 @@ func TestCachePool_Stress(t *testing.T) {
 
 // 测试连接池在连接失效时的行为
 func TestChanPool_InvalidConn(t *testing.T) {
-	pool := NewChannelPool(func() (*mockConn, error) {
+	pool := NewChannelPool(func(context.Context) (*mockConn, error) {
 		conn := newMockConn(1)
 		conn.pingErr = errors.New("connection invalid")
 		return conn, nil
@@ -460,7 +605,7 @@ func TestChanPool_InvalidConn(t *testing.T) {
 
 // 测试连接池在并发关闭时的行为
 func TestChanPool_ConcurrentClose(t *testing.T) {
-	pool := NewChannelPool(func() (*mockConn, error) {
+	pool := NewChannelPool(func(context.Context) (*mockConn, error) {
 		return newMockConn(1), nil
 	}, WithMaxConns[*mockConn](10))
 
@@ -524,7 +669,7 @@ func TestPoolGroup_ConcurrentAccess(t *testing.T) {
 			defer wg.Done()
 			for j := 0; j < iterations; j++ {
 				key := fmt.Sprintf("pool_%d", id)
-				pool, err := group.GetChanPool(key, func() (Conn, error) {
+				pool, err := group.GetChanPool(key, func(context.Context) (Conn, error) {
 					return newMockConn(id), nil
 				})
 				if err != nil {
@@ -543,7 +688,10 @@ func TestPoolGroup_ConcurrentAccess(t *testing.T) {
 					t.Errorf("获取连接失败: %v", err)
 					continue
 				}
-				_ = pool.Put(conn)
+				// 持有的是 Pool 接口，归还能力按可选位探测
+				if r, ok := pool.(Releaser[Conn]); ok {
+					_ = r.Put(conn)
+				}
 			}
 		}(i)
 	}
@@ -586,7 +734,7 @@ func TestPoolGroup_ConcurrentClose(t *testing.T) {
 	// 先创建一些池
 	for i := 0; i < goroutines; i++ {
 		key := fmt.Sprintf("pool_%d", i)
-		_, err := group.GetChanPool(key, func() (Conn, error) {
+		_, err := group.GetChanPool(key, func(context.Context) (Conn, error) {
 			return newMockConn(i), nil
 		})
 		if err != nil {
@@ -615,5 +763,38 @@ func TestPoolGroup_ConcurrentClose(t *testing.T) {
 	pools := group.AllPool()
 	if len(pools) != 0 {
 		t.Errorf("所有池应已关闭，但还有 %d 个池", len(pools))
+	}
+}
+
+// TestCachePoolStaleCleanupDoesNotCloseNewPool 旧池的尾随清理（探活卡住期间池被关、
+// 同 key 已建新池）不得关掉注册表里的新池，且条目只允许被关闭一次
+func TestCachePoolStaleCleanupDoesNotCloseNewPool(t *testing.T) {
+	group := NewPoolGroup[*mockConn]()
+	newPool := &countingPool{}
+	group.poolGroup.Store("k", newPool)
+
+	oldPool := NewCachePool(func(context.Context) (*mockConn, error) { return newMockConn(1), nil },
+		WithGroup[*mockConn](group), WithGroupKey[*mockConn]("k"))
+	defer oldPool.Close()
+
+	entry := newCacheEntry(newMockConn(1), time.Now())
+	oldPool.cache.Store("x", entry)
+	oldPool.count.Store(1)
+
+	// 模拟清理协程把唯一连接关掉后触发组回收
+	oldPool.closeConn("x", entry, true)
+
+	if _, ok := group.Get("k"); !ok {
+		t.Fatal("旧池的尾随清理不得关掉同 key 的新池")
+	}
+	if newPool.closeCalls.Load() != 0 {
+		t.Fatal("新池不应被旧池的清理关闭")
+	}
+	if got := oldPool.count.Load(); got != 0 {
+		t.Fatalf("旧池计数应归零，实际 %d", got)
+	}
+	// 条目已关闭：重复关不得再调一次 Conn.Close
+	if err := entry.closeOnce(); err != nil {
+		t.Fatalf("重复关闭应直接返回 nil，实际: %v", err)
 	}
 }

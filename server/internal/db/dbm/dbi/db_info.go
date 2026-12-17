@@ -305,7 +305,9 @@ func (di *DbInfo) Conn(ctx context.Context, backend DbBackend) (*DbConn, error) 
 		return nil, errorx.NewBizf("db connection failed: %s", err.Error())
 	}
 
-	err = conn.Ping()
+	// 首次探活走 ctx 约束：半开链路下 Ping 是一次真实往返，没有预算时会把「取连接」也挂住，
+	// 而这正是调用方（如 exec-sql 的 sqlExecTl）最需要超时生效的位置
+	err = conn.PingContext(ctx)
 	if err != nil {
 		tunnel.Close() // 探活失败同样要释放已建立的通道
 		_ = conn.Close()

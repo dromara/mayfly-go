@@ -85,6 +85,24 @@ func rebindPgIndexDefinition(definition, targetSchema, targetTable string, quote
 	return definition[:identifierStart] + " " + target + definition[identifierEnd:], nil
 }
 
+// rebindPgForeignKeyDefinition 将 pg_get_constraintdef 输出中 REFERENCES 后的引用表替换为 targetTable，
+// 保留列清单与 ON UPDATE/DELETE 等其余定义原文；用于复制表时把自引用外键改绑到新表。
+func rebindPgForeignKeyDefinition(definition, targetTable string, quote func(string) string) (string, error) {
+	if strings.TrimSpace(definition) == "" {
+		return "", fmt.Errorf("%w: empty PostgreSQL foreign key definition", dbi.ErrUnsupportedSQL)
+	}
+	references := findUnquotedSQLKeyword(definition, "REFERENCES")
+	if references < 0 {
+		return "", fmt.Errorf("%w: PostgreSQL foreign key definition has no REFERENCES clause", dbi.ErrUnsupportedSQL)
+	}
+	identifierStart := references + len("REFERENCES")
+	identifierEnd, err := scanQualifiedIdentifier(definition, identifierStart)
+	if err != nil {
+		return "", err
+	}
+	return definition[:identifierStart] + " " + quote(targetTable) + definition[identifierEnd:], nil
+}
+
 func findUnquotedSQLKeyword(sql, keyword string) int {
 	quote := byte(0)
 	for i := 0; i < len(sql); i++ {

@@ -2,6 +2,7 @@ package application
 
 import (
 	"context"
+	accessapp "mayfly-go/internal/access/application"
 	flowapp "mayfly-go/internal/flow/application"
 	flowentity "mayfly-go/internal/flow/domain/entity"
 	"mayfly-go/internal/pkg/consts"
@@ -109,6 +110,7 @@ type redisAppImpl struct {
 	base.AppImpl[*entity.Redis, repository.Redis]
 
 	tagApp              tagapp.TagTreeService   `inject:"T"`
+	accessApp           accessapp.Access        `inject:"T"`
 	procdefApp          flowapp.Procdef         `inject:"T"`
 	resourceAuthCertApp tagapp.ResourceAuthCert `inject:"T"`
 }
@@ -179,25 +181,22 @@ func (r *redisAppImpl) SaveRedis(ctx context.Context, param *dto.SaveRedis) erro
 	if err == nil && oldRedis.Id != re.Id {
 		return errorx.NewBizI(ctx, imsg.ErrRedisInfoExist)
 	}
-	// 如果修改了redis实例的库信息，则关闭旧库的连接
-	if oldRedis.Db != re.Db || oldRedis.SshTunnelMachineId != re.SshTunnelMachineId {
-		for _, dbStr := range strings.Split(oldRedis.Db, ",") {
-			db, _ := strconv.Atoi(dbStr)
-			rdm.CloseConn(re.Id, db)
-		}
-	}
 	// 如果调整了host sshid等会查不到旧数据，故需要根据id获取旧信息将code赋值给标签进行关联
 	if oldRedis.Code == "" {
-		oldRedis, _ = r.GetById(re.Id)
+		loaded, loadErr := r.GetById(re.Id)
+		if loadErr != nil {
+			return errorx.NewBiz("redis not found")
+		}
+		oldRedis = loaded
 	}
 
 	// 校验当前操作者是否有权操作该资源，防止越权修改他人资源信息
-	if err := r.tagApp.CanAccessByCode(ctx, consts.ResourceTypeRedis, oldRedis.Code); err != nil {
+	if err := r.accessApp.CheckByCode(ctx, consts.ResourceTypeRedis, oldRedis.Code); err != nil {
 		return err
 	}
 
 	re.Code = ""
-	return r.Tx(ctx, func(ctx context.Context) error {
+	if err := r.Tx(ctx, func(ctx context.Context) error {
 		return r.UpdateById(ctx, re)
 	}, func(ctx context.Context) error {
 		if oldRedis.Name != re.Name {
@@ -219,7 +218,15 @@ func (r *redisAppImpl) SaveRedis(ctx context.Context, param *dto.SaveRedis) erro
 			ResourceType: tagentity.TagTypeRedis,
 			AuthCerts:    []*tagentity.ResourceAuthCert{param.AuthCert},
 		})
-	})
+	}); err != nil {
+		return err
+	}
+
+	// 提交成功后关闭该实例各库的连接池：host/端口/密码/模式/库位任一变化都会改变建连参数，
+	// 池里缓存的仍是按旧配置建的连接；事务失败时配置未变，不得拆活跃会话的池。
+	// 池键是 id/库位，按旧配置的库位清单逐条回收
+	closeRedisConnPools(re.Id, oldRedis.Db)
+	return nil
 }
 
 // 删除Redis信息
@@ -228,12 +235,7 @@ func (r *redisAppImpl) Delete(ctx context.Context, id uint64) error {
 	if err != nil {
 		return errorx.NewBiz("redis not found")
 	}
-	// 如果存在连接，则关闭所有库连接信息
-	for _, dbStr := range strings.Split(re.Db, ",") {
-		rdm.CloseConn(re.Id, cast.ToInt(dbStr))
-	}
-
-	return r.Tx(ctx, func(ctx context.Context) error {
+	if err := r.Tx(ctx, func(ctx context.Context) error {
 		return r.DeleteById(ctx, id)
 	}, func(ctx context.Context) error {
 		return r.tagApp.SaveResourceTag(ctx, &tagdto.SaveResourceTag{
@@ -247,7 +249,34 @@ func (r *redisAppImpl) Delete(ctx context.Context, id uint64) error {
 			ResourceCode: re.Code,
 			ResourceType: tagentity.TagTypeRedis,
 		})
-	})
+	}); err != nil {
+		return err
+	}
+
+	// 提交成功后再关闭该实例各库的连接池：池键是 id/库位，按实例配置的库位清单逐条回收
+	closeRedisConnPools(re.Id, re.Db)
+	return nil
+}
+
+// closeRedisConnPools 按库位清单逐条回收实例连接池；空清单对应默认库 0。
+// 非法库位跳过并记录告警，避免 cast 静默转 0 而误关默认库。
+func closeRedisConnPools(id uint64, dbList string) {
+	if strings.TrimSpace(dbList) == "" {
+		rdm.CloseConn(id, 0)
+		return
+	}
+	for _, dbStr := range strings.Split(dbList, ",") {
+		dbStr = strings.TrimSpace(dbStr)
+		if dbStr == "" {
+			continue
+		}
+		db, err := strconv.Atoi(dbStr)
+		if err != nil {
+			logx.Warnf("close redis conn pools: invalid db %q, redisId: %d", dbStr, id)
+			continue
+		}
+		rdm.CloseConn(id, db)
+	}
 }
 
 // 获取数据库连接实例
@@ -257,7 +286,7 @@ func (r *redisAppImpl) GetRedisConn(ctx context.Context, id uint64, db int) (*rd
 	if err != nil {
 		return nil, errorx.NewBiz("redis not found")
 	}
-	if err := r.tagApp.CanAccessByCode(ctx, consts.ResourceTypeRedis, re.Code); err != nil {
+	if err := r.accessApp.CheckByCode(ctx, consts.ResourceTypeRedis, re.Code); err != nil {
 		return nil, err
 	}
 

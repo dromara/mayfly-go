@@ -6,14 +6,28 @@
          （缝隙 = 行内边距 + 均摊高度，随视口变高而变大）。
          填充字段单独成行后，只有它那一行吸收富余高度，其余字段保持紧凑间距。 -->
     <ARow v-if="normalItems.length" :gutter="16">
-        <AutoFormFieldCol v-for="item in normalItems" :key="item.prop ?? item.label ?? ''" :item="item" :form="form" :default-span="defaultSpan" :readonly="readonly">
+        <AutoFormFieldCol
+            v-for="item in normalItems"
+            :key="item.prop ?? item.label ?? ''"
+            :item="item"
+            :form="form"
+            :default-span="defaultSpan"
+            :readonly="readonly"
+        >
             <template v-for="(_, name) in $slots" :key="name" #[name]="slotProps">
                 <slot :name="name" v-bind="slotProps ?? {}" />
             </template>
         </AutoFormFieldCol>
     </ARow>
     <ARow v-if="fillItems.length" :gutter="16" class="is-fill-row">
-        <AutoFormFieldCol v-for="item in fillItems" :key="item.prop ?? item.label ?? ''" :item="item" :form="form" :default-span="defaultSpan" :readonly="readonly">
+        <AutoFormFieldCol
+            v-for="item in fillItems"
+            :key="item.prop ?? item.label ?? ''"
+            :item="item"
+            :form="form"
+            :default-span="defaultSpan"
+            :readonly="readonly"
+        >
             <template v-for="(_, name) in $slots" :key="name" #[name]="slotProps">
                 <slot :name="name" v-bind="slotProps ?? {}" />
             </template>

@@ -1,7 +1,7 @@
 <template>
     <ARadioGroup v-model="value" :disabled="disabled" v-bind="item.props">
         <ARadio v-for="opt in radioOptions" :key="`${opt.value}`" :value="opt.value" :disabled="opt.disabled || isOptionDisabled(opt.value)">
-            {{ $t(opt.label) }}
+            {{ optionLabel(opt) }}
         </ARadio>
     </ARadioGroup>
 </template>
@@ -14,5 +14,5 @@ const props = defineProps<FieldControlProps>();
 
 const modelValue = defineModel<any>();
 
-const { value, disabled, radioOptions, isOptionDisabled } = useFieldControl(props, modelValue);
+const { value, disabled, radioOptions, isOptionDisabled, optionLabel } = useFieldControl(props, modelValue);
 </script>

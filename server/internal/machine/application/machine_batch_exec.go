@@ -6,10 +6,10 @@ import (
 	"strings"
 	"time"
 
+	accessapp "mayfly-go/internal/access/application"
 	"mayfly-go/internal/machine/application/dto"
 	"mayfly-go/internal/machine/imsg"
 	"mayfly-go/internal/machine/mcm"
-	tagapp "mayfly-go/internal/tag/application"
 	tagentity "mayfly-go/internal/tag/domain/entity"
 	"mayfly-go/pkg/errorx"
 	"mayfly-go/pkg/i18n"
@@ -33,8 +33,8 @@ type MachineBatchExec interface {
 }
 
 type machineBatchExecImpl struct {
-	machineApp Machine               `inject:"T"`
-	tagApp     tagapp.TagTreeService `inject:"T"`
+	machineApp Machine          `inject:"T"`
+	accessApp  accessapp.Access `inject:"T"`
 }
 
 var _ MachineBatchExec = (*machineBatchExecImpl)(nil)
@@ -91,7 +91,7 @@ func (b *machineBatchExecImpl) runOne(ctx context.Context, machineId uint64, cmd
 	res.Port = me.Port
 
 	// 批量执行天然跨资源，必须逐台校验操作者对该机器的访问权
-	if err := b.tagApp.CanAccessByCode(ctx, int8(tagentity.TagTypeMachine), me.Code); err != nil {
+	if err := b.accessApp.CheckByCode(ctx, int8(tagentity.TagTypeMachine), me.Code); err != nil {
 		res.Error = err.Error()
 		return res
 	}

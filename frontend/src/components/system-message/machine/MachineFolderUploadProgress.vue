@@ -64,13 +64,13 @@
                     <!-- 上传进度或状态 -->
                     <span v-if="file.status === 'uploading'" class="shrink-0 flex items-center gap-1.5">
                         <!-- 文件大小 -->
-                        <span class="text-xs text-muted-foreground">
+                        <span class="text-2xs whitespace-nowrap text-muted-foreground">
                             {{ formatByteSize(file.currentSize) }} / {{ formatByteSize(file.totalSize) }}
                         </span>
                         <!-- 传输速率（speed 已含 /s 后缀，模板不再重复拼接） -->
-                        <span v-if="file.speed" class="text-xs text-primary font-semibold"> {{ file.speed }} </span>
+                        <span v-if="file.speed" class="text-2xs whitespace-nowrap text-primary font-semibold"> {{ file.speed }} </span>
                         <!-- 进度百分比 -->
-                        <span class="text-xs text-primary font-semibold"> {{ file.progress }}% </span>
+                        <span class="text-2xs whitespace-nowrap text-primary font-semibold"> {{ file.progress }}% </span>
                     </span>
                     <span v-else-if="file.status === 'complete'" class="text-xs text-success shrink-0">
                         {{ $t('common.complete') }}

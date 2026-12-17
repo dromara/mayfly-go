@@ -68,7 +68,7 @@ func (app *DbTransferAppImpl) ImportDumpStream(ctx context.Context, logId uint64
 			return err
 		}
 		pending++
-		if pending >= importStmtBatchSize {
+		if pending >= importStmtBatchSize && !keepImportBatchOpen(targetConn.GetDialect(), stmt) {
 			// 提交前最后一道 fencing：停止/接管发生在批内执行期间时，当前批次也必须回滚。
 			if !app.transferAlive(ctx) {
 				dbi.RollbackTx(tx)
@@ -99,6 +99,13 @@ func (app *DbTransferAppImpl) ImportDumpStream(ctx context.Context, logId uint64
 		return err
 	}
 	return nil
+}
+
+// keepImportBatchOpen 方言可声明当前语句不得作为批次末尾：
+// 事务级临界区（如 PG 取咨询锁 + 校正序列）拆到两个事务里会失效，宁可多带一条语句也不能在此提交
+func keepImportBatchOpen(dialect dbi.SQLDialect, stmt string) bool {
+	guard, ok := dialect.(dbi.ImportBatchGuard)
+	return ok && guard.KeepImportBatchOpen(stmt)
 }
 
 // truncateStmtForLog 日志中输出失败语句时做长度截断：

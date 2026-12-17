@@ -3,6 +3,7 @@ package application
 import (
 	"context"
 	"fmt"
+	accessapp "mayfly-go/internal/access/application"
 	"mayfly-go/internal/machine/application/dto"
 	"mayfly-go/internal/machine/domain/entity"
 	"mayfly-go/internal/machine/domain/repository"
@@ -68,6 +69,7 @@ type machineAppImpl struct {
 	base.AppImpl[*entity.Machine, repository.Machine]
 
 	tagApp              tagapp.TagTreeService   `inject:"T"`
+	accessApp           accessapp.Access        `inject:"T"`
 	resourceAuthCertApp tagapp.ResourceAuthCert `inject:"T"`
 
 	machineScriptApp      MachineScript                `inject:"T"`
@@ -146,7 +148,11 @@ func (m *machineAppImpl) SaveMachine(ctx context.Context, param *dto.SaveMachine
 	}
 	// 如果调整了SshTunnelMachineId Ip port等会查不到旧数据，故需要根据id获取旧信息将code赋值给标签进行关联
 	if oldMachine.Code == "" {
-		oldMachine, _ = m.GetById(me.Id)
+		loaded, loadErr := m.GetById(me.Id)
+		if loadErr != nil {
+			return errorx.NewBiz("machine not found")
+		}
+		oldMachine = loaded
 	}
 
 	// 代理密码留空代表不修改，需基于旧值合并后再落库
@@ -155,15 +161,20 @@ func (m *machineAppImpl) SaveMachine(ctx context.Context, param *dto.SaveMachine
 	}
 
 	// 校验当前操作者是否有权操作该资源，防止越权修改他人资源信息
-	if err := m.tagApp.CanAccessByCode(ctx, int8(tagentity.TagTypeMachine), oldMachine.Code); err != nil {
+	if err := m.accessApp.CheckByCode(ctx, int8(tagentity.TagTypeMachine), oldMachine.Code); err != nil {
 		return err
 	}
 
-	// 关闭连接
-	mcm.DeleteCli(me.Id)
+	// 变更前该机器的凭证名清单（本次编辑可能移除某些凭证，必须在更新关系前取）；
+	// 查不到清单就无法在提交后回收旧池，宁可本次失败也不留陈旧连接
+	oldAuthCertNames, err := m.machineAuthCertNames(oldMachine.Code)
+	if err != nil {
+		return err
+	}
+
 	// 防止误传修改
 	me.Code = ""
-	return m.Tx(ctx, func(ctx context.Context) error {
+	if err := m.Tx(ctx, func(ctx context.Context) error {
 		return m.UpdateById(ctx, me)
 	}, func(ctx context.Context) error {
 		return m.resourceAuthCertApp.RelateAuthCert(ctx, &tagdto.RelateAuthCert{
@@ -181,7 +192,20 @@ func (m *machineAppImpl) SaveMachine(ctx context.Context, param *dto.SaveMachine
 			ResourceTag:        m.genMachineResourceTag(oldMachine, authCerts),
 			ParentTagCodePaths: tagCodePaths,
 		})
-	})
+	}); err != nil {
+		return err
+	}
+
+	// 提交成功后关闭该机器名下所有凭证的连接池（连接参数/凭证可能已变，旧连接必须失效）；
+	// 新旧凭证名都关：被本次编辑移除的凭证也要把它们的池回收掉
+	closeNames := oldAuthCertNames
+	for _, ac := range authCerts {
+		if ac != nil {
+			closeNames = append(closeNames, ac.Name)
+		}
+	}
+	mcm.DeleteCli(me.Id, closeNames...)
+	return nil
 }
 
 func (m *machineAppImpl) TestConn(ctx context.Context, me *entity.Machine, authCert *tagentity.ResourceAuthCert) error {
@@ -214,14 +238,48 @@ func (m *machineAppImpl) TestConn(ctx context.Context, me *entity.Machine, authC
 }
 
 func (m *machineAppImpl) ChangeStatus(ctx context.Context, id uint64, status int8) error {
-	if status == entity.MachineStatusDisable {
-		// 关闭连接
-		mcm.DeleteCli(id)
+	if status != entity.MachineStatusDisable {
+		machine := new(entity.Machine)
+		machine.Id = id
+		machine.Status = status
+		return m.UpdateById(ctx, machine)
+	}
+
+	// 停用要断开已有连接：先取该机器的凭证名清单（Cli 池键），更新成功后关闭它名下全部池
+	old, err := m.GetById(id)
+	if err != nil {
+		return err
+	}
+	authCertNames, err := m.machineAuthCertNames(old.Code)
+	if err != nil {
+		return err
 	}
 	machine := new(entity.Machine)
 	machine.Id = id
 	machine.Status = status
-	return m.UpdateById(ctx, machine)
+	if err := m.UpdateById(ctx, machine); err != nil {
+		return err
+	}
+	mcm.DeleteCli(id, authCertNames...)
+	return nil
+}
+
+// machineAuthCertNames 取某机器名下全部授权凭证名：Cli 池键就是凭证名，
+// 关池只能按这份事实清单，不能靠取连接反查归属（池为空时会漏）。
+// 查询失败必须上抛：调用方要在提交后关旧池，拿不到清单就会静默漏关
+func (m *machineAppImpl) machineAuthCertNames(machineCode string) ([]string, error) {
+	if machineCode == "" {
+		return nil, nil
+	}
+	certs, err := m.resourceAuthCertApp.ListResourceAuthCerts(tagentity.TagTypeMachine, machineCode)
+	if err != nil {
+		return nil, err
+	}
+	names := make([]string, 0, len(certs))
+	for _, ac := range certs {
+		names = append(names, ac.Name)
+	}
+	return names, nil
 }
 
 // 根据条件获取机器信息
@@ -231,7 +289,7 @@ func (m *machineAppImpl) Delete(ctx context.Context, id uint64) error {
 		return errorx.NewBiz("machine not found")
 	}
 	// 删除前显式校验资源访问权，不能依赖后续标签清理时的隐式鉴权
-	if err := m.tagApp.CanAccessByCode(ctx, int8(tagentity.TagTypeMachine), machine.Code); err != nil {
+	if err := m.accessApp.CheckByCode(ctx, int8(tagentity.TagTypeMachine), machine.Code); err != nil {
 		return err
 	}
 	// 与探测配置创建、执行任务创建共享机器生命周期互斥，避免删除期间产生新孤儿。
@@ -272,11 +330,14 @@ func (m *machineAppImpl) Delete(ctx context.Context, id uint64) error {
 		return errorx.NewBiz("machine has pending or running execution tasks")
 	}
 
-	// 关闭连接
-	mcm.DeleteCli(id)
+	// 删除前先取该机器的凭证名清单（事务会清掉凭证关系，事后再查就查不到了）
+	authCertNames, err := m.machineAuthCertNames(machine.Code)
+	if err != nil {
+		return err
+	}
 
 	resourceType := tagentity.TagTypeMachine
-	return m.Tx(ctx,
+	if err := m.Tx(ctx,
 		func(ctx context.Context) error {
 			if err := m.machineFileApp.DeleteByCond(ctx, &entity.MachineFile{MachineId: id}); err != nil {
 				return err
@@ -306,7 +367,13 @@ func (m *machineAppImpl) Delete(ctx context.Context, id uint64) error {
 				ResourceCode: machine.Code,
 				ResourceType: resourceType,
 			})
-		})
+		}); err != nil {
+		return err
+	}
+
+	// 提交成功后再关闭该机器名下所有凭证的缓存客户端与隧道：事务失败时配置未变，不得拆活跃会话的池
+	mcm.DeleteCli(id, authCertNames...)
+	return nil
 }
 
 func (m *machineAppImpl) NewCli(ctx context.Context, authCertName string) (*mcm.Cli, error) {
@@ -353,6 +420,11 @@ func (m *machineAppImpl) TimerUpdateStats() {
 				if err != nil {
 					logx.Errorf("failed to get machine [id=%d] status information periodically, failed to get machine cli: %s", mid, err.Error())
 					// 连不上也要落离线点，保证监控趋势不断线（对齐告警「取不到 stats=离线」口径）
+					GetMachineMetricApp().SaveOfflineSnapshot(ctx, mid)
+					return
+				}
+				if _, cmdErr := CheckMachineCmd(ctx, cli.Info.CodePath, mcm.StatsShell); cmdErr != nil {
+					logx.Errorf("failed to get machine [id=%d] status information periodically: command blocked: %s", mid, cmdErr.Error())
 					GetMachineMetricApp().SaveOfflineSnapshot(ctx, mid)
 					return
 				}

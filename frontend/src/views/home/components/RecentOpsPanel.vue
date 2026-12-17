@@ -29,7 +29,7 @@
             </button>
         </div>
 
-        <HomeEmpty v-else icon="Document" :title="$t('home.noOpRecord')" tone="primary" />
+        <HomeEmpty v-else icon="Document" variant="compact" :title="$t('home.noOpRecord')" tone="primary" />
     </SectionCard>
 </template>
 
