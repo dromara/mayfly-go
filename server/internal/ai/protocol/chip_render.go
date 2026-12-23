@@ -94,7 +94,10 @@ func renderResourceSegment(seg ContentSegment) string {
 	identity := ""
 	if render, ok := resourceIdentityRenderers[resourceType]; ok {
 		typeName, identity = render(seg.Extra)
+	} else if code, _ := seg.Extra["code"].(string); code != "" {
+		identity = fmt.Sprintf("code=%s", code)
 	} else if id, _ := seg.Extra["id"].(string); id != "" {
+		// 兼容历史快照：新写入只带 code
 		identity = fmt.Sprintf("id=%s", id)
 	}
 	if identity != "" {
@@ -109,38 +112,53 @@ func renderSkillSegment(seg ContentSegment) string {
 	return fmt.Sprintf("[引用技能] %s\n", seg.Text)
 }
 
-// renderMachineIdentity 机器资源标识：注入 id/code/ip/port 完整定位；
+// resourceCodeOrLegacyId 取资源编码；缺失时回落历史快照里的数字 id（兼容读）。
+// 新写入只带 code，不再写 id。
+func resourceCodeOrLegacyId(extra map[string]any) string {
+	if code, _ := extra["code"].(string); code != "" {
+		return "code=" + code
+	}
+	if id, _ := extra["id"].(string); id != "" {
+		return "id=" + id
+	}
+	return ""
+}
+
+// renderMachineIdentity 机器资源标识：注入 code/ip/port 完整定位；
 // 引用选到授权凭证层级时 authCertName/username 一并注入，
 // MachineCommandExec 等工具参数直接可取，避免中断等待用户补全
 func renderMachineIdentity(extra map[string]any) (string, string) {
-	id, _ := extra["id"].(string)
-	code, _ := extra["code"].(string)
 	ip, _ := extra["ip"].(string)
 	port := fmt.Sprintf("%v", extra["port"])
-	identity := fmt.Sprintf("id=%s, code=%s, ip=%s, port=%s", id, code, ip, port)
+	parts := make([]string, 0, 5)
+	if key := resourceCodeOrLegacyId(extra); key != "" {
+		parts = append(parts, key)
+	}
+	parts = append(parts, fmt.Sprintf("ip=%s", ip), fmt.Sprintf("port=%s", port))
 	if acName, _ := extra["authCertName"].(string); acName != "" {
-		identity += fmt.Sprintf(", authCertName=%s", acName)
+		parts = append(parts, fmt.Sprintf("authCertName=%s", acName))
 		if username, _ := extra["username"].(string); username != "" {
-			identity += fmt.Sprintf(", username=%s", username)
+			parts = append(parts, fmt.Sprintf("username=%s", username))
 		}
 	}
-	return "机器", identity
+	return "机器", strings.Join(parts, ", ")
 }
 
 // renderDbIdentity 数据库资源标识：引用选到物理库 + 授权账号时
-// db/authCertName/username 一并注入，db 工具的 dbId/dbName 参数直接可取
+// db/authCertName/username 一并注入，db 工具的 dbCode/dbName 参数直接可取
 func renderDbIdentity(extra map[string]any) (string, string) {
-	id, _ := extra["id"].(string)
-	code, _ := extra["code"].(string)
-	identity := fmt.Sprintf("id=%s, code=%s", id, code)
+	parts := make([]string, 0, 4)
+	if key := resourceCodeOrLegacyId(extra); key != "" {
+		parts = append(parts, key)
+	}
 	if dbName, _ := extra["db"].(string); dbName != "" {
-		identity += fmt.Sprintf(", db=%s", dbName)
+		parts = append(parts, fmt.Sprintf("db=%s", dbName))
 	}
 	if acName, _ := extra["authCertName"].(string); acName != "" {
-		identity += fmt.Sprintf(", authCertName=%s", acName)
+		parts = append(parts, fmt.Sprintf("authCertName=%s", acName))
 	}
 	if username, _ := extra["username"].(string); username != "" {
-		identity += fmt.Sprintf(", username=%s", username)
+		parts = append(parts, fmt.Sprintf("username=%s", username))
 	}
-	return "数据库", identity
+	return "数据库", strings.Join(parts, ", ")
 }

@@ -24,7 +24,7 @@
                     <div class="template-selector__item-meta">
                         <span>{{ $t('db.teTemplateColumns', { count: tpl.columns.length }) }}</span>
                         <span>{{ $t('db.teTemplateIndexes', { count: tpl.indexes?.length || 0 }) }}</span>
-                        <span v-if="tpl.tags.length">{{ tpl.tags.join(', ') }}</span>
+                        <span v-if="tpl.tags?.length">{{ tpl.tags.join(', ') }}</span>
                     </div>
                 </div>
             </div>
@@ -56,7 +56,6 @@
 
 <script setup lang="ts">
 import { ref, computed } from 'vue';
-import { Search } from '@element-plus/icons-vue';
 import { templateService } from './services';
 import type { TableTemplate, TableDefinition } from '../types/schema';
 
@@ -77,22 +76,22 @@ const visible = ref(false);
 const searchKeyword = ref('');
 const selectedCategory = ref('');
 const selectedTemplate = ref<TableTemplate | null>(null);
+const allTemplates = ref<TableTemplate[]>([]);
 
-const allTemplates = templateService.getAllTemplates();
-const categories = templateService.getCategories();
+const categories = computed(() => Array.from(new Set(allTemplates.value.map((t) => t.category))));
 
 const filteredTemplates = computed(() => {
-    let result = allTemplates;
-    if (searchKeyword.value) {
-        result = templateService.searchTemplates(searchKeyword.value);
-    }
-    if (selectedCategory.value) {
-        result = result.filter((t) => t.category === selectedCategory.value);
-    }
-    return result;
+    const keyword = searchKeyword.value.trim().toLowerCase();
+    return allTemplates.value.filter((t) => {
+        if (selectedCategory.value && t.category !== selectedCategory.value) return false;
+        if (!keyword) return true;
+        return [t.name, t.description ?? '', ...(t.tags ?? [])].some((text) => text.toLowerCase().includes(keyword));
+    });
 });
 
 function open() {
+    // 每次打开重读模板：用户模板/语言切换后列表与分类需保持最新
+    allTemplates.value = templateService.getAllTemplates();
     visible.value = true;
     selectedTemplate.value = null;
     searchKeyword.value = '';

@@ -315,7 +315,7 @@
             </div>
             <data-table :columns="columns" :data="recentEventsList" :pageable="false" :tool-button="false" border>
                 <template #resourceName="{ data }">
-                    {{ data.resourceName || `${getResourceTypeLabel(data.resourceType)}#${data.resourceId}` }}
+                    {{ data.resourceName || `${getResourceTypeLabel(data.resourceType)}#${data.resourceCode}` }}
                 </template>
 
                 <template #metric="{ data }">
@@ -345,47 +345,12 @@ import DataTable from '@/components/data-table/DataTable.vue';
 import { alertOverviewApi } from '../api';
 import type { AlertOverviewData, AlertEventVO } from '../types';
 import { AlertEventStatusEnum, AlertPriorityEnum } from '../enums';
-import { formatMetricValue, getResourceTypeLabel, getMetricLabel } from '../utils';
+import { createEmptyAlertOverview, formatMetricValue, getResourceTypeLabel, getMetricLabel } from '../utils';
 import EnumTag from '@/components/enum-tag/EnumTag.vue';
 
 const REFRESH_INTERVAL = 60 * 1000;
 
-const overview = ref<AlertOverviewData>({
-    firingCount: 0,
-    acknowledgedCount: 0,
-    recoveredCount: 0,
-    closedCount: 0,
-    avgRecoveryTime: 0,
-    todayNotifyCount: 0,
-    ruleStats: { total: 0, enabled: 0, disabled: 0, byPriority: {}, byResourceType: {} },
-    notifyStats: {
-        todaySent: 0,
-        successRate: 0,
-        policyMatched: 0,
-        totalEvents: 0,
-        unmatchedCount: 0,
-        channelDistribution: {},
-        todaySuccess: 0,
-        todayFailed: 0,
-        byChannel: {},
-    },
-    silenceStats: { total: 0, active: 0, silencedCount: 0 },
-    inhibitionStats: { total: 0, active: 0, inhibitedCount: 0 },
-    escalationStats: { total: 0, active: 0, escalatedCount: 0, maxLevelReached: 0 },
-    topFrequent: [],
-    topLongest: [],
-    topNotified: [],
-    recentEvents: { total: 0, list: [] },
-    notifyTrend: [],
-    qualityReport: {
-        avgSendDelay: 0,
-        maxSendDelay: 0,
-        queueLength: 0,
-        weeklySuccess: 0,
-        monthlySuccess: 0,
-        topFailReasons: [],
-    },
-});
+const overview = ref<AlertOverviewData>(createEmptyAlertOverview());
 
 const recentEventsList = computed(() => overview.value.recentEvents?.list ?? []);
 

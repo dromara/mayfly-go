@@ -76,7 +76,7 @@ describe('页签条排版契约', () => {
         expect(bar).not.toMatch(/-webkit-scrollbar\s*\{[^}]*height:/);
 
         // 外层资源页签条与共享页签条同一口径，不得一处隐一处显
-        const resourceOp = readFileSync(path.join(SRC_ROOT, 'views/ops/resource/ResourceOp.vue'), 'utf8');
+        const resourceOp = readFileSync(path.join(SRC_ROOT, 'views/ops/resource/op/ResourceOp.vue'), 'utf8');
         expect(resourceOp).toContain('[&::-webkit-scrollbar]:hidden');
     });
 

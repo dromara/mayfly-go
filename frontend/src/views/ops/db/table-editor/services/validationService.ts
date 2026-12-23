@@ -7,8 +7,11 @@
 import { i18n } from '@/i18n';
 import type { TableDefinition, TableColumnDefinition, TableIndexDefinition, ConstraintDefinition, ValidationResult, ValidationError } from '../../types/schema';
 
+/** 整数类型词边界匹配：避免 point 之类含 'int' 子串的类型误判 */
+const INT_TYPE_RE = /\b(tinyint|smallint|mediumint|bigint|int|integer)\b/i;
+
 class ValidationService {
-    private t(key: string, params?: Record<string, any>): string {
+    private t(key: string, params?: Record<string, unknown>): string {
         return i18n.global.t(key, params) as string;
     }
 
@@ -57,7 +60,8 @@ class ValidationService {
 
         return {
             valid: errors.filter((e) => e.severity === 'error').length === 0,
-            errors,
+            // errors 只含 error（warning 单列），否则视图会把警告计入错误数并重复展示
+            errors: errors.filter((e) => e.severity === 'error'),
             warnings: errors.filter((e) => e.severity === 'warning'),
         };
     }
@@ -260,8 +264,7 @@ class ValidationService {
     private validateAutoIncrement(column: TableColumnDefinition, errors: ValidationError[]) {
         if (!column.autoIncrement) return;
 
-        const intTypes = ['int', 'integer', 'bigint', 'smallint', 'tinyint', 'mediumint'];
-        const isIntType = intTypes.some((t) => column.type.toLowerCase().includes(t));
+        const isIntType = INT_TYPE_RE.test(column.type);
 
         if (!isIntType) {
             errors.push({
@@ -299,7 +302,7 @@ class ValidationService {
 
         // 整数类型默认值校验：必须为数字或函数调用（如 CURRENT_TIMESTAMP）
         // 注意：字符串类型默认值无需在此校验引号，各 dialect 层会在 DDL 生成时自动处理引号
-        if (column.type.toLowerCase().includes('int') && isNaN(Number(defaultValue))) {
+        if (INT_TYPE_RE.test(column.type) && isNaN(Number(defaultValue))) {
             if (!/^[A-Z_]+\(\)$/i.test(defaultValue)) {
                 errors.push({
                     code: 'DEFAULT_VALUE_INVALID',
@@ -481,7 +484,7 @@ class ValidationService {
             return this.t('db.valSummaryPass');
         }
 
-        const parts = [];
+        const parts: string[] = [];
         if (errorCount > 0) {
             parts.push(this.t('db.valSummaryErrors', { count: errorCount }));
         }

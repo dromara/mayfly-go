@@ -1,6 +1,10 @@
 /**
  * Milvus Collection 创建/编辑相关类型定义
+ *
+ * API 返回的字段/集合结构与主类型文件中的 IMilvusField / IMilvusCollectionDetail 同源，
+ * 这里只做别名导出，避免同一份后端契约在编辑态与详情态各抄一遍后漂移。
  */
+import type { IMilvusCollectionDetail, IMilvusField } from '../../types';
 
 /** 索引参数 (各索引类型动态参数，已知字段 + 索引签名) */
 export interface FieldIndexParams {
@@ -51,51 +55,11 @@ export interface IndexConfig {
     metrics: string[];
 }
 
-/** API 返回的字段结构 (大写字段名，动态结构) */
-export interface ApiField {
-    Name?: string;
-    DataType?: number;
-    PrimaryKey?: boolean;
-    AutoID?: boolean;
-    Description?: string;
-    IsDynamic?: boolean;
-    IsPartitionKey?: boolean;
-    IsClusteringKey?: boolean;
-    Nullable?: boolean;
-    DefaultValue?: string;
-    ElementType?: number;
-    TypeParams?: { dim?: string; max_length?: string; [key: string]: unknown };
-    IndexParams?: {
-        index_type?: string;
-        indexType?: string;
-        metric_type?: string;
-        metricType?: string;
-        params?: string | Record<string, unknown>;
-        [key: string]: unknown;
-    };
-    Indexes?: {
-        IndexType?: string;
-        index_type?: string;
-        MetricType?: string;
-        metric_type?: string;
-        Params?: Record<string, unknown>;
-        indexParams?: Record<string, unknown>;
-        [key: string]: unknown;
-    }[];
-    [key: string]: unknown;
-}
+/** API 返回的字段结构（与详情接口的 IMilvusField 同形，单测/编辑表单沿用旧名） */
+export type ApiField = IMilvusField;
 
-/** API 返回的 Collection 结构 (编辑/复制时的 editData) */
-export interface ApiCollection {
-    Name?: string;
-    name?: string;
-    ShardNum?: number;
-    ConsistencyLevel?: number;
-    description?: string;
-    Schema?: { Description?: string; Fields?: ApiField[]; EnableDynamicField?: boolean; [key: string]: unknown };
-    schema?: { Description?: string; Fields?: ApiField[]; EnableDynamicField?: boolean; [key: string]: unknown };
-    [key: string]: unknown;
-}
+/** API 返回的 Collection 结构（编辑/复制时的 editData） */
+export type ApiCollection = IMilvusCollectionDetail;
 
 /** 动态字段索引项 */
 export interface DynamicFieldIndex {

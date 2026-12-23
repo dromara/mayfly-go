@@ -43,7 +43,11 @@
                         首次失败也已经 toast 过一条，这里只留「该怎么办」。
                     -->
                     <div v-if="dbError" class="flex min-w-0 items-center gap-1 text-xs leading-4 text-warning-readable">
-                        <el-tooltip :content="$t('mongo.dbListFailedTip')" placement="bottom">
+                        <el-tooltip placement="bottom">
+                            <template #content>
+                                <div>{{ $t('mongo.dbListFailedTip') }}</div>
+                                <div v-if="dbError" class="mt-1 max-w-[320px] break-all opacity-80">{{ dbError }}</div>
+                            </template>
                             <span class="truncate">{{ $t('mongo.dbListFailed') }}</span>
                         </el-tooltip>
                         <el-button class="shrink-0" link type="primary" :loading="dbLoading" @click="loadDatabases">
@@ -58,7 +62,7 @@
                         <el-tooltip effect="dark" placement="top">
                             <template #content>
                                 {{ $t('mongo.moreCmdTips') }}
-                                <a class="text-primary" href="https://www.mongodb.com/docs/manual/reference/command/" target="_blank">
+                                <a class="text-primary" href="https://www.mongodb.com/docs/manual/reference/command/" target="_blank" rel="noopener noreferrer">
                                     mongodb.com/docs/manual/reference/command
                                 </a>
                             </template>
@@ -70,7 +74,7 @@
                 </template>
 
                 <template #cmd>
-                    <monaco-editor v-model="state.cmd" language="json" style="width: 100%" height="230px" />
+                    <monaco-editor v-model="state.cmd" language="json" class="w-full" height="230px" />
                 </template>
 
                 <template #res>
@@ -78,7 +82,7 @@
                         v-model="state.cmdRes"
                         language="json"
                         :options="{ readOnly: true, minimap: { enabled: false } }"
-                        style="width: 100%"
+                        class="w-full"
                         height="230px"
                     />
                 </template>
@@ -101,7 +105,7 @@ const MonacoEditor = defineAsyncComponent(() => import('@/components/monaco/Mona
 
 const { t } = useI18n();
 
-const props = defineProps<{ id: number }>();
+const props = defineProps<{ code: string }>();
 
 const visible = defineModel<boolean>('visible', { default: false });
 
@@ -131,37 +135,74 @@ const runCmdItems: AutoFormItem[] = [
     { prop: 'res', label: 'mongo.result', type: 'custom' },
 ];
 
+/** 库列表请求代际：关闭/重开或多次刷新时只认最后一次结果 */
+let dbSeq = 0;
+
 async function loadDatabases() {
+    const seq = ++dbSeq;
     dbLoading.value = true;
     dbError.value = '';
     try {
-        state.databases = (await mongoApi.databases.request({ id: props.id })) ?? [];
+        const list = (await mongoApi.databases.request({ code: props.code })) ?? [];
+        if (seq !== dbSeq || !visible.value) {
+            return;
+        }
+        state.databases = list;
         if (!state.db) {
-            state.db = state.databases[0]?.name ?? '';
+            state.db = list[0]?.name ?? '';
         }
     } catch (e) {
+        if (seq !== dbSeq) {
+            return;
+        }
         // 请求层已 toast 服务端原文（未认证实例上就是「需要认证」那句），这里只把下拉降级成可手输
         state.databases = [];
-        dbError.value = e instanceof Error ? e.message : '';
+        dbError.value = e instanceof Error ? e.message : String(e);
     } finally {
-        dbLoading.value = false;
+        if (seq === dbSeq) {
+            dbLoading.value = false;
+        }
     }
 }
 
-watch(visible, async (open) => {
-    if (!open) {
-        return;
-    }
-    // 目录与库列表各自加载：目录按实例缓存、库列表每次都要刷新（别人可能刚建了库）。
-    // 用 Promise.all 会让权限不足时本来可用的命令目录一起变空，整个弹窗看起来是坏的。
-    void loadDatabases();
-    try {
-        state.catalog = await loadCommandCatalog(props.id);
-    } catch (e) {
-        state.catalog = [];
-        Msg.error('mongo.catalogLoadFailed');
-    }
-});
+function reset() {
+    dbSeq += 1;
+    state.cmdName = '';
+    state.db = '';
+    state.cmd = '';
+    state.cmdRes = '';
+    state.databases = [];
+    state.catalog = [];
+    dbLoading.value = false;
+    dbError.value = '';
+}
+
+// immediate 是必需的：经资源树浮层通道打开时组件以可见态直接挂载，visible 不会经历
+// false→true，不写 immediate 则目录与库列表都不拉，弹窗打开就是空表
+watch(
+    visible,
+    async (open) => {
+        if (!open) {
+            reset();
+            return;
+        }
+        // 目录与库列表各自加载：目录按实例缓存、库列表每次都要刷新（别人可能刚建了库）。
+        // 用 Promise.all 会让权限不足时本来可用的命令目录一起变空，整个弹窗看起来是坏的。
+        void loadDatabases();
+        try {
+            const catalog = await loadCommandCatalog(props.code);
+            if (visible.value) {
+                state.catalog = catalog;
+            }
+        } catch {
+            if (visible.value) {
+                state.catalog = [];
+                Msg.error('mongo.catalogLoadFailed');
+            }
+        }
+    },
+    { immediate: true }
+);
 
 function levelText(level: string): string {
     const keys: Record<string, string> = {
@@ -177,7 +218,16 @@ function levelText(level: string): string {
 
 function onPickTemplate(name: string) {
     const spec = state.catalog.find((item) => item.name === name);
-    state.cmd = spec?.template ? JSON.stringify(JSON.parse(spec.template), null, 4) : '';
+    if (!spec?.template) {
+        state.cmd = '';
+    } else {
+        try {
+            state.cmd = JSON.stringify(JSON.parse(spec.template), null, 4);
+        } catch {
+            // 模板不是合法 JSON 时原样展示，交给用户/后端校验；点击模板不应直接抛错
+            state.cmd = spec.template;
+        }
+    }
     state.cmdRes = '';
 }
 
@@ -187,6 +237,9 @@ function findSpec(command: Record<string, unknown>): MongoCommandSpec | undefine
 }
 
 async function onRunCommand() {
+    if (running.value) {
+        return;
+    }
     state.cmdRes = '';
 
     let command: unknown;
@@ -205,17 +258,17 @@ async function onRunCommand() {
     // 确认口径来自后端下发的 needConfirm，前端不再自己维护危险命令名单。
     // 手工输入且不在目录里的命令不做前端确认：确认属于体验，安全边界始终是后端的分级鉴权。
     const spec = findSpec(command as Record<string, unknown>);
-    if (spec?.needConfirm) {
-        if (!(await useI18nConfirm('mongo.dangerousCmdConfirm', { command: spec.name, level: levelText(spec.level) }))) {
-            // 取消或关掉弹窗：不继续后续操作
-            return;
-        }
-    }
-
+    // running 覆盖「校验 → 确认 → 请求」全流程，避免连点弹出多个确认框或重复执行命令
     running.value = true;
     try {
+        if (spec?.needConfirm) {
+            if (!(await useI18nConfirm('mongo.dangerousCmdConfirm', { command: spec.name, level: levelText(spec.level) }))) {
+                // 取消或关掉弹窗：不继续后续操作
+                return;
+            }
+        }
         const res = await mongoApi.runCommand.request({
-            id: props.id,
+            code: props.code,
             database: state.db,
             // 原样提交解析结果：字段顺序即用户书写顺序，后端按序编码为 BSON，
             // 复合索引键与多字段命令因此不再被 map 迭代序打乱
@@ -223,6 +276,8 @@ async function onRunCommand() {
         });
         state.cmdRes = JSON.stringify(res ?? {}, null, 4);
         Msg.success('mongo.runSuccess');
+    } catch {
+        // 请求层已 toast 服务端错误；结果区保持清空
     } finally {
         running.value = false;
     }
@@ -230,15 +285,5 @@ async function onRunCommand() {
 
 function onClose() {
     visible.value = false;
-    state.cmdName = '';
-    state.db = '';
-    state.cmd = '';
-    state.cmdRes = '';
-    state.databases = [];
-    dbError.value = '';
 }
 </script>
-
-<style scoped>
-
-</style>

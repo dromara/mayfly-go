@@ -68,7 +68,7 @@ const MonacoEditorBox = (options: MonacoEditorDialogProps): void => {
                         let parsed;
                         try {
                             parsed = JSON.parse(value);
-                            if (typeof parsed !== 'object') {
+                            if (parsed === null || typeof parsed !== 'object') {
                                 Msg.error('common.invalidJson');
                                 return;
                             }

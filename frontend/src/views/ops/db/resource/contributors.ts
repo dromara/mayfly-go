@@ -4,10 +4,13 @@
 import { defineAsyncComponent } from 'vue';
 import { ResourceTypeEnum, TagResourceTypeEnum } from '@/common/commonEnum';
 import { formatByteSize } from '@/common/utils/format';
-import { registerContributor, type TreeNode, type TreeNodeData } from '@/views/ops/resource/tree';
+import { listSortedResourcesByTag } from '@/views/ops/resource';
+import type { ResourceVO } from '@/views/ops/resource';
+import { registerContributor, type TreeNode, type TreeNodeData } from '@/views/ops/resource';
+import { registerRefLeaf } from '@/views/ops/resource';
 import { dbApi } from '../api';
 import { DbInst } from '../db';
-import type { DbInstance, Db, DbTableInfo, DbSql, DbNamesParam, DbMetadataObject } from '../types';
+import type { Db, DbTableInfo, DbSql, DbNamesParam, DbMetadataObject } from '../types';
 import {
     DbInstKind,
     DbDbsKind,
@@ -22,6 +25,7 @@ import {
     DbTableSearchKind,
     DbTableResultsKind,
     DbTableLoadMoreKind,
+    DbTableEmptyKind,
     DB_TABLE_SEARCH_THRESHOLD,
     DB_TABLE_PAGE_SIZE,
     tableResultsKey,
@@ -38,10 +42,11 @@ import {
 import { getDbCapabilities } from './composables/useCapabilities';
 
 const NodeDbInst = defineAsyncComponent(() => import('./NodeDbInst.vue'));
+const NodeDb = defineAsyncComponent(() => import('./NodeDb.vue'));
 const NodeDbTable = defineAsyncComponent(() => import('./NodeDbTable.vue'));
 const NodeDbTableSearch = defineAsyncComponent(() => import('./NodeDbTableSearch.vue'));
 
-// 数据库实例节点
+// 数据库实例节点（统一资源模型：身份为 t_resource.code，实例方言取 variant）
 registerContributor({
     kind: DbInstKind,
     resourceType: ResourceTypeEnum.Db.value,
@@ -49,23 +54,33 @@ registerContributor({
     renderer: NodeDbInst,
     locateCode: (node) => node.params.code as string,
     loadRoots: async (tagPath) => {
-        const dbInstancesRes = await dbApi.instances.request({ tagPath, pageSize: 500 });
-        const list: TreeNodeData[] = (dbInstancesRes.list ?? []).map((x: DbInstance) => ({
-            key: `${x.code}`,
-            kind: DbInstKind,
-            label: x.name,
-            params: { ...x, tagPath, instCode: x.code },
-        }));
-        if ((dbInstancesRes.total ?? list.length) > list.length) {
-            list.push({ key: `${tagPath}__truncated`, kind: 'db-truncated', label: 'common.treeTruncated', disabled: true });
-        }
-        return list;
+        const list = await listSortedResourcesByTag(ResourceTypeEnum.Db.value, tagPath ?? '');
+        return list.map((x: ResourceVO): TreeNodeData => ({
+                key: `${x.code}`,
+                kind: DbInstKind,
+                label: x.name,
+                params: {
+                    ...x,
+                    code: x.code,
+                    instCode: x.code,
+                    name: x.name,
+                    type: x.variant,
+                    variant: x.variant,
+                    host: x.host,
+                    port: x.port,
+                    remark: x.remark,
+                    status: x.status,
+                    authCerts: x.authCerts,
+                    extra: x.extra,
+                    tagPath: tagPath ?? '',
+                },
+            }));
     },
     loadChildren: async (node) => {
         const params = node.params;
         const tagPath = params.tagPath as string;
         const authCerts = {} as Record<string, Record<string, unknown>>;
-        for (const authCert of params.authCerts as Record<string, unknown>[]) {
+        for (const authCert of (params.authCerts as Record<string, unknown>[]) ?? []) {
             authCerts[authCert.name as string] = authCert;
         }
         const dbInfoRes = await dbApi.dbs.request({
@@ -80,7 +95,8 @@ registerContributor({
                 ...x,
                 tagPath,
                 username: authCerts[x.authCertName || '']?.username,
-                instCode: params.instCode,
+                instCode: params.instCode as string,
+                instanceCode: params.instCode as string,
                 dbCode: x.code,
             },
         }));
@@ -92,6 +108,9 @@ registerContributor({
     kind: DbDbsKind,
     hasChildren: true,
     icon: DbIcon,
+    // 库记录名后补上所属凭证的账号：同一库名在不同凭证下能做的事不同（只读账号/管理员），
+    // 光看节点名猜不出用的是哪个账号
+    renderer: NodeDb,
     // 对应 codePath 最深段 22|dbCode（TagTypeDb 资源 code=Db.code）；账号段(5|)无对应树层级会被定位解析跳过
     locateCode: (node) => node.params.dbCode as string,
     loadChildren: async (node) => {
@@ -100,7 +119,13 @@ registerContributor({
         if (!dbs?.length) {
             return [];
         }
-        const version = await dbApi.getCompatibleDbVersion.request({ id: params.id, db: dbs[0] });
+        // 兼容版本取不到不阻断库列表展开，方言回落默认版本
+        let version = '';
+        try {
+            version = await dbApi.getCompatibleDbVersion.request({ dbCode: params.dbCode as string, db: dbs[0] }, { silentError: true });
+        } catch {
+            version = '';
+        }
         return dbs.map((x: string) => ({
             key: buildDbNodeKey(params.instCode as string, params.dbCode as string, x),
             kind: DbKind,
@@ -108,17 +133,19 @@ registerContributor({
             icon: DbIcon,
             params: {
                 tagPath: params.tagPath,
-                id: params.id,
-                instanceId: params.instanceId,
-                code: params.code,
-                instCode: params.instCode,
-                dbCode: params.dbCode,
+                instCode: params.instCode as string,
+                instanceCode: params.instCode as string,
+                dbCode: params.dbCode as string,
+                code: params.dbCode as string,
                 name: params.name,
                 type: params.type,
                 version: version || 'unset',
                 host: `${params.host}:${params.port}`,
                 dbs: dbs,
                 db: x,
+                // 库记录绑定的授权账号随物理库叶子透传：引用选到库时，芯片才能带上 authCertName/username
+                authCertName: params.authCertName as string,
+                username: params.username as string,
             },
         }));
     },
@@ -133,10 +160,10 @@ registerContributor({
     loadChildren: async (node) => {
         const params = node.params;
         // schema 层是否展开、支持哪些扩展对象，均由后端 /capabilities 单一事实源自描述（新增方言/能力前端零改动）
-        const caps = await getDbCapabilities(params.id as number, params.db as string);
+        const caps = await getDbCapabilities(params.dbCode as string, params.db as string);
         if (caps.namespace.HasSchema) {
-            const { id, db } = params;
-            const schemaNames = await dbApi.dbSchemas.request({ id, db });
+            const { dbCode, db } = params;
+            const schemaNames = await dbApi.dbSchemas.request({ dbCode: dbCode as string, db: db as string });
             return schemaNames.map((sn: string) => ({
                 key: `${node.key}/${sn}`,
                 kind: DbSchemaKind,
@@ -150,6 +177,31 @@ registerContributor({
     },
 });
 
+// 引用叶子：AI `@` 引用选到物理库即完整引用（db 工具的 dbName 参数直接可取，账号信息一并透传）
+registerRefLeaf({
+    kind: DbKind,
+    rootResourceType: ResourceTypeEnum.Db.value,
+    // 物理库节点叶子化：引用选到库即可，不展开表/schema
+    transformNode: (node) => ({ ...node, hasChildren: false }),
+    build: (m) => {
+        const dbName = String(m.db ?? '');
+        const dbCode = String(m.dbCode ?? '');
+        return {
+            resourceType: 'db',
+            // label 对齐 ops 打开 tab 的 `配置名/库名` 形式
+            label: dbName ? `${m.name}/${dbName}` : String(m.name ?? ''),
+            description: dbCode,
+            // extra 携带 dbCode/dbName/账号完整定位标识，db 工具参数直接可取不中断
+            extra: {
+                code: dbCode,
+                db: dbName,
+                authCertName: String(m.authCertName ?? ''),
+                username: String(m.username ?? ''),
+            },
+        };
+    },
+});
+
 // postgres schema 节点
 registerContributor({
     kind: DbSchemaKind,
@@ -159,7 +211,7 @@ registerContributor({
     loadChildren: async (node) => {
         // 优先复用父 db 节点向下传递的 features；缺失（如直接定位到 schema 节点）才回源协商
         const inherited = node.params.capsFeatures as string[] | undefined;
-        const features = inherited ?? (await getDbCapabilities(dbNodeParams(node).id, dbNodeParams(node).db)).backendFeatures;
+        const features = inherited ?? (await getDbCapabilities(dbNodeParams(node).dbCode, dbNodeParams(node).db)).backendFeatures;
         return buildMenuChildren(node, features);
     },
 });
@@ -177,7 +229,7 @@ registerContributor({
         // 表列表直接走 dbApi.tableInfos，与操作面板组件实例无关。
         const params = dbNodeParams(node);
         // 以 limit=阈值+1 做「限量探测」判断表是否过多，不必然全量拉取
-        const probe = (await dbApi.tableInfos.request({ id: params.id, db: params.db, limit: DB_TABLE_SEARCH_THRESHOLD + 1 })) ?? [];
+        const probe = (await dbApi.tableInfos.request({ dbCode: params.dbCode, db: params.db, limit: DB_TABLE_SEARCH_THRESHOLD + 1 })) ?? [];
         if (probe.length <= DB_TABLE_SEARCH_THRESHOLD) {
             // 少量：直接全量渲染（探测结果即全量），无需搜索框
             return tableLeafNodes(node, params, probe);
@@ -219,7 +271,7 @@ registerContributor({
     icon: SqlIcon,
     loadChildren: async (node) => {
         const params = dbNodeParams(node);
-        const sqls = await dbApi.getSqlNames.request({ id: params.id, db: params.db });
+        const sqls = await dbApi.getSqlNames.request({ dbCode: params.dbCode, db: params.db });
         return sqls.map((x: DbSql) => ({
             key: `${node.key}.${x.name}`,
             kind: DbSqlKind,
@@ -251,7 +303,7 @@ registerContributor({
     loadChildren: async (node) => {
         const p = dbNodeParams(node);
         const objKind = node.params.objKind as string;
-        const nodes = await dbApi.metaObjects.request({ id: p.id, db: p.db, kind: objKind, schema: p.schema as string | undefined });
+        const nodes = await dbApi.metaObjects.request({ dbCode: p.dbCode, db: p.db, kind: objKind, schema: p.schema as string | undefined });
         return (nodes ?? []).map((n: DbMetadataObject) => ({
             key: `${node.key}.${n.name}`,
             kind: DbObjectKind,
@@ -326,14 +378,14 @@ const tableLoadMoreNode = (resultsNode: TreeNode, params: Record<string, unknown
  */
 export const buildTablePage = async (resultsNode: TreeNode, like: string, offset: number): Promise<TreeNodeData[]> => {
     const params = dbNodeParams(resultsNode);
-    const rows = (await dbApi.tableInfos.request({ id: params.id, db: params.db, like, limit: DB_TABLE_PAGE_SIZE, offset })) ?? [];
+    const rows = (await dbApi.tableInfos.request({ dbCode: params.dbCode, db: params.db, like, limit: DB_TABLE_PAGE_SIZE, offset })) ?? [];
     if (!rows.length) {
         // 续载到底（offset>0 的空页）：不追加任何节点，仅由调用方 replaceKey 摘掉「加载更多」占位；
         // 只有首屏零命中且处于搜索态才给「未匹配到表」提示，避免在已展示命中结果尾部误插自相矛盾的提示行
         if (offset > 0) {
             return [];
         }
-        return like ? [{ key: `${resultsNode.key}__empty`, kind: 'db-truncated', label: 'db.noTableMatch', disabled: true }] : [];
+        return like ? [{ key: `${resultsNode.key}__empty`, kind: DbTableEmptyKind, label: 'db.noTableMatch', disabled: true }] : [];
     }
     const nodes = tableLeafNodes(resultsNode, params, rows);
     if (rows.length >= DB_TABLE_PAGE_SIZE) {

@@ -102,4 +102,14 @@ const (
 	TerminalCmdBlocked
 	TerminalCmdUnconfirmed
 	TerminalCmdBatchDropped
+
+	// 资源能力（归一化 / 校验 / 删除守卫）错误：追加在末尾，保持既有 id 不变
+	ErrMachineProxyTypeUnsupported
+	ErrMachineProxyAddrRequired
+	ErrSshTunnelMachineNotFound
+	ErrMachineUsedAsTunnel
+	ErrMachineHasExecTasks
+	ErrMachineBusy
+	ErrMachineProbeRunning
+	ErrMachineDisabled
 )

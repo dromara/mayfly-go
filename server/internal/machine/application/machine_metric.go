@@ -37,11 +37,10 @@ type HealthHit struct {
 
 // MachineHealth 健康总览单机器视图：机器基础信息 + 最新指标（无指标点视为离线）+ 告警规则分诊结果
 type MachineHealth struct {
-	MachineId   uint64     `json:"machineId"`
+	MachineCode string     `json:"machineCode"`
 	Name        string     `json:"name"`
 	Ip          string     `json:"ip"`
 	Port        int        `json:"port"`
-	Code        string     `json:"code"`
 	Status      int8       `json:"status"` // 1在线 0离线
 	CpuUsage    float64    `json:"cpuUsage"`
 	MemUsage    float64    `json:"memUsage"`
@@ -64,13 +63,13 @@ type MachineMetric interface {
 	base.App[*entity.MachineMetric]
 
 	// SaveSnapshot 采集成功落一个在线快照点（best-effort，失败仅日志）
-	SaveSnapshot(ctx context.Context, machineId uint64, stats *mcm.Stats)
+	SaveSnapshot(ctx context.Context, machineCode string, stats *mcm.Stats)
 
 	// SaveOfflineSnapshot 采集失败落一个离线点，保证趋势不断线
-	SaveOfflineSnapshot(ctx context.Context, machineId uint64)
+	SaveOfflineSnapshot(ctx context.Context, machineCode string)
 
 	// GetRange 查询某机器时间区间内的趋势点（按采集时间升序）
-	GetRange(machineId uint64, start, end time.Time) ([]*entity.MachineMetric, error)
+	GetRange(machineCode string, start, end time.Time) ([]*entity.MachineMetric, error)
 
 	// HealthOverview 全机器最新健康态（启用中的 SSH 机器 + 各自最新指标）
 	HealthOverview(ctx context.Context) ([]*MachineHealth, error)
@@ -87,14 +86,14 @@ type machineMetricAppImpl struct {
 
 var _ MachineMetric = (*machineMetricAppImpl)(nil)
 
-func (m *machineMetricAppImpl) SaveSnapshot(ctx context.Context, machineId uint64, stats *mcm.Stats) {
+func (m *machineMetricAppImpl) SaveSnapshot(ctx context.Context, machineCode string, stats *mcm.Stats) {
 	if stats == nil {
-		m.SaveOfflineSnapshot(ctx, machineId)
+		m.SaveOfflineSnapshot(ctx, machineCode)
 		return
 	}
 	now := time.Now()
 	metric := &entity.MachineMetric{
-		MachineId:   machineId,
+		MachineCode: machineCode,
 		CollectTime: now,
 		CpuUsage:    cpuUsage(stats),
 		MemUsage:    memUsage(stats),
@@ -108,40 +107,46 @@ func (m *machineMetricAppImpl) SaveSnapshot(ctx context.Context, machineId uint6
 	}
 	if err := m.Insert(ctx, metric); err != nil {
 		// 落点失败绝不影响采集主流程，仅记录日志
-		logx.Errorf("failed to save machine[%d] metric snapshot: %s", machineId, err.Error())
+		logx.Errorf("failed to save machine[%s] metric snapshot: %s", machineCode, err.Error())
 	}
 }
 
-func (m *machineMetricAppImpl) SaveOfflineSnapshot(ctx context.Context, machineId uint64) {
+func (m *machineMetricAppImpl) SaveOfflineSnapshot(ctx context.Context, machineCode string) {
 	metric := &entity.MachineMetric{
-		MachineId:   machineId,
+		MachineCode: machineCode,
 		CollectTime: time.Now(),
 		Status:      0,
 	}
 	if err := m.Insert(ctx, metric); err != nil {
-		logx.Errorf("failed to save machine[%d] offline metric point: %s", machineId, err.Error())
+		logx.Errorf("failed to save machine[%s] offline metric point: %s", machineCode, err.Error())
 	}
 }
 
-func (m *machineMetricAppImpl) GetRange(machineId uint64, start, end time.Time) ([]*entity.MachineMetric, error) {
-	qd := model.NewCond().Eq("machine_id", machineId).Ge("collect_time", start).Le("collect_time", end).OrderBy("collect_time asc")
+func (m *machineMetricAppImpl) GetRange(machineCode string, start, end time.Time) ([]*entity.MachineMetric, error) {
+	qd := model.NewCond().Eq("machine_code", machineCode).Ge("collect_time", start).Le("collect_time", end).OrderBy("collect_time asc")
 	return m.ListByCond(qd)
 }
 
 func (m *machineMetricAppImpl) HealthOverview(ctx context.Context) ([]*MachineHealth, error) {
 	// 启用中的 SSH 机器（与 TimerUpdateStats 采集口径一致）
-	machines, err := GetMachineApp().ListByCond(model.NewModelCond(&entity.Machine{Status: entity.MachineStatusEnable, Protocol: entity.MachineProtocolSsh}))
+	allMachines, err := GetMachineApp().ListAll(ctx)
 	if err != nil {
 		return nil, err
+	}
+	machines := make([]*entity.Machine, 0, len(allMachines))
+	for _, ma := range allMachines {
+		if ma.IsEnabled() && ma.IsSsh() {
+			machines = append(machines, ma)
+		}
 	}
 
 	latest, err := m.GetRepo().LatestPerMachine(ctx)
 	if err != nil {
 		return nil, err
 	}
-	metricMap := make(map[uint64]*entity.MachineMetric, len(latest))
+	metricMap := make(map[string]*entity.MachineMetric, len(latest))
 	for _, mt := range latest {
-		metricMap[mt.MachineId] = mt
+		metricMap[mt.MachineCode] = mt
 	}
 
 	res := make([]*MachineHealth, 0, len(machines))
@@ -151,16 +156,15 @@ func (m *machineMetricAppImpl) HealthOverview(ctx context.Context) ([]*MachineHe
 			continue
 		}
 		item := &MachineHealth{
-			MachineId: ma.Id,
-			Name:      ma.Name,
-			Ip:        ma.Ip,
-			Port:      ma.Port,
-			Code:      ma.Code,
-			Status:    0,           // 无指标点视为离线
-			Priority:  NoHealthHit, // 未命中；Triage 命中时下调为更好的优先级
-			Triaged:   true,
+			MachineCode: ma.Code,
+			Name:        ma.Name,
+			Ip:          ma.Host,
+			Port:        ma.Port,
+			Status:      0,           // 无指标点视为离线
+			Priority:    NoHealthHit, // 未命中；Triage 命中时下调为更好的优先级
+			Triaged:     true,
 		}
-		if mt, ok := metricMap[ma.Id]; ok {
+		if mt, ok := metricMap[ma.Code]; ok {
 			item.Status = mt.Status
 			item.CpuUsage = mt.CpuUsage
 			item.MemUsage = mt.MemUsage

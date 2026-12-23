@@ -106,11 +106,8 @@
 import SvgIcon from '@/components/svg-icon/index.vue';
 import type { VirtualTableColumn } from '@/components/virtual-table/adapters';
 import { ref } from 'vue';
-import { useI18n } from 'vue-i18n';
-import type { ColumnSort, SortAction } from './sortModel';
-import { sortOrderIndex } from './sortModel';
-
-const { t } = useI18n();
+import type { ColumnSort, SortAction } from './model/sortModel';
+import { sortOrderIndex } from './model/sortModel';
 
 const props = defineProps<{
     columns: VirtualTableColumn[];

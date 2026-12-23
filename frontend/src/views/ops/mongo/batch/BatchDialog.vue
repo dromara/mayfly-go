@@ -31,11 +31,11 @@
         </div>
 
         <template #footer>
-            <el-button @click="visible = false">{{ $t('common.cancel') }}</el-button>
+            <el-button :disabled="batchState.submitting" @click="visible = false">{{ $t('common.cancel') }}</el-button>
             <el-button
                 v-auth="batchState.mode === 'update' ? perms.dataSave : perms.dataDel"
                 :type="batchState.mode === 'update' ? 'primary' : 'danger'"
-                :loading="batchState.submitting"
+                :loading="batchState.submitting || actionPending"
                 :disabled="!target || batchState.previewed === null || batchState.previewed === 0"
                 @click="onSubmit"
             >
@@ -76,7 +76,19 @@ const { state: batchState, open, onFilterChange, preview, validateSubmit, submit
 /** 本地草稿：条件文本一改就通过 onFilterChange 失效旧预览值 */
 const filterDraft = ref('');
 
+/** 确认框展开期间也算忙碌：防止连点弹出多个确认框 */
+const actionPending = ref(false);
+
 const ns = computed(() => (props.target ? `${props.target.database}.${props.target.collection}` : ''));
+
+watch(
+    () => batchState.mode,
+    () => {
+        // 模式切换后上一轮的结果读数会文不对题（更新的条数说成已删除）
+        batchState.result = null;
+        batchState.error = '';
+    }
+);
 
 watch(visible, (opened) => {
     if (!opened) {
@@ -104,14 +116,14 @@ const resultText = computed(() => {
 });
 
 async function onPreview() {
-    if (!props.target) {
+    if (!props.target || batchState.previewing) {
         return;
     }
     await preview(props.target);
 }
 
 async function onSubmit() {
-    if (!props.target) {
+    if (!props.target || actionPending.value) {
         return;
     }
     // 先校验再弹确认：条件/更新内容不合法时不该让用户白做一次决定
@@ -119,14 +131,19 @@ async function onSubmit() {
         return;
     }
 
-    const hit = batchState.previewed ?? 0;
-    if (!(await useI18nConfirm(batchState.mode === 'update' ? 'mongo.batchUpdateConfirm' : 'mongo.batchDeleteConfirm', { count: hit }))) {
-        // 取消或关掉弹窗：不继续后续操作
-        return;
-    }
-    if (await submit(props.target)) {
-        Msg.operateSuccess();
-        emit('done');
+    actionPending.value = true;
+    try {
+        const hit = batchState.previewed ?? 0;
+        if (!(await useI18nConfirm(batchState.mode === 'update' ? 'mongo.batchUpdateConfirm' : 'mongo.batchDeleteConfirm', { count: hit }))) {
+            // 取消或关掉弹窗：不继续后续操作
+            return;
+        }
+        if (await submit(props.target)) {
+            Msg.operateSuccess();
+            emit('done');
+        }
+    } finally {
+        actionPending.value = false;
     }
 }
 </script>

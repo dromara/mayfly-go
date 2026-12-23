@@ -8,7 +8,7 @@
             </template>
             <template #group>
                 <el-select v-model="form.group" filterable :placeholder="$t('mq.kafka.consumerGroupPlaceholder')" clearable allow-create :teleported="false">
-                    <el-option label="(auto generate)" value="" />
+                    <el-option :label="$t('mq.kafka.autoGenerateGroup')" value="" />
                     <el-option v-for="g in groups" :key="g.Group" :label="g.Group" :value="g.Group" />
                 </el-select>
             </template>
@@ -29,7 +29,7 @@
             <el-table-column prop="value" :label="$t('mq.kafka.messageBody')" min-width="300">
                 <template #default="{ row }">
                     <div class="flex items-center">
-                        <el-input v-model="row.displayValue" type="textarea" :rows="1" size="small" class="flex-1" />
+                        <el-input v-model="row.displayValue" type="textarea" :rows="1" size="small" class="flex-1" readonly resize="none" />
                         <SvgIcon
                             v-if="row.value && row.value.length > 50"
                             @click="viewMessageDetail(row)"
@@ -42,7 +42,7 @@
             </el-table-column>
             <el-table-column prop="headers" :label="$t('mq.kafka.headers')" min-width="150">
                 <template #default="{ row }">
-                    {{ JSON.stringify(row.headers) }}
+                    {{ row.headers && Object.keys(row.headers).length ? JSON.stringify(row.headers) : '-' }}
                 </template>
             </el-table-column>
         </el-table>
@@ -50,21 +50,20 @@
 </template>
 
 <script lang="ts" setup>
-import { computed, ref, reactive, toRefs, onMounted, defineAsyncComponent, watch } from 'vue';
+import { computed, ref, reactive, toRefs, watch } from 'vue';
 import { AutoForm, type AutoFormItem } from '@/components/auto-form';
 import { mqApi } from '../../api';
 import { useI18n } from 'vue-i18n';
 import SvgIcon from '@/components/svg-icon/index.vue';
 import MonacoEditorBox from '@/components/monaco/MonacoEditorBox';
-import type { KafkaGroup } from '../../types';
+import type { KafkaGroup, KafkaMessage } from '../../types';
 import { randomUuid } from '@/common/utils/string';
-import { Msg } from '@/hooks/useI18n';
 
 const { t } = useI18n();
 
 const props = defineProps({
-    kafkaId: {
-        type: Number,
+    kafkaCode: {
+        type: String,
         required: true,
     },
     defaultTopic: {
@@ -97,12 +96,12 @@ const state = reactive({
         earliest: true,
         startTime: '',
     },
-    messages: [] as (import('@/views/ops/mq/types').KafkaMessage & { displayValue?: string })[],
+    messages: [] as (KafkaMessage & { displayValue?: string })[],
 });
 
 const { form, messages } = toRefs(state);
 
-/** 消费消息表单声明（topic/group 为 custom 插槽；原表单未调用 validate，保持仅星号提示） */
+/** 消费消息表单声明（topic/group 为 custom 插槽） */
 const consumeItems = computed<AutoFormItem[]>(() => [
     { prop: 'topic', label: 'mq.kafka.selectTopic', type: 'custom', required: true, span: 10 },
     { prop: 'number', label: 'mq.kafka.messageNumber', type: 'number', min: 1, max: 1000, required: true, span: 5 },
@@ -116,11 +115,11 @@ const consumeItems = computed<AutoFormItem[]>(() => [
         placeholder: 'mq.kafka.decompressionPlaceholder',
         props: { clearable: true, teleported: false },
         options: [
-            { label: 'none', value: '' },
-            { label: 'gzip', value: 'gzip' },
-            { label: 'lz4', value: 'lz4' },
-            { label: 'zstd', value: 'zstd' },
-            { label: 'snappy', value: 'snappy' },
+            { label: 'none', value: '', raw: true },
+            { label: 'gzip', value: 'gzip', raw: true },
+            { label: 'lz4', value: 'lz4', raw: true },
+            { label: 'zstd', value: 'zstd', raw: true },
+            { label: 'snappy', value: 'snappy', raw: true },
         ],
     },
     {
@@ -131,8 +130,8 @@ const consumeItems = computed<AutoFormItem[]>(() => [
         placeholder: 'mq.kafka.decodePlaceholder',
         props: { clearable: true, teleported: false },
         options: [
-            { label: 'None', value: '' },
-            { label: 'Base64', value: 'base64' },
+            { label: 'None', value: '', raw: true },
+            { label: 'Base64', value: 'base64', raw: true },
         ],
     },
     {
@@ -167,17 +166,12 @@ const consumeItems = computed<AutoFormItem[]>(() => [
     },
 ]);
 
-onMounted(() => {
-    if (props.defaultTopic) {
-        state.form.topic = props.defaultTopic;
-    }
-});
-
 watch(
     () => props.defaultTopic,
     (newTopic) => {
         state.form.topic = newTopic || '';
-    }
+    },
+    { immediate: true }
 );
 
 const resetForm = () => {
@@ -197,7 +191,11 @@ const resetForm = () => {
 };
 
 const consumeMessage = async () => {
-    if (!consumeFormRef.value) return;
+    if (!consumeFormRef.value || consuming.value) return;
+    const valid = await Promise.resolve(consumeFormRef.value.validate())
+        .then(() => true)
+        .catch(() => false);
+    if (!valid) return;
     consuming.value = true;
     if (!state.form.group) {
         state.form.group = '__mayfly-server__' + randomUuid();
@@ -205,29 +203,29 @@ const consumeMessage = async () => {
 
     try {
         const param = {
-            id: props.kafkaId,
+            code: props.kafkaCode,
             ...state.form,
         };
 
         const res = await mqApi.kafkaTopicConsume.request(param);
-        state.messages = (res || []).map((msg: import('@/views/ops/mq/types').KafkaMessage, index: number) => ({
+        state.messages = (res || []).map((msg: KafkaMessage) => ({
             ...msg,
             displayValue: typeof msg.value === 'object' ? JSON.stringify(msg.value, null, 2) : String(msg.value),
         }));
-    } catch (error: unknown) {
-        Msg.error((error instanceof Error ? error.message : String(error)) || 'common.requestFail');
+    } catch {
+        // 失败提示已由请求层统一 toast
     } finally {
         consuming.value = false;
     }
 };
 
-const viewMessageDetail = (row: import('@/views/ops/mq/types').KafkaMessage) => {
+const viewMessageDetail = (row: KafkaMessage) => {
     const value = typeof row.value === 'object' ? JSON.stringify(row.value, null, 2) : String(row.value);
     const editorLang = getEditorLangByValue(value);
 
     MonacoEditorBox({
         content: value,
-        title: `${t('mq.kafka.messageBody')} - Offset ${row.offset}`,
+        title: `${t('mq.kafka.messageBody')} - ${t('mq.kafka.offset')} ${row.offset}`,
         language: editorLang,
         showConfirmButton: false,
         closeFn: () => {},

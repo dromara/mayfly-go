@@ -2,6 +2,10 @@ export default {
     es: {
         keywordPlaceholder: 'host / 名称 / 编号',
         protocol: '协议',
+        http: 'HTTP',
+        https: 'HTTPS',
+        network: '网络协议',
+        version: '版本',
         port: '端口',
         size: '存储大小',
         docs: '文档数',
@@ -24,6 +28,8 @@ export default {
         dataDel: 'Es-数据删除',
         indexName: '索引名',
         requireIndexName: '请填写索引名',
+        requireCopyIndexName: '请选择要复制 Mapping 的索引',
+        requireAliasName: '请填写别名',
         indexDetail: '索引详情',
         indexMapping: '映射',
         indexStats: '统计信息',
@@ -98,6 +104,7 @@ export default {
             field: '字段名',
             text: '文本',
             startAnalyze: '开始分析',
+            analyzeRequired: '请先选择索引、字段并填写文本',
         },
         export: {
             title: '导出数据',

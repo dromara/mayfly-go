@@ -30,7 +30,7 @@ export const valueContributor: SuggestionContributor = {
         }
 
         const values = await ctx.dbInst.loadColumnValues(tableCtx.db || ctx.db, tableCtx.tableName, target.column);
-        const matched = values.filter((value) => matchesValuePartial(value, target.partial));
+        const matched = (values ?? []).filter((value) => typeof value === 'string' && matchesValuePartial(value, target.partial));
         if (!matched.length) {
             return undefined;
         }

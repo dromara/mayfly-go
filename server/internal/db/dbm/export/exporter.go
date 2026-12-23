@@ -243,6 +243,15 @@ func (e *Exporter) WithProgress(fn func(string, dbi.DumpKind, int, bool)) *Expor
 
 // Export 执行完整导出。
 func (e *Exporter) Export(ctx context.Context) error {
+	// 失败路径不会走到 Finish：持有外部资源的消费者（如 Excel 临时文件）靠 Abort 兜底释放
+	finished := false
+	if aborter, ok := e.consumer.(Aborter); ok {
+		defer func() {
+			if !finished {
+				aborter.Abort()
+			}
+		}()
+	}
 	writer := writerx.NewStringWriter(e.writer)
 	dbName := e.dbConn.Info.Database
 
@@ -360,6 +369,7 @@ func (e *Exporter) Export(ctx context.Context) error {
 	if err := e.consumer.Finish(writer, e.settings); err != nil {
 		return err
 	}
+	finished = true
 
 	return nil
 }

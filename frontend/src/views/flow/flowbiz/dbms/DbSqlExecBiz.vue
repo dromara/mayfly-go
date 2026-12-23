@@ -68,14 +68,14 @@ import type { SqlExplainPlan } from '@/views/ops/db/types';
 import { getDbDialect } from '@/views/ops/db/dialect';
 import { tagApi } from '@/views/ops/tag/api';
 import { TagResourceTypeEnum } from '@/common/commonEnum';
-import TagCodePath from '@/views/ops/component/TagCodePath.vue';
+import { TagCodePath } from '@/views/ops/component/ui';
 import SvgIcon from '@/components/svg-icon/index.vue';
 import { DbInst } from '@/views/ops/db/db';
 
 const props = defineProps({
     procinst: {
         type: [Object],
-        default: () => {},
+        default: () => ({}),
     },
 });
 
@@ -89,46 +89,68 @@ const state = reactive({
     sql: '',
     // 提交时快照的逐条执行计划（旧工单无此字段则为空，面板自然隐藏）
     plans: [] as SqlExplainPlan[],
-    runRes: [],
+    runRes: [] as any[],
 });
 
 const { db, dbName, sql, plans, runRes } = toRefs(state);
 
-onMounted(() => {
-    parseBizForm(props.procinst.bizForm);
-});
-
-watch(
-    () => props.procinst.bizForm,
-    (newValue: any) => {
-        parseBizForm(newValue);
+const parseJson = (raw: unknown): any => {
+    if (typeof raw !== 'string' || !raw.trim()) {
+        return null;
     }
-);
-
-const parseBizForm = async (bizFormStr: string) => {
-    if (props.procinst.bizHandleRes) {
-        state.runRes = JSON.parse(props.procinst.bizHandleRes);
-    } else {
-        state.runRes = [];
+    try {
+        return JSON.parse(raw);
+    } catch {
+        return null;
     }
+};
 
-    const bizForm = JSON.parse(bizFormStr);
-    state.sql = bizForm.sql;
-    state.dbName = bizForm.dbName;
-    state.plans = bizForm.plans ?? [];
+// 工单切换/重载并发时，只允许最新一次解析结果回写面板
+let loadSeq = 0;
 
-    const dbRes = await dbApi.dbs.request({ id: bizForm.dbId });
+const parseBizForm = async (bizFormStr?: string | null, bizHandleRes?: string | null) => {
+    const seq = ++loadSeq;
+    const handleRes = parseJson(bizHandleRes ?? props.procinst?.bizHandleRes);
+    state.runRes = Array.isArray(handleRes) ? handleRes : [];
+
+    const bizForm = parseJson(bizFormStr) ?? {};
+    state.sql = typeof bizForm.sql === 'string' ? bizForm.sql : '';
+    state.dbName = typeof bizForm.dbName === 'string' ? bizForm.dbName : '';
+    state.plans = Array.isArray(bizForm.plans) ? bizForm.plans : [];
+    state.db = null;
+
+    const dbCode = typeof bizForm.dbCode === 'string' ? bizForm.dbCode : '';
+    const dbRes = dbCode ? await dbApi.dbs.request({ code: dbCode }).catch(() => null) : null;
+    if (seq !== loadSeq) {
+        return;
+    }
     state.db = dbRes?.list?.[0] ?? null;
     if (!state.db) {
         // 取不到就不查标签路径了：原来这里直接读 state.db.code，会抛 TypeError 把面板打断
         return;
     }
 
-    tagApi.listByQuery.request({ type: TagResourceTypeEnum.Db.value, codes: state.db.code }).then((tags) => {
-        state.db.codePaths = tags.map((item: any) => item.codePath);
-    });
+    tagApi.listByQuery
+        .request({ type: TagResourceTypeEnum.Db.value, codes: state.db.code })
+        .then((tags) => {
+            if (seq !== loadSeq || !state.db) {
+                return;
+            }
+            state.db.codePaths = (tags ?? []).map((item: any) => item.codePath);
+        })
+        .catch(() => {
+            // 标签路径只是补充信息，失败不阻断面板
+        });
 };
-</script>
-<style>
 
-</style>
+onMounted(() => {
+    parseBizForm(props.procinst?.bizForm ?? '', props.procinst?.bizHandleRes ?? '');
+});
+
+watch(
+    () => [props.procinst?.bizForm, props.procinst?.bizHandleRes],
+    ([bizForm, bizHandleRes]) => {
+        parseBizForm((bizForm as string) ?? '', (bizHandleRes as string) ?? '');
+    }
+);
+</script>

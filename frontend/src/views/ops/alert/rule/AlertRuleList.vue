@@ -39,10 +39,10 @@
 import { TableColumn } from '@/components/data-table';
 import DataTable from '@/components/data-table/DataTable.vue';
 import { SearchItem } from '@/components/data-table/SearchForm';
-import { Msg, useI18nConfirm } from '@/hooks/useI18n';
 import { computed, ref, useTemplateRef } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { alertRuleApi } from '../api';
+import { createAlertRowHandlers, createAlertStatusActions } from '../alertListActions';
 import AlertRuleEdit from './AlertRuleEdit.vue';
 import { AlertRuleStatusEnum, AlertPriorityEnum } from '../enums';
 import type { AlertRuleVO } from '../types';
@@ -58,46 +58,10 @@ const searchItems = computed(() => [
     SearchItem.select('status', 'alert.status').withOptions(Object.values(AlertRuleStatusEnum).map((e) => ({ value: e.value, label: e.label }))),
 ]);
 
-const columns = [
-    TableColumn.new('name', 'alert.ruleName'),
-    TableColumn.new('resourceType', 'alert.resourceType').isSlot().alignCenter(),
-    TableColumn.new('priority', 'alert.priority').isSlot().alignCenter(),
-    TableColumn.new('status', 'alert.status').isSlot().alignCenter(),
-    TableColumn.new('labels', 'alert.labels').isSlot().setMinWidth(200),
-    TableColumn.new('remark', 'alert.remark'),
-    TableColumn.new('action', 'common.operation')
-        .setActions<AlertRuleVO>([
-            { key: 'edit', label: 'alert.edit', type: 'primary', onClick: (row) => onEdit(row) },
-            // 启用/禁用互斥：两格各自带行级条件与配色，计宽按同组最宽的一格
-            {
-                key: 'disable',
-                label: 'alert.disable',
-                type: 'warning',
-                group: 'status',
-                show: (row) => row.status === AlertRuleStatusEnable,
-                onClick: (row) => onToggleStatus(row),
-            },
-            {
-                key: 'enable',
-                label: 'alert.enable',
-                type: 'success',
-                group: 'status',
-                show: (row) => row.status !== AlertRuleStatusEnable,
-                onClick: (row) => onToggleStatus(row),
-            },
-            { key: 'del', label: 'alert.delete', type: 'danger', onClick: (row) => onDelete(row) },
-        ])
-        .fixedRight()
-        .alignCenter(),
-];
-
 const { t } = useI18n();
 
-const AlertRuleStatusEnable = AlertRuleStatusEnum.Enable.value;
-const AlertRuleStatusDisable = AlertRuleStatusEnum.Disable.value;
-
 // 加载后端支持的资源类型与指标元信息，供搜索与规则表单共用
-ensureResourceMetadata();
+void ensureResourceMetadata();
 
 // 标签批量填充（一行搞定，颜色加载 + dataHandlerFn）
 const handleListData = useLabelFill<AlertRuleVO>('alert_rule');
@@ -128,28 +92,35 @@ const onEdit = (row: AlertRuleVO) => {
     editVisible.value = true;
 };
 
-const onToggleStatus = async (row: AlertRuleVO) => {
-    const newStatus = row.status === AlertRuleStatusEnable ? AlertRuleStatusDisable : AlertRuleStatusEnable;
-    const i18nKey = newStatus === 1 ? 'alert.confirmEnable' : 'alert.confirmDisable';
-    if (!(await useI18nConfirm(i18nKey))) {
-        return;
-    }
-    await alertRuleApi.changeStatus.request({ id: row.id, status: newStatus });
-    Msg.operateSuccess();
-    dataTableRef.value?.search();
-};
-
-const onDelete = async (row: AlertRuleVO) => {
-    if (!(await useI18nConfirm('alert.confirmDelete'))) {
-        return;
-    }
-    await alertRuleApi.del.request({ id: row.id });
-    Msg.deleteSuccess();
-    dataTableRef.value?.search();
-};
-
 const onEditSuccess = () => {
     editVisible.value = false;
-    dataTableRef.value?.search();
+    void dataTableRef.value?.search();
 };
+
+const { onToggleStatus, onDelete } = createAlertRowHandlers<AlertRuleVO>({
+    changeStatus: (params) => alertRuleApi.changeStatus.request(params),
+    remove: (params) => alertRuleApi.del.request(params),
+    refresh: () => void dataTableRef.value?.search(),
+});
+
+const columns = [
+    TableColumn.new('name', 'alert.ruleName'),
+    TableColumn.new('resourceType', 'alert.resourceType').isSlot().alignCenter(),
+    TableColumn.new('priority', 'alert.priority').isSlot().alignCenter(),
+    TableColumn.new('status', 'alert.status').isSlot().alignCenter(),
+    TableColumn.new('labels', 'alert.labels').isSlot().setMinWidth(200),
+    TableColumn.new('remark', 'alert.remark'),
+    TableColumn.new('action', 'common.operation')
+        .setActions<AlertRuleVO>(
+            createAlertStatusActions<AlertRuleVO>({
+                savePerm: 'alert:rule:save',
+                delPerm: 'alert:rule:del',
+                onEdit,
+                onToggleStatus,
+                onDelete,
+            })
+        )
+        .fixedRight()
+        .alignCenter(),
+];
 </script>

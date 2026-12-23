@@ -54,14 +54,15 @@
                 <template #actions>
                     <span v-if="!resourceIsEmpty" class="home-panel-hint">{{ $t('home.resourceSubtitle') }}</span>
                 </template>
-                <!-- 资源卡常驻挂载（保留 ref/reload 与并行请求）：加载中各自显示骨架，0 个类型不占位，全空时整块换为空态引导 -->
-                <div v-show="!resourceIsEmpty" class="resource-grid">
+                <!-- 资源卡常驻挂载（并行请求，刷新走 refreshNonce 信号）：加载中各自显示骨架，0 个类型不占位，全空时整块换为空态引导 -->
+                <div v-show="!resourceIsEmpty" class="resource-grid" :style="{ '--resource-cols': resourceGridCols }">
                     <!-- 资源卡外层组件未声明 loaded/failed：监听器经 attrs 透传到根 Base.vue，链路由 __tests__/resourceTotal.test.ts 钉住 -->
                     <component
-                        :is="comp"
-                        v-for="(comp, index) of resourceComponents"
-                        :key="index"
-                        :ref="(el) => setResourceRef(el, index)"
+                        :is="card.component"
+                        v-for="(card, index) of resourceCards"
+                        :key="card.type"
+                        :resource-type="card.type"
+                        :refresh-nonce="refreshNonce"
                         @loaded="(total: number) => onResourceLoaded(index, total)"
                         @failed="() => onResourceFailed(index)"
                     />
@@ -70,11 +71,11 @@
                     <HomeEmpty
                         icon="Coin"
                         tone="primary"
-                        :title="$t(canCreateMachine ? 'home.resourceEmptyTitle' : 'home.resourceEmptyNoPermTitle')"
-                        :desc="$t(canCreateMachine ? 'home.resourceEmptyDesc' : 'home.resourceEmptyNoPermDesc')"
+                        :title="$t(canCreateResource ? 'home.resourceEmptyTitle' : 'home.resourceEmptyNoPermTitle')"
+                        :desc="$t(canCreateResource ? 'home.resourceEmptyDesc' : 'home.resourceEmptyNoPermDesc')"
                     >
-                        <template v-if="canCreateMachine" #actions>
-                            <el-button type="primary" plain size="small" @click="openCreateDialog('machine')">
+                        <template v-if="canCreateResource" #actions>
+                            <el-button type="primary" plain size="small" @click="openCreateDialog">
                                 {{ $t('home.resourceEmptyAction') }}
                             </el-button>
                         </template>
@@ -129,38 +130,22 @@
             就地挂载时遮罩会按那个零高度包裹层算尺寸，表现为「抽屉已打开但看不见」
         -->
         <Teleport to="body">
-            <MachineEdit
-                v-if="createKind === 'machine'"
-                :title="machineDialog.title"
-                :data="null"
-                v-model:visible="machineDialog.visible"
-                @val-change="onResourceCreated"
-            />
-            <InstanceEdit
-                v-else-if="createKind === 'dbInstance'"
-                :title="instanceDialog.title"
-                :data="null"
-                v-model:visible="instanceDialog.visible"
-                @val-change="onResourceCreated"
-            />
+            <ResourceEditDrawer v-if="createType !== null" :type="createType" v-model:visible="createVisible" @submitted="onResourceCreated" />
         </Teleport>
     </div>
 </template>
 
 <script lang="ts" setup>
 import { Msg } from '@/hooks/useI18n';
-import { useEditDialog } from '@/hooks/useResourceForm';
 import { hasPerm } from '@/components/auth/auth';
-import { useAutoOpenResource } from '@/store/autoOpenResource';
+import { openResourceWorkspace } from '@/views/ops/resource';
 import { useUserInfo } from '@/store/userInfo';
 import { alertEventApi } from '@/views/ops/alert/api';
 import { AlertEventStatusEnum } from '@/views/ops/alert/enums';
 import type { AlertEventVO } from '@/views/ops/alert/types';
-import type { DbInstance } from '@/views/ops/db/types';
 import { procinstTaskApi } from '@/views/flow/api';
 import { ProcinstTaskStatus } from '@/views/flow/enums';
 import type { ProcinstTask } from '@/views/flow/types';
-import type { MachineVO } from '@/views/ops/machine/types';
 import type { ResourceOpLog } from '@/views/ops/tag/types';
 import { resourceOpLogApi } from '@/views/ops/tag/api';
 import { personApi } from '@/views/personal/api';
@@ -177,27 +162,30 @@ import RecentOpsPanel from './components/RecentOpsPanel.vue';
 import SectionCard from '@/components/section-card/SectionCard.vue';
 import StatTile from './components/StatTile.vue';
 import TodoPanel from './components/TodoPanel.vue';
-import { resourceComponents } from './resources';
-import type { QuickActionDialog, QuickActionItem } from './types';
+import { resourceCards } from './resources';
+import { canCreateAnyResource, firstCreatableResourceType } from './resources/creatable';
+import { canOpenResourceWorkspace } from './resources/entry';
+import type { QuickActionItem } from './types';
 
-// 创建抽屉只在点击后才需要，异步挂载避免首页首屏带上两套表单组件
-const MachineEdit = defineAsyncComponent(() => import('@/views/ops/machine/MachineEdit.vue'));
-const InstanceEdit = defineAsyncComponent(() => import('@/views/ops/db/pages/InstanceEdit.vue'));
+// 统一资源创建抽屉只在点击后才需要，异步挂载避免首页首屏带上编辑表单 chunk
+// 组件统一从资源底座 ui 入口取（不再深路径 import .vue）
+const ResourceEditDrawer = defineAsyncComponent(() => import('@/views/ops/resource/ui').then((m) => m.ResourceEditDrawer));
 
 const router = useRouter();
 const { t } = useI18n();
 const { userInfo } = storeToRefs(useUserInfo());
 
 /**
- * 模块可见性只看菜单基础权限码（菜单授权时会连带下发对应基础码）：
- * 待办/告警接口本身只校登录态不校功能码，所以「能不能看」必须由前端按权限码判定，
- * 否则只有资源查询权限的账号会白打两轮接口，还看到一堆无处可点的工单与告警
+ * 模块可见性按入口权限判定：
+ * 待办/告警接口本身只校登录态不校功能码，所以「能不能看」必须由前端判定，
+ * 否则只有资源查询权限的账号会白打两轮接口，还看到一堆无处可点的工单与告警。
+ * 资源概览除基础码外还兼容「只有 /my-resource 菜单、缺 resource:base 叶子码」的角色授权。
  */
 const canViewTasks = hasPerm('flow:task:base');
 const canViewAlerts = hasPerm('alert:event');
-const canOpenResources = hasPerm('resource:base');
-// 资源空态引导的优先动作：能建机器才给「接入第一台机器」按钮，否则只给说明文案
-const canCreateMachine = hasPerm('machine:add');
+const canOpenResources = canOpenResourceWorkspace();
+// 资源空态引导与快捷入口：能保存任一资源类型才给创建动作（与统一列表页 canCreate 同口径，见 resources/creatable.ts）
+const canCreateResource = canCreateAnyResource();
 
 /** 指标卡数量随权限变化（未读消息永远在），布局按实际张数分栏 */
 const statCount = 1 + Number(canViewTasks) + Number(canViewAlerts);
@@ -242,9 +230,28 @@ const settledResourceCount = computed(() => resourceSettled.value.filter(Boolean
 const resourceHasFailed = computed(() => resourceFailed.value.some(Boolean));
 const resourceSum = computed(() => resourceTotals.value.reduce<number>((sum, total) => sum + (total ?? 0), 0));
 
+/** 实际会渲染卡片的类型数（0 总量类型不占位）：资源概览按它折叠列数，避免少数类型时一行空出半排槽位 */
+const resourceVisibleCount = computed(() => {
+    let count = 0;
+    resourceCards.forEach((_, index) => {
+        if (resourceFailed.value[index] || (resourceTotals.value[index] ?? 0) > 0) {
+            count += 1;
+        }
+    });
+    return count;
+});
+
+/** 加载/未落定时保持 4 列骨架；落定后按可见类型数取值，最多 4 列、至少 2 列（单类型卡不被拉满整行） */
+const resourceGridCols = computed(() => {
+    if (settledResourceCount.value < resourceCards.length) {
+        return 4;
+    }
+    return Math.min(4, Math.max(2, resourceVisibleCount.value));
+});
+
 /** 全部类型 settle 且无失败时才有可靠总数；否则为 null（标题不展示计数徽标） */
 const resourceTotal = computed<number | null>(() => {
-    if (settledResourceCount.value < resourceComponents.length || resourceHasFailed.value) {
+    if (settledResourceCount.value < resourceCards.length || resourceHasFailed.value) {
         return null;
     }
     return resourceSum.value;
@@ -252,7 +259,7 @@ const resourceTotal = computed<number | null>(() => {
 
 /** 全部类型都成功加载且数量均为 0：用接入引导替换空资源卡 */
 const resourceIsEmpty = computed(() => {
-    return settledResourceCount.value >= resourceComponents.length && !resourceHasFailed.value && resourceSum.value === 0;
+    return settledResourceCount.value >= resourceCards.length && !resourceHasFailed.value && resourceSum.value === 0;
 });
 
 const onResourceLoaded = (index: number, total: number) => {
@@ -267,34 +274,31 @@ const onResourceFailed = (index: number) => {
     resourceTotals.value[index] = undefined;
 };
 
-type ReloadableResource = { reload: () => Promise<void> };
-const resourceRefs: Array<ReloadableResource | null> = [];
-const setResourceRef = (el: unknown, index: number) => {
-    resourceRefs[index] = (el as ReloadableResource | null) ?? null;
-};
+// 刷新信号：递增即通知所有资源卡重取（含增强卡，经 attrs 透传），父级不持有子实例引用
+const refreshNonce = ref(0);
 
 let lastLoadedAt = 0;
 
 const loadAll = () => {
     lastLoadedAt = Date.now();
-    loadAccountInfo();
+    void loadAccountInfo();
     // 无权限的模块整块不渲染，也就不能为它发请求
     if (canViewTasks) {
-        loadTasks();
+        void loadTasks();
     }
     if (canViewAlerts) {
-        loadAlerts();
+        void loadAlerts();
     }
-    loadMessages();
-    loadOpLogs();
+    void loadMessages();
+    void loadOpLogs();
 };
 
 onMounted(loadAll);
 
-// keep-alive 下再次进入不重建组件：数据放旧了就重取，60s 内的来回切页不重复请求
+// keep-alive 下再次进入不重建组件：数据放旧了就连资源卡一起重取，60s 内的来回切页不重复请求
 onActivated(() => {
     if (Date.now() - lastLoadedAt > STALE_AFTER_MS) {
-        loadAll();
+        void refreshAll();
     }
 });
 
@@ -376,7 +380,7 @@ const loadOpLogs = async () => {
     }
 };
 
-/** 顶栏刷新：面板数据与资源卡一起重取（资源卡自己持有分页状态，走其暴露的 reload） */
+/** 顶栏刷新：面板数据与资源卡一起重取（资源卡监听 refreshNonce 信号自行重取） */
 const refreshAll = async () => {
     if (refreshing.value) {
         return;
@@ -384,8 +388,9 @@ const refreshAll = async () => {
     refreshing.value = true;
     try {
         lastLoadedAt = Date.now();
+        refreshNonce.value += 1;
         await Promise.allSettled([
-            ...resourceRefs.map((resource) => resource?.reload()),
+            loadAccountInfo(),
             canViewTasks ? loadTasks() : undefined,
             canViewAlerts ? loadAlerts() : undefined,
             loadMessages(),
@@ -415,9 +420,7 @@ const go = async (routeName: string, query?: Record<string, string>) => {
 
 const navigateToAction = (action: QuickActionItem) => {
     if (action.mode === 'dialog') {
-        if (action.dialog) {
-            openCreateDialog(action.dialog);
-        }
+        openCreateDialog();
         return;
     }
     if (action.routeName) {
@@ -425,22 +428,20 @@ const navigateToAction = (action: QuickActionItem) => {
     }
 };
 
-// 创建抽屉：直接复用资源列表页的编辑组件与 useEditDialog 标题口径（新建/编辑同一段），
-// 按当前种类只挂载一个，避免首屏就拉进两套表单 chunk
-const { editDialog: machineDialog, editEntity: editMachine } = useEditDialog<MachineVO>('tag.machine');
-const { editDialog: instanceDialog, editEntity: editInstance } = useEditDialog<DbInstance>('db.dbInst');
-// 未点过创建动作前不挂任何一个抽屉，否则异步组件会在首屏就拉进对应 chunk
-const createKind = ref<QuickActionDialog | null>(null);
+// 创建抽屉：统一资源编辑抽屉（按资源类型数值驱动 schema），未点过创建动作前不挂载，避免首屏拉入表单 chunk
+const createType = ref<number | null>(null);
+const createVisible = ref(false);
 
-const openCreateDialog = (kind: QuickActionDialog) => {
-    createKind.value = kind;
-    // 新建固定传 null，改删仍留在列表页（首页不承担修改职责）
-    (kind === 'machine' ? editMachine : editInstance)(null);
+// 打开统一创建抽屉：默认类型取首个「当前账号可保存」的资源类型（按 manifest 顺序，机器优先），
+// 用户可在抽屉内切换类型；无匹配时传 0，由抽屉回落到首个可视类型
+const openCreateDialog = () => {
+    createType.value = firstCreatableResourceType();
+    createVisible.value = true;
 };
 
 /** 新建成功后资源卡计数立即反映，不等 keep-alive 的 60s 新鲜度窗口 */
 const onResourceCreated = () => {
-    resourceRefs.forEach((resource) => resource?.reload());
+    refreshNonce.value += 1;
 };
 
 const navigateToPersonal = () => {
@@ -450,10 +451,9 @@ const navigateToPersonal = () => {
     });
 };
 
-// 资源导航：与资源树同一套「待打开标签」机制，进资源页后直接打开对应节点
+// 资源导航：统一走 openResourceWorkspace（与统一列表的运行期动作同一条链路，含工作区树定位）
 const navigateToResource = (codePath: string) => {
-    useAutoOpenResource().setCodePath(codePath);
-    router.push({ path: '/my-resource' });
+    void openResourceWorkspace(codePath);
 };
 </script>
 
@@ -499,7 +499,7 @@ const navigateToResource = (codePath: string) => {
 
 .resource-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(var(--resource-cols, 4), minmax(0, 1fr));
   gap: 10px;
   padding: 16px 18px 18px;
 }

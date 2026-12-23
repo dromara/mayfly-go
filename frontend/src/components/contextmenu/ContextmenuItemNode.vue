@@ -47,7 +47,10 @@ const onSelect = (item: ContextmenuItem) => {
     // 避免二者争抢主线程：handler 常涉及 tab 创建、异步组件挂载等重操作，在关闭动画期间执行
     // 会阻塞主线程导致动画冻结（表现为菜单卡顿不消失）
     const payload = props.payload;
-    setTimeout(() => item.onClickFunc?.(payload), MENU_CLOSE_ANIMATION_MS);
+    setTimeout(() => {
+        // 菜单项处理器多为 async，失败由各自请求层 toast；吞掉拒绝避免未处理的 Promise rejection
+        void Promise.resolve(item.onClickFunc?.(payload)).catch(() => undefined);
+    }, MENU_CLOSE_ANIMATION_MS);
 };
 
 /** 子节点冒泡的选中事件：onClickFunc 已由子节点执行，这里只继续向上透传（否则每层递归都会重复执行一次） */

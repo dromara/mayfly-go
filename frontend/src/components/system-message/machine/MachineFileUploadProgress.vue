@@ -1,8 +1,7 @@
 <template>
     <div class="w-full py-1">
-        <el-row>
-            <TagCodePath :code="progress.authCertName" />
-        </el-row>
+        <!-- 路径行：统一走 NotificationPathRow（auto-fold + 裁切兜底），长路径不得把通知面板撑出横向滚动条 -->
+        <NotificationPathRow :code="progress.authCertName" />
 
         <!-- 文件路径 -->
         <div v-if="progress.path" class="mb-3 px-1">
@@ -74,7 +73,7 @@
 
 <script lang="ts" setup>
 import { formatByteSize } from '@/common/utils/format';
-import TagCodePath from '@/views/ops/component/TagCodePath.vue';
+import NotificationPathRow from '../NotificationPathRow.vue';
 import { computed, ref, watch } from 'vue';
 import type { FileUploadProgress } from './machine-file-upload-progress';
 
@@ -156,9 +155,15 @@ watch(
 
 // 处理取消上传
 const handleCancel = () => {
-    if (props.onCancel) {
-        cancelLoading.value = true;
+    if (!props.onCancel || cancelLoading.value) return;
+    cancelLoading.value = true;
+    try {
         props.onCancel();
+    } catch (error) {
+        console.error('cancel upload failed:', error);
+    } finally {
+        // onCancel 为同步触发；无 aborter 或状态未变化时也要复位，避免按钮永久 loading
+        cancelLoading.value = false;
     }
 };
 </script>

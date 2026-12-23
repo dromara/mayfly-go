@@ -15,69 +15,69 @@ import (
 )
 
 func TestInstanceConnIndexRegisterForgetAndCopy(t *testing.T) {
-	const instanceId = uint64(987654321)
+	const instanceCode = "db_987654321"
 
-	RegisterInstanceConn(0, "ignored")   // 实例为 0 不登记
-	RegisterInstanceConn(instanceId, "") // 空 connId 不登记
-	assert.Empty(t, GetConnIdsByInstance(instanceId), "非法输入不得进入索引")
+	RegisterInstanceConn("", "ignored")    // 实例为空不登记
+	RegisterInstanceConn(instanceCode, "") // 空 connId 不登记
+	assert.Empty(t, GetConnIdsByInstance(instanceCode), "非法输入不得进入索引")
 
-	RegisterInstanceConn(instanceId, "db:1/localhost:3306:a")
-	RegisterInstanceConn(instanceId, "db:2/localhost:3306:a")
-	assert.ElementsMatch(t, []string{"db:1/localhost:3306:a", "db:2/localhost:3306:a"}, GetConnIdsByInstance(instanceId))
+	RegisterInstanceConn(instanceCode, "db:dbname_1:fp:localhost:3306:a")
+	RegisterInstanceConn(instanceCode, "db:dbname_2:fp:localhost:3306:a")
+	assert.ElementsMatch(t, []string{"db:dbname_1:fp:localhost:3306:a", "db:dbname_2:fp:localhost:3306:a"}, GetConnIdsByInstance(instanceCode))
 
 	// 返回的是副本：调用方改切片不得影响索引（关闭池时会遍历它）
-	got := GetConnIdsByInstance(instanceId)
+	got := GetConnIdsByInstance(instanceCode)
 	got[0] = "tampered"
-	assert.NotContains(t, GetConnIdsByInstance(instanceId), "tampered", "GetConnIdsByInstance 必须返回副本")
+	assert.NotContains(t, GetConnIdsByInstance(instanceCode), "tampered", "GetConnIdsByInstance 必须返回副本")
 
 	// Forget：一次摘掉全部并返回被摘掉的清单（CloseInstanceConns 据此关池）
-	forgotten := ForgetInstanceConns(instanceId)
-	assert.ElementsMatch(t, []string{"db:1/localhost:3306:a", "db:2/localhost:3306:a"}, forgotten)
-	assert.Empty(t, GetConnIdsByInstance(instanceId), "摘除后索引必须清空，否则残留死 connId")
-	assert.Empty(t, ForgetInstanceConns(instanceId), "重复摘除必须幂等")
-	assert.Nil(t, ForgetInstanceConns(0), "实例为 0 时不得动索引")
+	forgotten := ForgetInstanceConns(instanceCode)
+	assert.ElementsMatch(t, []string{"db:dbname_1:fp:localhost:3306:a", "db:dbname_2:fp:localhost:3306:a"}, forgotten)
+	assert.Empty(t, GetConnIdsByInstance(instanceCode), "摘除后索引必须清空，否则残留死 connId")
+	assert.Empty(t, ForgetInstanceConns(instanceCode), "重复摘除必须幂等")
+	assert.Nil(t, ForgetInstanceConns(""), "实例为空时不得动索引")
 }
 
 // TestInstanceConnIndexDeduplicates 同一 connId 重复注册只保留一份。
 //
 // 池被健康检查回收后再次建连会重复注册，不去重会让索引随回收次数无界增长
-// （GetDbConnByInstanceId 每次都要遍历它）
+// （GetDbConnByInstanceCode 每次都要遍历它）
 func TestInstanceConnIndexDeduplicates(t *testing.T) {
-	const instanceId = uint64(987654322)
-	defer ForgetInstanceConns(instanceId)
+	const instanceCode = "db_987654322"
+	defer ForgetInstanceConns(instanceCode)
 
 	for i := 0; i < 5; i++ {
-		RegisterInstanceConn(instanceId, "db:3/localhost:3306:b")
+		RegisterInstanceConn(instanceCode, "db:dbname_3:fp:localhost:3306:b")
 	}
-	assert.Equal(t, []string{"db:3/localhost:3306:b"}, GetConnIdsByInstance(instanceId))
+	assert.Equal(t, []string{"db:dbname_3:fp:localhost:3306:b"}, GetConnIdsByInstance(instanceCode))
 
 	// 重复注册不改变去重语义：摘一次即彻底移除
-	ForgetInstanceConns(instanceId)
-	assert.Empty(t, GetConnIdsByInstance(instanceId))
+	ForgetInstanceConns(instanceCode)
+	assert.Empty(t, GetConnIdsByInstance(instanceCode))
 }
 
 // TestForgetDbConnsTakesExactlyOneDb 按库配置摘除池键：同一个库的连接可能挂在不同实例
 // 映射下（改挂实例后重建过连接），必须跨实例一次摘全；前缀判定必须带键分隔符，
 // 否则 `db-2:` 会误伤 `db-26:`、`db-26:` 会误伤 `db-260:`
 func TestForgetDbConnsTakesExactlyOneDb(t *testing.T) {
-	const instA = uint64(987654323)
-	const instB = uint64(987654324)
+	const instA = "db_987654323"
+	const instB = "db_987654324"
 	defer ForgetInstanceConns(instA)
 	defer ForgetInstanceConns(instB)
 
-	RegisterInstanceConn(instA, "db-2:mayfly_go")
-	RegisterInstanceConn(instA, "db-26:mayfly_go")
-	RegisterInstanceConn(instB, "db-26:e2e_acl")
-	RegisterInstanceConn(instB, "db-260:x")
+	RegisterInstanceConn(instA, "db:dbname_2:fp:mayfly_go")
+	RegisterInstanceConn(instA, "db:dbname_26:fp:mayfly_go")
+	RegisterInstanceConn(instB, "db:dbname_26:fp:e2e_acl")
+	RegisterInstanceConn(instB, "db:dbname_260:fp:x")
 
 	assert.ElementsMatch(t,
-		[]string{"db-26:mayfly_go", "db-26:e2e_acl"},
-		ForgetDbConns(26),
-		"必须跨实例摘掉该库全部键，且不误伤 db-2 与 db-260")
+		[]string{"db:dbname_26:fp:mayfly_go", "db:dbname_26:fp:e2e_acl"},
+		ForgetDbConns("dbname_26"),
+		"必须跨实例摘掉该库全部键，且不误伤 dbname_2 与 dbname_260")
 
-	assert.Equal(t, []string{"db-2:mayfly_go"}, GetConnIdsByInstance(instA), "其他库的登记必须原样保留")
-	assert.Equal(t, []string{"db-260:x"}, GetConnIdsByInstance(instB), "其他库的登记必须原样保留")
+	assert.Equal(t, []string{"db:dbname_2:fp:mayfly_go"}, GetConnIdsByInstance(instA), "其他库的登记必须原样保留")
+	assert.Equal(t, []string{"db:dbname_260:fp:x"}, GetConnIdsByInstance(instB), "其他库的登记必须原样保留")
 
-	assert.Empty(t, ForgetDbConns(26), "重复摘除必须幂等")
-	assert.Nil(t, ForgetDbConns(0), "库为 0 时不得动索引")
+	assert.Empty(t, ForgetDbConns("dbname_26"), "重复摘除必须幂等")
+	assert.Nil(t, ForgetDbConns(""), "库为空时不得动索引")
 }

@@ -229,12 +229,21 @@ const batchMode = ref(false);
 /** 单值编辑器是否有未保存修改 */
 const dirty = ref(false);
 
-const memberTableRef = useTemplateRef<{ toggleRowSelection: (row: RedisKeyMember, selected?: boolean) => void }>('memberTableRef');
+const memberTableRef = useTemplateRef<{
+    toggleRowSelection: (row: RedisKeyMember, selected?: boolean) => void;
+    clearSelection?: () => void;
+}>('memberTableRef');
+
+/** 清空批量选择：state 与表格内部勾选一起清，避免旧行引用残留成批量删除目标 */
+const resetSelection = () => {
+    selection.value = [];
+    memberTableRef.value?.clearSelection?.();
+};
 
 /** 选择态开关：再点一次即退出并清空勾选，因此不需要「取消」按钮 */
 const onToggleBatch = () => {
     if (batchMode.value) {
-        selection.value = [];
+        resetSelection();
         batchMode.value = false;
         return;
     }
@@ -301,21 +310,26 @@ function cellText(row: RedisKeyMember, column: RedisViewColumn): string {
         return text;
     }
     if (column.value === 'time') {
-        return new Date(Number(text)).toLocaleString();
+        const timestamp = Number(text);
+        return Number.isFinite(timestamp) ? new Date(timestamp).toLocaleString() : text;
     }
     return column.value === 'ttl' ? ttlCellText(text, t('redis.permanent')) : text;
 }
 
-const onCreate = () => openMember('create', undefined, props.ttl);
+const onCreate = () => openMember('create', undefined, props.store.creating.value ? props.ttl : undefined);
 
 const onEdit = (row: RedisKeyMember) => openMember('update', row);
 
 const onDelete = async (row: RedisKeyMember) => {
-    // 返回 false 表示操作者面对策略提醒选了「先不执行」：不给成功提示、也不刷新
-    if (!(await props.store.deleteMembers([row]))) {
-        return;
+    try {
+        // 返回 false 表示操作者面对策略提醒选了「先不执行」：不给成功提示、也不刷新
+        if (!(await props.store.deleteMembers([row]))) {
+            return;
+        }
+        Msg.deleteSuccess();
+    } catch {
+        // 请求层已统一提示
     }
-    Msg.deleteSuccess();
 };
 
 const onBatchDelete = async () => {
@@ -323,18 +337,24 @@ const onBatchDelete = async () => {
     if (!rows.length) {
         return;
     }
-    if (!(await props.store.deleteMembers(rows))) {
-        return;
+    try {
+        if (!(await props.store.deleteMembers(rows))) {
+            return;
+        }
+        Msg.deleteSuccess();
+        onToggleBatch();
+    } catch {
+        // 请求层已统一提示
     }
-    Msg.deleteSuccess();
-    onToggleBatch();
 };
 
 const onSelectionChange = (rows: RedisKeyMember[]) => {
     selection.value = rows;
 };
 
-const onSearch = () => props.store.search(filterValue.value.trim());
+const onSearch = () => {
+    void props.store.search(filterValue.value.trim()).catch(() => undefined);
+};
 
 const onCopyMember = async (row: RedisKeyMember) => {
     const column = copyColumn.value;
@@ -344,7 +364,9 @@ const onCopyMember = async (row: RedisKeyMember) => {
     await copyToClipboard(columnValue(row, column));
 };
 
-const onOp = (opName: string) => openOp(opName);
+const onOp = (opName: string) => {
+    void openOp(opName).catch(() => undefined);
+};
 
 /** 单值布局的保存：正文取编辑器内容，辅助控件的值按原 prop 一并提交 */
 const onSaveValue = async () => {
@@ -356,13 +378,17 @@ const onSaveValue = async () => {
     const args: Record<string, string> = { ...toArgs(sideForm.value), [content.field]: viewerRef.value?.getContent() ?? '' };
     saving.value = true;
     try {
-        if (!(await props.store.saveMember(props.store.creating.value ? 'create' : 'update', args, null, props.ttl))) {
+        const creating = props.store.creating.value;
+        // TTL 只在首次创建 key 时随写入一起生效，更新已有 key 不能重新带上旧创建参数
+        if (!(await props.store.saveMember(creating ? 'create' : 'update', args, null, creating ? props.ttl : undefined))) {
             // 「先不执行」：内容与脏标记都原样留着，改完还能再提交
             return;
         }
         // 表格视角的提示由表单宿主负责，单值面板没有宿主，成功反馈在这里补上
         Msg.saveSuccess();
         dirty.value = false;
+    } catch {
+        // 请求层已统一提示；保留未保存状态供重试
     } finally {
         saving.value = false;
     }
@@ -384,12 +410,27 @@ function syncSideForm() {
     sideForm.value = prefilled;
 }
 
-// 只有换视角 / 换 key 才重置关键词：成员行刷新（尤其是一次过滤后的结果变化）不能重置，
+// 只有换视角 / 换 key 才重置关键词与批量选择：成员行刷新（尤其是一次过滤后的结果变化）不能重置，
 // 否则输入框里的关键词会自己消失，界面正显示着过滤结果却看不出过滤条件是什么
 watch(
     () => [descriptor.value?.view, props.store.meta.value?.key],
     () => {
         filterValue.value = '';
+        batchMode.value = false;
+        resetSelection();
+    }
+);
+
+// 成员列表刷新后剔除已不存在的选中行：旧行引用不能留在批量删除清单里
+watch(
+    () => props.store.members.value,
+    (rows) => {
+        if (!selection.value.length) {
+            return;
+        }
+        const present = new Set(rows);
+        const kept = selection.value.filter((row) => present.has(row));
+        selection.value = kept;
     }
 );
 

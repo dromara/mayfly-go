@@ -33,7 +33,7 @@ import { isJsonFormSchema, type AutoFormJsonSchema } from '@/components/auto-for
 import { useAutoFormModel } from '@/hooks/useAutoFormModel';
 import { computed, ref, watch, useTemplateRef, type PropType } from 'vue';
 import { machineApi } from './api';
-import { COMMON_SCRIPT_MACHINE_ID, ScriptResultEnum } from './enums';
+import { COMMON_SCRIPT_MACHINE_CODE, ScriptResultEnum } from './enums';
 import type { MachineScriptForm, MachineScriptVO } from './types';
 
 const props = defineProps({
@@ -44,8 +44,8 @@ const props = defineProps({
     title: {
         type: String,
     },
-    machineId: {
-        type: Number,
+    machineCode: {
+        type: String,
     },
     isCommon: {
         type: Boolean,
@@ -84,7 +84,7 @@ const params = ref<AutoFormJsonSchema>({ version: 1, fields: [] });
 const defaultForm: MachineScriptForm = {
     id: null,
     name: '',
-    machineId: 0,
+    machineCode: '',
     description: '',
     script: '',
     params: '',
@@ -103,7 +103,7 @@ const editData = computed<MachineScriptForm>(() => {
         ...defaultForm,
         id: data.id ?? null,
         name: data.name ?? '',
-        machineId: data.machineId ?? 0,
+        machineCode: data.machineCode ?? '',
         description: data.description ?? '',
         script: data.script ?? '',
         params: data.params ?? '',
@@ -115,38 +115,46 @@ const editData = computed<MachineScriptForm>(() => {
 // 宿主内部表单在 @opened 接管（提交组装基于它）
 const { onOpened, requireForm } = useAutoFormModel<MachineScriptForm>();
 
-// 抽屉打开时加载分类选项，并解析编辑数据中的入参 schema
-watch(dialogVisible, (v) => {
-    if (!v) {
-        return;
-    }
-    machineApi.scriptCategorys.request().then((res) => {
+const loadCategories = async () => {
+    try {
+        const res = await machineApi.scriptCategorys.request();
         // 无任何脚本时接口返回 null，直接赋值会让 options 回调 .map 抛错
         categorys.value = res ?? [];
-    });
-    const raw = props.data?.params;
-    if (raw) {
-        try {
-            const parsed = JSON.parse(raw);
-            params.value = isJsonFormSchema(parsed) ? parsed : { version: 1, fields: [] };
-        } catch {
+    } catch {
+        // 失败提示已由请求层统一 toast，保留上次分类
+    }
+};
+
+// 抽屉打开时加载分类选项，并解析编辑数据中的入参 schema
+watch(
+    dialogVisible,
+    (v) => {
+        if (!v) {
+            return;
+        }
+        void loadCategories();
+        const raw = props.data?.params;
+        if (raw) {
+            try {
+                const parsed: unknown = JSON.parse(raw);
+                params.value = isJsonFormSchema(parsed) ? parsed : { version: 1, fields: [] };
+            } catch {
+                params.value = { version: 1, fields: [] };
+            }
+        } else {
             params.value = { version: 1, fields: [] };
         }
-    } else {
-        params.value = { version: 1, fields: [] };
-    }
-});
+    },
+    { immediate: true }
+);
 
-// confirmApi 提交动作：machineId/params 由页面派生（不在表单字段里）；成功提示、关闭抽屉由组件内置逻辑处理
+// confirmApi 提交动作：machineCode/params 由页面派生（不在表单字段里）；成功提示、关闭抽屉由组件内置逻辑处理
 const onConfirm = async () => {
     const form = requireForm();
-    form.machineId = props.isCommon ? COMMON_SCRIPT_MACHINE_ID : (props.machineId ?? 0);
+    form.machineCode = props.isCommon ? COMMON_SCRIPT_MACHINE_CODE : (props.machineCode ?? '');
     if (params.value) {
         form.params = JSON.stringify(params.value);
     }
     await machineApi.saveScript.request(form);
 };
 </script>
-<style>
-
-</style>

@@ -450,7 +450,7 @@ class SchemaDiffService {
     /**
      * 可视化差异（用于 UI 展示）
      */
-    visualize(diff: SchemaDiff): any {
+    visualize(diff: SchemaDiff) {
         return {
             summary: this.generateSummary(diff),
             tables: {

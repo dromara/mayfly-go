@@ -340,9 +340,6 @@ func TestDeepSelectIntoAndEmbeddedWrites(t *testing.T) {
 				if typ != tc.wantType {
 					t.Fatalf("分类错误: got %q want %q (stmt=%T)", typ, tc.wantType, stmt)
 				}
-				if strings.HasPrefix(tc.sql, "SELECT 'DELETE") {
-					// 仅用于验证字面量/引用标识符不误判，不校验 WithStmt 结构
-				}
 				if tc.check != nil {
 					tc.check(t, stmt)
 				}

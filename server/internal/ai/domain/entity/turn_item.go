@@ -50,7 +50,7 @@ type TurnItem struct {
 	TurnId         string `gorm:"column:turn_id;size:64;not null;comment:Turn ID" json:"turnId"`
 	ItemType       string `gorm:"column:item_type;size:50;not null;comment:message|reasoning|tool_call|context_compaction|turn_notice" json:"itemType"`
 	ItemId         string `gorm:"column:item_id;size:64;not null;default:'';comment:TurnItem 业务 ID（UUID）" json:"itemId"`
-	Payload        string `gorm:"column:payload;type:mediumtext;comment:TurnItem JSON 快照" json:"payload"`
+	Payload        string `gorm:"column:payload;size:16777216;comment:TurnItem JSON 快照" json:"payload"`
 	Status         string `gorm:"column:status;size:50;not null;default:pending;comment:pending|success|failed|cancelled|interrupted" json:"status"`
 	ToolCallId     string `gorm:"column:tool_call_id;size:64;comment:ToolCall item 冗余（工具调用/中断决策定位）" json:"toolCallId"`
 }

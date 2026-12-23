@@ -211,6 +211,9 @@ const toNumber = (v: unknown): number | undefined => {
     return Number.isFinite(n) ? n : undefined;
 };
 
+/** 仅接受普通对象：JSON 配置里的 null/数组/标量不能当作对象继续展开 */
+const asRecord = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
+
 const load = async () => {
     state.loading = true;
     try {
@@ -224,7 +227,7 @@ const load = async () => {
         // value 解析失败按空配置处理（与后端 config.GetModel 的容错口径一致）
         const parseValue = (row: SysConfig | null): Record<string, unknown> => {
             try {
-                return row?.value ? JSON.parse(row.value) : {};
+                return asRecord(row?.value ? JSON.parse(row.value) : {});
             } catch (e) {
                 console.warn('[ai-settings] parse config value failed:', e);
                 return {};
@@ -234,9 +237,10 @@ const load = async () => {
         state.rawAgentValue = parseValue(state.agentRow);
 
         const m = state.rawModelValue;
-        const retry = (m.retry ?? {}) as Record<string, unknown>;
-        const failover = (m.failover ?? {}) as Record<string, unknown>;
-        const fallbacks = Array.isArray(failover.fallbacks) ? (failover.fallbacks as Record<string, unknown>[]) : [];
+        const retry = asRecord(m.retry);
+        const failover = asRecord(m.failover);
+        const fallbacks = Array.isArray(failover.fallbacks) ? failover.fallbacks.map(asRecord) : [];
+        const enableThinking = m.enableThinking;
         state.model = {
             name: (m.name as string) ?? '',
             model: (m.model as string) ?? '',
@@ -246,10 +250,11 @@ const load = async () => {
             temperature: toNumber(m.temperature),
             maxTokens: toNumber(m.maxTokens),
             contextWindow: toNumber(m.contextWindow),
-            // 通用动态表单存的是字符串 "true"/"false"，归一化为三态字符串回显
-            enableThinking: m.enableThinking === true ? 'true' : m.enableThinking === false ? 'false' : String(m.enableThinking ?? ''),
-            maxRetries: Number(retry.maxRetries) || 0,
-            maxFailovers: Number(failover.maxFailovers) || 0,
+            // 通用动态表单存的是字符串 "true"/"false"，归一化为三态字符串回显（非法值归空）
+            enableThinking:
+                enableThinking === true || enableThinking === 'true' ? 'true' : enableThinking === false || enableThinking === 'false' ? 'false' : '',
+            maxRetries: Math.max(0, toNumber(retry.maxRetries) ?? 0),
+            maxFailovers: Math.max(0, toNumber(failover.maxFailovers) ?? 0),
             fallbacks: fallbacks.map((f) => ({
                 name: (f.name as string) ?? '',
                 model: (f.model as string) ?? '',
@@ -260,7 +265,10 @@ const load = async () => {
                 maxTokens: toNumber(f.maxTokens),
             })),
         };
-        state.agent.toolSearchThreshold = Number(state.rawAgentValue.toolSearchThreshold) || 0;
+        state.agent.toolSearchThreshold = Math.max(0, toNumber(state.rawAgentValue.toolSearchThreshold) ?? 0);
+    } catch (e) {
+        // 加载失败（请求层已 toast）：保留空配置状态，不产生未处理拒绝
+        console.error('[ai-settings] load config failed:', e);
     } finally {
         state.loading = false;
     }
@@ -296,6 +304,9 @@ const onSave = async () => {
         await saveConfig(state.agentRow, 'AiAgentConfig', 'ai.settings.agentConfig', buildAgentValue());
         Msg.saveSuccess();
         await load();
+    } catch (e) {
+        // 保存失败（请求层已 toast）：不重刷新，保留用户输入供修正后重试
+        console.error('[ai-settings] save config failed:', e);
     } finally {
         state.saving = false;
     }
@@ -323,29 +334,44 @@ const buildModelValue = (): Record<string, unknown> => {
     // 思考模式：''=未配置（删除字段走后端 qwen 默认逻辑），否则存 boolean
     setOrDelete('enableThinking', state.model.enableThinking === '' ? undefined : state.model.enableThinking === 'true');
 
-    // retry：未配置（0）删除字段，保持零重试行为
-    const maxRetries = toNumber(state.model.maxRetries) ?? 0;
+    // retry：未配置（0）删除 maxRetries 字段，但保留对象上的未知扩展字段
+    const maxRetries = Math.max(0, toNumber(state.model.maxRetries) ?? 0);
+    const retryRest = { ...asRecord(state.rawModelValue.retry) };
+    delete retryRest.maxRetries;
     if (maxRetries > 0) {
-        value.retry = { maxRetries };
+        value.retry = { ...retryRest, maxRetries };
+    } else if (Object.keys(retryRest).length > 0) {
+        value.retry = retryRest;
     } else {
         delete value.retry;
     }
 
-    // failover：无有效备用模型删除字段；model 为空的行跳过（后端解析同样忽略）
+    // failover：无有效备用模型删除 fallbacks/maxFailovers，但保留未知扩展字段；model 为空的行跳过
+    const failoverRest = { ...asRecord(state.rawModelValue.failover) };
+    delete failoverRest.fallbacks;
+    delete failoverRest.maxFailovers;
     const fallbacks = state.model.fallbacks
         .filter((f) => f.model?.trim())
-        .map((f) => ({
-            ...(f.name?.trim() ? { name: f.name.trim() } : {}),
-            model: f.model!.trim(),
-            ...(f.baseUrl?.trim() ? { baseUrl: f.baseUrl.trim() } : {}),
-            ...(f.apiKey?.trim() ? { apiKey: f.apiKey.trim() } : {}),
-            ...(toNumber(f.timeOut) ? { timeOut: toNumber(f.timeOut) } : {}),
-            ...(toNumber(f.temperature) ? { temperature: toNumber(f.temperature) } : {}),
-            ...(toNumber(f.maxTokens) ? { maxTokens: toNumber(f.maxTokens) } : {}),
-        }));
+        .map((f) => {
+            const timeOut = toNumber(f.timeOut);
+            const temperature = toNumber(f.temperature);
+            const maxTokens = toNumber(f.maxTokens);
+            return {
+                ...(f.name?.trim() ? { name: f.name.trim() } : {}),
+                model: f.model!.trim(),
+                ...(f.baseUrl?.trim() ? { baseUrl: f.baseUrl.trim() } : {}),
+                ...(f.apiKey?.trim() ? { apiKey: f.apiKey.trim() } : {}),
+                // 0 是合法显式值（temperature=0 即贪心解码）：仅 undefined 时省略，不能用 truthy 判丢
+                ...(timeOut !== undefined ? { timeOut } : {}),
+                ...(temperature !== undefined ? { temperature } : {}),
+                ...(maxTokens !== undefined ? { maxTokens } : {}),
+            };
+        });
     if (fallbacks.length > 0) {
-        const maxFailovers = toNumber(state.model.maxFailovers) ?? 0;
-        value.failover = maxFailovers > 0 ? { maxFailovers, fallbacks } : { fallbacks };
+        const maxFailovers = Math.max(0, toNumber(state.model.maxFailovers) ?? 0);
+        value.failover = { ...failoverRest, ...(maxFailovers > 0 ? { maxFailovers } : {}), fallbacks };
+    } else if (Object.keys(failoverRest).length > 0) {
+        value.failover = failoverRest;
     } else {
         delete value.failover;
     }
@@ -355,7 +381,7 @@ const buildModelValue = (): Record<string, unknown> => {
 /** 组装 AiAgentConfig.value */
 const buildAgentValue = (): Record<string, unknown> => {
     const value = { ...state.rawAgentValue };
-    const threshold = toNumber(state.agent.toolSearchThreshold) ?? 0;
+    const threshold = Math.max(0, toNumber(state.agent.toolSearchThreshold) ?? 0);
     if (threshold > 0) {
         value.toolSearchThreshold = threshold;
     } else {

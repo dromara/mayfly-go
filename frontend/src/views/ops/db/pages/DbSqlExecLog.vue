@@ -11,7 +11,7 @@
         >
             <template #dbSelect>
                 <el-select v-model="query.db" :placeholder="$t('db.selectDbPlaceholder')" filterable clearable>
-                    <el-option v-for="item in dbs" :key="item" :label="`${item}`" :value="item"> </el-option>
+                    <el-option v-for="item in dbs" :key="item" :label="item" :value="item"> </el-option>
                 </el-select>
             </template>
 
@@ -56,8 +56,8 @@ import type { DbSqlExec } from '../types';
 import { useRollbackSqlDialog } from './useRollbackSql';
 
 const props = defineProps({
-    dbId: {
-        type: [Number],
+    dbCode: {
+        type: [String],
         required: true,
     },
     dbs: {
@@ -79,7 +79,7 @@ const searchItems = [
         .withOneProps('format', 'YYYY-MM-DD HH:mm:ss')
         .withOneProps('value-format', 'YYYY-MM-DD HH:mm:ss')
         .bindEvent('change', (value: string | [string, string] | null) => {
-            if (!value) {
+            if (!Array.isArray(value) || value.length < 2) {
                 state.query.startTime = '';
                 state.query.endTime = '';
                 return;
@@ -89,7 +89,7 @@ const searchItems = [
         }),
 ];
 
-const columns = ref([
+const sqlExecColumns = [
     TableColumn.new('db', 'db.db'),
     TableColumn.new('table', 'db.table'),
     TableColumn.new('type', 'db.stmtType').typeTag(DbSqlExecTypeEnum),
@@ -97,21 +97,27 @@ const columns = ref([
     TableColumn.new('sql', 'SQL').canBeautify(),
     TableColumn.new('remark', 'common.remark'),
     TableColumn.new('status', 'common.status').typeTag(DbSqlExecStatusEnum),
-    TableColumn.new('res', 'db.execRes'),
     TableColumn.new('createTime', 'db.execTime').isTime(),
+    TableColumn.new('res', 'db.execRes'),
     TableColumn.new('oldValue', 'db.oldValue').canBeautify(),
     TableColumn.new('action', 'common.operation')
         .setActions<DbSqlExec>([{ key: 'rollback', label: 'db.restoreSql', type: 'primary', show: (row) => canRestoreRollback(row), onClick: (row) => onShowRollbackSql(row) }])
         .fixedRight()
         .alignCenter(),
-]);
+];
+
+// 执行结果与原值默认收起：两列都是原始 JSON 文本（实测共占 358px），常驻会把弹窗撑到横向滚动，
+// 让固定的「操作」列盖住执行时间；需要时可在列配置面板随时打开
+sqlExecColumns.find((c) => c.prop === 'res')!.show = 0;
+sqlExecColumns.find((c) => c.prop === 'oldValue')!.show = 0;
+
+const columns = ref(sqlExecColumns);
 
 const dataTableRef = useTemplateRef<InstanceType<typeof DataTable>>('dataTableRef');
 
 const state = reactive({
-    dbs: [],
     query: {
-        dbId: 0,
+        dbCode: '',
         db: '',
         table: '',
         status: '' as number | '',
@@ -122,11 +128,6 @@ const state = reactive({
         endTime: '',
         pageNum: 1,
         pageSize: 10,
-    },
-    filterDb: {
-        param: '',
-        cache: [],
-        list: [],
     },
 });
 
@@ -153,23 +154,27 @@ const rollbackConflictReasonText = (reason: string) => {
 
 const { query } = toRefs(state);
 
-onMounted(async () => {
-    state.query.dbId = props.dbId;
-    state.query.pageNum = 1;
-    await searchSqlExecLog();
-});
-
-watch(props, async () => {
-    state.query.dbId = props.dbId;
-    state.query.pageNum = 1;
-    await searchSqlExecLog();
-});
-
 const searchSqlExecLog = async () => {
-    if (state.query.dbId) {
-        dataTableRef.value?.search();
+    if (state.query.dbCode) {
+        await dataTableRef.value?.search();
     }
 };
+
+onMounted(async () => {
+    state.query.dbCode = props.dbCode;
+    state.query.pageNum = 1;
+    await searchSqlExecLog();
+});
+
+// 只按库记录变化重查：监听整个 props 会被任何 prop 变化（如库名清单重建）触发无效重查
+watch(
+    () => props.dbCode,
+    async (dbCode) => {
+        state.query.dbCode = dbCode;
+        state.query.pageNum = 1;
+        await searchSqlExecLog();
+    }
+);
 
 const onShowRollbackSql = (sqlExecLog: DbSqlExec) => showRollbackSql(sqlExecLog.id);
 
@@ -178,6 +183,3 @@ const copyRollbackSql = () => {
     void copyToClipboard(rollbackDialog.sql);
 };
 </script>
-<style>
-
-</style>

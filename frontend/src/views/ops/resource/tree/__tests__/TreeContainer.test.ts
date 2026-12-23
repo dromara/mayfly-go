@@ -2,7 +2,7 @@
  * TreeContainer 挂载回归：复现「展开→水合→数据重建」链路下 el-tree-v2 虚拟列表在
  * vue 3.6-beta 下的补丁崩溃（Cannot set properties of null (setting '__vnode')）。
  */
-import { mount } from '@vue/test-utils';
+import { flushPromises, mount } from '@vue/test-utils';
 import { defineComponent, h, nextTick } from 'vue';
 import { ElTreeV2 } from 'element-plus';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
@@ -11,6 +11,7 @@ import { VirtualTree } from '@/components/virtual-tree';
 import { registerContributor, resetContributorsForTest } from '../registry';
 import { registerCommand, registerMenu, resetCommandsForTest } from '../commands';
 import TreeContainer from '../TreeContainer.vue';
+import { LOADING_KIND } from '../types';
 import type { TreeNodeData } from '../types';
 
 // @/components 依赖链隔离
@@ -292,6 +293,36 @@ describe('TreeContainer 查找接线', () => {
 
         wrapper.unmount();
         vi.useRealTimers();
+    });
+
+    // 真机抓到：选类型筛选后未展开节点（如标签）的展开箭头集体消失（is-hidden）——
+    // 占位子节点是懒加载水合层产物，必须由容器统一包成「跟随父节点」再交给引擎
+    it('宿主视图谓词经容器包装后，懒加载占位跟随父节点（保住未展开节点的展开箭头）', async () => {
+        const wrapper = mount(TreeContainer, {
+            props: {
+                loadRoot: async () => [
+                    { key: 'r1', kind: 'root', label: 'root' },
+                    { key: 'o1', kind: 'leaf', label: 'other' },
+                ],
+                filterText: '',
+                nodeFilter: (node: { kind?: unknown }) => node.kind === 'root',
+            },
+            global: { components: { ElTreeV2 }, config: { globalProperties: { $t: (k: string) => k } as any } },
+        });
+        await flushPromises();
+        await nextTick();
+
+        const fm = wrapper.findComponent(ElTreeV2).props('filterMethod') as (query: string, node: Record<string, unknown>) => boolean;
+        expect(typeof fm).toBe('function');
+        const loading = (parentKey: string) => ({ key: `${parentKey}__loading`, kind: LOADING_KIND, label: 'common.processing', params: {}, parentKey });
+        // 父节点命中视图筛选 → 占位放行（el-tree-v2 才不会判「子节点全隐藏」而藏掉箭头）
+        expect(fm('', loading('r1'))).toBe(true);
+        // 父节点不命中 → 占位照常隐藏，不把无关子树顺带放出来
+        expect(fm('', loading('o1'))).toBe(false);
+        // 父链查不到 → 不放行
+        expect(fm('', loading('missing'))).toBe(false);
+
+        wrapper.unmount();
     });
 });
 

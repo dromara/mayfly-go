@@ -1,6 +1,7 @@
 package keyvalue
 
 import (
+	"mayfly-go/internal/pkg/formschema"
 	"mayfly-go/internal/redis/domain/entity"
 
 	"mayfly-go/pkg/utils/collx"
@@ -13,56 +14,56 @@ import (
 // 前端渲染快捷命令时换成当前 key 名，因此模板里的带参命令必须含该占位符
 const consoleKeyPlaceholder = "{key}"
 
-func form(fields ...entity.FormField) *entity.FormSchema {
-	return &entity.FormSchema{Version: 1, Cols: 1, Fields: fields}
+func form(fields ...formschema.FormField) *formschema.FormSchema {
+	return &formschema.FormSchema{Version: 1, Cols: 1, Fields: fields}
 }
 
-func textField(prop, label string, required bool) entity.FormField {
-	field := entity.FormField{Prop: prop, Label: label, Type: "input"}
+func textField(prop, label string, required bool) formschema.FormField {
+	field := formschema.FormField{Prop: prop, Label: label, Type: "input"}
 	if required {
-		field.Rules = &entity.FormRules{Required: true}
+		field.Rules = &formschema.FormRules{Required: true}
 	}
 	return field
 }
 
-func textFieldWith(prop, label, placeholder string, required bool) entity.FormField {
+func textFieldWith(prop, label, placeholder string, required bool) formschema.FormField {
 	field := textField(prop, label, required)
 	field.Placeholder = placeholder
 	return field
 }
 
-func numberField(prop, label string, required bool) entity.FormField {
-	field := entity.FormField{Prop: prop, Label: label, Type: "number"}
+func numberField(prop, label string, required bool) formschema.FormField {
+	field := formschema.FormField{Prop: prop, Label: label, Type: "number"}
 	if required {
-		field.Rules = &entity.FormRules{Required: true}
+		field.Rules = &formschema.FormRules{Required: true}
 	}
 	return field
 }
 
-func numberFieldWith(prop, label, description string, required bool) entity.FormField {
+func numberFieldWith(prop, label, description string, required bool) formschema.FormField {
 	field := numberField(prop, label, required)
 	field.Description = description
 	return field
 }
 
-func textAreaField(prop, label string, rows int, required bool) entity.FormField {
-	field := entity.FormField{Prop: prop, Label: label, Type: "textarea", Rows: rows}
+func textAreaField(prop, label string, rows int, required bool) formschema.FormField {
+	field := formschema.FormField{Prop: prop, Label: label, Type: "textarea", Rows: rows}
 	if required {
-		field.Rules = &entity.FormRules{Required: true}
+		field.Rules = &formschema.FormRules{Required: true}
 	}
 	return field
 }
 
-func selectField(prop, label string, options ...entity.FormOption) entity.FormField {
-	return entity.FormField{Prop: prop, Label: label, Type: "select", Options: options, DefaultValue: options[0].Value}
+func selectField(prop, label string, options ...formschema.FormOption) formschema.FormField {
+	return formschema.FormField{Prop: prop, Label: label, Type: "select", Options: options, DefaultValue: options[0].Value}
 }
 
-func switchField(prop, label string) entity.FormField {
-	return entity.FormField{Prop: prop, Label: label, Type: "switch"}
+func switchField(prop, label string) formschema.FormField {
+	return formschema.FormField{Prop: prop, Label: label, Type: "switch"}
 }
 
-func option(value any, label string) entity.FormOption {
-	return entity.FormOption{Value: value, Label: label}
+func option(value any, label string) formschema.FormOption {
+	return formschema.FormOption{Value: value, Label: label}
 }
 
 func column(field, label, kind string, width int) entity.Column {
@@ -75,7 +76,7 @@ func sortableColumn(field, label, kind string, width int) entity.Column {
 	return col
 }
 
-func op(name, label string, write bool, schema *entity.FormSchema) entity.OpSpec {
+func op(name, label string, write bool, schema *formschema.FormSchema) entity.OpSpec {
 	return entity.OpSpec{Name: name, Label: label, Write: write, Form: schema}
 }
 
@@ -86,12 +87,12 @@ func withoutColumn(columns []entity.Column, field string) []entity.Column {
 	return collx.ArrayFilter(columns, func(col entity.Column) bool { return col.Field != field })
 }
 
-func withoutFormField(schema *entity.FormSchema, prop string) *entity.FormSchema {
+func withoutFormField(schema *formschema.FormSchema, prop string) *formschema.FormSchema {
 	if schema == nil {
 		return nil
 	}
 	trimmed := *schema
-	trimmed.Fields = collx.ArrayFilter(schema.Fields, func(field entity.FormField) bool { return field.Prop != prop })
+	trimmed.Fields = collx.ArrayFilter(schema.Fields, func(field formschema.FormField) bool { return field.Prop != prop })
 	return &trimmed
 }
 

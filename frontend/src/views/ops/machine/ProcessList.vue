@@ -52,74 +52,84 @@ const props = defineProps({
 const emit = defineEmits(['cancel']);
 
 const visible = defineModel<boolean>('visible', { default: false });
-const machineId = defineModel<number | null>('machineId');
+const machineCode = defineModel<string | null>('machineCode');
 
 const state = reactive({
     params: {
         name: '',
         sortType: '1',
         count: '10',
-        id: 0,
+        machineCode: '',
     },
     processList: [] as MachineProcess[],
 });
 
 const { params, processList } = toRefs(state);
 
+let processSeq = 0;
+
 const getProcess = async () => {
-    const res = await machineApi.process.request(state.params);
-    // 解析字符串
-    // USER       PID %CPU %MEM    VSZ   RSS TTY      STAT START   TIME COMMAND
-    // root         1  0.0  0.0 125632  3352 ?        Ss    2019 154:04 /usr/lib/systemd/systemd --system --deserialize 22
-    const psStrings = res.split('\n');
-    const ps: MachineProcess[] = [];
-    // 如果有根据名称查进程，则第一行没有表头
-    const index = state.params.name == '' ? 1 : 0;
-    for (let i = index; i < psStrings.length; i++) {
-        const psStr = psStrings[i];
-        const process = psStr.split(/\s+/);
-        if (process.length < 2) {
-            continue;
-        }
-        let command = process[10];
-        // 搜索进程时由于使用grep命令，可能会多个bash或grep进程
-        if (state.params.name) {
-            if (command == 'bash' || command == 'grep') {
+    const seq = ++processSeq;
+    try {
+        const res = await machineApi.process.request(state.params);
+        if (seq !== processSeq) return;
+        // 解析字符串
+        // USER       PID %CPU %MEM    VSZ   RSS TTY      STAT START   TIME COMMAND
+        // root         1  0.0  0.0 125632  3352 ?        Ss    2019 154:04 /usr/lib/systemd/systemd --system --deserialize 22
+        const psStrings = (res ?? '').split('\n');
+        const ps: MachineProcess[] = [];
+        // 如果有根据名称查进程，则第一行没有表头
+        const index = state.params.name == '' ? 1 : 0;
+        for (let i = index; i < psStrings.length; i++) {
+            const process = psStrings[i].trim().split(/\s+/);
+            // ps 的进程行固定为 USER..TIME + COMMAND 共11列，不足说明是空行/残缺行
+            if (process.length < 11) {
                 continue;
             }
+            // 搜索进程时由于使用grep命令，可能会多个bash或grep进程
+            if (state.params.name) {
+                if (process[10] == 'bash' || process[10] == 'grep') {
+                    continue;
+                }
+            }
+            // 获取command，由于command中也有可能存在空格被切割，故重新拼接
+            const command = process.slice(10).join(' ');
+            ps.push({
+                user: process[0],
+                pid: process[1],
+                cpu: process[2],
+                mem: process[3],
+                vsz: kb2Mb(process[4]),
+                rss: kb2Mb(process[5]),
+                stat: process[7],
+                start: process[8],
+                time: process[9],
+                command,
+            });
         }
-        // 获取command，由于command中也有可能存在空格被切割，故重新拼接
-        for (let j = 10; j < process.length - 1; j++) {
-            command += ' ' + process[j + 1];
-        }
-        ps.push({
-            user: process[0],
-            pid: process[1],
-            cpu: process[2],
-            mem: process[3],
-            vsz: kb2Mb(process[4]),
-            rss: kb2Mb(process[5]),
-            stat: process[7],
-            start: process[8],
-            time: process[9],
-            command,
-        });
+        state.processList = ps;
+    } catch {
+        // 失败已由统一请求层提示；保留上一次进程列表
     }
-    state.processList = ps;
 };
 
 const confirmKillProcess = async (pid: string | number) => {
-    await machineApi.killProcess.request({
-        pid,
-        id: state.params.id,
-    });
-    Msg.success('kill success');
-    state.params.name = '';
-    getProcess();
+    try {
+        await machineApi.killProcess.request({
+            pid: String(pid),
+            machineCode: state.params.machineCode,
+        });
+        Msg.operateSuccess();
+        state.params.name = '';
+        await getProcess();
+    } catch {
+        // 失败已由统一请求层提示
+    }
 };
 
 const kb2Mb = (kb: string) => {
-    return (parseInt(kb) / 1024).toFixed(2) + 'M';
+    const n = Number(kb);
+    return (Number.isFinite(n) ? n / 1024 : 0).toFixed(2) + 'M';
 };
 
 /**
@@ -157,11 +167,11 @@ const columns: TableColumn[] = [
 ];
 
 watch(
-    machineId,
-    (val) => {
-        if (val) {
-            state.params.id = val;
-            getProcess();
+    [visible, machineCode],
+    ([isVisible, val]) => {
+        if (isVisible && val) {
+            state.params.machineCode = val;
+            void getProcess();
         }
     },
     { immediate: true }
@@ -171,14 +181,15 @@ watch(
  * 关闭取消按钮触发的事件
  */
 const handleClose = () => {
+    processSeq++;
     visible.value = false;
-    machineId.value = null;
+    machineCode.value = null;
     emit('cancel');
     state.params = {
         name: '',
         sortType: '1',
         count: '10',
-        id: 0,
+        machineCode: '',
     };
     state.processList = [];
 };

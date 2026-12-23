@@ -2,6 +2,7 @@ package application
 
 import (
 	"context"
+	"errors"
 	accessapp "mayfly-go/internal/access/application"
 	"mayfly-go/internal/db/application/dto"
 	"mayfly-go/internal/db/application/mask"
@@ -13,16 +14,20 @@ import (
 	"mayfly-go/internal/db/domain/entity"
 	"mayfly-go/internal/db/domain/repository"
 	"mayfly-go/internal/db/imsg"
+	resourceapp "mayfly-go/internal/resource/application"
 	tagapp "mayfly-go/internal/tag/application"
 	tagdto "mayfly-go/internal/tag/application/dto"
 	tagentity "mayfly-go/internal/tag/domain/entity"
 	"mayfly-go/pkg/base"
 	"mayfly-go/pkg/errorx"
+	"mayfly-go/pkg/i18n"
 	"mayfly-go/pkg/model"
 	"mayfly-go/pkg/utils/collx"
 	"mayfly-go/pkg/utils/stringx"
 	"strings"
 )
+
+const dbCodePrefix = "dbname_"
 
 type Db interface {
 	base.App[*entity.Db]
@@ -30,25 +35,26 @@ type Db interface {
 	// 分页获取
 	GetPageList(condition *entity.DbQuery, orderBy ...string) (*model.PageResult[*entity.DbListPO], error)
 
-	SaveDb(ctx context.Context, entity *entity.Db) error
+	// GetByCode 按库 code 取库记录
+	GetByCode(code string) (*entity.Db, error)
 
-	// 删除数据库信息
-	Delete(ctx context.Context, id uint64) error
+	SaveDb(ctx context.Context, dbEntity *entity.Db) error
+
+	// Delete 删除数据库信息
+	Delete(ctx context.Context, dbCode string) error
 
 	// GetDbConn 获取数据库连接实例
-	//    - dbId: 数据库id
+	//    - dbCode: 数据库资源 code（t_db.code）
 	//    - dbName: 数据库名
-	GetDbConn(ctx context.Context, dbId uint64, dbName string) (*dbi.DbConn, error)
+	GetDbConn(ctx context.Context, dbCode string, dbName string) (*dbi.DbConn, error)
 
-	// 根据数据库实例id获取连接，随机返回该instanceId下已连接的conn，若不存在则是使用该instanceId关联的db进行连接并返回。
-	GetDbConnByInstanceId(ctx context.Context, instanceId uint64) (*dbi.DbConn, error)
+	// GetDbConnByInstanceCode 根据实例 code 获取连接：优先返回该实例下已连接的 conn，
+	// 若不存在则使用该实例关联的 db 进行连接并返回。
+	GetDbConnByInstanceCode(ctx context.Context, instanceCode string) (*dbi.DbConn, error)
 
-	// GetDbTypesByDbIds 按库id批量获取所属实例类型，返回 dbId -> dbType。
-	// 只读元数据不开库连接；库或实例已被删除时该 dbId 不出现在结果里。
-	GetDbTypesByDbIds(dbIds []uint64) (map[uint64]string, error)
-
-	// GetDbCodesByDbIds 按库id批量获取稳定 code，供任务保存时补齐资源身份。
-	GetDbCodesByDbIds(dbIds []uint64) (map[uint64]string, error)
+	// GetDbTypesByDbCodes 按库 code 批量获取所属实例类型，返回 dbCode -> dbType。
+	// 只读元数据不开库连接；库或实例已被删除时该 dbCode 不出现在结果里。
+	GetDbTypesByDbCodes(ctx context.Context, dbCodes []string) (map[string]string, error)
 
 	// DumpDb dumpDb
 	DumpDb(ctx context.Context, reqParam *dto.DumpDb) error
@@ -56,29 +62,29 @@ type Db interface {
 	// Explain 逐条取语句的执行计划（只读分析，EXPLAIN 不带 ANALYZE）。
 	//
 	// 与执行期共用同一套语句切割；单条取不到计划时逐条回报说明而不是整批失败
-	Explain(ctx context.Context, dbId uint64, dbName string, sqls []string) ([]*ExplainPlan, error)
+	Explain(ctx context.Context, dbCode string, dbName string, sqls []string) ([]*ExplainPlan, error)
 
 	// ColumnValues 采样某列出现过的去重值（不含 NULL），供编辑器值补全。
 	//
 	// 表/列先过库侧元数据校验再拼 SQL；方言没有分页改写能力时返回业务错误而不是猜一个限行语法
-	ColumnValues(ctx context.Context, dbId uint64, dbName, table, column string, limit int) ([]string, error)
+	ColumnValues(ctx context.Context, dbCode string, dbName, table, column string, limit int) ([]string, error)
 
 	// ScanSensitiveColumns 扫描指定库的敏感列候选（按列名识别，标注是否已被列保护覆盖）
-	ScanSensitiveColumns(ctx context.Context, dbId uint64, dbName string) (*SensitiveScanResult, error)
+	ScanSensitiveColumns(ctx context.Context, dbCode string, dbName string) (*SensitiveScanResult, error)
 
 	// SlowQueries 实例级慢查询聚合（按累计耗时降序）
-	SlowQueries(ctx context.Context, dbId uint64, dbName string, limit int) ([]*dbi.SlowQuery, error)
+	SlowQueries(ctx context.Context, dbCode string, dbName string, limit int) ([]*dbi.SlowQuery, error)
 
 	// LockWaits 实例级锁等待链（等待方 → 阻塞方）
-	LockWaits(ctx context.Context, dbId uint64, dbName string) ([]*dbi.LockWait, error)
+	LockWaits(ctx context.Context, dbCode string, dbName string) ([]*dbi.LockWait, error)
 
 	// ListSessions 返回该库所属实例当前的活动会话。
 	//
 	// 方言未实现会话内省能力时透传 dbi.ErrUnsupportedKind，调用方据此判定「不支持」而非「没有会话」
-	ListSessions(ctx context.Context, dbId uint64, dbName string) ([]*dbi.SessionInfo, error)
+	ListSessions(ctx context.Context, dbCode string, dbName string) ([]*dbi.SessionInfo, error)
 
 	// CancelSession 请求数据库取消指定会话当前正在执行的语句
-	CancelSession(ctx context.Context, dbId uint64, dbName, sessionId string) error
+	CancelSession(ctx context.Context, dbCode string, dbName, sessionId string) error
 }
 
 type dbAppImpl struct {
@@ -98,6 +104,11 @@ type dbAppImpl struct {
 
 var _ Db = (*dbAppImpl)(nil)
 
+// GetByCode 按库 code 取库记录（schema 基线等子包经窄接口调用）
+func (d *dbAppImpl) GetByCode(code string) (*entity.Db, error) {
+	return d.GetRepo().GetByCode(code)
+}
+
 // GetPageList 分页获取数据库信息列表
 func (d *dbAppImpl) GetPageList(condition *entity.DbQuery, orderBy ...string) (*model.PageResult[*entity.DbListPO], error) {
 	return d.GetRepo().GetPageList(condition, orderBy...)
@@ -105,7 +116,7 @@ func (d *dbAppImpl) GetPageList(condition *entity.DbQuery, orderBy ...string) (*
 
 func (d *dbAppImpl) SaveDb(ctx context.Context, dbEntity *entity.Db) error {
 	// 查找是否存在
-	oldDb := &entity.Db{Name: dbEntity.Name, InstanceId: dbEntity.InstanceId, AuthCertName: dbEntity.AuthCertName}
+	oldDb := &entity.Db{Name: dbEntity.Name, InstanceCode: dbEntity.InstanceCode, AuthCertName: dbEntity.AuthCertName}
 
 	authCert, err := d.resourceAuthCertApp.GetAuthCert(dbEntity.AuthCertName)
 	if err != nil {
@@ -113,7 +124,8 @@ func (d *dbAppImpl) SaveDb(ctx context.Context, dbEntity *entity.Db) error {
 	}
 
 	err = d.GetByCond(oldDb)
-	if dbEntity.Id == 0 {
+	isCreate := dbEntity.Code == ""
+	if isCreate {
 		if err == nil {
 			return errorx.NewBizI(ctx, imsg.ErrDbNameExist)
 		}
@@ -122,7 +134,23 @@ func (d *dbAppImpl) SaveDb(ctx context.Context, dbEntity *entity.Db) error {
 		if err := d.accessApp.CheckByCode(ctx, int8(tagentity.TagTypeAuthCert), authCert.Name); err != nil {
 			return err
 		}
-		dbEntity.Code = stringx.RandLower(10)
+		// code 用 dbname_ 前缀 + 10 位随机串，业务层 Exists 查重后重试
+		var code string
+		for attempt := 0; attempt < 5; attempt++ {
+			candidate := dbCodePrefix + stringx.RandLower(10)
+			exists, existsErr := d.GetRepo().Exists(ctx, &entity.Db{Code: candidate})
+			if existsErr != nil {
+				return existsErr
+			}
+			if !exists {
+				code = candidate
+				break
+			}
+		}
+		if code == "" {
+			return errorx.NewBiz("failed to generate db code, please retry")
+		}
+		dbEntity.Code = code
 
 		return d.Tx(ctx, func(ctx context.Context) error {
 			return d.Insert(ctx, dbEntity)
@@ -141,13 +169,15 @@ func (d *dbAppImpl) SaveDb(ctx context.Context, dbEntity *entity.Db) error {
 	}
 
 	// 如果存在该库，则校验修改的库是否为该库
-	if err == nil && oldDb.Id != dbEntity.Id {
+	if err == nil && oldDb.Code != dbEntity.Code {
 		return errorx.NewBizI(ctx, imsg.ErrDbNameExist)
 	}
 
-	dbId := dbEntity.Id
-	old, err := d.GetById(dbId)
+	old, err := d.GetRepo().GetByCode(dbEntity.Code)
 	if err != nil {
+		return err
+	}
+	if old == nil {
 		return errorx.NewBiz("db not found")
 	}
 
@@ -168,13 +198,14 @@ func (d *dbAppImpl) SaveDb(ctx context.Context, dbEntity *entity.Db) error {
 	// 比较新旧数据库列表，需要将移除的数据库相关联的信息删除
 	_, delDb, _ := collx.ArrayCompare(newDbs, oldDbs)
 
-	// 防止误传修改
+	// 防止误传修改 code / 主键
+	dbEntity.Id = old.Id
 	dbEntity.Code = ""
 	if err := d.Tx(ctx, func(ctx context.Context) error {
 		return d.UpdateById(ctx, dbEntity)
 	}, func(ctx context.Context) error {
 		for _, v := range delDb {
-			if err := d.dbSQLRepo.DeleteByCond(ctx, &entity.DbSQL{DbId: dbId, Db: v}); err != nil {
+			if err := d.dbSQLRepo.DeleteByCond(ctx, &entity.DbSQL{DbCode: old.Code, Db: v}); err != nil {
 				return err
 			}
 		}
@@ -197,13 +228,16 @@ func (d *dbAppImpl) SaveDb(ctx context.Context, dbEntity *entity.Db) error {
 	// 与新标签不一致（权限校验会错）；事务失败时配置未变，不得拆掉活跃会话的池。
 	// 键清单取自实例索引，不按 t_db.Database 逐个拼键：池键是调用方实际打开的库位，
 	// 而该字段在「全部库」模式下是空串，拼出来必然关不到
-	dbm.CloseDb(dbId)
+	dbm.CloseDb(old.Code)
 	return nil
 }
 
-func (d *dbAppImpl) Delete(ctx context.Context, id uint64) error {
-	db, err := d.GetById(id)
+func (d *dbAppImpl) Delete(ctx context.Context, dbCode string) error {
+	db, err := d.GetRepo().GetByCode(dbCode)
 	if err != nil {
+		return err
+	}
+	if db == nil {
 		return errorx.NewBiz("db not found")
 	}
 	if err := d.accessApp.CheckByCode(ctx, int8(tagentity.TagTypeDb), db.Code); err != nil {
@@ -211,13 +245,13 @@ func (d *dbAppImpl) Delete(ctx context.Context, id uint64) error {
 	}
 	if err := d.Tx(ctx,
 		func(ctx context.Context) error {
-			return d.DeleteById(ctx, id)
+			return d.DeleteById(ctx, db.Id)
 		},
 		func(ctx context.Context) error {
 			// 删除该库下用户保存的所有sql信息
-			return d.dbSQLRepo.DeleteByCond(ctx, &entity.DbSQL{DbId: id})
+			return d.dbSQLRepo.DeleteByCond(ctx, &entity.DbSQL{DbCode: db.Code})
 		}, func(ctx context.Context) error {
-			return d.dbSQLExecApp.DeleteBy(ctx, &entity.DbSQLExec{DbId: id})
+			return d.dbSQLExecApp.DeleteBy(ctx, &entity.DbSQLExec{DbCode: db.Code})
 		}, func(ctx context.Context) error {
 			return d.tagApp.DeleteTagByParam(ctx, &tagdto.DelResourceTag{
 				ResourceCode: db.Code,
@@ -229,33 +263,44 @@ func (d *dbAppImpl) Delete(ctx context.Context, id uint64) error {
 
 	// 提交成功后关闭该库配置下真实存在的连接池：池键只能从索引取，
 	// 按 t_db.Database 的授权允许列表反推会在「全部库」模式下反推出空库位而漏关
-	dbm.CloseDb(id)
+	dbm.CloseDb(db.Code)
 	return nil
 }
 
-func (d *dbAppImpl) GetDbConn(ctx context.Context, dbId uint64, dbName string) (*dbi.DbConn, error) {
+func (d *dbAppImpl) GetDbConn(ctx context.Context, dbCode string, dbName string) (*dbi.DbConn, error) {
 	// 连接层统一进行数据权限校验，避免各操作接口遗漏鉴权
 	// 注意：校验须在连接缓存(dbm.GetCachePool)之外执行，否则缓存命中时会绕过鉴权
-	db, err := d.GetById(dbId)
+	db, err := d.GetRepo().GetByCode(dbCode)
 	if err != nil {
+		return nil, err
+	}
+	if db == nil {
 		return nil, errorx.NewBiz("db not found")
 	}
 	if err := d.accessApp.CheckByCode(ctx, int8(tagentity.TagTypeDb), db.Code); err != nil {
 		return nil, err
 	}
 
-	return dbm.GetDbConn(ctx, dbId, dbName, func() (*dbi.DbInfo, error) {
-		instance, err := d.dbInstanceApp.GetById(db.InstanceId)
-		if err != nil {
-			return nil, errorx.NewBiz("db instance not found")
-		}
+	// 连接配置指纹由「实例快照 + 凭证」决定：展示字段/自定义属性变化不改变指纹，
+	// 连接字段或凭证变化才生成新池键（旧池由 ChangeListener 按实例 code 回收）
+	instance, err := d.dbInstanceApp.GetByCode(ctx, db.InstanceCode)
+	if err != nil {
+		// 实例不存在已在 GetByCode 归一为 "db instance not found"；停用（ErrResourceDisabled）与其他
+		// 底层错误原样透传，避免把「不享有」或配置故障错报成「不存在」
+		return nil, err
+	}
+	authCert, err := d.resourceAuthCertApp.GetAuthCert(db.AuthCertName)
+	if err != nil {
+		return nil, err
+	}
+	fp := resourceapp.Fingerprint(&instance.ResourceSnapshot, authCert)
 
-		di, err := d.dbInstanceApp.ToDbInfo(instance, db.AuthCertName, dbName)
+	return dbm.GetDbConn(ctx, db.Code, fp, dbName, func() (*dbi.DbInfo, error) {
+		di, err := d.dbInstanceApp.ToDbInfo(ctx, instance, db.AuthCertName, dbName)
 		if err != nil {
 			return nil, err
 		}
 		di.CodePath = d.tagApp.ListTagPathByTypeAndCode(int8(tagentity.TagTypeDb), db.Code)
-		di.Id = db.Id
 		di.DbCode = db.Code
 
 		// di.Database 已由 ToDbInfo 单点解析为纯库名；t_db.Database 是空格分隔的纯库名允许列表，
@@ -269,91 +314,91 @@ func (d *dbAppImpl) GetDbConn(ctx context.Context, dbId uint64, dbName string) (
 	})
 }
 
-func (d *dbAppImpl) GetDbConnByInstanceId(ctx context.Context, instanceId uint64) (*dbi.DbConn, error) {
-	dbs, err := d.ListByCond(&entity.Db{InstanceId: instanceId}, "id", "database")
+func (d *dbAppImpl) GetDbConnByInstanceCode(ctx context.Context, instanceCode string) (*dbi.DbConn, error) {
+	dbs, err := d.GetRepo().SelectByCond(&entity.Db{InstanceCode: instanceCode}, "id", "code", "database")
 	if err != nil {
 		return nil, errorx.NewBiz("failed to get database list")
 	}
 	if len(dbs) == 0 {
-		return nil, errorx.NewBizf("DB instance [%d] database is not configured, please configure it first", instanceId)
+		return nil, errorx.NewBizf("DB instance [%s] database is not configured, please configure it first", instanceCode)
 	}
 
 	// 使用该实例关联的已配置数据库中的第一个库进行连接并返回
 	firstDb := dbs[0]
-	return d.GetDbConn(ctx, firstDb.Id, strings.Split(firstDb.Database, " ")[0])
+	return d.GetDbConn(ctx, firstDb.Code, strings.Split(firstDb.Database, " ")[0])
 }
 
-func (d *dbAppImpl) GetDbTypesByDbIds(dbIds []uint64) (map[uint64]string, error) {
-	dbTypes := make(map[uint64]string, len(dbIds))
-	if len(dbIds) == 0 {
+func (d *dbAppImpl) GetDbTypesByDbCodes(ctx context.Context, dbCodes []string) (map[string]string, error) {
+	dbTypes := make(map[string]string, len(dbCodes))
+	if len(dbCodes) == 0 {
 		return dbTypes, nil
 	}
 
-	dbs, err := d.ListByCond(model.NewCond().In("id", dbIds), "id", "instance_id")
+	dbs, err := d.GetRepo().SelectByCond(model.NewCond().In("code", dbCodes), "code", "instance_code")
 	if err != nil {
-		return nil, errorx.NewBiz("failed to get database list by ids")
+		return nil, errorx.NewBiz("failed to get database list by codes")
 	}
 
-	// 先取库关联的实例并去重，再按实例主键批量取类型，避免逐库查询。
-	instIdSet := make(map[uint64]struct{}, len(dbs))
+	// 先取库关联的实例并去重，再按实例 code 批量取类型，避免逐库查询。
+	instCodeSet := make(map[string]struct{}, len(dbs))
 	for _, db := range dbs {
-		instIdSet[db.InstanceId] = struct{}{}
+		if db.InstanceCode != "" {
+			instCodeSet[db.InstanceCode] = struct{}{}
+		}
 	}
-	if len(instIdSet) == 0 {
+	if len(instCodeSet) == 0 {
 		return dbTypes, nil
 	}
-	instIds := make([]uint64, 0, len(instIdSet))
-	for instId := range instIdSet {
-		instIds = append(instIds, instId)
+	instCodes := make([]string, 0, len(instCodeSet))
+	for instCode := range instCodeSet {
+		instCodes = append(instCodes, instCode)
 	}
 
-	insts, err := d.dbInstanceApp.ListByCond(model.NewCond().In("id", instIds), "id", "type")
+	insts, err := d.dbInstanceApp.ListByCode(ctx, instCodes)
 	if err != nil {
-		return nil, errorx.NewBiz("failed to get db instance list by ids")
+		return nil, errorx.NewBiz("failed to get db instance list by codes")
 	}
-	instTypes := make(map[uint64]string, len(insts))
+	instTypes := make(map[string]string, len(insts))
 	for _, inst := range insts {
-		instTypes[inst.Id] = inst.Type
+		instTypes[inst.Code] = inst.DbType()
 	}
 
 	for _, db := range dbs {
-		if dbType, ok := instTypes[db.InstanceId]; ok {
-			dbTypes[db.Id] = dbType
+		if dbType, ok := instTypes[db.InstanceCode]; ok {
+			dbTypes[db.Code] = dbType
 		}
 	}
 	return dbTypes, nil
 }
 
-func (d *dbAppImpl) GetDbCodesByDbIds(dbIds []uint64) (map[uint64]string, error) {
-	codes := make(map[uint64]string, len(dbIds))
-	if len(dbIds) == 0 {
-		return codes, nil
-	}
-	dbs, err := d.ListByCond(model.NewCond().In("id", dbIds), "id", "code")
-	if err != nil {
-		return nil, errorx.NewBiz("failed to get database codes by ids")
-	}
-	for _, db := range dbs {
-		codes[db.Id] = db.Code
-	}
-	return codes, nil
-}
-
 // ListSessions 代理方言的会话内省能力（能力缺失返回 ErrUnsupportedKind，不虚构空列表）
-func (d *dbAppImpl) ListSessions(ctx context.Context, dbId uint64, dbName string) ([]*dbi.SessionInfo, error) {
-	dbConn, err := d.GetDbConn(ctx, dbId, dbName)
+func (d *dbAppImpl) ListSessions(ctx context.Context, dbCode string, dbName string) ([]*dbi.SessionInfo, error) {
+	dbConn, err := d.GetDbConn(ctx, dbCode, dbName)
 	if err != nil {
 		return nil, err
 	}
-	return dbConn.Metadata().ListSessions(ctx)
+	sessions, err := dbConn.Metadata().ListSessions(ctx)
+	if err != nil {
+		// 方言不支持会话内省是「能力缺失」而非失败：给可判定的错误码（CodeSessionsUnsupported），
+		// 前端据此展示说明而不是报错 toast——靠文案匹配会在切换语言或改文案时静默失效
+		if errors.Is(err, dbi.ErrUnsupportedKind) {
+			return nil, errorx.NewBizCode(CodeSessionsUnsupported, i18n.TC(ctx, imsg.ErrSessionsUnsupported))
+		}
+		return nil, err
+	}
+	return sessions, nil
 }
+
+// CodeSessionsUnsupported 「当前数据库类型不支持查看活动会话」的错误码。
+// 取值与既有业务码（200/400/500/501/502/4001-4004）不冲突；前端按码分支，不匹配文案。
+const CodeSessionsUnsupported int16 = 4005
 
 // CancelSession 取消指定会话。标识合法性由方言自身校验（各库会话标识形态不同，规则不外提）
 //
 // 库侧的拒绝原因包成人话再上抛：直接透出 `Error 1094 (HY000): Unknown thread id: 1586` 时，
 // 运维得自己回忆 1094 是什么意思，而它最常见的含义只是「那条语句已经跑完了」
-func (d *dbAppImpl) CancelSession(ctx context.Context, dbId uint64, dbName, sessionId string) error {
-	dbConn, err := d.GetDbConn(ctx, dbId, dbName)
+func (d *dbAppImpl) CancelSession(ctx context.Context, dbCode string, dbName, sessionId string) error {
+	dbConn, err := d.GetDbConn(ctx, dbCode, dbName)
 	if err != nil {
 		return err
 	}
@@ -364,7 +409,7 @@ func (d *dbAppImpl) CancelSession(ctx context.Context, dbId uint64, dbName, sess
 }
 
 func (d *dbAppImpl) DumpDb(ctx context.Context, reqParam *dto.DumpDb) error {
-	dbConn, err := d.GetDbConn(ctx, reqParam.DbId, reqParam.DbName)
+	dbConn, err := d.GetDbConn(ctx, reqParam.DbCode, reqParam.DbName)
 	if err != nil {
 		return err
 	}
@@ -379,7 +424,7 @@ func (d *dbAppImpl) DumpDb(ctx context.Context, reqParam *dto.DumpDb) error {
 		}
 		tables = collx.ArrayMap(all, func(table dbi.Table) string { return table.TableName })
 	}
-	if err := sqlexec.AssertDumpTablesAllowed(ctx, d.tableAcl, reqParam.DbId, tables); err != nil {
+	if err := sqlexec.AssertDumpTablesAllowed(ctx, d.tableAcl, reqParam.DbCode, tables); err != nil {
 		return err
 	}
 

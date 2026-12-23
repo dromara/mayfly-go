@@ -1,7 +1,6 @@
 package api
 
 import (
-	"github.com/spf13/cast"
 	"mayfly-go/internal/alert/application"
 	"mayfly-go/internal/alert/domain/entity"
 	"mayfly-go/internal/alert/imsg"
@@ -9,6 +8,8 @@ import (
 	"mayfly-go/pkg/errorx"
 	"mayfly-go/pkg/req"
 	"mayfly-go/pkg/utils/collx"
+
+	"github.com/spf13/cast"
 )
 
 type AlertNotifyPolicy struct {
@@ -17,12 +18,12 @@ type AlertNotifyPolicy struct {
 
 func (a *AlertNotifyPolicy) ReqConfs() *req.Confs {
 	reqs := [...]*req.Conf{
-		req.NewGet("", a.List),
-		req.NewGet(":id", a.GetById),
-		req.NewPost("", a.Save).Log(req.NewLogSaveI(imsg.LogAlertNotifyPolicySave)),
-		req.NewPut(":id", a.Update).Log(req.NewLogSaveI(imsg.LogAlertNotifyPolicySave)),
-		req.NewPut(":id/:status", a.ChangeStatus).Log(req.NewLogSaveI(imsg.LogAlertNotifyPolicyChangeStatus)),
-		req.NewDelete(":id", a.Delete).Log(req.NewLogSaveI(imsg.LogAlertNotifyPolicyDelete)),
+		req.NewGet("", a.List).RequiredPermissionCode("alert:notifyPolicy"),
+		req.NewGet(":id", a.GetById).RequiredPermissionCode("alert:notifyPolicy"),
+		req.NewPost("", a.Save).Log(req.NewLogSaveI(imsg.LogAlertNotifyPolicySave)).RequiredPermissionCode("alert:notifyPolicy:save"),
+		req.NewPut(":id", a.Update).Log(req.NewLogSaveI(imsg.LogAlertNotifyPolicySave)).RequiredPermissionCode("alert:notifyPolicy:save"),
+		req.NewPut(":id/:status", a.ChangeStatus).Log(req.NewLogSaveI(imsg.LogAlertNotifyPolicyChangeStatus)).RequiredPermissionCode("alert:notifyPolicy:save"),
+		req.NewDelete(":id", a.Delete).Log(req.NewLogSaveI(imsg.LogAlertNotifyPolicyDelete)).RequiredPermissionCode("alert:notifyPolicy:del"),
 	}
 	return req.NewConfs("alert-notify-policies", reqs[:]...)
 }

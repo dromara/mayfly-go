@@ -60,7 +60,7 @@ type DataDict struct {
 // DataDictApp 数据字典
 type DataDictApp interface {
 	// Build 读取库结构；tables 为空表示整库
-	Build(ctx context.Context, dbId uint64, dbName string, tables []string) (*DataDict, error)
+	Build(ctx context.Context, dbCode string, dbName string, tables []string) (*DataDict, error)
 	// RenderCSV 一行一列，便于进 Excel / 评审表
 	RenderCSV(dict *DataDict) []byte
 	// RenderMarkdown 一表一节，便于贴进文档或工单
@@ -79,8 +79,8 @@ type dataDictAppImpl struct {
 var _ DataDictApp = (*dataDictAppImpl)(nil)
 
 // Build 读取结构
-func (a *dataDictAppImpl) Build(ctx context.Context, dbId uint64, dbName string, tables []string) (*DataDict, error) {
-	conn, err := a.dbApp.GetDbConn(ctx, dbId, dbName)
+func (a *dataDictAppImpl) Build(ctx context.Context, dbCode string, dbName string, tables []string) (*DataDict, error) {
+	conn, err := a.dbApp.GetDbConn(ctx, dbCode, dbName)
 	if err != nil {
 		return nil, err
 	}
@@ -94,7 +94,7 @@ func (a *dataDictAppImpl) Build(ctx context.Context, dbId uint64, dbName string,
 	for _, table := range allTables {
 		allNames = append(allNames, table.TableName)
 	}
-	visible, err := a.tableAcl.VisibleTables(ctx, dbId, allNames)
+	visible, err := a.tableAcl.VisibleTables(ctx, dbCode, allNames)
 	if err != nil {
 		return nil, err
 	}
@@ -140,7 +140,7 @@ func (a *dataDictAppImpl) Build(ctx context.Context, dbId uint64, dbName string,
 	}
 	deniedByTable := make(map[string]map[string]struct{}, len(columnsByTable))
 	for tableName, names := range columnsByTable {
-		denied, denyErr := a.tableAcl.DeniedColumnNames(ctx, dbId, []string{tableName}, names)
+		denied, denyErr := a.tableAcl.DeniedColumnNames(ctx, dbCode, []string{tableName}, names)
 		if denyErr != nil {
 			return nil, denyErr
 		}

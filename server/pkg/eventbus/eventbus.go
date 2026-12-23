@@ -122,7 +122,8 @@ func (bus *EventBus[T]) Unsubscribe(topic string, subId string) error {
 }
 
 func (bus *EventBus[T]) Publish(ctx context.Context, topic string, val T) {
-	bus.publishInternal(ctx, topic, val, false)
+	// 异步/同步订阅者失败已在 publishInternal 内逐条记录日志
+	_ = bus.publishInternal(ctx, topic, val, false)
 }
 
 func (bus *EventBus[T]) PublishSync(ctx context.Context, topic string, val T) error {

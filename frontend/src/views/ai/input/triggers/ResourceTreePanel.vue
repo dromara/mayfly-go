@@ -10,7 +10,7 @@
             :filter-text="queryText"
             :show-actions="false"
             :interactive="false"
-            :transform-node="decorateNode"
+            :transform-node="transformRefNode"
             event-scope="ai"
             @node-click="onNodeClick"
         >
@@ -34,35 +34,23 @@
 /**
  * ResourceTreePanel - `@` 触发的资源引用树面板
  *
- * 复用 ops 资源树的贡献者数据链路（TreeContainer + Contributor），
- * 与 ops 资源管理树同源，引用层级对齐团队资源分配的授权粒度：
- * - 机器：tag 分组 → 机器节点 → 授权凭证叶子（选到凭证才算完整引用，
- *   使 MachineCommandExec 的 authCertName 参数不再缺失触发中断补全）
- * - 数据库：tag 分组 → 数据库配置节点 → 物理 database 叶子
- *   （选到库使 db 工具的 dbName 参数直接可取；库记录绑定的授权账号
- *   username/authCertName 一并透传进引用元数据）
+ * 复用 ops 资源树的贡献者数据链路（TreeContainer + Contributor），与 ops 资源管理树同源。
+ * 「哪些叶子可引用、选中后如何摊平成引用载荷」由各资源模块通过 `registerRefLeaf` 登记
+ * （见 views/ops/resource/refLeaves.ts），本面板只按 kind 查表：
+ * - 加载哪些资源类型 = 已登记引用叶子的根类型（不再硬编码机器/数据库）；
+ * - 叶子载荷构造 = 注册表里的 build（未登记的 kind 明确拒绝，不兜底成某一种资源）。
  */
 import { computed, onMounted, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { TagResourceTypeEnum } from '@/common/commonEnum';
-import { loadResourceTags } from '@/views/ops/resource/resource';
-import TreeContainer from '@/views/ops/resource/tree/TreeContainer.vue';
-import { isNodeSelectable } from '@/views/ops/resource/tree';
+import { getRefLeaf, isNodeSelectable, loadResourceTags, refLeafRootTypes, transformRefNode } from '@/views/ops/resource';
+import type { ResourceRefLeaf, TreeNode } from '@/views/ops/resource';
+import { TreeContainer } from '@/views/ops/resource/ui';
 import { TRIGGER_LAYER_ID } from './types';
-import type { TreeNode, TreeNodeData } from '@/views/ops/resource/tree/types';
-// db 资源树物理库节点 kind：引用面板将库节点叶子化（不展开表/schema）
-import { DbKind } from '@/views/ops/db/resource/helpers';
-import { MachineAuthCertKind } from '@/views/ops/machine/resource';
 import './menuBase.css';
 import './glass.css';
 
 /** 树叶子选中后上抛的引用数据（extra 随芯片下发后端） */
-export interface ResourceTreeSelectPayload {
-    resourceType: 'machine' | 'db';
-    label: string;
-    description?: string;
-    extra: Record<string, string>;
-}
+export type ResourceTreeSelectPayload = ResourceRefLeaf;
 
 const props = defineProps<{
     menuStyle?: Record<string, string>;
@@ -124,80 +112,46 @@ onMounted(() => {
     panelRef.value?.querySelector('[role="tree"]')?.setAttribute('aria-labelledby', `${TRIGGER_LAYER_ID}-title`);
 });
 
-// 机器与数据库两类资源树（叶子分别为授权凭证 / 物理 database）
-const loadRoot = () => loadResourceTags([TagResourceTypeEnum.Machine.value, TagResourceTypeEnum.DbInstance.value]);
-
-/** 物理 database 节点叶子化：引用选到库，不展开表/schema */
-const decorateNode = (node: TreeNodeData): TreeNodeData => {
-    if (node.kind === DbKind) {
-        return { ...node, hasChildren: false };
+/**
+ * 资源模块入口按需加载（非 eager glob）：AI 助手页可能是全新会话的首个页面，
+ * 不先加载资源模块则引用叶子注册表为空（refLeafRootTypes 返回 []），
+ * 标签能列出但展开后没有任何资源可水合。与 ResourceAuthCertEdit 同一做法：
+ * 动态 import 引导层，避免把引导层静态拖进外部页面依赖图。
+ */
+let resourceModulesTask: Promise<unknown> | null = null;
+const ensureResourceModules = () => {
+    if (!resourceModulesTask) {
+        resourceModulesTask = import('@/views/ops/resource/resource')
+            .then((m) => m.ensureAllResourceModules())
+            .catch((e) => {
+                resourceModulesTask = null;
+                console.error('[resource] failed to load resource modules:', e);
+            });
     }
-    return node;
+    return resourceModulesTask;
 };
 
-/**
- * 叶子 kind → 芯片载荷构造器（面板按 kind 查表，不写 if/else 兜底）。
- *
- * 此前实现是「machine 分支 + 其余全按 db 处理」，而注释写着「不再硬编码 kind 清单」——
- * 两者不符，且第三种可选叶子会被静默当成数据库，插进去的芯片定位信息全错。
- * 新增一类资源必须在此登记一行：面板确实需要知道如何把树节点 params 摊平成芯片定位信息，
- * 这是它的职责边界；但登记不全时必须失败可见，不能兜底成某一种。
- */
-type LeafBuilder = (m: Record<string, any>) => ResourceTreeSelectPayload;
-
-const LEAF_BUILDERS: Readonly<Record<string, LeafBuilder>> = {
-    [MachineAuthCertKind]: (m) => {
-        // 机器凭证叶子：params = {...machineVO, selectAuthCert}
-        const cert = m.selectAuthCert || {};
-        const username = String(cert.username || cert.name || '');
-        return {
-            resourceType: 'machine',
-            label: `${m.name}(${username})`,
-            description: `${username}@${m.ip}:${m.port}`,
-            extra: {
-                id: String(m.id ?? ''),
-                code: String(m.code ?? ''),
-                ip: String(m.ip ?? ''),
-                port: String(m.port ?? ''),
-                authCertName: String(cert.name ?? ''),
-                username,
-            },
-        };
-    },
-    [DbKind]: (m) => {
-        // 物理 database 叶子：label 对齐 ops 打开 tab 的 `配置名/库名` 形式；
-        // extra 携带 dbId/dbName/账号 完整定位标识，db 工具参数直接可取不中断
-        const dbName = String(m.db ?? '');
-        return {
-            resourceType: 'db',
-            label: dbName ? `${m.name}/${dbName}` : String(m.name ?? ''),
-            description: String(m.code ?? ''),
-            extra: {
-                id: String(m.id ?? ''),
-                code: String(m.code ?? ''),
-                db: dbName,
-                authCertName: String(m.authCertName ?? ''),
-                username: String(m.username ?? ''),
-            },
-        };
-    },
+// 加载哪些资源类型由引用叶子注册表决定（模块登记即生效，面板不写类型清单）
+const loadRoot = async () => {
+    await ensureResourceModules();
+    return loadResourceTags(refLeafRootTypes());
 };
 
 /**
  * 可选叶子：由贡献者 selectable 声明单源判定（机器凭证/物理 database 均声明为选择目标），
- * 面板按 kind 查 LEAF_BUILDERS 拼载荷，不再写类型分支
+ * 面板按 kind 查引用叶子注册表拼载荷，不再写类型分支
  */
 const onNodeClick = (node: TreeNode) => {
     if (!isNodeSelectable(node)) {
         return;
     }
-    const build = LEAF_BUILDERS[node.kind ?? ''];
-    if (!build) {
+    const def = getRefLeaf(node.kind);
+    if (!def) {
         // 未登记的 kind 明确拒绝：兜底成某一种资源会插入定位错误的芯片，比不插入更糟
-        console.warn(`[ai] resource leaf kind not registered in ResourceTreePanel: ${node.kind}`);
+        console.warn(`[ai] resource leaf kind not registered: ${node.kind}`);
         return;
     }
-    const payload = build(node.params as Record<string, any>);
+    const payload = def.build(node.params as Record<string, any>);
     // resourceType 只在 builder 里写一次，extra 里那份由本处统一注入（此前两处各写一遍）
     emit('select', { ...payload, extra: { ...payload.extra, resourceType: payload.resourceType } });
     emit('close');

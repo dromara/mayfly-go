@@ -2,7 +2,6 @@ package application
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"mayfly-go/internal/alert/domain/entity"
 	"mayfly-go/internal/alert/domain/repository"
@@ -19,9 +18,9 @@ import (
 )
 
 const (
-	// silenceCacheKey 版本号:ruleId:resourceId。
+	// silenceCacheKey 版本号:ruleId:resourceCode。
 	// 版本号参与 key 组成，使静默规则变更后旧缓存立即失效（无需等待 TTL）
-	silenceCacheKey    = "alert:silence:%d:%d:%d"
+	silenceCacheKey    = "alert:silence:%d:%d:%s"
 	silenceCacheVerKey = "alert:silence:ver"
 	silenceCacheTTL    = 30 * time.Second
 )
@@ -33,7 +32,7 @@ type AlertSilence interface {
 	GetAlertSilenceList(condition *entity.AlertSilenceQuery, orderBy ...string) (*model.PageResult[*entity.AlertSilence], error)
 	ChangeStatus(ctx context.Context, id uint64, status int8) error
 	DeleteSilence(ctx context.Context, id uint64) error
-	IsSilenced(ctx context.Context, rule *entity.AlertRule, resourceId uint64) bool
+	IsSilenced(ctx context.Context, rule *entity.AlertRule, resourceCode string) bool
 	InvalidateSilenceCache()
 }
 
@@ -54,33 +53,22 @@ func (a *alertSilenceAppImpl) SaveAlertSilence(ctx context.Context, silence *ent
 	matchLabelsJSON := silence.MatchLabels
 	silence.MatchLabels = ""
 
-	var err error
 	if silence.Id == 0 {
-		err = a.Insert(ctx, silence)
-	} else {
-		err = a.UpdateById(ctx, silence)
-	}
-	if err != nil {
-		return err
-	}
-
-	// 保存标签绑定到 t_label_binding 表
-	if matchLabelsJSON != "" && matchLabelsJSON != "{}" {
-		var labels map[string]string
-		if err := json.Unmarshal([]byte(matchLabelsJSON), &labels); err == nil && len(labels) > 0 {
-			if err := a.labelBindingApp.SaveBindingsByLabels(ctx, labelentity.LabelTargetAlertSilence, silence.Id, labels); err != nil {
-				return err
-			}
-		}
-	} else {
-		if err := a.labelBindingApp.DeleteByTarget(ctx, labelentity.LabelTargetAlertSilence, silence.Id); err != nil {
+		if err := a.Insert(ctx, silence); err != nil {
 			return err
 		}
+	} else if err := a.GetRepo().UpdateAllColumns(ctx, silence); err != nil {
+		return err
+	}
+	a.InvalidateSilenceCache()
+
+	// 全量覆盖标签绑定：SaveBindingsByLabels 对空集（含 "{}"）自动清空旧绑定
+	if err := saveTargetLabelBindings(ctx, a.labelBindingApp, labelentity.LabelTargetAlertSilence, labelTargetCode(silence.Id), matchLabelsJSON); err != nil {
+		return err
 	}
 
 	// 回填 MatchLabels 以便 API 响应包含标签信息
 	silence.MatchLabels = matchLabelsJSON
-	a.InvalidateSilenceCache()
 	return nil
 }
 
@@ -94,10 +82,10 @@ func (a *alertSilenceAppImpl) ChangeStatus(ctx context.Context, id uint64, statu
 		return errorx.NewBizI(ctx, imsg.ErrSilenceNotFound, "id", id)
 	}
 	if status != entity.AlertSilenceStatusEnable && status != entity.AlertSilenceStatusDisable {
-		return errorx.NewBizI(ctx, imsg.ErrRuleStatusInvalid)
+		return errorx.NewBizI(ctx, imsg.ErrSilenceStatusInvalid)
 	}
 	silence.Status = status
-	err = a.UpdateById(ctx, silence)
+	err = a.GetRepo().UpdateById(ctx, silence, "status")
 	if err == nil {
 		a.InvalidateSilenceCache()
 	}
@@ -109,7 +97,7 @@ func (a *alertSilenceAppImpl) DeleteSilence(ctx context.Context, id uint64) erro
 		return errorx.NewBizI(ctx, imsg.ErrSilenceNotFound, "id", id)
 	}
 	// 清理标签绑定记录
-	if err := a.labelBindingApp.DeleteByTarget(ctx, labelentity.LabelTargetAlertSilence, id); err != nil {
+	if err := a.labelBindingApp.DeleteByTarget(ctx, labelentity.LabelTargetAlertSilence, labelTargetCode(id)); err != nil {
 		return err
 	}
 	err := a.DeleteById(ctx, id)
@@ -120,12 +108,12 @@ func (a *alertSilenceAppImpl) DeleteSilence(ctx context.Context, id uint64) erro
 }
 
 // IsSilenced 判断规则在某资源上的告警是否处于静默中，结果按 版本号+规则+资源 缓存
-func (a *alertSilenceAppImpl) IsSilenced(ctx context.Context, rule *entity.AlertRule, resourceId uint64) bool {
-	cacheKey := fmt.Sprintf(silenceCacheKey, silenceCacheVersion(), rule.Id, resourceId)
+func (a *alertSilenceAppImpl) IsSilenced(ctx context.Context, rule *entity.AlertRule, resourceCode string) bool {
+	cacheKey := fmt.Sprintf(silenceCacheKey, silenceCacheVersion(), rule.Id, resourceCode)
 	if cached := global_cache.GetStr(cacheKey); cached != "" {
 		return cached == "1"
 	}
-	result := a.checkSilenced(ctx, rule, resourceId)
+	result := a.checkSilenced(ctx, rule, resourceCode)
 	cacheVal := "0"
 	if result {
 		cacheVal = "1"
@@ -134,7 +122,7 @@ func (a *alertSilenceAppImpl) IsSilenced(ctx context.Context, rule *entity.Alert
 	return result
 }
 
-func (a *alertSilenceAppImpl) checkSilenced(ctx context.Context, rule *entity.AlertRule, resourceId uint64) bool {
+func (a *alertSilenceAppImpl) checkSilenced(ctx context.Context, rule *entity.AlertRule, resourceCode string) bool {
 	silences, err := a.GetRepo().ListActive()
 	if err != nil {
 		// 静默规则查询失败时放行告警：漏报比误报危险
@@ -146,11 +134,11 @@ func (a *alertSilenceAppImpl) checkSilenced(ctx context.Context, rule *entity.Al
 	}
 
 	// 从 t_label_binding 批量加载所有活跃静默规则的标签
-	silenceIds := make([]uint64, len(silences))
+	silenceCodes := make([]string, len(silences))
 	for i, s := range silences {
-		silenceIds[i] = s.Id
+		silenceCodes[i] = labelTargetCode(s.Id)
 	}
-	labelsMap, err := a.labelBindingApp.ListByTargets(ctx, labelentity.LabelTargetAlertSilence, silenceIds)
+	labelsMap, err := a.labelBindingApp.ListByTargets(ctx, labelentity.LabelTargetAlertSilence, silenceCodes)
 	if err != nil {
 		logx.Errorf("[alert] list silence labels error: %s", err.Error())
 		return false
@@ -158,9 +146,9 @@ func (a *alertSilenceAppImpl) checkSilenced(ctx context.Context, rule *entity.Al
 
 	ruleLabels := parseRuleLabels(rule.Labels)
 	for _, s := range silences {
-		silenceLabels := bindingsToMap(labelsMap[s.Id])
+		silenceLabels := bindingsToMap(labelsMap[labelTargetCode(s.Id)])
 		if matchRuleLabelsMap(silenceLabels, ruleLabels) {
-			logx.Infof("[alert] silence[%d:%s] matched rule[%d] resource[%d]", s.Id, s.Name, rule.Id, resourceId)
+			logx.Infof("[alert] silence[%d:%s] matched rule[%d] resource[%s]", s.Id, s.Name, rule.Id, resourceCode)
 			return true
 		}
 	}
@@ -188,7 +176,7 @@ func validateAlertSilence(ctx context.Context, silence *entity.AlertSilence) err
 		return errorx.NewBizI(ctx, imsg.ErrSilenceNameRequired)
 	}
 	if silence.Status != entity.AlertSilenceStatusEnable && silence.Status != entity.AlertSilenceStatusDisable {
-		return errorx.NewBizI(ctx, imsg.ErrRuleStatusInvalid)
+		return errorx.NewBizI(ctx, imsg.ErrSilenceStatusInvalid)
 	}
 	if silence.StartTime.IsZero() || silence.EndTime.IsZero() {
 		return errorx.NewBizI(ctx, imsg.ErrSilenceTimeRequired)
@@ -197,12 +185,12 @@ func validateAlertSilence(ctx context.Context, silence *entity.AlertSilence) err
 		return errorx.NewBizI(ctx, imsg.ErrSilenceTimeInvalid)
 	}
 
-	if silence.MatchLabels == "" {
-		silence.MatchLabels = "{}"
-	}
-	var labels map[string]string
-	if err := json.Unmarshal([]byte(silence.MatchLabels), &labels); err != nil {
+	labels, err := parseLabelBindingJSON(silence.MatchLabels)
+	if err != nil {
 		return errorx.NewBizI(ctx, imsg.ErrSilenceMatchLabelsInvalid)
+	}
+	if len(labels) == 0 {
+		silence.MatchLabels = "{}"
 	}
 
 	return nil

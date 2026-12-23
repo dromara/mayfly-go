@@ -20,7 +20,7 @@ const tableStorage: RemovableRef<Map<string, DbTableInfo[]>> = useLocalStorage('
  * 实例缓存的最小结构契约。
  *
  * 本文件属 core 层，不能反向 import DbInst（会成环），故按「缓存实际读写的字段」定义契约：
- * `id` 作缓存键、`tagPath` 因一库可关联多标签需回填、`databases` 用于取首库查兼容版本、
+ * `code` 作缓存键（t_db.code）、`tagPath` 因一库可关联多标签需回填、`databases` 用于取首库查兼容版本、
  * `version` 由兼容版本接口异步补齐。其余字段沿用 DbInstInfo。
  *
  * 泛型 `T extends CachedDbInst` 让调用方（DbInst.getOrNewInst / getInst）取回自己的具体类型，
@@ -31,7 +31,7 @@ export interface CachedDbInst extends DbInstInfo {
     version?: string;
 }
 
-const dbInstCache: Map<number, CachedDbInst> = new Map();
+const dbInstCache: Map<string, CachedDbInst> = new Map();
 
 /**
  * 缓存边界上唯一的类型转换点。
@@ -40,8 +40,8 @@ const dbInstCache: Map<number, CachedDbInst> = new Map();
  * 故这里是「视图转换」而非「形状猜测」——与改造前散落在各字段的
  * `(dbInst as { tagPath: string }).tagPath` 有本质区别：那种写法编译器无从校验字段是否存在。
  */
-function takeCached<T extends CachedDbInst>(dbId: number): T | undefined {
-    return dbInstCache.get(dbId) as T | undefined;
+function takeCached<T extends CachedDbInst>(dbCode: string): T | undefined {
+    return dbInstCache.get(dbCode) as T | undefined;
 }
 
 /**
@@ -54,7 +54,7 @@ export function getOrNewDbInst<T extends CachedDbInst>(inst: DbInstInfo, createF
     if (!inst) {
         throw new Error('inst不能为空');
     }
-    const cached = takeCached<T>(inst.id);
+    const cached = takeCached<T>(inst.code);
     if (cached) {
         // 可能同一个库关联多个标签，展示需要
         if (inst.tagPath) {
@@ -67,22 +67,26 @@ export function getOrNewDbInst<T extends CachedDbInst>(inst: DbInstInfo, createF
     const cachedView: CachedDbInst = dbInst;
     const firstDb = cachedView.databases?.[0];
     if (firstDb) {
-        dbApi.getCompatibleDbVersion.request({ id: inst.id, db: firstDb }).then((version: string) => {
-            cachedView.version = version;
-        });
+        // 版本仅用于命中方言版本特化，取不到不阻断建实例，也避免未处理的 Promise rejection
+        dbApi
+            .getCompatibleDbVersion.request({ dbCode: inst.code, db: firstDb })
+            .then((version: string) => {
+                cachedView.version = version;
+            })
+            .catch(() => undefined);
     }
-    dbInstCache.set(cachedView.id, cachedView);
+    dbInstCache.set(cachedView.code, cachedView);
     return dbInst;
 }
 
 /** 获取缓存中的实例；未缓存时为 undefined */
-export function getCachedDbInst<T extends CachedDbInst = CachedDbInst>(dbId: number): T | undefined {
-    return takeCached<T>(dbId);
+export function getCachedDbInst<T extends CachedDbInst = CachedDbInst>(dbCode: string): T | undefined {
+    return takeCached<T>(dbCode);
 }
 
 /** 缓存实例（由 createFn 内部登记，避免调用方拿到实例后忘记入缓存） */
-export function cacheDbInst(id: number, inst: CachedDbInst): void {
-    dbInstCache.set(id, inst);
+export function cacheDbInst(code: string, inst: CachedDbInst): void {
+    dbInstCache.set(code, inst);
 }
 
 /** 清空所有实例缓存 */
@@ -109,7 +113,8 @@ export function removeCachedTables(key: string): void {
 
 export async function getDbNames(db: DbNamesParam): Promise<string[]> {
     if (db.getDatabaseMode == DbGetDbNamesMode.Assign.value) {
-        return (db.database as string).split(' ');
+        // 指定库名空格分隔；未配置时返回空列表（避免 undefined 崩溃或产出 ['']）
+        return (db.database ?? '').split(' ').filter(Boolean);
     }
-    return await dbApi.getDbNamesByAc.request({ authCertName: db.authCertName });
+    return await dbApi.getDbNamesByAc.request({ authCertName: db.authCertName ?? '' });
 }

@@ -9,7 +9,7 @@ import type { AiTerm, SqlDraftRequest, SqlDraftResult } from './types';
 
 export const sqlDraftApi = {
     /** 生成草稿：只读结构 + 一次模型调用，不执行任何语句 */
-    draft: Api.newPost<SqlDraftResult, SqlDraftRequest & { dbId: number }>('/dbs/{dbId}/sql-draft'),
+    draft: Api.newPost<SqlDraftResult, SqlDraftRequest & { dbCode: string }>('/dbs/{dbCode}/sql-draft'),
 };
 
 /**
@@ -20,7 +20,7 @@ export const sqlDraftApi = {
  */
 export const aiTermApi = {
     /** 某库资源的全部条目（不按库过滤：跨库口径冲突要在界面上看得见） */
-    list: Api.newGet<AiTerm[]>('/dbs/ai-terms'),
+    list: Api.newGet<AiTerm[], { dbCode: string }>('/dbs/ai-terms'),
     save: Api.newPost<void, AiTerm>('/dbs/ai-terms'),
     update: Api.newPut<void, AiTerm>('/dbs/ai-terms'),
     remove: Api.newDelete<void, { id: number }>('/dbs/ai-terms/{id}'),

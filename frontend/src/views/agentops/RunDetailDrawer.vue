@@ -11,7 +11,8 @@
              轨迹留在「发现它的面上」而不是跳聊天页：查看一次运维运行不该顺带获得改它的能力。
              append-to-body 必须开：本抽屉现在会从另一个抽屉内部被打开（工单业务信息里的关联运行链接），
              留在父抽屉 body 里会被父容器的 overflow/背板层级影响而裁切或遮住 -->
-        <el-tabs v-if="run" v-model="activeTab" class="agentops-run-detail flex min-h-0 flex-1 flex-col">
+        <div v-loading="loading" class="flex min-h-0 flex-1 flex-col">
+            <el-tabs v-if="run" v-model="activeTab" class="agentops-run-detail flex min-h-0 flex-1 flex-col">
             <el-tab-pane :label="$t('agentops.runTabOverview')" name="overview">
                 <el-descriptions :column="2" border v-loading="loading" label-width="120">
                     <el-descriptions-item :label="$t('agentops.runNo')">{{ run.runNo }}</el-descriptions-item>
@@ -52,7 +53,8 @@
                     <RunTranscript :conversation-id="run.conversationId" />
                 </div>
             </el-tab-pane>
-        </el-tabs>
+            </el-tabs>
+        </div>
 
         <template #footer>
             <div v-if="run" class="agentops-run-detail__footer flex items-center justify-end gap-[12px]">
@@ -106,22 +108,34 @@ const loading = ref(false);
 const activeTab = ref(TAB_OVERVIEW);
 
 // 每次打开按 id 拉全量字段（列表 VO 裁剪了大字段，行数据不足以支撑详情）
+let detailReqSeq = 0;
 watch(
     () => [visible.value, props.runId] as const,
     async ([v, id]) => {
         if (!v || !id) {
             return;
         }
+        const seq = ++detailReqSeq;
         // 先回概览再按 initialTab 定位：避免上一次打开停在轨迹页签残留
         activeTab.value = TAB_OVERVIEW;
         loading.value = true;
         try {
-            run.value = await agentRunApi.detail.request({ id });
-            if (props.initialTab === TAB_TRANSCRIPT && run.value.conversationId) {
+            const data = await agentRunApi.detail.request({ id });
+            if (seq !== detailReqSeq) {
+                return;
+            }
+            run.value = data ?? null;
+            if (props.initialTab === TAB_TRANSCRIPT && run.value?.conversationId) {
                 activeTab.value = TAB_TRANSCRIPT;
             }
+        } catch {
+            if (seq === detailReqSeq) {
+                run.value = null;
+            }
         } finally {
-            loading.value = false;
+            if (seq === detailReqSeq) {
+                loading.value = false;
+            }
         }
     },
     { immediate: true }
@@ -152,7 +166,7 @@ const forkToChat = () => {
         })
     );
     visible.value = false;
-    void router.push({ name: 'AiAssistant' });
+    void router.push({ name: 'AiAssistant' }).catch(() => undefined);
 };
 </script>
 

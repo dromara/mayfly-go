@@ -1,9 +1,9 @@
 <template>
     <auto-form ref="formRef" v-model="bizForm" :items="bizItems" label-position="top">
-        <template #dbId>
+        <template #dbCode>
             <db-select-tree
                 :placeholder="$t('flow.selectDbPlaceholder')"
-                v-model:db-id="bizForm.dbId"
+                v-model:db-code="bizForm.dbCode"
                 v-model:db-name="bizForm.dbName"
                 v-model:inst-name="bizForm.instName"
                 v-model:db-type="bizForm.dbType"
@@ -35,16 +35,16 @@ import MonacoEditor from '@/components/monaco/MonacoEditor.vue';
 import type { MonacoEditorExpose } from '@/components/monaco/types';
 // completion 桶只能经惰性作用域触达（见 db/completion/lazy.ts 的边界约束）
 import { createSqlCompletionScope } from '@/views/ops/db/completion/lazy';
-import { dbApi } from '@/views/ops/db/api';
 import SqlPlanList from '@/views/ops/db/sql-editor/SqlPlanList.vue';
 import { useSqlExplain } from '@/views/ops/db/sql-editor/useSqlExplain';
 import { TagResourceTypeEnum } from '@/common/commonEnum';
 import { AutoForm, type AutoFormItem } from '@/components/auto-form';
 import { Rules } from '@/common/rule';
+import type { DbNodeParams } from '@/views/ops/db/types';
 
 /** DB SQL 执行业务表单声明（库选择与 SQL 编辑器为 custom 插槽） */
 const bizItems: AutoFormItem[] = [
-    { prop: 'dbId', label: 'tag.db', type: 'custom', required: true, rules: Rules.requiredSelect('db.db') },
+    { prop: 'dbCode', label: 'tag.db', type: 'custom', required: true, rules: Rules.requiredSelect('db.db') },
     { prop: 'sql', label: 'SQL', type: 'custom', required: true, rules: Rules.requiredInput('flow.runSql') },
     { prop: 'impact', label: 'flow.sqlImpact', type: 'custom' },
 ];
@@ -66,7 +66,7 @@ const { loading: plansLoading, error: plansError, fetchPlans } = useSqlExplain()
  * 提交人本就持有该库的运行权限（否则也不会提这条 SQL），故在提交表单里拉计划是安全的。
  */
 const capturePlans = async () => {
-    bizForm.value.plans = await fetchPlans(bizForm.value.dbId, bizForm.value.dbName, bizForm.value.sql);
+    bizForm.value.plans = await fetchPlans(bizForm.value.dbCode, bizForm.value.dbName, bizForm.value.sql);
 };
 
 // 预估影响自动抓取：库/SQL 变化后防抖重取（预填打开即出，无需手点）；按钮保留作手动刷新
@@ -81,12 +81,11 @@ const scheduleAutoCapture = (delay = 700) => {
 const bizForm = defineModel<any>('bizForm', {
     // 对象默认值必须是工厂函数：字面量只创建一次，会被多个实例共享
     default: () => ({
-        dbId: 0,
         instName: '',
         dbName: '',
         dbType: '',
         tagPath: '',
-        // 库的资源编码：从被拦下的操作提单时由宿主带入，用于自动解析审批流程
+        // 库的资源编码（t_db.code）：既是库的数据面身份，也用于自动解析审批流程
         dbCode: '',
         sql: '',
         // 提交时抓取的逐条执行计划快照（审批页只读渲染，审批人无需连库）
@@ -106,7 +105,7 @@ onBeforeUnmount(() => {
 });
 
 const registerCompletion = () => {
-    sqlCompletion.register(bizForm.value.dbId, bizForm.value.dbName, [bizForm.value.dbName], bizForm.value.dbType, editorUri);
+    sqlCompletion.register(bizForm.value.dbCode, bizForm.value.dbName, [bizForm.value.dbName], bizForm.value.dbType, editorUri);
 };
 
 /** 编辑器就绪后上报 editorUri，使多编辑器共存时补全按编辑器路由 */
@@ -114,19 +113,19 @@ const onMonacoReady = () => {
     const editor = monacoEditorRef.value?.getEditor();
     if (editor) {
         editorUri = editor.getModel()?.uri.toString();
-        if (editorUri && bizForm.value.dbId) {
+        if (editorUri && bizForm.value.dbCode) {
             registerCompletion();
         }
     }
 };
 
 onMounted(() => {
-    if (bizForm.value.dbId) {
+    if (bizForm.value.dbCode) {
         registerCompletion();
     }
     announceResource();
     // 被拦下的一键提单会预填好库与完整 SQL：打开即自动估算，不必再点按钮
-    if (bizForm.value.dbId && bizForm.value.sql?.trim()) {
+    if (bizForm.value.dbCode && bizForm.value.sql?.trim()) {
         capturePlans();
     }
 });
@@ -136,22 +135,9 @@ onMounted(() => {
  *
  * 正常提单是用户选库后由 select-db 触发的，而被策略拦下的一键提单不会再有选库动作：
  * 不上报，宿主就解析不出流程定义，抽屉会停在「不存在审批节点」且确定按钮不可点。
- * 宿主只知 dbId/dbName 而不知资源编码时（如函数式执行确认框），按 id 反查补齐——
- * 与 DbSelectTree 预填回显同一数据源；反查失败不阻断，抽屉里重选库仍可触发 select-db 上报。
  * 等一个 tick 再抛：宿主要先完成表单接管才能接住这次变更
  */
 const announceResource = async () => {
-    if (!bizForm.value.dbCode && bizForm.value.dbId) {
-        try {
-            const res = await dbApi.dbs.request({ id: bizForm.value.dbId });
-            // 反查期间用户可能已手选库（select-db 已带真实 code），不覆盖
-            if (!bizForm.value.dbCode) {
-                bizForm.value.dbCode = res.list?.[0]?.code ?? '';
-            }
-        } catch {
-            // 保持 dbCode 为空：下方 return，交给用户重选
-        }
-    }
     const code = bizForm.value.dbCode;
     if (!code) {
         return;
@@ -160,39 +146,40 @@ const announceResource = async () => {
 };
 
 watch(
-    () => bizForm.value.dbId,
+    () => bizForm.value.dbCode,
     () => {
         registerCompletion();
     }
 );
 
 // 库或 SQL 变化后防抖自动重取预估影响（只读、best-effort，失败自然降级为“无法获取”）
-watch([() => bizForm.value.dbId, () => bizForm.value.sql], () => {
+watch([() => bizForm.value.dbCode, () => bizForm.value.sql], () => {
     scheduleAutoCapture();
 });
 
-const changeResourceCode = async (db: any) => {
+const changeResourceCode = (db: DbNodeParams) => {
     emit('changeResourceCode', TagResourceTypeEnum.Db.value, db.dbCode);
 };
 
 const validateBizForm = async () => {
-    const ok = await formRef.value?.validate();
-    // 提交时确保有一份与最终 SQL 一致的计划快照（用户没手动点过也补抓一次）；best-effort，失败不阻断
-    if (ok) {
-        await capturePlans();
+    const form = formRef.value;
+    if (!form) {
+        throw new Error('form not ready');
     }
-    return ok;
+    const ok = await form.validate();
+    if (!ok) {
+        throw new Error('biz form invalid');
+    }
+    // 提交时确保有一份与最终 SQL 一致的计划快照（用户没手动点过也补抓一次）；best-effort，失败不阻断
+    await capturePlans();
 };
 
 const resetBizForm = () => {
     //重置表单域
     formRef.value?.resetFields?.();
-    bizForm.value.dbId = 0;
+    bizForm.value.dbCode = '';
     bizForm.value.dbName = '';
 };
 
 defineExpose({ validateBizForm, resetBizForm });
 </script>
-<style>
-
-</style>

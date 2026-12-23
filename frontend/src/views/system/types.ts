@@ -132,9 +132,23 @@ export interface SysLog {
 
 // ==================== VO ====================
 
+/** 账号角色信息 (对应 vo.AccountRoleVO：后端字段为 roleName，不是角色实体里的 name) */
+export interface AccountRoleVO {
+    roleId: number;
+    roleName: string;
+    code: string;
+    status: number;
+    accountId?: number;
+    accountName?: string;
+    username?: string;
+    accountStatus?: number;
+    createTime?: string;
+    creator?: string;
+}
+
 /** 账户详情 (含角色信息) */
 export interface AccountDetail extends Account {
-    roles?: SysRole[];
+    roles?: AccountRoleVO[];
     resources?: SysResource[];
 }
 

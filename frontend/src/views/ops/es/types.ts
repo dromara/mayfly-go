@@ -162,7 +162,7 @@ export interface EsHit {
 /** ES _search 响应结构 */
 export interface EsSearchRes extends EsProxyRes {
     hits: {
-        total: { value: number; relation?: string };
+        total: { value: number; relation?: string } | number;
         hits: EsHit[];
     };
     took?: number;
@@ -209,10 +209,11 @@ export interface EsColumn {
     key: string;
     dataKey?: string;
     class?: string;
-    align?: string;
+    align?: 'left' | 'center' | 'right';
     hidden?: boolean;
     _filterd?: boolean;
     _show?: boolean;
+    [extra: string]: unknown;
 }
 
 /** ES 文档行数据 */

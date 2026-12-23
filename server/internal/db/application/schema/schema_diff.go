@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	"mayfly-go/internal/db/dbm/dbi"
+	"mayfly-go/pkg/utils/collx"
 )
 
 // 表级差异类型
@@ -253,7 +254,7 @@ func diffColumns(ctx diffContext, src, dst TableSnapshot) ([]ColumnDiff, []strin
 
 	diffs := make([]ColumnDiff, 0, len(srcCols))
 	uncomparable := make([]string, 0, 2)
-	for _, name := range sortedColumnNames(srcCols, dstCols) {
+	for _, name := range collx.SortedKeys(srcCols, dstCols) {
 		source, inSrc := srcCols[name]
 		target, inDst := dstCols[name]
 		switch {
@@ -408,7 +409,7 @@ func diffIndexes(src, dst TableSnapshot, carried ...Unavailable) ([]IndexDiff, [
 	dstByKey := indexByKey(dst.Indexes)
 
 	diffs := make([]IndexDiff, 0, len(srcByKey))
-	for _, key := range sortedKeys(srcByKey, dstByKey) {
+	for _, key := range collx.SortedKeys(srcByKey, dstByKey) {
 		source, inSrc := srcByKey[key]
 		target, inDst := dstByKey[key]
 		switch {
@@ -482,36 +483,6 @@ func columnsByName(columns []dbi.Column) map[string]dbi.Column {
 		res[strings.ToLower(column.ColumnName)] = column
 	}
 	return res
-}
-
-func sortedColumnNames(maps ...map[string]dbi.Column) []string {
-	seen := make(map[string]bool)
-	names := make([]string, 0, len(maps[0]))
-	for _, m := range maps {
-		for key := range m {
-			if !seen[key] {
-				seen[key] = true
-				names = append(names, key)
-			}
-		}
-	}
-	sort.Strings(names)
-	return names
-}
-
-func sortedKeys(maps ...map[string][]dbi.Index) []string {
-	seen := make(map[string]bool)
-	keys := make([]string, 0, len(maps[0]))
-	for _, m := range maps {
-		for key := range m {
-			if !seen[key] {
-				seen[key] = true
-				keys = append(keys, key)
-			}
-		}
-	}
-	sort.Strings(keys)
-	return keys
 }
 
 // sameTypeAcrossDialect 跨方言时用迁移侧已有的类型映射规则判等价：把源列转到目标方言后再比类别。

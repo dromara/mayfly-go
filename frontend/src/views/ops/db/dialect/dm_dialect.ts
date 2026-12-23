@@ -17,68 +17,9 @@ import { diffPrimaryKey } from './shared/primaryKey';
 import { rownumPageSnippet } from './shared/snippets';
 import { DbType } from './dbType';
 import { registerDbDialect } from './registry';
+import { DM_TYPE_LIST } from './dm_data_types';
 import { SchemaDialectBase } from './shared/schemaDialectBase';
 import type { TableEditContext, TableInfoEditContext, ChangeDiff } from './types';
-
-// 参考文档:https://eco.dameng.com/document/dm/zh-cn/sql-dev/dmpl-sql-datatype.html#%E5%AD%97%E7%AC%A6%E6%95%B0%E6%8D%AE%E7%B1%BB%E5%9E%8B
-const DM_TYPE_LIST: SqlColumnType[] = [
-    // 字符数据类型
-    { udtName: 'CHAR', dataType: 'CHAR', desc: '定长字符串', space: '', range: '1 - 32767' },
-    { udtName: 'VARCHAR', dataType: 'VARCHAR', desc: '变长字符串', space: '', range: '1 - 32767' },
-
-    // 精确数值数据类型 NUMERIC、DECIMAL、DEC 类型、NUMBER 类型、INTEGER 类型、INT 类型、BIGINT 类型、TINYINT 类型、BYTE 类型、SMALLINT
-    { udtName: 'NUMERIC', dataType: 'NUMERIC', desc: '零、正负定点数', space: '1-38', range: '' },
-    { udtName: 'DECIMAL', dataType: 'DECIMAL', desc: '与NUMERIC相似', space: '1-38', range: '' },
-    { udtName: 'NUMBER', dataType: 'NUMBER', desc: '同NUMERIC', space: '1-38', range: '' },
-    { udtName: 'INTEGER', dataType: 'INTEGER', desc: '有符号整数', space: '10', range: '-2^31-1 ~ 2^31-1' },
-    { udtName: 'INT', dataType: 'INT', desc: '同INTEGER', space: '10', range: '' },
-    { udtName: 'BIGINT', dataType: 'BIGINT', desc: '有符号整数', space: '19', range: '-2^63-1 ~ 2^63-1' },
-    { udtName: 'TINYINT', dataType: 'TINYINT', desc: '有符号整数', space: '3', range: '-128~+127' },
-    { udtName: 'BYTE', dataType: 'BYTE', desc: '与 TINYINT 相似', space: '3', range: '' },
-    { udtName: 'SMALLINT', dataType: 'SMALLINT', desc: '有符号整数', space: '5', range: '-2^15-1 ~ 2^15-1' },
-    // (用得少，忽略)近似数值类型包括：FLOAT 类型、DOUBLE 类型、REAL 类型、DOUBLE PRECISION 类型。
-    // 位串数据类型 BIT 用于存储整数数据 1、0 或 NULL，只有 0 才转换为假，其他非空、非 0 值都会自动转换为真
-    { udtName: 'BIT', dataType: 'BIT', desc: '用于存储整数数据 1、0 或 NULL', space: '1', range: '1' },
-    // 一般日期时间数据类型 DATE TIME TIMESTAMP 默认精度 6
-    { udtName: 'DATE', dataType: 'DATE', desc: '年、月、日', space: '', range: '' },
-    { udtName: 'TIME', dataType: 'TIME', desc: '时、分、秒', space: '', range: '' },
-    {
-        udtName: 'TIMESTAMP',
-        dataType: 'TIMESTAMP',
-        desc: '年、月、日、时、分、秒',
-        space: '',
-        range: '-4712-01-01 00:00:00.000000000 ~ 9999-12-31 23:59:59.999999999',
-    },
-    // 多媒体数据类型 TEXT/LONG/LONGVARCHAR 类型：变长字符串类型  IMAGE/LONGVARBINARY 类型  BLOB CLOB BFILE  100G-1
-    { udtName: 'TEXT', dataType: 'TEXT', desc: '变长字符串', space: '', range: '100G-1' },
-    { udtName: 'LONG', dataType: 'LONG', desc: '同TEXT', space: '', range: '100G-1' },
-    { udtName: 'LONGVARCHAR', dataType: 'LONGVARCHAR', desc: '同TEXT', space: '', range: '100G-1' },
-    { udtName: 'IMAGE', dataType: 'IMAGE', desc: '图像二进制类型', space: '', range: '100G-1' },
-    { udtName: 'LONGVARBINARY', dataType: 'LONGVARBINARY', desc: '同IMAGE', space: '', range: '100G-1' },
-    { udtName: 'BLOB', dataType: 'BLOB', desc: '变长的二进制大对象', space: '', range: '100G-1' },
-    { udtName: 'CLOB', dataType: 'CLOB', desc: '同TEXT', space: '', range: '100G-1' },
-    { udtName: 'BFILE', dataType: 'BFILE', desc: '二进制文件', space: '', range: '100G-1' },
-
-    // 达梦系统特有的字段类型  从 ALL_TYPES 表中查询得到
-    { udtName: 'SYSGEO.ST_CURVE', dataType: 'SYSGEO.ST_CURVE', desc: '表示一条曲线，可以是圆弧、抛物线等', space: '', range: '' },
-    { udtName: 'SYSGEO.ST_LINESTRING', dataType: 'SYSGEO.ST_LINESTRING', desc: '表示一条或多条连续的线段', space: '', range: '' },
-    {
-        udtName: 'SYSGEO.ST_GEOMCOLLECTION',
-        dataType: 'SYSGEO.ST_GEOMCOLLECTION',
-        desc: '表示一个几何对象集合，可以包含多个不同类型的几何对象',
-        space: '',
-        range: '',
-    },
-    { udtName: 'SYSGEO.ST_GEOMETRY', dataType: 'SYSGEO.ST_GEOMETRY', desc: '通用几何对象类型，可以表示点、线、面等任何几何形状', space: '', range: '' },
-    { udtName: 'SYSGEO.ST_MULTICURVE', dataType: 'SYSGEO.ST_MULTICURVE', desc: '表示多个曲线的集合', space: '', range: '' },
-    { udtName: 'SYSGEO.ST_MULTILINESTRING', dataType: 'SYSGEO.ST_MULTILINESTRING', desc: '表示多个线串的集合', space: '', range: '' },
-    { udtName: 'SYSGEO.ST_MULTIPOINT', dataType: 'SYSGEO.ST_MULTIPOINT', desc: '表示多个点的集合', space: '', range: '' },
-    { udtName: 'SYSGEO.ST_MULTIPOLYGON', dataType: 'SYSGEO.ST_MULTIPOLYGON', desc: '表示多个多边形的集合', space: '', range: '' },
-    { udtName: 'SYSGEO.ST_MULTISURFACE', dataType: 'SYSGEO.ST_MULTISURFACE', desc: '表示多个表面的集合', space: '', range: '' },
-    { udtName: 'SYSGEO.ST_POINT', dataType: 'SYSGEO.ST_POINT', desc: '表示一个点', space: '', range: '' },
-    { udtName: 'SYSGEO.ST_POLYGON', dataType: 'SYSGEO.ST_POLYGON', desc: '表示一个多边形', space: '', range: '' },
-    { udtName: 'SYSGEO.ST_SURFACE', dataType: 'SYSGEO.ST_SURFACE', desc: '表示一个表面，通常是一个多边形', space: '', range: '' },
-];
 
 // 参考官方文档：https://eco.dameng.com/document/dm/zh-cn/pm/function.html
 const replaceFunctions: EditorCompletionItem[] = [
@@ -106,8 +47,8 @@ const replaceFunctions: EditorCompletionItem[] = [
     { label: 'PI', insertText: 'PI()', description: '得到常数 π' },
     { label: 'POWER', insertText: 'POWER(n1,n2)', description: '求数值 n2 以 n1 为基数的指数' },
     { label: 'RADIANS', insertText: 'RADIANS(n)', description: '求角度 n 对应的弧度值' },
-    { label: 'RAND', insertText: 'RAND', description: '求一个 0 到 1 之间的随机浮点数' },
-    { label: 'ROUND', insertText: 'ROUND(n [,m]})', description: '返回四舍五入到小数点后面 m 位的 n 值' },
+    { label: 'RAND', insertText: 'RAND()', description: '求一个 0 到 1 之间的随机浮点数' },
+    { label: 'ROUND', insertText: 'ROUND(n [,m])', description: '返回四舍五入到小数点后面 m 位的 n 值' },
     { label: 'SIGN', insertText: 'SIGN(n)', description: '判断数值的数学符号' },
     { label: 'SIN', insertText: 'SIN(n)', description: '求数值 n 的正弦值' },
     { label: 'SINH', insertText: 'SINH(n)', description: '求数值 n 的双曲正弦值' },
@@ -150,7 +91,7 @@ const replaceFunctions: EditorCompletionItem[] = [
     },
     {
         label: 'INSSTR',
-        insertText: 'INSERT(char1,n1,n2,char2)',
+        insertText: 'INSSTR(char1,n1,n2,char2)',
         description: '将字符串 char1 从 n1 的位置开始删除 n2 个字符，并将 char2 插入到 char1 中 n1 的位置',
     },
     {
@@ -179,7 +120,7 @@ const replaceFunctions: EditorCompletionItem[] = [
     },
     { label: 'REPLICATE', insertText: 'REPLICATE(char,times)', description: '把字符串 char 自己复制 times 份' },
     { label: 'REVERSE', insertText: 'REVERSE(char)', description: '将字符串反序' },
-    { label: 'RIGHT', insertText: 'RIGHT', description: '返回字符串最右边 n 个字符组成的字符串' },
+    { label: 'RIGHT', insertText: 'RIGHT(char,n)', description: '返回字符串最右边 n 个字符组成的字符串' },
     { label: 'RIGHTSTR', insertText: 'RIGHTSTR(char,n)', description: '返回字符串最右边 n 个字符组成的字符串' },
     { label: 'RPAD', insertText: 'RPAD(char1,n[,char2])', description: '类似 LPAD 函数，只是向右拉伸该字符串使之达到 n 个字节长度' },
     { label: 'RTRIM', insertText: 'RTRIM(str[,set])', description: '删除字符串str右边起出现的set中的任何字符，当遇到不在 set 中的第一个字符时返回结果' },
@@ -202,7 +143,7 @@ const replaceFunctions: EditorCompletionItem[] = [
     { label: 'UCASE', insertText: 'UCASE(char)', description: '将小写的字符串转换为大写的字符串' },
     { label: 'UPPER', insertText: 'UPPER(char)', description: '将小写的字符串转换为大写的字符串' },
     { label: 'NLS_UPPER', insertText: 'NLS_UPPER(char)', description: '将小写的字符串转换为大写的字符串' },
-    { label: 'REGEXP', insertText: 'REGEXP', description: '根据符合 POSIX 标准的正则表达式进行字符串匹配' },
+    { label: 'REGEXP', insertText: 'REGEXP(char, pattern)', description: '根据符合 POSIX 标准的正则表达式进行字符串匹配' },
     {
         label: 'OVERLAY',
         insertText: 'OVERLAY(char1 PLACING char2 FROM int [FOR int])',
@@ -220,7 +161,7 @@ const replaceFunctions: EditorCompletionItem[] = [
     {
         label: 'UNISTR',
         insertText: 'UNISTR (char)',
-        description: '将字符串 char 中，ASCII 编码或 Unicode 编码（‗XXXX‘4 个 16 进制字符格式）转成本地字符。对于其他字符保持不变',
+        description: "将字符串 char 中，ASCII 编码或 Unicode 编码（'\\XXXX' 4 个 16 进制字符格式）转成本地字符。对于其他字符保持不变",
     },
     { label: 'ISNULL', insertText: 'ISNULL(char)', description: '判断表达式是否为 NULL' },
     { label: 'CONCAT_WS', insertText: 'CONCAT_WS(delim, char1,char2,char3,…)', description: '顺序联结多个字符串成为一个字符串，并用 delim 分割' },
@@ -277,7 +218,7 @@ const replaceFunctions: EditorCompletionItem[] = [
     {
         label: 'FROM_TZ',
         insertText: 'FROM_TZ(timestamp,timezonetz_name])',
-        description: '将时间戳类型 timestamp 和时区类型 timezone（或时区名称 tz_name ） 转 化 为 timestamp with timezone 类型',
+        description: '将时间戳类型 timestamp 和时区类型 timezone（或时区名称 tz_name）转化为 timestamp with timezone 类型',
     },
     { label: 'TZ_OFFSET', insertText: 'TZ_OFFSET(timezone|[tz_name])', description: '返回给定的时区或时区名和标准时区(UTC)的偏移量' },
     { label: 'TRUNC', insertText: 'TRUNC(date[,fmt])', description: '把日期截断到最接近格式元素指定的形式' },
@@ -288,7 +229,7 @@ const replaceFunctions: EditorCompletionItem[] = [
     { label: 'YEARS_BETWEEN', insertText: 'YEARS_BETWEEN(date1,date2)', description: '返回两个日期之间相差年数' },
     { label: 'LOCALTIME', insertText: 'LOCALTIME(n)', description: '返回系统当前时间' },
     { label: 'LOCALTIMESTAMP', insertText: 'LOCALTIMESTAMP(n)', description: '返回系统当前时间戳' },
-    { label: 'OVERLAPS', insertText: 'OVERLAPS', description: '返回两个时间段是否存在重叠' },
+    { label: 'OVERLAPS', insertText: 'OVERLAPS(start1, end1, start2, end2)', description: '返回两个时间段是否存在重叠' },
     {
         label: 'TO_CHAR',
         insertText: 'TO_CHAR(date[,fmt[,nls]])',
@@ -326,7 +267,7 @@ const replaceFunctions: EditorCompletionItem[] = [
     { label: 'ISNULL', insertText: 'ISNULL(n1,n2)', description: '当 n1 为非空时，返回 n1；若 n1 为空，则返回 n2' },
     { label: 'NULLIF', insertText: 'NULLIF(n1,n2)', description: '如果 n1=n2 返回 NULL，否则返回 n1' },
     { label: 'NVL', insertText: 'NVL(n1,n2)', description: '返回第一个非空的值' },
-    { label: 'NULL_EQU', insertText: 'NULL_EQU', description: '返回两个类型相同的值的比较' },
+    { label: 'NULL_EQU', insertText: 'NULL_EQU(n1,n2)', description: '返回两个类型相同的值的比较' },
     // 类型转换函数
     { label: 'CAST', insertText: 'CAST(value AS 类型说明)', description: '将 value 转换为指定的类型' },
     {
@@ -382,7 +323,7 @@ class DMDialect extends SchemaDialectBase {
             icon: 'icon db/dm',
             defaultPort: 5236,
             formatSqlDialect: 'plsql',
-            columnTypes: DM_TYPE_LIST.sort((a, b) => a.udtName.localeCompare(b.udtName)),
+            columnTypes: [...DM_TYPE_LIST].sort((a, b) => a.udtName.localeCompare(b.udtName)),
         };
         return dmDialectInfo;
     }
@@ -417,7 +358,7 @@ class DMDialect extends SchemaDialectBase {
     }
 
     getDefaultSelectSql(db: string, table: string, condition: string, orderBy: string, pageNum: number, limit: number) {
-        return `SELECT * FROM "${table}" ${condition ? 'WHERE ' + condition : ''} ${orderBy ? orderBy : ''} ${this.getPageSql(pageNum, limit)};`;
+        return `SELECT * FROM ${this.quoteIdentifier(table)} ${condition ? 'WHERE ' + condition : ''} ${orderBy ? orderBy : ''} ${this.getPageSql(pageNum, limit)};`;
     }
 
     getPageSql(pageNum: number, limit: number) {
@@ -440,7 +381,7 @@ class DMDialect extends SchemaDialectBase {
 
     /** DM 默认值需加引号的类型名 */
     protected getDefaultValueQuotedTypeNames(): string[] {
-        return ['CHAR', 'TIME', 'DATE', 'TEXT'];
+        return ['char', 'time', 'date', 'text'];
     }
 
     /** DM 时间/日期列的默认值中不加引号的函数名（基类统一转小写比较） */
@@ -451,8 +392,9 @@ class DMDialect extends SchemaDialectBase {
     /** DM 自增列使用 IDENTITY 关键字 */
     genColumnBasicSql(cl: ColumnDefinition): string {
         const length = this.getTypeLengthSql(cl);
-        const defVal = this.getDefaultValueSql(cl);
         const incr = cl.autoIncrement ? 'IDENTITY' : '';
+        // IDENTITY 列不能再带 DEFAULT（DM 报错：自增列不允许默认值）
+        const defVal = incr ? '' : this.getDefaultValueSql(cl);
         const name = this.resolveColumnName(cl);
         // 与 Oracle 同源：可空必须显式写 NULL，省略可空性不会撤销既有的 NOT NULL 约束
         return ` ${this.quoteIdentifier(name)} ${cl.type}${length} ${incr} ${cl.nullable ? 'NULL' : 'NOT NULL'} ${defVal} `;
@@ -527,16 +469,15 @@ class DMDialect extends SchemaDialectBase {
 
         if (changeData.upd.length > 0) {
             changeData.upd.forEach((a) => {
-                let cmtSql = `COMMENT ON COLUMN ${dbTable}.${this.quoteIdentifier(a.name)} IS '${QuoteEscape(a.comment)}';`;
-                if (a.comment && a.oldName === a.name) {
-                    commentSql += cmtSql;
-                }
+                const renamed = !!a.oldName && a.name !== a.oldName;
+                const old = tableData.fields.oldFields.find((f) => f.name === (a.oldName || a.name));
                 // 修改了字段名
-                if (a.oldName !== a.name) {
+                if (renamed) {
                     renameSql += `ALTER TABLE ${dbTable} RENAME COLUMN ${this.quoteIdentifier(a.oldName!)} TO ${this.quoteIdentifier(a.name)};`;
-                    if (a.comment) {
-                        commentSql += cmtSql;
-                    }
+                }
+                // 注释变化（含清空）才下发；DM 空串等同 NULL，可撤销旧注释
+                if ((old?.comment ?? '') !== (a.comment ?? '')) {
+                    commentSql += `COMMENT ON COLUMN ${dbTable}.${this.quoteIdentifier(a.name)} IS '${QuoteEscape(a.comment)}';`;
                 }
                 modifySql += `ALTER TABLE ${dbTable} MODIFY ${this.genColumnBasicSql(a)};`;
             });
@@ -562,6 +503,7 @@ class DMDialect extends SchemaDialectBase {
 
     getModifyIndexSql(tableData: TableEditContext, tableName: string, changeData: ChangeDiff<IndexDefinition>): string {
         let dbTable = buildSchemaTable(this.quoteIdentifier, tableData.db, tableName);
+        const schema = extractSchema(tableData.db);
 
         // 不能直接修改索引名和字段、需要先删后加
         let dropIndexNames: string[] = [];
@@ -590,7 +532,8 @@ class DMDialect extends SchemaDialectBase {
             let sql: string[] = [];
             if (dropIndexNames.length > 0) {
                 dropIndexNames.forEach((a) => {
-                    sql.push(`DROP INDEX ${this.quoteIdentifier(a)}`);
+                    const idxRef = schema ? `${this.quoteIdentifier(schema)}.${this.quoteIdentifier(a)}` : this.quoteIdentifier(a);
+                    sql.push(`DROP INDEX ${idxRef}`);
                 });
             }
 

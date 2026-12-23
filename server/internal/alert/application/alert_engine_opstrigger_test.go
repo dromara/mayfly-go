@@ -43,7 +43,7 @@ func TestPublishOpsTriggerFailOpen(t *testing.T) {
 		RuleId:          5,
 		RuleName:        "机器CPU告警",
 		ResourceType:    pkgconsts.ResourceTypeMachine,
-		ResourceId:      3,
+		ResourceCode:    "res-3",
 		ResourceName:    "web-1",
 		Priority:        entity.AlertPriorityCritical,
 		Metric:          "cpu_usage",
@@ -84,7 +84,7 @@ func TestPublishOpsTriggerFailOpen(t *testing.T) {
 	require.Equal(t, opsevent.OpsTriggerSourceAlert, got.Source)
 	require.Equal(t, "42", got.SourceRef, "SourceRef 取告警事件 id（用于幂等/结论回写定位）")
 	require.Equal(t, "machine", got.ResourceType)
-	require.Equal(t, uint64(3), got.ResourceId)
+	require.Equal(t, "res-3", got.ResourceCode)
 	require.Equal(t, "web-1", got.ResourceName)
 	require.Equal(t, "P0", got.Severity, "Severity 取优先级 Code()")
 	require.Equal(t, "cpu_usage", got.Metric)
@@ -107,7 +107,7 @@ func TestPublishOpsTriggerZeroLastTriggerTime(t *testing.T) {
 	ev := &entity.AlertEvent{
 		Id:           7,
 		ResourceType: pkgconsts.ResourceTypeDbInstance,
-		ResourceId:   1,
+		ResourceCode: "res-1",
 		Priority:     entity.AlertPriorityHigh,
 		// LastTriggerTime 留零值
 	}

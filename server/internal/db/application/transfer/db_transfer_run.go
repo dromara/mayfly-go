@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"mayfly-go/pkg/errorx"
+	"mayfly-go/pkg/gox"
 	"mayfly-go/pkg/logx"
 )
 
@@ -111,7 +112,7 @@ func (app *DbTransferAppImpl) withTransferStopCancel(ctx context.Context) (conte
 	if taskId == 0 || runId == "" {
 		return runCtx, cancel
 	}
-	go func() {
+	gox.Go(func() {
 		ticker := time.NewTicker(200 * time.Millisecond)
 		defer ticker.Stop()
 		for {
@@ -135,6 +136,6 @@ func (app *DbTransferAppImpl) withTransferStopCancel(ctx context.Context) (conte
 				}
 			}
 		}
-	}()
+	})
 	return runCtx, cancel
 }

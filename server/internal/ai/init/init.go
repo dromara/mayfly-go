@@ -14,6 +14,8 @@ import (
 	"mayfly-go/internal/ai/api"
 	"mayfly-go/internal/ai/application"
 	aiconfig "mayfly-go/internal/ai/config"
+	"mayfly-go/internal/ai/domain/entity"
+	"mayfly-go/internal/ai/infra/mcpclient"
 	"mayfly-go/internal/ai/infra/persistence"
 	"mayfly-go/internal/ai/skill"
 	sysapp "mayfly-go/internal/sys/application"
@@ -37,6 +39,7 @@ func init() {
 	// 注册AI模块的IoC组件
 	starter.AddInitIocFunc(func() {
 		persistence.InitIoc()
+		mcpclient.InitIoc()
 		application.Init()
 		api.InitIoc()
 	})
@@ -67,7 +70,7 @@ func init() {
 	// MCP 服务器 loader 接线：mcp_tools 装配期读取启用中的 MCP 插件实例（仅 enabled=1，
 	// 停用即从工具清单下线；连接配置内联在实例 config 中）。
 	// （迁移阶段应用层未初始化时 fail-open 返回空，不阻断启动）
-	mcpext.SetServerLoader(func(ctx context.Context) ([]*mcpext.ServerConfig, error) {
+	mcpext.SetServerLoader(func(ctx context.Context) ([]*entity.McpServerConfig, error) {
 		instanceApp := application.GetPluginInstanceApp()
 		if instanceApp == nil {
 			return nil, nil

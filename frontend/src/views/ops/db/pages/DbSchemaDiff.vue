@@ -15,7 +15,7 @@
                 <!-- 目标库走统一资源树选择器：深路径由组件自行折叠到末两段（悬浮可见折叠段），
                      宽度与表清单保持一致，不再靠拉宽选择器硬撑 -->
                 <DbSelectTree
-                    v-model:db-id="state.dstDbId"
+                    v-model:db-code="state.dstDbCode"
                     v-model:db-name="state.dstDb"
                     :placeholder="$t('db.selectDbPlaceholder')"
                     style="width: 320px"
@@ -103,7 +103,7 @@
             <el-button size="small" :loading="state.driftLoading" :disabled="!state.baselineRows.length" @click="checkDrift">
                 {{ $t('db.baselineCheck') }}
             </el-button>
-            <el-button size="small" text type="danger" :disabled="!state.baselineRows.length" @click="clearBaseline">
+            <el-button size="small" text type="danger" :loading="state.baselineClearing" :disabled="!state.baselineRows.length" @click="clearBaseline">
                 {{ $t('db.baselineClear') }}
             </el-button>
             <span class="text-xs text-muted-foreground">{{ baselineSummary }}</span>
@@ -143,17 +143,17 @@ import type { SchemaBaselineRow, SchemaDiffResult, SchemaDriftResult, SchemaTabl
 import { Msg, useI18nConfirm } from '@/hooks/useI18n';
 import { formatDate } from '@/common/utils/format';
 import DbSelectTree from '../widgets/DbSelectTree.vue';
-import TagCodePath from '../../component/TagCodePath.vue';
+import { TagCodePath } from '@/views/ops/component/ui';
 
 const props = defineProps<{
-    srcDbId: number;
+    srcDbCode: string;
     /** 源库记录对应的真实库名清单（可能多个） */
     srcDbs: string[];
 }>();
 
 const { t } = useI18n();
 
-/** 源库所属资源标签路径（按 srcDbId 反查 code 后渲染，让「这个库挂在哪个资源树下」可见） */
+/** 源库所属资源标签路径（按 srcDbCode 反查记录后渲染，让「这个库挂在哪个资源树下」可见） */
 const srcCode = ref('');
 
 const KIND_KEYS: Record<string, string> = {
@@ -187,40 +187,98 @@ const state = reactive({
     result: null as SchemaDiffResult | null,
     sourceTables: [] as string[],
     srcDb: props.srcDbs[0] ?? '',
-    // 目标库经资源树选择器直接落到具体库（dbId + 真实库名），不再需要候选清单与二级下拉
-    dstDbId: undefined as number | undefined,
+    // 目标库经资源树选择器直接落到具体库（dbCode + 真实库名），不再需要候选清单与二级下拉
+    dstDbCode: '',
     dstDb: '',
     tables: [] as string[],
     /** 源库已有的基线行（一张表一行） */
     baselineRows: [] as SchemaBaselineRow[],
     baselineSaving: false,
+    baselineClearing: false,
     baselineNote: '',
     drift: null as SchemaDriftResult | null,
     driftLoading: false,
 });
 
-// 表清单候选属于源库：切了源库不重拉，用户选到的会是上一个库的表名
+// 库名候选是宿主异步取好后传进来的（浮层入口首次挂载时还是空数组），到货后必须把源库
+// 落到第一个可用库上：否则 srcDb 停在初始化时的空值，面板既选不出库也不会发任何请求
 watch(
-    () => state.srcDb,
-    async () => {
-        state.tables = [];
-        state.sourceTables = [];
-        state.errorText = '';
-        try {
-            const tables = await dbApi.tableInfos.request({ id: props.srcDbId, db: state.srcDb, limit: 500, offset: 0 });
-            state.sourceTables = (tables ?? []).map((table) => table.tableName);
-        } catch {
-            state.sourceTables = [];
+    () => props.srcDbs,
+    (dbs) => {
+        if (!dbs.includes(state.srcDb)) {
+            state.srcDb = dbs[0] ?? '';
         }
     }
 );
 
-const run = async () => {
-    if (!state.dstDbId || !state.dstDb) {
-        state.errorText = state.dstDbId ? t('db.diffTargetUnresolved') : t('db.diffNeedTarget');
+let tablesSeq = 0;
+/** 拉取源库表清单候选（带序号守卫：快速切换源库时丢弃过期响应） */
+async function loadSourceTables(db: string) {
+    const mine = ++tablesSeq;
+    if (!db) {
+        state.sourceTables = [];
         return;
     }
-    if (state.dstDbId === props.srcDbId && state.dstDb === state.srcDb) {
+    try {
+        const tables = await dbApi.tableInfos.request({ dbCode: props.srcDbCode, db, limit: 500, offset: 0 }, { silentError: true });
+        if (mine === tablesSeq) {
+            state.sourceTables = (tables ?? []).map((table) => table.tableName);
+        }
+    } catch {
+        if (mine === tablesSeq) {
+            state.sourceTables = [];
+        }
+    }
+}
+
+let baselineSeq = 0;
+/** 拉取已有基线行；读不到就当没建过（不弹错：面板首次加载不该因为一个可选信息报错） */
+async function loadBaseline(db = state.srcDb) {
+    const mine = ++baselineSeq;
+    if (!db) {
+        state.baselineRows = [];
+        return;
+    }
+    try {
+        const rows = (await dbApi.listSchemaBaseline.request({ dbCode: props.srcDbCode, db }, { silentError: true })) ?? [];
+        if (mine === baselineSeq) {
+            state.baselineRows = rows;
+        }
+    } catch {
+        if (mine === baselineSeq) {
+            state.baselineRows = [];
+        }
+    }
+}
+
+// 表清单候选、差异结论与基线都属于源库：切了源库必须全部换代，避免旧库内容冒充新库
+watch(
+    () => state.srcDb,
+    async (db) => {
+        state.tables = [];
+        state.sourceTables = [];
+        state.result = null;
+        state.drift = null;
+        state.baselineRows = [];
+        state.baselineNote = '';
+        state.errorText = '';
+        await Promise.all([loadSourceTables(db), loadBaseline(db)]);
+    }
+);
+
+const run = async () => {
+    if (state.loading) {
+        return;
+    }
+    if (!state.srcDb) {
+        state.errorText = t('db.diffNeedSource');
+        return;
+    }
+    if (!state.dstDbCode || !state.dstDb) {
+        state.errorText = state.dstDbCode ? t('db.diffTargetUnresolved') : t('db.diffNeedTarget');
+        return;
+    }
+    if (state.dstDbCode === props.srcDbCode && state.dstDb === state.srcDb) {
         state.errorText = t('db.diffSameDb');
         return;
     }
@@ -229,9 +287,9 @@ const run = async () => {
     state.errorText = '';
     try {
         state.result = await dbApi.schemaDiff.request({
-            srcDbId: props.srcDbId,
+            srcDbCode: props.srcDbCode,
             srcDb: state.srcDb,
-            dstDbId: state.dstDbId,
+            dstDbCode: state.dstDbCode,
             dstDb: state.dstDb,
             tables: state.tables.length ? state.tables : undefined,
         });
@@ -296,22 +354,31 @@ const baselineSummary = computed(() => {
     return parts.join(' · ');
 });
 
-/** 拉取已有基线行；读不到就当没建过（不弹错：面板首次加载不该因为一个可选信息报错） */
-async function loadBaseline() {
-    try {
-        state.baselineRows = (await dbApi.listSchemaBaseline.request({ dbId: props.srcDbId, db: state.srcDb })) ?? [];
-    } catch {
-        state.baselineRows = [];
+/**
+ * 基线三个动作的前置校验：源库未定时后端 db 必填，直接发就是一条「db cannot be empty」全局
+ * 报错 toast。与「开始对比」同口径把原因留在面板上（而不是禁用按钮让用户猜为何点不动）。
+ */
+const needSource = () => {
+    if (state.srcDb) {
+        return false;
     }
-}
+    state.errorText = t('db.diffNeedSource');
+    return true;
+};
 
 async function saveBaseline() {
+    if (state.baselineSaving || state.driftLoading || state.baselineClearing) {
+        return;
+    }
+    if (needSource()) {
+        return;
+    }
     state.baselineSaving = true;
     state.errorText = '';
     try {
         // 基线范围跟当前表清单选择走：选了几个表就只跟踪几个表，不隐式扩大到整库
         const result = await dbApi.saveSchemaBaseline.request({
-            id: props.srcDbId,
+            dbCode: props.srcDbCode,
             db: state.srcDb,
             tables: state.tables.length ? state.tables : undefined,
         });
@@ -327,10 +394,16 @@ async function saveBaseline() {
 }
 
 async function checkDrift() {
+    if (state.baselineSaving || state.driftLoading || state.baselineClearing) {
+        return;
+    }
+    if (needSource()) {
+        return;
+    }
     state.driftLoading = true;
     state.errorText = '';
     try {
-        state.drift = await dbApi.checkSchemaBaseline.request({ id: props.srcDbId, db: state.srcDb });
+        state.drift = await dbApi.checkSchemaBaseline.request({ dbCode: props.srcDbCode, db: state.srcDb });
         state.baselineNote = state.drift?.note ?? '';
         await loadBaseline();
     } catch (e: unknown) {
@@ -342,45 +415,42 @@ async function checkDrift() {
 }
 
 async function clearBaseline() {
-    if (!(await useI18nConfirm(t('db.baselineClearConfirm'), { type: 'warning' }))) {
+    if (state.baselineSaving || state.driftLoading || state.baselineClearing) {
         return;
     }
-    state.errorText = '';
+    if (needSource()) {
+        return;
+    }
+    state.baselineClearing = true;
     try {
-        await dbApi.deleteSchemaBaseline.request({ dbId: props.srcDbId, db: state.srcDb });
+        if (!(await useI18nConfirm(t('db.baselineClearConfirm'), { type: 'warning' }))) {
+            return;
+        }
+        state.errorText = '';
+        await dbApi.deleteSchemaBaseline.request({ dbCode: props.srcDbCode, db: state.srcDb });
         state.drift = null;
         state.baselineNote = '';
         Msg.success(t('db.baselineCleared'));
         await loadBaseline();
     } catch (e: unknown) {
         state.errorText = e instanceof Error ? e.message : String(e);
+    } finally {
+        state.baselineClearing = false;
     }
 }
 
 onMounted(async () => {
     // 反查源库 code 以渲染其资源树路径；拿不到不影响面板（只是少一行来源标签）
     try {
-        const dbRes = await dbApi.dbs.request({ id: props.srcDbId });
+        const dbRes = await dbApi.dbs.request({ code: props.srcDbCode }, { silentError: true });
         srcCode.value = dbRes?.list?.[0]?.code ?? '';
     } catch {
         srcCode.value = '';
     }
-    try {
-        const tables = await dbApi.tableInfos.request({ id: props.srcDbId, db: state.srcDb, limit: 500, offset: 0 });
-        state.sourceTables = (tables ?? []).map((table) => table.tableName);
-    } catch {
-        // 表清单读不到不影响已经填好的源库信息：留空让用户看到「没有可选项」而不是一个错误弹窗
+    // 源库候选未到货时不取表清单（后续 watch(srcDb) 会在候选到货后自动补拉）
+    if (!state.srcDb) {
+        return;
     }
-    await loadBaseline();
+    await Promise.all([loadSourceTables(state.srcDb), loadBaseline(state.srcDb)]);
 });
-
-// 切了源库就要重拉基线：不重拉时下面显示的还是上一个库的表数与漂移数
-watch(
-    () => state.srcDb,
-    async () => {
-        state.drift = null;
-        state.baselineNote = '';
-        await loadBaseline();
-    }
-);
 </script>

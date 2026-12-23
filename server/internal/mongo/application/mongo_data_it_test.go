@@ -66,7 +66,7 @@ func itEnv(t *testing.T) (*mongoDataAppImpl, *mgm.MongoConn) {
 		uri = itMongoUriDefault
 	}
 
-	conn, err := (&mgm.MongoInfo{Id: 990001, Name: "it-mongo", Uri: uri}).Conn()
+	conn, err := (&mgm.MongoInfo{Code: "it-mongo", Name: "it-mongo", Uri: uri}).Conn()
 	if err != nil {
 		t.Skipf("跳过 Mongo 集成测试（本机 %s 不可连接）: %v", uri, err)
 	}

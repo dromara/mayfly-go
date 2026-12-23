@@ -98,7 +98,7 @@ const onDrop = (toIndex: number) => {
     const fromIndex = draggingIndex.value;
     draggingIndex.value = -1;
     dragOverIndex.value = -1;
-    if (!Number.isNaN(fromIndex) && fromIndex !== toIndex) {
+    if (fromIndex >= 0 && fromIndex !== toIndex) {
         emit('reorder', fromIndex, toIndex);
     }
 };

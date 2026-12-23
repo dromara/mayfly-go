@@ -11,4 +11,6 @@ var En = map[i18n.MsgId]string{
 	LogInsertDocs: "Milvus - Insert Documents",
 
 	ErrInfoExist: "that information already exists",
+
+	ErrClientCreateFailed: "failed to create the Milvus client: {{.err}}",
 }

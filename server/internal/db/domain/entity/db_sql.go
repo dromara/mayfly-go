@@ -8,9 +8,9 @@ import (
 type DbSQL struct {
 	model.Model
 
-	DbId uint64 `json:"dbId" gorm:"not null;"`
-	Db   string `json:"db" gorm:"size:100;not null;"`
-	Type int    `json:"type" gorm:"not null;"` // 类型
-	SQL  string `json:"sql" gorm:"column:sql;type:longtext;comment:sql语句"`
-	Name string `json:"name" gorm:"size:255;not null;comment:sql模板名"`
+	DbCode string `json:"dbCode" gorm:"size:32;not null;index:idx_db_sql_code"`
+	Db     string `json:"db" gorm:"size:100;not null;"`
+	Type   int    `json:"type" gorm:"not null;"` // 类型
+	SQL    string `json:"sql" gorm:"column:sql;size:16777217;comment:sql语句"`
+	Name   string `json:"name" gorm:"size:255;not null;comment:sql模板名"`
 }

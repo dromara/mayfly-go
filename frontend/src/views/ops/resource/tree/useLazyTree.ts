@@ -72,13 +72,22 @@ export function useLazyTree(options: LazyTreeOptions) {
         data.value = [...data.value];
     }
 
+    // 占位/重试行的 parentKey 必填：除父链查找外，按类型筛选时占位的可见性「跟随父节点」
+    // 判定就靠它（缺了会被当孤立占位滤掉，未展开标签的展开箭头会被 el-tree-v2 强隐）
     function loadingPlaceholder(node: TreeNode): TreeNode {
-        return { key: `${node.key}__loading`, kind: LOADING_KIND, label: 'common.processing', hasChildren: false } as TreeNode;
+        return { key: `${node.key}__loading`, kind: LOADING_KIND, label: 'common.processing', hasChildren: false, parentKey: node.key } as TreeNode;
     }
 
     function errorPlaceholder(node: TreeNode): TreeNode {
         // 携带 retryTarget：容器点击重试时重载该节点子树
-        return { key: `${node.key}__error`, kind: ERROR_KIND, label: 'common.retry', hasChildren: false, params: { retryTarget: node.key } };
+        return {
+            key: `${node.key}__error`,
+            kind: ERROR_KIND,
+            label: 'common.retry',
+            hasChildren: false,
+            parentKey: node.key,
+            params: { retryTarget: node.key },
+        };
     }
 
     /** 贡献者产出 → 容器节点：自带 children 视为已加载，否则可展开节点挂加载占位 */
@@ -131,7 +140,10 @@ export function useLazyTree(options: LazyTreeOptions) {
         node.loadSeq = seq;
         const promise = dispatchLoadChildren(node)
             .then((children) => {
-                loadingKeys.delete(node.key);
+                // 只清理本次请求自己的去重条目：旧请求晚到不能把新请求的 in-flight 记录删掉
+                if (loadingKeys.get(node.key)?.seq === seq) {
+                    loadingKeys.delete(node.key);
+                }
                 // 迟到响应作废：请求期间节点被折叠释放/刷新，保持占位态，不覆盖不触发钩子
                 if (seq !== node.loadSeq) {
                     return;
@@ -145,7 +157,9 @@ export function useLazyTree(options: LazyTreeOptions) {
                 afterHydrateHooks.forEach((h) => h(node));
             })
             .catch((e) => {
-                loadingKeys.delete(node.key);
+                if (loadingKeys.get(node.key)?.seq === seq) {
+                    loadingKeys.delete(node.key);
+                }
                 if (seq !== node.loadSeq) {
                     return;
                 }

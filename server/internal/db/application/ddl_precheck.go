@@ -71,7 +71,7 @@ type DdlPrecheckResult struct {
 // DdlPrecheckApp DDL 预检
 type DdlPrecheckApp interface {
 	// Precheck 对一组已切分的语句做只读预检（会连库读表规模与主键，不执行任何变更）
-	Precheck(ctx context.Context, dbId uint64, dbName string, script string) (*DdlPrecheckResult, error)
+	Precheck(ctx context.Context, dbCode string, dbName string, script string) (*DdlPrecheckResult, error)
 }
 
 func GetDdlPrecheckApp() DdlPrecheckApp {
@@ -88,16 +88,15 @@ var _ DdlPrecheckApp = (*ddlPrecheckAppImpl)(nil)
 // ---------------------------------- 语句分类与目标表 ----------------------------------
 
 var (
-	reDropTable     = regexp.MustCompile(`(?is)^\s*drop\s+(?:temporary\s+)?table\s+(?:if\s+exists\s+)?([^\s,;]+)`)
-	reTruncate      = regexp.MustCompile(`(?is)^\s*truncate\s+(?:table\s+)?([^\s,;]+)`)
-	reAlterTable    = regexp.MustCompile(`(?is)^\s*alter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?([^\s,;]+)`)
-	reCreateTable   = regexp.MustCompile(`(?is)^\s*create\s+(?:temporary\s+)?table\s+(?:if\s+not\s+exists\s+)?([^\s(,;]+)`)
-	reCreateIndex   = regexp.MustCompile(`(?is)^\s*create\s+(?:unique\s+|fulltext\s+|spatial\s+)?index\s+[^\s]+\s+on\s+([^\s(,;]+)`)
-	reRenameTable   = regexp.MustCompile(`(?is)^\s*rename\s+tables?\s+([^\s,;]+)`)
-	reDropColumn    = regexp.MustCompile(`(?is)\bdrop\s+column\b`)
-	reTypeChange    = regexp.MustCompile(`(?is)\b(modify|change|alter\s+column)\b`)
-	reAddIndex      = regexp.MustCompile(`(?is)\badd\s+(?:unique\s+|fulltext\s+|spatial\s+|constraint\s+\S+\s+)?(?:index|key|primary\s+key)\b`)
-	reDropIndexKind = regexp.MustCompile(`(?is)^\s*(drop|create|alter|truncate|rename)\b`)
+	reDropTable   = regexp.MustCompile(`(?is)^\s*drop\s+(?:temporary\s+)?table\s+(?:if\s+exists\s+)?([^\s,;]+)`)
+	reTruncate    = regexp.MustCompile(`(?is)^\s*truncate\s+(?:table\s+)?([^\s,;]+)`)
+	reAlterTable  = regexp.MustCompile(`(?is)^\s*alter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?([^\s,;]+)`)
+	reCreateTable = regexp.MustCompile(`(?is)^\s*create\s+(?:temporary\s+)?table\s+(?:if\s+not\s+exists\s+)?([^\s(,;]+)`)
+	reCreateIndex = regexp.MustCompile(`(?is)^\s*create\s+(?:unique\s+|fulltext\s+|spatial\s+)?index\s+[^\s]+\s+on\s+([^\s(,;]+)`)
+	reRenameTable = regexp.MustCompile(`(?is)^\s*rename\s+tables?\s+([^\s,;]+)`)
+	reDropColumn  = regexp.MustCompile(`(?is)\bdrop\s+column\b`)
+	reTypeChange  = regexp.MustCompile(`(?is)\b(modify|change|alter\s+column)\b`)
+	reAddIndex    = regexp.MustCompile(`(?is)\badd\s+(?:unique\s+|fulltext\s+|spatial\s+|constraint\s+\S+\s+)?(?:index|key|primary\s+key)\b`)
 )
 
 // normalizeTableName 去掉引号与 schema 前缀引号：统计与展示都按裸表名比对
@@ -233,11 +232,11 @@ func firstTable(tables []string) string {
 // ---------------------------------- 应用层 ----------------------------------
 
 // Precheck 读表规模后给出预检结论
-func (a *ddlPrecheckAppImpl) Precheck(ctx context.Context, dbId uint64, dbName string, script string) (*DdlPrecheckResult, error) {
+func (a *ddlPrecheckAppImpl) Precheck(ctx context.Context, dbCode string, dbName string, script string) (*DdlPrecheckResult, error) {
 	if strings.TrimSpace(script) == "" {
 		return nil, errorx.NewBiz("no sql to precheck")
 	}
-	conn, err := a.dbApp.GetDbConn(ctx, dbId, dbName)
+	conn, err := a.dbApp.GetDbConn(ctx, dbCode, dbName)
 	if err != nil {
 		return nil, err
 	}
@@ -264,7 +263,7 @@ func (a *ddlPrecheckAppImpl) Precheck(ctx context.Context, dbId uint64, dbName s
 		}
 	}
 
-	if err := a.tableAcl.AssertTablesAllowed(ctx, dbId, tableNames); err != nil {
+	if err := a.tableAcl.AssertTablesAllowed(ctx, dbCode, tableNames); err != nil {
 		return nil, err
 	}
 	stats := make(map[string]*DdlTableStat, len(tableNames))
@@ -273,7 +272,7 @@ func (a *ddlPrecheckAppImpl) Precheck(ctx context.Context, dbId uint64, dbName s
 		tables, err := conn.Metadata().GetTables(tableNames...)
 		if err != nil {
 			// 读不到规模不等于没有风险：明确告诉调用方预检不完整，而不是给出「一切正常」
-			logx.WarnfContext(ctx, "ddl precheck read tables of db [%d/%s] failed: %s", dbId, dbName, err.Error())
+			logx.WarnfContext(ctx, "ddl precheck read tables of db [%s/%s] failed: %s", dbCode, dbName, err.Error())
 			return nil, errorx.NewBizI(ctx, imsg.ErrDdlPrecheckTables, "err", err.Error())
 		}
 		for _, table := range tables {

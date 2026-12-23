@@ -10,6 +10,10 @@ import (
 	"strings"
 	"time"
 
+	"mayfly-go/internal/ai/domain/entity"
+	mcpport "mayfly-go/internal/ai/domain/mcp"
+	"mayfly-go/pkg/ioc"
+
 	"github.com/mark3labs/mcp-go/client"
 	"github.com/mark3labs/mcp-go/client/transport"
 	"github.com/mark3labs/mcp-go/mcp"
@@ -49,22 +53,9 @@ func Connect(ctx context.Context, url string, headers map[string]string, timeout
 	return &Client{mcp: c}, nil
 }
 
-// ToolInfo MCP 工具元信息
-type ToolInfo struct {
-	// Name 工具名
-	Name string `json:"name"`
-	// Description 工具描述
-	Description string `json:"description"`
-	// InputSchema 参数 JSON Schema
-	InputSchema json.RawMessage `json:"inputSchema"`
-	// ReadOnly 服务器自报该工具为只读（MCP annotations.readOnlyHint=true）。
-	// 它是「外部工具能否进入只读诊断档」的唯一事实来源：没带注解即按写能力处理（fail-closed）
-	ReadOnly bool `json:"readOnly"`
-}
-
 // ListTools 列出服务器全部工具（按 NextCursor 自动翻页，兼容分页型服务器）
-func (c *Client) ListTools(ctx context.Context) ([]ToolInfo, error) {
-	var tools []ToolInfo
+func (c *Client) ListTools(ctx context.Context) ([]entity.McpToolInfo, error) {
+	var tools []entity.McpToolInfo
 	req := mcp.ListToolsRequest{}
 	for {
 		result, err := c.mcp.ListTools(ctx, req)
@@ -81,7 +72,7 @@ func (c *Client) ListTools(ctx context.Context) ([]ToolInfo, error) {
 			}
 			// readOnlyHint 是指针：未上报（nil）不等于 false，必须当作「能力未知」处理（上层保守归为写）
 			readOnly := t.Annotations.ReadOnlyHint != nil && *t.Annotations.ReadOnlyHint
-			tools = append(tools, ToolInfo{
+			tools = append(tools, entity.McpToolInfo{
 				Name:        t.Name,
 				Description: t.Description,
 				InputSchema: schema,
@@ -114,6 +105,26 @@ func (c *Client) CallTool(ctx context.Context, name string, arguments json.RawMe
 		return "", fmt.Errorf("mcp tool %s execution failed: %s", name, textOf(result.Content))
 	}
 	return textOf(result.Content), nil
+}
+
+// Discoverer mcp.ToolDiscoverer 端口实现：连接服务器后拉取工具清单并释放连接。
+type Discoverer struct{}
+
+var _ mcpport.ToolDiscoverer = (*Discoverer)(nil)
+
+// InitIoc 注册 MCP 工具发现组件（application 层按端口注入）
+func InitIoc() {
+	ioc.Register(new(Discoverer))
+}
+
+// DiscoverTools 连接 MCP 服务器并拉取全部工具清单（一次连接，返回前关闭）。
+func (d *Discoverer) DiscoverTools(ctx context.Context, url string, headers map[string]string, timeout time.Duration) ([]entity.McpToolInfo, error) {
+	cli, err := Connect(ctx, url, headers, timeout)
+	if err != nil {
+		return nil, err
+	}
+	defer cli.Close()
+	return cli.ListTools(ctx)
 }
 
 // Close 关闭连接

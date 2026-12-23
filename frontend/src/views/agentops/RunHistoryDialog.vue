@@ -90,7 +90,7 @@ watch(
         params.triggerRef = key;
         params.pageNum = 1;
         if (visible.value) {
-            dataTableRef.value?.search();
+            void dataTableRef.value?.search();
         }
     }
 );
@@ -106,14 +106,8 @@ const openDetail = (row: AgentRun) => {
 /** 深度操作（取消/回放/反馈/评测）在全局执行历史页完成，携带任务 key 过滤跳转 */
 const openFullHistory = () => {
     visible.value = false;
-    router.push({ name: 'AgentopsRunList', query: { triggerRef: props.taskKey } });
+    void router.push({ name: 'AgentopsRunList', query: { triggerRef: props.taskKey } }).catch(() => undefined);
 };
-
-/** 弹窗内刷新（预留：后续在弹窗内接入触发/取消动作时使用） */
-const search = () => {
-    dataTableRef.value?.search();
-};
-defineExpose({ search });
 </script>
 
 <style scoped>

@@ -1,5 +1,5 @@
 import request from './request';
-import type { LoginResult, PermissionInfo, OAuth2Config } from '@/views/system/types';
+import type { LoginResult, PermissionInfo } from '@/views/system/types';
 import type { FileRecord } from '@/views/ops/file/types';
 
 interface LoginParam {
@@ -59,7 +59,8 @@ interface CaptchaRes {
 
 export default {
     login: (param: LoginParam) => request.post<LoginResult>('/auth/accounts/login', param),
-    refreshToken: (param: RefreshTokenParam) => request.get<RefreshTokenResult>('/auth/accounts/refreshToken', param),
+    // 刷新请求自身不能再触发自动刷新（skipAuthRefresh），否则刷新接口 502 会死锁/递归
+    refreshToken: (param: RefreshTokenParam) => request.get<RefreshTokenResult>('/auth/accounts/refreshToken', param, { skipAuthRefresh: true }),
     otpVerify: (param: OtpVerifyParam) => request.post<RefreshTokenResult>('/auth/accounts/otp-verify', param),
     getPublicKey: () => request.get<string>('/common/public-key'),
     getConfigValue: (params: ConfigValueParam) => request.get<string>('/sys/configs/value', params),
@@ -68,7 +69,8 @@ export default {
     changePwd: (param: ChangePwdParam) => request.post<void>('/sys/accounts/change-pwd', param),
     captcha: () => request.get<CaptchaRes>('/sys/captcha'),
     logout: () => request.post<void>('/auth/accounts/logout'),
-    getPermissions: () => request.get<PermissionInfo>('/sys/accounts/permissions'),
+    // 位于刷新链路内部：同样跳过自动刷新，避免刷新流程内嵌套等待自身
+    getPermissions: () => request.get<PermissionInfo>('/sys/accounts/permissions', null, { skipAuthRefresh: true }),
     oauth2Callback: (params: Oauth2CallbackParam) => request.get<LoginResult>('/auth/oauth2/callback', params),
     getLdapEnabled: () => request.get<{ enabled: boolean }>('/auth/ldap/enabled'),
     ldapLogin: (param: LdapLoginParam) => request.post<LoginResult>('/auth/ldap/login', param),

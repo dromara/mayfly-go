@@ -46,10 +46,7 @@
 <script lang="ts" setup>
 import { ref, toRefs, nextTick, reactive } from 'vue';
 import { SearchAddon, ISearchOptions } from '@xterm/addon-search';
-import { useI18n } from 'vue-i18n';
 import { Msg } from '@/hooks/useI18n';
-
-const { t } = useI18n();
 
 const props = defineProps<{
     searchAddon: SearchAddon | null;

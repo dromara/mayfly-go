@@ -11,20 +11,27 @@ import (
 	"errors"
 	"fmt"
 
-	"mayfly-go/internal/ai/application/resource"
 	"mayfly-go/internal/ai/tools"
 	"mayfly-go/internal/pkg/consts"
+	resourceapp "mayfly-go/internal/resource/application"
+	resentity "mayfly-go/internal/resource/domain/entity"
 	"mayfly-go/pkg/contextx"
-
-	"github.com/spf13/cast"
+	"mayfly-go/pkg/gox"
 )
 
-// resourceAppLoader 统一资源查询服务加载器（与 ListResources 工具、参数补全选项同源）
-var resourceAppLoader = resource.GetApp
+// resourceVisibility 账号可见资源查询的最小能力（统一资源应用服务满足，测试注入只需实现此接口）
+type resourceVisibility interface {
+	ListAccessibleByType(ctx context.Context, accountId uint64, typ int8) ([]*resentity.Resource, error)
+}
 
-// SetResourceAppLoader 替换资源查询服务加载器（测试注入扩展点，对齐 resourcetool.SetAppLoader 模式）
-func SetResourceAppLoader(loader func() resource.App) {
-	resourceAppLoader = loader
+// resourceVisibilityLoader 统一资源可见面加载器（默认走统一资源应用服务）
+var resourceVisibilityLoader = func() resourceVisibility {
+	return resourceapp.GetResourceApp()
+}
+
+// SetResourceVisibilityLoader 替换资源可见面加载器（测试注入扩展点，对齐 resourcetool.SetAppLoader 模式）
+func SetResourceVisibilityLoader(loader func() resourceVisibility) {
+	resourceVisibilityLoader = loader
 }
 
 // runAccountId 取本次运行的归属账号：工具权限收敛的唯一依据，缺失即拒绝（不猜测为管理员）
@@ -36,35 +43,39 @@ func runAccountId(ctx context.Context) (uint64, error) {
 	return la.Id, nil
 }
 
-// visibleResourceIds 该账号在指定资源类型键名下可见的资源 id 集合。
+// visibleResourceCodes 该账号在指定资源类型下可见的统一资源 code 集合。
 //
-// 走统一资源查询服务的 List，而不是给它新加一个「单点可见性」方法：可见面判定（标签树授权 +
-// 资源提供者）已经在那一处收口，再开一条判定路径就是第二个真源，两处一旦分叉就会出现
-// 「列表里看得见、工具说无权访问」这类无法解释的行为差异
-func visibleResourceIds(ctx context.Context, accountId uint64, typeKey string) (map[uint64]bool, error) {
-	app := resourceAppLoader()
+// 必须直接走统一资源应用服务的「按类型可达资源」入口，而不是 AI 资源目录的 List：
+// 目录把资源展开为可操作目标（如 db 展开到 t_db 库资产、machine 按凭证展开），其 code
+// 是目标 code；而告警事件与评估器的资源身份是 t_resource 统一资源 code（db 为实例 code）。
+// 两者混用会把合法实例判成无权访问，也会误放行不属于该类型的下游资产 code。
+func visibleResourceCodes(ctx context.Context, accountId uint64, resourceType int8) (codes map[string]bool, err error) {
+	// 资源应用服务未装配时 ioc 取用会 panic：转成工具错误保持 fail-closed
+	defer gox.Recover(func(e error) {
+		codes = nil
+		err = tools.NewToolError(fmt.Errorf("resource app unavailable: %v", e), tools.RecoverRetry)
+	})
+	app := resourceVisibilityLoader()
 	if app == nil {
 		return nil, tools.NewToolError(errors.New("resource app not initialized"), tools.RecoverRetry)
 	}
-	resources, err := app.List(ctx, accountId, &resource.Query{Types: []string{typeKey}})
+	resources, err := app.ListAccessibleByType(ctx, accountId, resourceType)
 	if err != nil {
 		return nil, tools.NewToolError(fmt.Errorf("list visible resources failed: %w", err), tools.RecoverRetry)
 	}
-	ids := make(map[uint64]bool, len(resources))
+	codes = make(map[string]bool, len(resources))
 	for _, r := range resources {
-		id := cast.ToUint64(r.Id)
-		if id == 0 {
-			// 非数值 id 不参与判定：留零值会让「未指定资源」被误判成命中可见集合
+		if r == nil || r.Code == "" {
 			continue
 		}
-		ids[id] = true
+		codes[r.Code] = true
 	}
-	return ids, nil
+	return codes, nil
 }
 
 // resolveVisibleType 解析资源类型键名并取回该账号在该类型下的可见资源集合。
 // 类型未登记键名（凭证/库名等非资源主体）直接拒绝，不退回数字串去查可见面
-func resolveVisibleType(ctx context.Context, resourceType int8) (typeKey string, ids map[uint64]bool, err error) {
+func resolveVisibleType(ctx context.Context, resourceType int8) (typeKey string, codes map[string]bool, err error) {
 	accountId, err := runAccountId(ctx)
 	if err != nil {
 		return "", nil, err
@@ -73,27 +84,27 @@ func resolveVisibleType(ctx context.Context, resourceType int8) (typeKey string,
 	if !ok {
 		return "", nil, tools.NewToolError(fmt.Errorf("unknown resource type %d", resourceType), tools.RecoverNone)
 	}
-	ids, err = visibleResourceIds(ctx, accountId, typeKey)
+	codes, err = visibleResourceCodes(ctx, accountId, resourceType)
 	if err != nil {
 		return "", nil, err
 	}
-	return typeKey, ids, nil
+	return typeKey, codes, nil
 }
 
 // requireResourceAccess 校验目标资源对运行身份可见：无身份、类型不可辨识、资源不可见一律拒绝。
 //
 // 供「必须指定单个资源」的工具（QueryMetrics）使用——这类工具没有「退化为全量」的余地
-func requireResourceAccess(ctx context.Context, resourceType int8, resourceId uint64) error {
-	if resourceId == 0 {
-		return tools.NewToolError(errors.New("resourceId is required"), tools.RecoverNone)
+func requireResourceAccess(ctx context.Context, resourceType int8, resourceCode string) error {
+	if resourceCode == "" {
+		return tools.NewToolError(errors.New("resourceCode is required"), tools.RecoverNone)
 	}
-	typeKey, ids, err := resolveVisibleType(ctx, resourceType)
+	typeKey, codes, err := resolveVisibleType(ctx, resourceType)
 	if err != nil {
 		return err
 	}
-	if !ids[resourceId] {
+	if !codes[resourceCode] {
 		return tools.NewToolError(
-			fmt.Errorf("resource %s:%d is not accessible by the run owner", typeKey, resourceId), tools.RecoverNone)
+			fmt.Errorf("resource %s:%s is not accessible by the run owner", typeKey, resourceCode), tools.RecoverNone)
 	}
 	return nil
 }

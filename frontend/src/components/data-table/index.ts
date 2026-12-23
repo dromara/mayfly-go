@@ -12,4 +12,5 @@
  */
 export * from './actions';
 export { TableColumn } from './table-column';
+export { toTableRows, fromTableRows } from './tableProps';
 export { default as RowActions } from './RowActions.vue';

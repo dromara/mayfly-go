@@ -1,10 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { registerContributor } from '../tree/registry';
-import { registerResource } from '../resourceRegistry';
+import { loadResourceTypes } from '../model/useResourceTypes';
 import { ERROR_KIND } from '../tree/types';
 import type { TreeNodeData } from '../tree/types';
-import { createTypeFilter, deriveTypeOptions, loadTagResources } from '../tagResources';
+import { createTypeFilter, loadTagResources } from '../tagResources';
+
+const typesRequest = vi.hoisted(() => vi.fn());
+vi.mock('../api', () => ({ resourceApi: { types: { request: typesRequest } } }));
 
 /**
  * 标签层取数策略专测：类型分组节点层移除后，原本由「一个分组一个懒加载节点」天然保证的
@@ -68,30 +71,10 @@ it('全部类型失败时只剩重试行（不返回空集，避免看着像「�
     err.mockRestore();
 });
 
-describe('deriveTypeOptions', () => {
-    const MACHINE_TYPE = 9101;
-    const ORPHAN_TYPE = 9102;
-
-    registerResource(MACHINE_TYPE, { resourceType: MACHINE_TYPE, manager: { componentConf: { name: 'tag.machine', icon: { name: 'Server' } } } });
-    // 注册了资源模块但没有根贡献者：这类东西在树上不占一层，不该出现在筛选选项里
-    registerResource(ORPHAN_TYPE, { resourceType: ORPHAN_TYPE, manager: { componentConf: { name: 'tag.db' } } });
-    registerContributor({ kind: 'ut-kind-machine', resourceType: MACHINE_TYPE });
-
-    it('只列「有 manager 配置 + 有根贡献者」的类型，值即根节点 kind', () => {
-        const options = deriveTypeOptions();
-        const machine = options.find((option) => option.kind === 'ut-kind-machine');
-        expect(machine?.label).toBe('tag.machine');
-        expect(machine?.icon).toEqual({ name: 'Server' });
-        expect(options.some((option) => option.kind === 'ut-orphan-kind')).toBe(false);
-    });
-});
-
 describe('createTypeFilter', () => {
     const ROOT = 'ut-filter-root';
     const MACHINE_TYPE = 9201;
     const REDIS_TYPE = 9202;
-    registerResource(MACHINE_TYPE, { resourceType: MACHINE_TYPE, manager: { componentConf: { name: 'tag.machine' } } });
-    registerResource(REDIS_TYPE, { resourceType: REDIS_TYPE, manager: { componentConf: { name: 'tag.redis' } } });
     registerContributor({ kind: ROOT, resourceType: MACHINE_TYPE });
 
     it('标签层按骨架声明的类型清单判定：未展开的标签不得被整批隐藏（否则选完类型树就空了）', () => {

@@ -200,7 +200,6 @@ func (app *DbTransferAppImpl) endRun(ctx context.Context, logId uint64, taskId u
 	if stopped {
 		transferState = entity.DbTransferTaskRunStateStop
 		logStatus = entity.DbTransferLogStatusStop
-		msg = fmt.Sprintf("%s (stopped by user)", msg)
 	}
 
 	// 追加最终消息到运行日志
@@ -374,7 +373,8 @@ func (app *DbTransferAppImpl) getTransferLog(logId uint64) *entity.DbTransferLog
 
 // setTransferLog 设置迁移日志缓存
 func (app *DbTransferAppImpl) setTransferLog(logId uint64, log *entity.DbTransferLog) {
-	cache.Set(getTransferLogKey(logId), log, time.Duration(TransferLogCacheTTLSeconds)*time.Second)
+	// 实时日志缓存为加速读取的副本，写入失败不影响日志落库，明确忽略
+	_ = cache.Set(getTransferLogKey(logId), log, time.Duration(TransferLogCacheTTLSeconds)*time.Second)
 }
 
 func getTransferLogKey(logId uint64) string {

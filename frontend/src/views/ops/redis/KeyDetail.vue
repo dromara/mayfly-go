@@ -9,7 +9,7 @@
             :view-options="viewOptions"
             :missing="missing"
             @refresh="onRefresh"
-            @switch-view="store.switchView"
+            @switch-view="onSwitchView"
             @rename="onKeyDialog('rename')"
             @copy="onKeyDialog('copy')"
             @ttl="onKeyDialog('ttl')"
@@ -71,7 +71,6 @@ import KeyMemberArea from './keyview/KeyMemberArea.vue';
 import KeyMetaHeader from './keyview/KeyMetaHeader.vue';
 import { useKeyView } from './keyview/useKeyView';
 import { viewsOfType } from './keyview/descriptor';
-import { PERM_DATA_DEL, PERM_DATA_SAVE } from './keyview/permission';
 import WorkTicketSubmit from '@/views/flow/components/WorkTicketSubmit.vue';
 import { FlowBizType } from '@/views/flow/enums';
 import type { TicketPrefill } from '@/views/flow/types';
@@ -105,7 +104,7 @@ const emit = defineEmits<{
 const { t } = useI18n();
 
 const store = useKeyView(
-    () => ({ id: props.redis.id, db: props.redis.db }),
+    () => ({ code: props.redis.code, db: props.redis.db }),
     () => props.keyName
 );
 
@@ -135,7 +134,7 @@ const ticketRef = useTemplateRef<{ open: (prefill?: TicketPrefill) => void }>('t
 function onRequestView() {
     ticketRef.value?.open({
         bizForm: {
-            id: props.redis.id,
+            code: props.redis.code,
             db: props.redis.db,
             cmd: store.viewCommand.value,
             redisCode: props.redis.code,
@@ -157,22 +156,57 @@ watch(
 );
 
 async function load() {
-    await store.loadDescriptors();
-    if (props.createView) {
-        await store.startCreate(props.createView);
-        return;
+    const seq = ++loadSeq;
+    // 切换 key 先清空上一个 key 的展示与在途请求，避免旧数据闪现或被旧回包覆盖
+    store.reset();
+    try {
+        await store.loadDescriptors();
+        if (seq !== loadSeq) {
+            return;
+        }
+        if (props.createView) {
+            await store.startCreate(props.createView);
+            return;
+        }
+        await store.loadMeta();
+        if (seq !== loadSeq) {
+            return;
+        }
+        await store.loadMembers(true);
+    } catch {
+        // 请求层已统一提示；失败时保持空态，刷新可重试
     }
-    await store.loadMeta();
-    await store.loadMembers(true);
 }
 
-onMounted(load);
+let loadSeq = 0;
 
-watch(() => [props.keyName, props.createView], load);
+onMounted(() => {
+    void load();
+});
+
+watch(
+    () => [props.keyName, props.createView],
+    () => {
+        void load();
+    }
+);
+
+/** 切换视角：请求层已统一提示，这里捕获拒绝并保持当前视角 */
+const onSwitchView = async (next: string) => {
+    try {
+        await store.switchView(next);
+    } catch {
+        // 失败时保留原视角，避免界面停在半切换态
+    }
+};
 
 const onRefresh = async () => {
-    await store.loadMeta();
-    await store.loadMembers(true);
+    try {
+        await store.loadMeta();
+        await store.loadMembers(true);
+    } catch {
+        // 请求层已统一提示
+    }
 };
 
 /** key 级操作的弹层状态与字段声明 */
@@ -195,7 +229,7 @@ const copyItems = defineFormItems<{ newKey: string; db: number; replace: boolean
         prop: 'db',
         label: 'redis.copyTargetDb',
         type: 'select',
-        options: async () => (props.dbs ?? []).map((db) => ({ value: db, label: `db${db}` })),
+        options: async () => (props.dbs ?? []).map((db) => ({ value: db, label: `db${db}`, raw: true })),
         description: 'redis.copyDbTips',
     },
     { prop: 'replace', label: 'redis.copyReplace', type: 'switch' },
@@ -229,16 +263,20 @@ async function runKeyOp(run: (ackWarn: boolean) => Promise<unknown>) {
 }
 
 async function onKeyDialogConfirm(form: Record<string, unknown>) {
-    const target = { id: props.redis.id, db: props.redis.db, key: props.keyName };
+    const target = { code: props.redis.code, db: props.redis.db, key: props.keyName };
     if (keyDialog.kind === 'ttl') {
-        await runKeyOp((ackWarn) => redisApi.setKeyTtl.request({ ...target, ttl: Number(form.ttl ?? -1), ackWarn }));
+        // 空值/非法输入统一归为 -1（持久化），避免把 NaN 发到后端
+        const parsed = Number(form.ttl ?? -1);
+        const ttl = Number.isFinite(parsed) ? Math.trunc(parsed) : -1;
+        await runKeyOp((ackWarn) => redisApi.setKeyTtl.request({ ...target, ttl, ackWarn }));
     } else if (keyDialog.kind === 'rename') {
         await runKeyOp((ackWarn) => redisApi.renameKey.request({ ...target, newKey: String(form.newKey), ackWarn }));
         // 交给列表页换 tab：本组件随即被卸载，自己再刷一次只会用旧 key 名发出必然失败的在途请求
         emit('renamed', String(form.newKey));
         return;
     } else {
-        const targetDb = form.db === undefined || form.db === null || form.db === '' ? undefined : Number(form.db);
+        const rawDb = form.db === undefined || form.db === null || form.db === '' ? NaN : Number(form.db);
+        const targetDb = Number.isFinite(rawDb) ? rawDb : undefined;
         await runKeyOp((ackWarn) => redisApi.copyKey.request({ ...target, newKey: String(form.newKey), targetDb, replace: Boolean(form.replace), ackWarn }));
     }
 

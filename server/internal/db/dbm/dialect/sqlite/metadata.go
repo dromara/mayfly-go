@@ -45,31 +45,11 @@ type SQLiteMetadata struct {
 }
 
 func (sd *SQLiteMetadata) GetDbServer() (*dbi.DbServer, error) {
-	_, res, err := sd.di.Query("SELECT SQLITE_VERSION() as version")
-	if err != nil {
-		return nil, err
-	}
-	if len(res) == 0 {
-		return nil, errorx.NewBiz("failed to get database version: empty result")
-	}
-	ds := &dbi.DbServer{
-		Version: cast.ToString(res[0]["version"]),
-	}
-	dbi.ParseDbVersion(ds)
-	return ds, nil
+	return dbi.QueryDbServer(sd.di, "SELECT SQLITE_VERSION() as version", "version")
 }
 
 func (sd *SQLiteMetadata) GetDbNames() ([]string, error) {
-	databases := make([]string, 0)
-	_, res, err := sd.di.Query("PRAGMA database_list")
-	if err != nil {
-		return nil, err
-	}
-	for _, re := range res {
-		databases = append(databases, cast.ToString(re["name"]))
-	}
-
-	return databases, nil
+	return dbi.QueryDbNames(sd.di, "PRAGMA database_list", "name")
 }
 
 // 获取表基础元信息, 如表名等
@@ -283,7 +263,7 @@ func parseSQLiteGeneratedColumns(ddl string) map[string]sqliteGeneratedColumnDef
 		if first.Type == tokenizer.TokenKeyword && first.IsKeyword("CONSTRAINT", "PRIMARY", "UNIQUE", "CHECK", "FOREIGN") {
 			continue
 		}
-		if !isSQLiteNameToken(first) {
+		if !first.IsNameToken() {
 			continue
 		}
 		colName := sqliteQuoter.UnquoteIdent(first.Value)

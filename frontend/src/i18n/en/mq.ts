@@ -90,6 +90,9 @@ export default {
             memberID: 'Member ID',
             assignedTopics: 'Assigned Topic Partitions',
             partitionsFeatureComingSoon: 'Partitions feature coming soon',
+            refreshGroups: 'Refresh Groups',
+            configParseFailed: 'Failed to parse Kafka config, check console logs',
+            autoGenerateGroup: 'Auto Generate',
         },
     },
 };

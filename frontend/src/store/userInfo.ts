@@ -8,6 +8,7 @@ export interface UserInfo {
     lastLoginTime?: string;
     photo?: string; // 头像
     permissions?: string[]; // 权限
+    menuCodes?: string[]; // 当前账号授权的菜单 code（如 /my-resource）
 }
 
 export const useUserInfo = defineStore('userInfo', {

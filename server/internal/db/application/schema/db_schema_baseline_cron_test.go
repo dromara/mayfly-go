@@ -21,7 +21,7 @@ type cronBaselineRepo struct {
 func (r cronBaselineRepo) ListDbKeys() ([]*entity.DbSchemaBaseline, error) {
 	return []*entity.DbSchemaBaseline{r.row}, nil
 }
-func (r cronBaselineRepo) ListByDb(uint64, string) ([]*entity.DbSchemaBaseline, error) {
+func (r cronBaselineRepo) ListByDb(string, string) ([]*entity.DbSchemaBaseline, error) {
 	return []*entity.DbSchemaBaseline{r.row}, nil
 }
 func (cronBaselineRepo) Save(context.Context, *entity.DbSchemaBaseline) error  { return nil }
@@ -33,7 +33,7 @@ type cronSchemaDiff struct {
 	snapshot  TableSnapshot
 }
 
-func (d *cronSchemaDiff) Snapshot(ctx context.Context, _ uint64, _ string, _ []string) ([]TableSnapshot, string, error) {
+func (d *cronSchemaDiff) Snapshot(ctx context.Context, _ string, _ string, _ []string) ([]TableSnapshot, string, error) {
 	if account := contextx.GetLoginAccount(ctx); account != nil {
 		d.accountId = account.Id
 	}
@@ -43,7 +43,7 @@ func (d *cronSchemaDiff) Snapshot(ctx context.Context, _ uint64, _ string, _ []s
 func TestCheckAllRebuildsCreatorIdentity(t *testing.T) {
 	snapshot := TableSnapshot{Name: "t", DbType: "mysql"}
 	row := &entity.DbSchemaBaseline{
-		DbId: 1, Db: "a", InstanceId: 2, Table: "t", CreatorId: 7, Creator: "creator",
+		DbCode: "db_1", Db: "a", InstanceCode: "inst_2", Table: "t", CreatorId: 7, Creator: "creator",
 		Fingerprint: SummarizeTable(snapshot).Fingerprint,
 	}
 	diff := &cronSchemaDiff{snapshot: snapshot}

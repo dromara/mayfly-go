@@ -33,7 +33,7 @@ import type { DiskNode } from '../types';
 
 const { t } = useI18n();
 
-const props = defineProps<{ machineId?: number | null; machineName?: string }>();
+const props = defineProps<{ machineCode?: string | null; machineName?: string }>();
 
 const visible = defineModel<boolean>('visible', { default: false });
 
@@ -54,14 +54,23 @@ const sizeOf = (v: unknown) => {
 const maxSize = computed(() => nodes.value.reduce((m, n) => (sizeOf(n.size) > m ? sizeOf(n.size) : m), 0));
 const pct = (size: number) => (maxSize.value > 0 ? Math.round((sizeOf(size) / maxSize.value) * 100) : 0);
 
+let analyzeSeq = 0;
+
 const analyze = async () => {
-    if (!props.machineId) return;
+    if (!props.machineCode || loading.value) return;
+    const seq = ++analyzeSeq;
     loading.value = true;
     try {
-        const res = await diskApi.analyze.request({ machineId: props.machineId, path: path.value, depth: depth.value });
-        nodes.value = res?.nodes || [];
+        const res = await diskApi.analyze.request({ machineCode: props.machineCode, path: path.value, depth: depth.value });
+        if (seq === analyzeSeq) {
+            nodes.value = res?.nodes || [];
+        }
+    } catch {
+        // 失败已由统一请求层提示，保留上次分析结果
     } finally {
-        loading.value = false;
+        if (seq === analyzeSeq) {
+            loading.value = false;
+        }
     }
 };
 
@@ -70,6 +79,7 @@ watch(visible, (val) => {
         path.value = '/';
         depth.value = 2;
         nodes.value = [];
+        analyzeSeq++;
     }
 });
 </script>

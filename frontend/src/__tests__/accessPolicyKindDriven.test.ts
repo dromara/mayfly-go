@@ -19,7 +19,7 @@ const candidatesSrc = readFileSync('src/views/ops/tag/access-policy/candidates.t
 const registrySrc = readFileSync('../server/internal/access/domain/entity/registry.go', 'utf8');
 
 /** 后端已注册的对象种类键（各模块 access_kinds.go 里的 Key 常量） */
-const KIND_KEYS = ['machine.command', 'db.table', 'db.column', 'db.row', 'mongo.collection'];
+const KIND_KEYS = ['machine.command', 'db.table', 'db.column', 'db.row', 'mongo.collection', 'mongo.row'];
 
 /** 前端 CANDIDATE_FETCHERS 登记的候选源键 */
 function fetcherSources(): string[] {

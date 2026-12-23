@@ -7,6 +7,7 @@ import (
 	"mayfly-go/pkg/logx"
 	"mayfly-go/pkg/utils/collx"
 	"runtime"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -244,6 +245,38 @@ func (pg *PoolGroup[T]) CloseIfMatch(key string, p Pool[T]) bool {
 	logx.Infof("pool group - closing pool, key: %s", key)
 	pg.asyncClose(p, key)
 	return true
+}
+
+// CloseByPrefix 关闭所有以 prefix 开头的连接池，返回实际发起关闭的数量。
+//
+// 池键按「资源身份 + 连接配置指纹」组织时（如 resource:<type>:<code>:<fingerprint>），
+// 配置变更后旧指纹对应的池已无法从新快照推出；按前缀回收可一次性释放该资源的全部旧池，
+// 旧池即使关闭失败也不会被新请求命中（新请求使用新指纹键）。
+func (pg *PoolGroup[T]) CloseByPrefix(prefix string) int {
+	if prefix == "" {
+		return 0
+	}
+	keys := make([]string, 0)
+	pg.poolGroup.Range(func(k string, _ Pool[T]) bool {
+		if strings.HasPrefix(k, prefix) {
+			keys = append(keys, k)
+		}
+		return true
+	})
+	for _, k := range keys {
+		_ = pg.Close(k)
+	}
+	return len(keys)
+}
+
+// Keys 返回当前已注册的池键快照（只读遍历，供按业务维度定位池，如按机器 code 回收隧道池）
+func (pg *PoolGroup[T]) Keys() []string {
+	keys := make([]string, 0)
+	pg.poolGroup.Range(func(k string, _ Pool[T]) bool {
+		keys = append(keys, k)
+		return true
+	})
+	return keys
 }
 
 func (pg *PoolGroup[T]) CloseAll() {

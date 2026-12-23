@@ -61,6 +61,11 @@ function listFiles(dir: string, test: RegExp): string[] {
         .sort();
 }
 
+/** 递归收集子树内的元素节点（不含自身） */
+function descendantsOf(node: AstNode): AstNode[] {
+    return (node.children ?? []).flatMap((c) => (c.type === NODE_ELEMENT ? [c, ...descendantsOf(c)] : []));
+}
+
 /** 解析 SFC 源码取模板根 AST；无 `<template>` 或解析失败返回 undefined */
 function templateAst(source: string, filename: string): AstNode | undefined {
     try {
@@ -166,20 +171,35 @@ describe('parent.vue 豁免的前提：其可渲染到的组件必须单元素�
 });
 
 describe('ResourceOp 内容区的修复结构', () => {
-    const RESOURCE_OP = path.join(SRC_ROOT, 'views/ops/resource/ResourceOp.vue');
+    const RESOURCE_OP = path.join(SRC_ROOT, 'views/ops/resource/op/ResourceOp.vue');
 
-    it('v-show 挂在包装元素上，且包装元素内是 <component>', () => {
+    it('v-show 挂在包装元素上，且其子树内是 <component>', () => {
+        // 中间允许包组件（如 ErrorBoundary：单个页签抛错只塌自己那一格），
+        // 真正的失效形态是 v-show 直接挂回 <component>——那条由不变式 1 全局拦下
         const wrapper = elements(astOf(RESOURCE_OP)).find(
             (el) =>
                 el.tag !== 'component' &&
                 (el.props ?? []).some((p) => p.type === NODE_DIRECTIVE && p.name === 'show') &&
-                (el.children ?? []).some((c) => c.type === NODE_ELEMENT && c.tag === 'component')
+                descendantsOf(el).some((c) => c.tag === 'component')
         );
         expect(
             wrapper,
             '资源 tab 内容区必须靠「包装元素 + v-show」切换显隐：tab 组件常驻挂载、只显隐不销毁，' +
                 '而 v-show 若挂回 <component>，遇到多根 tab 组件（如 RedisDataOp）会静默失效并盖住其它 tab。'
         ).toBeTruthy();
+        // 包装层与动态组件之间不得引入带 v-show 的中间层（同样会透传到多根组件上失效）
+        expect(descendantsOf(wrapper!).filter((c) => c.tag === 'component').every((c) => !(c.props ?? []).some((p) => p.type === NODE_DIRECTIVE && p.name === 'show')), '<component> 上不得直接挂 v-show').toBe(true);
+    });
+
+    // 错误边界按 tab.key 包裹动态组件：一个页签组件抛错只塌自己那一格，
+    // 否则整个工作区（含其它已开页签与左侧树）白屏
+    it('动态组件被 ErrorBoundary 包裹且按 tab.key 建立', () => {
+        const boundaries = elements(astOf(RESOURCE_OP)).filter((el) => el.tag === 'ErrorBoundary');
+        expect(boundaries.length, '工作区动态组件没有错误边界').toBeGreaterThan(0);
+        const bound = boundaries.find((b) => descendantsOf(b).some((c) => c.tag === 'component'));
+        expect(bound, 'ErrorBoundary 没包住动态组件').toBeTruthy();
+        const keyed = (bound!.props ?? []).some((p) => p.type === NODE_DIRECTIVE && p.name === 'bind' && JSON.stringify(bound!).includes('tab.key'));
+        expect(keyed, 'ErrorBoundary 必须按 tab.key 建立，否则重试不会重建页签').toBe(true);
     });
 });
 

@@ -16,10 +16,7 @@ class VastbaseDialect extends PostgresqlDialect {
             return vastDialectInfo;
         }
 
-        vastDialectInfo = {} as DialectInfo;
-        Object.assign(vastDialectInfo, super.getInfo());
-        vastDialectInfo.name = 'VastbaseG100';
-        vastDialectInfo.icon = 'icon db/vastbase';
+        vastDialectInfo = { ...super.getInfo(), name: 'VastbaseG100', icon: 'icon db/vastbase' };
         return vastDialectInfo;
     }
 }

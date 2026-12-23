@@ -54,7 +54,7 @@ func (m *MaskAppImpl) DeleteRule(ctx context.Context, id uint64) error {
 // GetTagPageList 分页获取列标签
 func (m *MaskAppImpl) GetTagPageList(condition *entity.DbMaskColumnQuery, orderBy ...string) (*model.PageResult[*entity.DbMaskColumn], error) {
 	// 未指定实例时必须显式携带权限范围；空集合返回空页，绝不能退化成全表查询。
-	if condition.InstanceId == 0 && len(condition.AccessibleInstanceIds) == 0 {
+	if condition.InstanceCode == "" && len(condition.AccessibleInstanceCodes) == 0 {
 		return model.NewEmptyPageResultOf[*entity.DbMaskColumn](condition.PageParam), nil
 	}
 	return m.maskColumnRepo.GetPageList(condition, orderBy...)
@@ -67,8 +67,8 @@ func (m *MaskAppImpl) GetTagById(id uint64) (*entity.DbMaskColumn, error) {
 
 // SaveTag 保存列标签，校验动作对应的算法/规则配置
 func (m *MaskAppImpl) SaveTag(ctx context.Context, tag *entity.DbMaskColumn) error {
-	if tag.InstanceId == 0 {
-		return errorx.NewBizf("mask column tag instance id is required")
+	if tag.InstanceCode == "" {
+		return errorx.NewBiz("mask column tag instance code is required")
 	}
 	switch tag.Action {
 	case entity.MaskColumnActionBind:

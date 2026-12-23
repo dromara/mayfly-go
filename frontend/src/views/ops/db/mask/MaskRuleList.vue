@@ -11,7 +11,7 @@
                     :columns="ruleColumns"
                 >
                     <template #tableHeader>
-                        <el-button type="primary" icon="plus" @click="editRule(false)">{{ $t('common.create') }}</el-button>
+                        <el-button v-auth="'db:mask:save'" type="primary" icon="plus" @click="editRule(false)">{{ $t('common.create') }}</el-button>
                     </template>
 
                     <template #algorithm="{ data }">
@@ -23,7 +23,8 @@
                             :model-value="
                                 data.status === DbMaskRuleStatusEnum.Enabled.value ? DbMaskRuleStatusEnum.Enabled.value : DbMaskRuleStatusEnum.Disabled.value
                             "
-                            @change="(val: number) => changeRuleStatus(data, val)"
+                            :disabled="!canSave"
+                            @change="(val: number) => canSave && changeRuleStatus(data, val)"
                             inline-prompt
                             :active-text="$t('common.enable')"
                             :inactive-text="$t('common.disable')"
@@ -45,15 +46,14 @@
                     :columns="tagColumns"
                 >
                     <template #tableHeader>
-                        <el-button type="primary" icon="plus" @click="editTag(false)">{{ $t('common.create') }}</el-button>
+                        <el-button v-auth="'db:mask:save'" type="primary" icon="plus" @click="editTag(false)">{{ $t('common.create') }}</el-button>
                     </template>
 
                     <template #tagDatabaseFilter>
                         <db-select-tree
-                            v-model:db-id="tagQuery.dbId"
-                            v-model:code="tagSelection.code"
+                            v-model:db-code="tagQuery.dbCode"
                             v-model:inst-name="tagSelection.instName"
-                            v-model:instance-id="tagSelection.instanceId"
+                            v-model:instance-code="tagSelection.instanceCode"
                             v-model:db-name="tagSelection.dbName"
                             v-model:db-type="tagSelection.dbType"
                             v-model:tag-path="tagSelection.tagPath"
@@ -69,10 +69,10 @@
                         <span>{{ formatTagScope(data) }}</span>
                     </template>
 
-                    <template #instanceId="{ data }">
+                    <template #instanceCode="{ data }">
                         <div class="flex min-w-0 flex-col gap-[4px]">
                             <tag-code-path v-if="data.dbCode" :code="data.dbCode" @loaded="instancePathColumn.refineMinWidthByDom($event)" />
-                            <span v-else>{{ data.dbName || String(data.instanceId) }}</span>
+                            <span v-else>{{ data.dbName || data.instanceCode || '-' }}</span>
                         </div>
                     </template>
 
@@ -99,24 +99,29 @@
 import DataTable from '@/components/data-table/DataTable.vue';
 import { TableColumn } from '@/components/data-table';
 import { SearchItem } from '@/components/data-table/SearchForm';
+import { hasPerm } from '@/components/auth/auth';
 import { Msg, useI18nDeleteConfirm } from '@/hooks/useI18n';
 import { useI18n } from 'vue-i18n';
-import { defineAsyncComponent, reactive, ref, toRefs, useTemplateRef, watch } from 'vue';
+import { computed, defineAsyncComponent, reactive, ref, toRefs, useTemplateRef, watch } from 'vue';
 import { dbApi, dbMaskApi } from '../api';
 import { DbMaskMatchTypeEnum, DbMaskRuleStatusEnum, DbMaskTagActionEnum } from '../enums';
 import type { DbMaskColumn, DbMaskColumnSaveForm, DbMaskRule, DbNodeParams } from '../types';
 import DbSelectTree from '../widgets/DbSelectTree.vue';
-import TagCodePath from '../../component/TagCodePath.vue';
+import { TagCodePath } from '@/views/ops/component/ui';
 
 const MaskRuleEdit = defineAsyncComponent(() => import('./MaskRuleEdit.vue'));
 const MaskColumnTagEdit = defineAsyncComponent(() => import('./MaskColumnTagEdit.vue'));
 
 const { t } = useI18n();
 
+// 脱敏配置走菜单「数据脱敏」下的专用权限码：db:mask:save 保存/启停、db:mask:del 删除
+const canSave = computed(() => hasPerm('db:mask:save'));
+const canDelete = computed(() => hasPerm('db:mask:del'));
+
 const ruleSearchItems = [SearchItem.input('name', 'common.name'), SearchItem.input('keyword', 'db.maskPattern')];
 
 const tagSearchItems = [
-    SearchItem.slot('dbId', 'db.maskSelectDatabase', 'tagDatabaseFilter'),
+    SearchItem.slot('dbCode', 'db.maskSelectDatabase', 'tagDatabaseFilter'),
     SearchItem.input('dbName', 'db.dbName'),
     SearchItem.input('tableName', 'db.tableName'),
     SearchItem.input('columnName', 'db.columnName'),
@@ -133,15 +138,15 @@ const ruleColumns = ref([
     TableColumn.new('remark', 'common.remark'),
     TableColumn.new('action', 'common.operation')
         .setActions<DbMaskRule>([
-            { key: 'edit', label: 'common.edit', type: 'primary', onClick: (row) => editRule(row) },
-            { key: 'del', label: 'common.delete', type: 'danger', onClick: (row) => delRule(row) },
+            { key: 'edit', label: 'common.edit', type: 'primary', perm: 'db:mask:save', onClick: (row) => editRule(row) },
+            { key: 'del', label: 'common.delete', type: 'danger', perm: 'db:mask:del', onClick: (row) => delRule(row) },
         ])
         .fixedRight()
         .alignCenter(),
 ]);
 
 const instancePathColumn = reactive(
-    TableColumn.new('instanceId', 'db.maskInstance')
+    TableColumn.new('instanceCode', 'db.maskInstance')
         .isSlot()
         .setSlotText((row: DbMaskColumn) => row.dbName ?? '')
         .setFlexible()
@@ -161,8 +166,8 @@ const tagColumns = ref([
     TableColumn.new('remark', 'common.remark'),
     TableColumn.new('action1', 'common.operation')
         .setActions<DbMaskColumn>([
-            { key: 'edit', label: 'common.edit', type: 'primary', onClick: (row) => editTag(row) },
-            { key: 'del', label: 'common.delete', type: 'danger', onClick: (row) => delTag(row) },
+            { key: 'edit', label: 'common.edit', type: 'primary', perm: 'db:mask:save', onClick: (row) => editTag(row) },
+            { key: 'del', label: 'common.delete', type: 'danger', perm: 'db:mask:del', onClick: (row) => delTag(row) },
         ])
         .fixedRight()
         .alignCenter(),
@@ -187,9 +192,8 @@ const getAlgoLabel = (algorithm: string) => {
 
 /** 选库结果由页面独立持有，作为可选筛选条件，不进入 DataTable.queryForm。 */
 const tagSelection = reactive({
-    dbId: undefined as number | undefined,
-    instanceId: undefined as number | undefined,
-    code: '',
+    dbCode: '',
+    instanceCode: undefined as string | undefined,
     nodeKey: '',
     instName: '',
     dbName: '',
@@ -209,7 +213,7 @@ const state = reactive({
         pageSize: 10,
     },
     tagQuery: {
-        dbId: undefined as number | undefined,
+        dbCode: '',
         dbName: '',
         tableName: '',
         columnName: '',
@@ -232,12 +236,11 @@ const { ruleQuery, tagQuery, ruleEditDialog, tagEditDialog } = toRefs(state);
 
 // 数据库筛选是查询项的一部分，重置查询时同步清掉页面持有的选择器状态。
 watch(
-    () => state.tagQuery.dbId,
-    (dbId) => {
-        if (!dbId) {
-            tagSelection.dbId = undefined;
-            tagSelection.instanceId = undefined;
-            tagSelection.code = '';
+    () => state.tagQuery.dbCode,
+    (dbCode) => {
+        if (!dbCode) {
+            tagSelection.dbCode = '';
+            tagSelection.instanceCode = undefined;
             tagSelection.nodeKey = '';
             tagSelection.instName = '';
             tagSelection.dbName = '';
@@ -250,7 +253,7 @@ watch(
 
 // 切换实例时清掉上一个实例的库/表/列条件，避免新实例沿用旧筛选而显示空结果。
 watch(
-    () => tagSelection.instanceId,
+    () => tagSelection.instanceCode,
     () => {
         state.tagQuery.dbName = '';
         state.tagQuery.tableName = '';
@@ -260,27 +263,29 @@ watch(
 );
 
 const onSelectTagDb = (params: DbNodeParams) => {
-    tagSelection.dbId = params.id;
-    state.tagQuery.dbId = params.id;
+    tagSelection.dbCode = params.dbCode;
+    tagSelection.instanceCode = params.instCode;
+    state.tagQuery.dbCode = params.dbCode;
     tagSelection.nodeKey = params.nodeKey ?? '';
 };
 
 const searchRules = () => {
-    ruleTableRef.value?.search();
+    void ruleTableRef.value?.search();
 };
 
 const withTagInstanceFilter = (params: Record<string, unknown>) => {
     const query = { ...params };
-    // dbId 只用于资源树回显，不参与后端列标签查询。
-    delete query.dbId;
-    return tagSelection.instanceId ? { ...query, instanceId: tagSelection.instanceId } : query;
+    // dbCode 只用于资源树回显，不参与后端列标签查询。
+    delete query.dbCode;
+    return tagSelection.instanceCode ? { ...query, instanceCode: tagSelection.instanceCode } : query;
 };
 
 const searchTags = () => {
-    tagTableRef.value?.search();
+    void tagTableRef.value?.search();
 };
 
 const editRule = (data: DbMaskRule | false) => {
+    if (!canSave.value) return;
     if (!data) {
         state.ruleEditDialog.data = null;
         state.ruleEditDialog.title = t('db.maskCreateRule');
@@ -292,10 +297,11 @@ const editRule = (data: DbMaskRule | false) => {
 };
 
 const editTag = (data: DbMaskColumn | false) => {
+    if (!canSave.value) return;
     if (!data) {
         state.tagEditDialog.data =
-            tagSelection.instanceId && tagSelection.dbName
-                ? { instanceId: tagSelection.instanceId, dbCode: tagSelection.code, dbName: tagSelection.dbName }
+            tagSelection.instanceCode && tagSelection.dbName
+                ? { instanceCode: tagSelection.instanceCode, dbCode: tagSelection.dbCode, dbName: tagSelection.dbName }
                 : null;
         state.tagEditDialog.title = t('db.maskCreateTag');
     } else {
@@ -306,18 +312,20 @@ const editTag = (data: DbMaskColumn | false) => {
 };
 
 const changeRuleStatus = async (rule: DbMaskRule, status: number) => {
+    if (!canSave.value) return;
     const prev = rule.status;
     rule.status = status;
     try {
         await dbMaskApi.updateMaskRule.request({ ...rule });
         Msg.operateSuccess();
-    } catch (e) {
-        // 保存失败则回滚开关状态
+    } catch {
+        // 保存失败则回滚开关状态（错误已由请求层提示）
         rule.status = prev;
     }
 };
 
 const delRule = async (rule: DbMaskRule) => {
+    if (!canDelete.value) return;
     try {
         if (!(await useI18nDeleteConfirm(rule.name))) {
             return;
@@ -325,12 +333,13 @@ const delRule = async (rule: DbMaskRule) => {
         await dbMaskApi.deleteMaskRule.request({ id: rule.id });
         Msg.deleteSuccess();
         searchRules();
-    } catch (e) {
-        //
+    } catch {
+        /* 请求层已提示 */
     }
 };
 
 const delTag = async (tag: DbMaskColumn) => {
+    if (!canDelete.value) return;
     try {
         if (!(await useI18nDeleteConfirm(tag.columnName || tag.tableName || tag.dbName || String(tag.id)))) {
             return;
@@ -338,8 +347,8 @@ const delTag = async (tag: DbMaskColumn) => {
         await dbMaskApi.deleteMaskColumn.request({ id: tag.id });
         Msg.deleteSuccess();
         searchTags();
-    } catch (e) {
-        //
+    } catch {
+        /* 请求层已提示 */
     }
 };
 </script>

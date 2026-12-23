@@ -12,9 +12,9 @@ var (
 	backendsMu sync.RWMutex // 保护 backends 的并发访问
 	backends   = make(map[DbType]DbBackend)
 
-	// instanceIndex 实例ID到连接ID的反向索引，避免 GetDbConnByInstanceId 线性遍历所有连接池
+	// instanceIndex 实例 code 到连接 ID 的反向索引，避免 GetDbConnByInstanceCode 线性遍历所有连接池
 	instanceIndexMu sync.RWMutex
-	instanceIndex   = make(map[uint64][]string) // instanceId → []connId
+	instanceIndex   = make(map[string][]string) // instanceCode → []connId
 )
 
 // DbBackend 数据库方言后端（工厂）
@@ -97,48 +97,48 @@ func GetDialect(dt DbType) Dialect {
 //
 // 同一 connId 重复注册只保留一份：连接池被回收后再次建连会重复注册，
 // 不去重会让索引随重建次数无界增长（它是关池时的键清单，同一个键只应留一条）
-func RegisterInstanceConn(instanceId uint64, connId string) {
-	if instanceId == 0 || connId == "" {
+func RegisterInstanceConn(instanceCode string, connId string) {
+	if instanceCode == "" || connId == "" {
 		return
 	}
 	instanceIndexMu.Lock()
 	defer instanceIndexMu.Unlock()
-	for _, id := range instanceIndex[instanceId] {
+	for _, id := range instanceIndex[instanceCode] {
 		if id == connId {
 			return
 		}
 	}
-	instanceIndex[instanceId] = append(instanceIndex[instanceId], connId)
+	instanceIndex[instanceCode] = append(instanceIndex[instanceCode], connId)
 }
 
 // ForgetInstanceConns 摘掉实例到连接的全部映射并返回被摘掉的 connId（调用方据此关池）。
 //
 // 必须先摘索引再关池：关闭前就把索引清干净，后续重建连接不会多扫指向已关池的记录
-func ForgetInstanceConns(instanceId uint64) []string {
-	if instanceId == 0 {
+func ForgetInstanceConns(instanceCode string) []string {
+	if instanceCode == "" {
 		return nil
 	}
 	instanceIndexMu.Lock()
-	connIds := make([]string, len(instanceIndex[instanceId]))
-	copy(connIds, instanceIndex[instanceId])
-	delete(instanceIndex, instanceId)
+	connIds := make([]string, len(instanceIndex[instanceCode]))
+	copy(connIds, instanceIndex[instanceCode])
+	delete(instanceIndex, instanceCode)
 	instanceIndexMu.Unlock()
 	return connIds
 }
 
-// ForgetDbConns 摘掉某个库配置（t_db 行）名下的全部映射并返回被摘掉的 connId。
+// ForgetDbConns 摘掉某个库资源（t_db 行）名下的全部映射并返回被摘掉的 connId。
 //
-// 池键第二段是调用方实际打开的库位（`库` 或 `库/schema`），不能由 t_db.Database 反推：
+// 池键第四段是调用方实际打开的库位（`库` 或 `库/schema`），不能由 t_db.Database 反推：
 // 那个字段是授权允许列表，「全部库」模式下为空串，反推得到的键恒为 `db-<id>:`，
 // 与真实键无交集。因此关闭某个库配置的池只能取索引里登记过的事实清单（同 ForgetInstanceConns）。
 //
 // 一个库配置的连接池可能挂在不同实例映射下（改挂实例后重建过连接），故扫全部实例而非只查一个
-func ForgetDbConns(dbId uint64) []string {
-	if dbId == 0 {
+func ForgetDbConns(dbCode string) []string {
+	if dbCode == "" {
 		return nil
 	}
-	// 前缀含键分隔符，`db-2:` 不会误命中 `db-26:xxx`
-	prefix := fmt.Sprintf("db-%d:", dbId)
+	// 前缀含键分隔符，`db:c2:` 不会误命中 `db:c26:xxx`
+	prefix := fmt.Sprintf("db:%s:", dbCode)
 
 	instanceIndexMu.Lock()
 	defer instanceIndexMu.Unlock()
@@ -162,12 +162,12 @@ func ForgetDbConns(dbId uint64) []string {
 	return forgotten
 }
 
-// GetConnIdsByInstance 获取实例ID关联的所有连接ID
-func GetConnIdsByInstance(instanceId uint64) []string {
+// GetConnIdsByInstance 获取实例 code 关联的所有连接ID
+func GetConnIdsByInstance(instanceCode string) []string {
 	instanceIndexMu.RLock()
 	defer instanceIndexMu.RUnlock()
-	cp := make([]string, len(instanceIndex[instanceId]))
-	copy(cp, instanceIndex[instanceId])
+	cp := make([]string, len(instanceIndex[instanceCode]))
+	copy(cp, instanceIndex[instanceCode])
 	return cp
 }
 

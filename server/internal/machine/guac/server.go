@@ -73,7 +73,6 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		logx.Errorf("HTTP tunnel request failed: %s", err.Error())
 		s.sendError(w, guacErr.Status, "Internal server error.")
 	}
-	return
 }
 
 func (s *Server) handleTunnelRequestCore(response http.ResponseWriter, request *http.Request) (err error) {

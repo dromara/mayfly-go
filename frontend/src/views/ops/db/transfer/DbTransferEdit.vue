@@ -16,10 +16,9 @@
             </template>
 
             <!-- 源库选择 -->
-            <template #srcDbId="{ form }">
+            <template #srcDbCode="{ form }">
                 <db-select-tree
-                    v-model:db-id="form.srcDbId"
-                    v-model:code="form.srcDbCode"
+                    v-model:db-code="form.srcDbCode"
                     v-model:db-name="form.srcDbName"
                     v-model:db-type="form.srcDbType"
                     @select-db="onSelectSrcDb"
@@ -53,10 +52,9 @@
             </template>
 
             <!-- 目标库选择 -->
-            <template #targetDbId="{ form }">
+            <template #targetDbCode="{ form }">
                 <db-select-tree
-                    v-model:db-id="form.targetDbId"
-                    v-model:code="form.targetDbCode"
+                    v-model:db-code="form.targetDbCode"
                     v-model:db-name="form.targetDbName"
                     v-model:db-type="form.targetDbType"
                 />
@@ -89,6 +87,7 @@ import { computed, nextTick, reactive, ref, useTemplateRef, watch, type PropType
 
 import { Rules } from '@/common/rule';
 import { deepClone } from '@/common/utils/object';
+import { asReactiveValue } from '@/common/utils/reactiveValue';
 import { AutoFormDrawer, defineFormItems } from '@/components/auto-form';
 import { useAutoFormModel } from '@/hooks/useAutoFormModel';
 import CrontabInput from '@/components/crontab/CrontabInput.vue';
@@ -149,7 +148,7 @@ const items = defineFormItems<DbTransferForm>([
         ],
     },
     { prop: 'cron', label: 'cron', type: 'custom', required: (f) => f.cronEnabled == 1 },
-    { prop: 'srcDbId', label: 'db.srcDb', type: 'custom', rules: [Rules.requiredSelect('db.srcDb')] },
+    { prop: 'srcDbCode', label: 'db.srcDb', type: 'custom', rules: [Rules.requiredSelect('db.srcDb')] },
     {
         prop: 'mode',
         label: 'db.transferMode',
@@ -175,7 +174,7 @@ const items = defineFormItems<DbTransferForm>([
             { label: 'db.transferIncrement', value: 2, disabled: true },
         ],
     },
-    { prop: 'targetDbId', label: 'db.targetDb', type: 'custom', when: (f) => f.mode === 1, rules: [Rules.requiredSelect('db.targetDb')] },
+    { prop: 'targetDbCode', label: 'db.targetDb', type: 'custom', when: (f) => f.mode === 1, rules: [Rules.requiredSelect('db.targetDb')] },
     {
         prop: 'concurrency',
         label: 'db.concurrency',
@@ -231,12 +230,10 @@ type DbTransferForm = {
     mode: number;
     targetFileDbType?: string;
     fileSaveDays?: number;
-    srcDbId?: number;
     srcDbCode?: string;
     srcDbName?: string;
     srcDbType?: string;
     srcTableNames?: string;
-    targetDbId?: number;
     targetDbCode?: string;
     targetDbName?: string;
     targetDbType?: string;
@@ -323,11 +320,11 @@ const onOpened = openedWith(async (form) => {
         return;
     }
 
-    const { srcDbId } = form;
+    const { srcDbCode } = form;
 
     // 资源选择器负责编辑态路径回填；这里只加载迁移范围实际使用的源表清单。
-    if (srcDbId && form.srcDbName) {
-        await loadDbTables(srcDbId, form.srcDbName);
+    if (srcDbCode && form.srcDbName) {
+        await loadDbTables(srcDbCode, form.srcDbName);
     }
 
     // 初始化勾选迁移表
@@ -337,14 +334,12 @@ const onOpened = openedWith(async (form) => {
 watch(
     () => state.filterSrcTableText,
     (val) => {
-        srcTreeRef.value!.filter(val);
+        srcTreeRef.value?.filter(val);
     }
 );
 
 const onSelectSrcDb = async (params: DbNodeParams) => {
-    //  初始化数据源
-    params.databases = params.dbs; // 数据源里需要这个值
-    await loadDbTables(params.id, params.db);
+    await loadDbTables(params.dbCode, params.db);
 };
 
 /** 读取源表树的勾选结果（树未挂载时为空） */
@@ -353,17 +348,21 @@ const getCheckedKeys = () => {
     if (!tree) {
         return [];
     }
-    let checks = tree.getCheckedKeys(false);
+    const checks = tree.getCheckedKeys(false);
     if (checks.indexOf('all') >= 0) {
         return ['all'];
     }
-    return checks.filter((item: string) => !defaultKeys.includes(item));
+    return checks.filter((item) => !defaultKeys.includes(item));
 };
 
-const loadDbTables = async (dbId: number, db: string) => {
+const loadDbTables = async (dbCode: string, db: string) => {
     // 加载db下的表
-    srcTableList.value = await dbApi.tableInfos.request({ id: dbId, db });
-    handleLoadSrcTableTree();
+    try {
+        srcTableList.value = await dbApi.tableInfos.request({ dbCode, db });
+        handleLoadSrcTableTree();
+    } catch {
+        /* 请求层已提示 */
+    }
 };
 
 const handleSrcTableCheckChange = (data: { id: string; name: string }, checked: boolean) => {
@@ -375,9 +374,6 @@ const handleSrcTableCheckChange = (data: { id: string; name: string }, checked: 
         } else {
             form.checkedKeys = '';
         }
-    }
-    if (data.id && (data.id + '').startsWith('list-item')) {
-        //
     }
 };
 
@@ -391,20 +387,23 @@ const handleLoadSrcTableTree = () => {
         return {
             id: item.tableName,
             label: item.tableName + (item.tableComment && '-' + item.tableComment),
-            // 存入 reactive 后 Ref 会被自动解包为 boolean，保留响应式禁用状态（解包发生在代理层，静态不可推知）
-            disabled: srcTableListDisabled as unknown as boolean,
+            // 存入 reactive 后代理层会把 Ref 解包为 boolean（保留响应式禁用态），跨型只走 asReactiveValue
+            disabled: asReactiveValue(srcTableListDisabled),
         };
     });
 };
 
-const srcTreeRef = ref();
+type SrcTableTreeExpose = {
+    setCheckedKeys: (keys: string[]) => void;
+    filter: (val: string) => void;
+    getCheckedKeys: (leafOnly?: boolean) => string[];
+};
+const srcTreeRef = useTemplateRef<SrcTableTreeExpose>('srcTreeRef');
 
 // confirmApi 提交动作：把树勾选结果写回 checkedKeys（“至少选一张表”已由 checkedKeys 字段的 validate 声明）
 const btnOk = async () => {
     const reqForm = { ...requireForm() };
-    // code 与库方言由保存服务从资源真源派生，表单状态只用于选择器展示。
-    delete reqForm.srcDbCode;
-    delete reqForm.targetDbCode;
+    // 库方言由保存服务从资源真源派生，表单状态只用于选择器展示。
     delete reqForm.srcDbType;
     delete reqForm.targetDbType;
 
@@ -417,6 +416,3 @@ const btnOk = async () => {
     emit('val-change', reqForm);
 };
 </script>
-<style>
-
-</style>

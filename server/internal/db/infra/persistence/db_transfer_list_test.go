@@ -26,11 +26,11 @@ func TestDbTransferTaskListScopeIncludesFileMode(t *testing.T) {
 	t.Cleanup(func() { global.Db = prev })
 
 	rows := []*entity.DbTransferTask{
-		{TaskName: "file", TaskKey: "file", SrcDbId: 1, SrcDbName: "a", TargetDbId: 0, TargetDbName: "", TargetDbType: "pg", Mode: entity.DbTransferTaskModeFile},
-		{TaskName: "file-stale-target", TaskKey: "file-stale-target", SrcDbId: 1, SrcDbName: "a", TargetDbId: 2, TargetDbName: "c", TargetDbType: "pg", Mode: entity.DbTransferTaskModeFile},
-		{TaskName: "db-visible", TaskKey: "db-visible", SrcDbId: 1, SrcDbName: "a", TargetDbId: 1, TargetDbName: "b", TargetDbType: "pg", Mode: entity.DbTransferTaskModeDb},
-		{TaskName: "target-denied", TaskKey: "target-denied", SrcDbId: 1, SrcDbName: "a", TargetDbId: 2, TargetDbName: "c", TargetDbType: "pg", Mode: entity.DbTransferTaskModeDb},
-		{TaskName: "source-denied", TaskKey: "source-denied", SrcDbId: 2, SrcDbName: "c", TargetDbId: 1, TargetDbName: "b", TargetDbType: "pg", Mode: entity.DbTransferTaskModeDb},
+		{TaskName: "file", TaskKey: "file", SrcDbCode: "db_1", SrcDbName: "a", TargetDbCode: "", TargetDbName: "", TargetDbType: "pg", Mode: entity.DbTransferTaskModeFile},
+		{TaskName: "file-stale-target", TaskKey: "file-stale-target", SrcDbCode: "db_1", SrcDbName: "a", TargetDbCode: "db_2", TargetDbName: "c", TargetDbType: "pg", Mode: entity.DbTransferTaskModeFile},
+		{TaskName: "db-visible", TaskKey: "db-visible", SrcDbCode: "db_1", SrcDbName: "a", TargetDbCode: "db_1", TargetDbName: "b", TargetDbType: "pg", Mode: entity.DbTransferTaskModeDb},
+		{TaskName: "target-denied", TaskKey: "target-denied", SrcDbCode: "db_1", SrcDbName: "a", TargetDbCode: "db_2", TargetDbName: "c", TargetDbType: "pg", Mode: entity.DbTransferTaskModeDb},
+		{TaskName: "source-denied", TaskKey: "source-denied", SrcDbCode: "db_2", SrcDbName: "c", TargetDbCode: "db_1", TargetDbName: "b", TargetDbType: "pg", Mode: entity.DbTransferTaskModeDb},
 	}
 	for _, row := range rows {
 		now := time.Now()
@@ -40,8 +40,8 @@ func TestDbTransferTaskListScopeIncludesFileMode(t *testing.T) {
 	}
 
 	page, err := newDbTransferTaskRepo().GetPageList(&entity.DbTransferTaskQuery{
-		PageParam:       model.PageParam{PageNum: 1, PageSize: 10},
-		AccessibleDbIds: []uint64{1},
+		PageParam:         model.PageParam{PageNum: 1, PageSize: 10},
+		AccessibleDbCodes: []string{"db_1"},
 	})
 	require.NoError(t, err)
 	require.Equal(t, int64(3), page.Total)

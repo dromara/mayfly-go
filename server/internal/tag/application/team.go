@@ -6,12 +6,12 @@ import (
 	"mayfly-go/internal/tag/domain/entity"
 	"mayfly-go/internal/tag/domain/repository"
 	"mayfly-go/internal/tag/imsg"
-	"mayfly-go/internal/tag/infra/cache"
 	"mayfly-go/pkg/base"
 	"mayfly-go/pkg/contextx"
 	"mayfly-go/pkg/errorx"
 	"mayfly-go/pkg/logx"
 	"mayfly-go/pkg/model"
+	"time"
 )
 
 type Team interface {
@@ -57,11 +57,21 @@ func (p *teamAppImpl) GetPageList(condition *entity.TeamQuery, orderBy ...string
 	return p.GetRepo().GetPageList(condition, orderBy...)
 }
 
+// toTeamValidity 将请求侧的可选有效期转换为落库值：缺省或空串（JsonTime 零值）
+// 保持 NULL，既不访问 nil 指针，也不把零值时间写成 0001-01-01 这种脏有效期
+func toTeamValidity(jt *model.JsonTime) *time.Time {
+	if jt == nil || jt.IsZero() {
+		return nil
+	}
+	t := jt.Time
+	return &t
+}
+
 func (p *teamAppImpl) SaveTeam(ctx context.Context, saveParam *dto.SaveTeam) error {
 	team := &entity.Team{
 		Name:              saveParam.Name,
-		ValidityStartDate: &saveParam.ValidityStartDate.Time,
-		ValidityEndDate:   &saveParam.ValidityEndDate.Time,
+		ValidityStartDate: toTeamValidity(saveParam.ValidityStartDate),
+		ValidityEndDate:   toTeamValidity(saveParam.ValidityEndDate),
 		Remark:            saveParam.Remark,
 	}
 	team.Id = saveParam.Id
@@ -120,7 +130,7 @@ func (p *teamAppImpl) SaveTeam(ctx context.Context, saveParam *dto.SaveTeam) err
 				return nil
 			}
 			for _, tm := range teamMembers {
-				cache.DelAccountTagPaths(tm.AccountId)
+				delAccountTagPaths(tm.AccountId)
 			}
 			return nil
 		})

@@ -7,7 +7,7 @@ export const dbSyncApi = {
     // 数据同步相关
     /** 任务列表：后端返回 vo.DataSyncTaskListVO，cron 的键名为 `cron`（详情实体里是 `taskCron`） */
     datasyncTasks: Api.newGet<PageResult<DataSyncTaskListVO>>('/datasync/tasks'),
-    saveDatasyncTask: Api.newPost<void>('/datasync/tasks/save').withBeforeHandler(async (param: any) => await encryptField(param, 'dataSql')),
+    saveDatasyncTask: Api.newPost<void, Record<string, unknown>>('/datasync/tasks/save').withBeforeHandler(async (param) => await encryptField(param, 'dataSql')),
     /** 任务详情：返回完整实体，含 dataSql/fieldMap 等同步配置 */
     getDatasyncTask: Api.newGet<DataSyncTask>('/datasync/tasks/{taskId}'),
     deleteDatasyncTask: Api.newDelete<void>('/datasync/tasks/{taskId}/del'),

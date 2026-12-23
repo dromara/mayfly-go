@@ -12,10 +12,17 @@ import (
 
 type Map[K comparable, V any] map[K]V
 
-// Scan 实现 sql.Scanner 接口
+// Scan 实现 sql.Scanner 接口（兼容 []byte 与 string 两种驱动返回形态）
 func (m *Map[K, V]) Scan(value any) error {
-	if v, ok := value.([]byte); ok && len(v) > 0 {
-		return json.Unmarshal(v, m)
+	switch v := value.(type) {
+	case []byte:
+		if len(v) > 0 {
+			return json.Unmarshal(v, m)
+		}
+	case string:
+		if v != "" {
+			return json.Unmarshal([]byte(v), m)
+		}
 	}
 	return nil
 }
@@ -82,6 +89,11 @@ func (m *ExtraData) SetExtraValue(key string, val any) *ExtraData {
 		m.Extra = collx.M{key: val}
 	}
 	return m
+}
+
+// Clone 深拷贝扩展字段（返回新 ExtraData，嵌套值不共享引用），用于「改副本再写回」的场景。
+func (m ExtraData) Clone() ExtraData {
+	return ExtraData{Extra: m.Extra.Clone()}
 }
 
 // GetExtraVal 获取额外信息字段值

@@ -31,7 +31,7 @@ func (mt *MachineExecTask) ReqConfs() *req.Confs {
 
 func (mt *MachineExecTask) Tasks(rc *req.Ctx) {
 	condition, pageParam := rc.BindQueryAndPage[entity.MachineExecTask]()
-	biz.ErrIsNil(mt.machineAccess.CheckById(rc.MetaCtx, condition.MachineId))
+	biz.ErrIsNil(mt.machineAccess.CheckByCode(rc.MetaCtx, condition.MachineCode))
 	result, err := mt.taskApp.GetPageList(condition, pageParam, "id desc")
 	biz.ErrIsNil(err)
 	rc.ResData = result
@@ -46,7 +46,7 @@ func (mt *MachineExecTask) Detail(rc *req.Ctx) {
 func (mt *MachineExecTask) Create(rc *req.Ctx) {
 	taskForm, task := rc.BindJsonAndCopyTo[form.MachineExecTaskForm, entity.MachineExecTask]()
 	rc.ReqParam = taskForm
-	biz.ErrIsNil(mt.machineAccess.CheckById(rc.MetaCtx, task.MachineId))
+	biz.ErrIsNil(mt.machineAccess.CheckByCode(rc.MetaCtx, task.MachineCode))
 	biz.ErrIsNil(mt.machineAccess.CheckByAc(rc.MetaCtx, task.AuthCertName))
 	biz.ErrIsNil(mt.taskApp.CreateTask(rc.MetaCtx, task))
 	mt.taskApp.Dispatch(rc.MetaCtx)
@@ -82,7 +82,7 @@ func (mt *MachineExecTask) visibleTask(rc *req.Ctx, taskId uint64) (*entity.Mach
 	if err != nil {
 		return nil, errorx.NewBiz("task not found")
 	}
-	if err := mt.machineAccess.CheckById(rc.MetaCtx, task.MachineId); err != nil {
+	if err := mt.machineAccess.CheckByCode(rc.MetaCtx, task.MachineCode); err != nil {
 		return nil, err
 	}
 	return task, nil

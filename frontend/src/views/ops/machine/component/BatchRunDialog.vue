@@ -3,7 +3,7 @@
         <!-- 已选机器 -->
         <div class="mb-2">
             <div class="mb-1 text-xs text-muted-foreground">{{ $t('machine.batchSelectedMachines') }}({{ machines.length }})</div>
-            <el-tag v-for="m in machines" :key="m.id" class="ml-0.5" size="small">{{ m.name }}</el-tag>
+            <el-tag v-for="m in machines" :key="m.code" class="ml-0.5" size="small">{{ m.name }}</el-tag>
         </div>
 
         <el-input v-model="cmd" type="textarea" :rows="4" :disabled="running" :placeholder="$t('machine.batchCmdPlaceholder')" />
@@ -50,11 +50,17 @@
 <script lang="ts" setup>
 import { ref, watch } from 'vue';
 import { batchExecApi } from '../api';
-import type { BatchCmdResult, MachineVO } from '../types';
+import type { BatchCmdResult } from '../types';
+
+/** 批量执行目标的最小字段集（统一资源行 ResourceVO 天然满足） */
+export interface BatchTargetMachine {
+    code: string;
+    name: string;
+}
 
 const props = defineProps({
     /** 已选中的机器列表（打开对话框时由父组件传入） */
-    machines: { type: Array as () => MachineVO[], default: () => [] },
+    machines: { type: Array as () => BatchTargetMachine[], default: () => [] },
 });
 
 const visible = defineModel<boolean>('visible', { default: false });
@@ -71,12 +77,15 @@ watch(visible, (val) => {
 });
 
 const onRun = async () => {
+    if (running.value || !cmd.value.trim()) return;
     running.value = true;
     try {
         results.value = await batchExecApi.run.request({
-            machineIds: props.machines.map((m) => m.id),
+            machineCodes: props.machines.map((m) => m.code),
             cmd: cmd.value,
         });
+    } catch {
+        // 失败已由统一请求层提示，保留上次结果以便对照
     } finally {
         running.value = false;
     }

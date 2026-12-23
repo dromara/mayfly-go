@@ -71,7 +71,7 @@ type invalidMaskColumnRepo struct {
 	repository.MaskColumn
 }
 
-func (invalidMaskColumnRepo) ListByInstance(uint64) ([]*dbentity.DbMaskColumn, error) {
+func (invalidMaskColumnRepo) ListByInstance(string) ([]*dbentity.DbMaskColumn, error) {
 	return []*dbentity.DbMaskColumn{{Id: 1, DbName: "app"}}, nil
 }
 
@@ -80,9 +80,9 @@ func TestInvalidColumnTagIdentityAlwaysFailsClosed(t *testing.T) {
 	ioc.Register(fakeConf)
 	m := &MaskAppImpl{maskRuleRepo: emptyMaskRuleRepo{}, maskColumnRepo: invalidMaskColumnRepo{}}
 
-	_, err := m.buildPlan(context.Background(), 7)
+	_, err := m.buildPlan(context.Background(), "inst_7")
 	assert.True(t, errors.Is(err, errInvalidColumnTagIdentity))
-	_, err = m.getPlan(context.Background(), 7)
+	_, err = m.getPlan(context.Background(), "inst_7")
 	assert.Error(t, err, "即使 MaskFailClosed=false，残缺资源身份也必须阻断查询")
 }
 

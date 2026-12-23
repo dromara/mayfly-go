@@ -26,7 +26,7 @@ func (r *alertEventRepoImpl) GetAlertEventList(condition *entity.AlertEventQuery
 	qd := model.NewCond().
 		Eq("rule_id", condition.RuleId).
 		Eq("resource_type", condition.ResourceType).
-		Eq("resource_id", condition.ResourceId).
+		Eq("resource_code", condition.ResourceCode).
 		Eq("status", condition.Status)
 
 	// P0 优先级枚举值为 0，Eq 会忽略零值，故非 nil 时使用 EqStrict 强制生效
@@ -34,25 +34,25 @@ func (r *alertEventRepoImpl) GetAlertEventList(condition *entity.AlertEventQuery
 		qd = qd.EqStrict("priority", *condition.Priority)
 	}
 
-	// 可见面收窄：id 集合由服务端按运行身份注入（不可被请求绑定，见 AlertEventQuery.ResourceIds）。
+	// 可见面收窄：code 集合由服务端按运行身份注入（不可被请求绑定，见 AlertEventQuery.ResourceCodes）。
 	// 空集合不走这里——「无可见资源」必须由调用方直接返回空结果，不能退化成不加过滤
-	if len(condition.ResourceIds) > 0 {
-		qd = qd.In("resource_id", condition.ResourceIds)
+	if len(condition.ResourceCodes) > 0 {
+		qd = qd.In("resource_code", condition.ResourceCodes)
 	}
 
 	keyword := condition.Keyword
 	if keyword != "" {
 		keyword = "%" + keyword + "%"
-		qd.And("rule_name like ? or resource_name like ? or metric like ?", keyword, keyword, keyword)
+		qd.And("LOWER(rule_name) LIKE LOWER(?) OR LOWER(resource_name) LIKE LOWER(?) OR LOWER(metric) LIKE LOWER(?)", keyword, keyword, keyword)
 	}
 
 	return r.PageByCond(qd, condition.PageParam)
 }
 
-func (r *alertEventRepoImpl) FindActive(ctx context.Context, ruleId, resourceId uint64) (*entity.AlertEvent, error) {
+func (r *alertEventRepoImpl) FindActive(ctx context.Context, ruleId uint64, resourceCode string) (*entity.AlertEvent, error) {
 	cond := model.NewCond().
 		Eq("rule_id", ruleId).
-		Eq("resource_id", resourceId).
+		Eq("resource_code", resourceCode).
 		In("status", []entity.AlertEventStatus{
 			entity.AlertEventStatusFiring,
 			entity.AlertEventStatusAcknowledged,
@@ -84,8 +84,8 @@ const (
 	activeEventLockPoll = 20 * time.Millisecond
 )
 
-func activeEventGuardKey(ruleId, resourceId uint64) string {
-	return fmt.Sprintf("alert-active-event:%d:%d", ruleId, resourceId)
+func activeEventGuardKey(ruleId uint64, resourceCode string) string {
+	return fmt.Sprintf("alert-active-event:%d:%s", ruleId, resourceCode)
 }
 
 // acquireActiveEventGuard 在 activeEventLockWait 内轮询抢锁
@@ -107,13 +107,13 @@ func acquireActiveEventGuard(key string) bool {
 // 查询与插入都在同一把跨实例锁内完成，因此不存在「两边都查到没有活跃事件、于是各插一条」的
 // 检查-写入竞态窗口
 func (r *alertEventRepoImpl) CreateIfNotActive(ctx context.Context, event *entity.AlertEvent) (*entity.AlertEvent, bool, error) {
-	key := activeEventGuardKey(event.RuleId, event.ResourceId)
+	key := activeEventGuardKey(event.RuleId, event.ResourceCode)
 	if !acquireActiveEventGuard(key) {
-		return nil, false, fmt.Errorf("timed out waiting for the active-event guard of rule %d resource %d", event.RuleId, event.ResourceId)
+		return nil, false, fmt.Errorf("timed out waiting for the active-event guard of rule %d resource %s", event.RuleId, event.ResourceCode)
 	}
 	defer activeEventGuard.Release(key)
 
-	existing, err := r.FindActive(ctx, event.RuleId, event.ResourceId)
+	existing, err := r.FindActive(ctx, event.RuleId, event.ResourceCode)
 	if err != nil {
 		return nil, false, err
 	}
@@ -174,43 +174,32 @@ func (r *alertEventRepoImpl) GetAvgRecoveryTime(ctx context.Context) (int64, err
 		AvgSeconds float64
 	}
 	var row result
-	err := gormx.DB(ctx).Raw(`SELECT AVG(TIMESTAMPDIFF(SECOND, first_trigger_time, recover_time)) as avg_seconds 
+	db := gormx.DB(ctx)
+	d, err := exprDialect(db)
+	if err != nil {
+		return 0, err
+	}
+	err = db.Raw(`SELECT AVG(`+d.secondsBetween("first_trigger_time", "recover_time")+`) as avg_seconds 
 			FROM t_alert_event 
 			WHERE status = ? AND recover_time IS NOT NULL AND is_deleted = 0`, entity.AlertEventStatusRecovered).Scan(&row).Error
 	return int64(row.AvgSeconds), err
 }
 
 func (r *alertEventRepoImpl) CountTodayNotifications(ctx context.Context, since time.Time) (int64, error) {
-	var count int64
-	err := gormx.DB(ctx).Model(&entity.AlertEvent{}).
-		Where("last_notify_time >= ? AND is_deleted = 0", since).
-		Count(&count).Error
-	return count, err
+	return r.countByWhere(ctx, "last_notify_time >= ? AND is_deleted = 0", since)
 }
 
 func (r *alertEventRepoImpl) CountPolicyMatched(ctx context.Context) (int64, error) {
-	var count int64
-	err := gormx.DB(ctx).Model(&entity.AlertEvent{}).
-		Where("notify_count > 0 AND is_deleted = 0").
-		Count(&count).Error
-	return count, err
+	return r.countByWhere(ctx, "notify_count > 0 AND is_deleted = 0")
 }
 
 func (r *alertEventRepoImpl) CountUnmatched(ctx context.Context) (int64, error) {
-	var count int64
-	err := gormx.DB(ctx).Model(&entity.AlertEvent{}).
-		Where("status IN ? AND notify_count = 0 AND is_deleted = 0",
-			[]entity.AlertEventStatus{entity.AlertEventStatusFiring, entity.AlertEventStatusAcknowledged}).
-		Count(&count).Error
-	return count, err
+	return r.countByWhere(ctx, "status IN ? AND notify_count = 0 AND is_deleted = 0",
+		[]entity.AlertEventStatus{entity.AlertEventStatusFiring, entity.AlertEventStatusAcknowledged})
 }
 
 func (r *alertEventRepoImpl) CountEscalated(ctx context.Context) (int64, error) {
-	var count int64
-	err := gormx.DB(ctx).Model(&entity.AlertEvent{}).
-		Where("escalation_level > 0 AND is_deleted = 0").
-		Count(&count).Error
-	return count, err
+	return r.countByWhere(ctx, "escalation_lvl > 0 AND is_deleted = 0")
 }
 
 func (r *alertEventRepoImpl) GetMaxEscalationLevel(ctx context.Context) (int64, error) {
@@ -219,34 +208,48 @@ func (r *alertEventRepoImpl) GetMaxEscalationLevel(ctx context.Context) (int64, 
 	}
 	var ml maxLevel
 	err := gormx.DB(ctx).Model(&entity.AlertEvent{}).
-		Select("MAX(escalation_level) as max_lvl").
+		Select("MAX(escalation_lvl) as max_lvl").
 		Where("is_deleted = 0").
 		Scan(&ml).Error
 	return ml.MaxLvl, err
 }
 
 func (r *alertEventRepoImpl) GetTopByTriggerCount(ctx context.Context, limit int) ([]*entity.AlertEvent, error) {
-	var events []*entity.AlertEvent
-	err := gormx.DB(ctx).Where("is_deleted = 0").
-		Order("trigger_count DESC").
-		Limit(limit).
-		Find(&events).Error
-	return events, err
+	return r.topBy(ctx, "trigger_count DESC", limit)
 }
 
 func (r *alertEventRepoImpl) GetTopByDuration(ctx context.Context, limit int) ([]*entity.AlertEvent, error) {
 	var events []*entity.AlertEvent
-	err := gormx.DB(ctx).Where("is_deleted = 0").
-		Order("CASE WHEN recover_time IS NULL THEN TIMESTAMPDIFF(SECOND, first_trigger_time, NOW()) ELSE TIMESTAMPDIFF(SECOND, first_trigger_time, recover_time) END DESC").
+	db := gormx.DB(ctx)
+	d, err := exprDialect(db)
+	if err != nil {
+		return nil, err
+	}
+	durationExpr := "CASE WHEN recover_time IS NULL THEN " + d.secondsBetween("first_trigger_time", d.now()) +
+		" ELSE " + d.secondsBetween("first_trigger_time", "recover_time") + " END DESC"
+	err = db.Where("is_deleted = 0").
+		Order(durationExpr).
 		Limit(limit).
 		Find(&events).Error
 	return events, err
 }
 
 func (r *alertEventRepoImpl) GetTopByNotifyCount(ctx context.Context, limit int) ([]*entity.AlertEvent, error) {
+	return r.topBy(ctx, "notify_count DESC", limit)
+}
+
+func (r *alertEventRepoImpl) countByWhere(ctx context.Context, query string, args ...any) (int64, error) {
+	var count int64
+	err := gormx.DB(ctx).Model(&entity.AlertEvent{}).
+		Where(query, args...).
+		Count(&count).Error
+	return count, err
+}
+
+func (r *alertEventRepoImpl) topBy(ctx context.Context, order string, limit int) ([]*entity.AlertEvent, error) {
 	var events []*entity.AlertEvent
 	err := gormx.DB(ctx).Where("is_deleted = 0").
-		Order("notify_count DESC").
+		Order(order).
 		Limit(limit).
 		Find(&events).Error
 	return events, err

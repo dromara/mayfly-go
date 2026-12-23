@@ -1,37 +1,36 @@
 package entity
 
-import (
-	"fmt"
-	"mayfly-go/pkg/model"
-)
+import resentity "mayfly-go/internal/resource/domain/entity"
 
+// EsSpec es 类型的内置扩展属性（extra 顶层键）
+type EsSpec struct {
+	Network string `json:"network"`
+	Version string `json:"version"`
+}
+
+// EsInstance es 资源领域投影：稳定语义快照 + 类型化配置。
+// Protocol 在快照中以 Variant 表达（http / https），隧道机器以 code 表达。
 type EsInstance struct {
-	model.Model
-
-	Code               string  `json:"code" gorm:"size:32;not null;"`
-	Name               string  `json:"name" gorm:"size:32;not null;"`
-	Protocol           string  `json:"protocol" gorm:"size:10;not null;"`
-	Host               string  `json:"host" gorm:"size:255;not null;"`
-	Port               int     `json:"port"`
-	Network            string  `json:"network" gorm:"size:20;"`
-	Version            string  `json:"version" gorm:"size:50;"`
-	Remark             *string `json:"remark" gorm:"size:255;"`
-	SshTunnelMachineId int     `json:"sshTunnelMachineId"` // ssh隧道机器id
+	resentity.ResourceSnapshot
+	Spec EsSpec
 }
 
-func (d *EsInstance) TableName() string {
-	return "t_es_instance"
-}
-
-// 获取es连接网络, 若没有使用ssh隧道，则直接返回。否则返回拼接的网络需要注册至指定dial
-func (d *EsInstance) GetNetwork() string {
-	network := d.Network
-	if d.SshTunnelMachineId <= 0 {
-		if network == "" {
-			return "tcp"
-		} else {
-			return network
-		}
+// NewEsInstance 由稳定快照构造领域投影
+func NewEsInstance(snap *resentity.ResourceSnapshot) (*EsInstance, error) {
+	if snap == nil {
+		return nil, nil
 	}
-	return fmt.Sprintf("es+ssh:%d", d.SshTunnelMachineId)
+	spec, err := resentity.DecodeSpec[EsSpec](snap)
+	if err != nil {
+		return nil, err
+	}
+	return &EsInstance{ResourceSnapshot: *snap, Spec: spec}, nil
+}
+
+// Protocol 返回协议（默认 http）
+func (e *EsInstance) Protocol() string {
+	if e.Variant == "" {
+		return "http"
+	}
+	return e.Variant
 }

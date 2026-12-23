@@ -261,7 +261,11 @@ export function useTriggerState(options: UseTriggerStateOptions) {
         switch (event.key) {
             case 'ArrowDown':
                 event.preventDefault();
-                selectedIndex.value = Math.min(selectedIndex.value + 1, items.value.length - 1);
+                if (items.value.length > 0) {
+                    selectedIndex.value = Math.min(selectedIndex.value + 1, items.value.length - 1);
+                } else {
+                    selectedIndex.value = 0;
+                }
                 return true;
             case 'ArrowUp':
                 event.preventDefault();

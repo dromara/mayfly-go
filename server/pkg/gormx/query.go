@@ -89,7 +89,7 @@ func (q *Query) genGdbOn(db *gorm.DB) *gorm.DB {
 	// 构造期记录的非法输入（如非法排序片段）在此转为错误，绝不带着它去访问数据库：
 	// GORM 的 query/update/delete 回调开头均会因 db.Error 非空而直接返回
 	if condErr := cond.GetErr(); condErr != nil {
-		gdb.AddError(condErr)
+		_ = gdb.AddError(condErr)
 		return gdb
 	}
 	if len(cond.GetSelectColumns()) > 0 {
@@ -111,7 +111,7 @@ func (q *Query) genGdbOn(db *gorm.DB) *gorm.DB {
 		gdb.Order(model.IdColumn + " desc")
 	} else {
 		// 表名查询无从得知是否存在 id 列，静默加排序会生成非法列引用；交由调用方显式声明
-		gdb.AddError(ErrTableNameWithoutOrder)
+		_ = gdb.AddError(ErrTableNameWithoutOrder)
 	}
 
 	return gdb

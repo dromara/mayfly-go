@@ -9,11 +9,18 @@
     </div>
     <component :is="layouts[themeConfig.layout]" />
 
+    <!--
+        全局资源浮层宿主：注册表是全局的、浮层内容又 teleport 到 body，宿主必须全站唯一。
+        挂在页面内时 keep-alive 缓存页失活后其 teleport 弹窗仍留在 body，同一条目会被两个宿主
+        各渲染一份：关闭只关最上层，底层原样露出，随后随注册表清空一起消失——看起来就是「闪一下」。
+    -->
+    <ResourceOpOverlays />
+
     <!-- 全局提单抽屉：借真实组件树给无 appContext 的函数式弹窗（SqlExecBox 体系）走提单链路，见 ticketService.ts -->
     <WorkTicketSubmit ref="globalTicketRef" hidden />
 
     <!-- 全局执行计划对话框：供含独立 render 树在内的任意入口经 openSqlPlan 唤起（见 sqlPlanService.ts） -->
-    <SqlPlanDialog v-model:visible="sqlPlanState.visible" :db-id="sqlPlanState.dbId" :db="sqlPlanState.db" :sql="sqlPlanState.sql" />
+    <SqlPlanDialog v-model:visible="sqlPlanState.visible" :db-code="sqlPlanState.dbCode" :db="sqlPlanState.db" :sql="sqlPlanState.sql" />
 </template>
 
 <script setup lang="ts" name="layout">
@@ -25,6 +32,7 @@ import { registerTicketOpener, unregisterTicketOpener } from '@/views/flow/ticke
 import type { TicketPrefill } from '@/views/flow/types';
 import SqlPlanDialog from '@/views/ops/db/sql-editor/SqlPlanDialog.vue';
 import { sqlPlanState } from '@/views/ops/db/sql-editor/sqlPlanService';
+import { ResourceOpOverlays } from '@/views/ops/resource/ui';
 
 const layouts: Record<string, Component> = {
     defaults: defineAsyncComponent(() => import('@/layout/main/defaults.vue')),

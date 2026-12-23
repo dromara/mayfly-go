@@ -8,10 +8,12 @@ import (
 	"strings"
 
 	"mayfly-go/internal/ai/application/resource"
+	"mayfly-go/internal/ai/imsg"
 	"mayfly-go/internal/ai/tools"
 	"mayfly-go/internal/db/application"
 	"mayfly-go/internal/db/dbm/dbi"
 	"mayfly-go/internal/db/domain/entity"
+	"mayfly-go/pkg/i18n"
 	"mayfly-go/pkg/logx"
 )
 
@@ -19,11 +21,11 @@ import (
 const maxDatabasesPerAsset = 50
 
 // ensureDbConn 数据库工具公共连接获取模板：
-// 校验 DbId 非零后获取数据库连接。
+// 校验 dbCode 非空后获取数据库连接。
 // 各工具在调用本函数前应已完成 TryApplyResumedParams 和参数补全中断。
-func ensureDbConn(ctx context.Context, dbId int64, dbName string) (*dbi.DbConn, error) {
-	if dbId == 0 {
-		return nil, tools.NewToolError(fmt.Errorf("dbId is required"), tools.RecoverRetry)
+func ensureDbConn(ctx context.Context, dbCode string, dbName string) (*dbi.DbConn, error) {
+	if dbCode == "" {
+		return nil, tools.NewToolError(fmt.Errorf("dbCode is required"), tools.RecoverRetry)
 	}
 	// 空 dbName 不再静默去连「默认库」：实测当资产下有多个可连库时，它会连到一个没选库的上下文，
 	// 结果是 DbQueryTables 返回 success + tables:[]、DbQueryData 返回 success 但体内裹着
@@ -31,13 +33,13 @@ func ensureDbConn(ctx context.Context, dbId int64, dbName string) (*dbi.DbConn, 
 	// 工具失败率统计也跟着失真（假成功）。直接报缺少 dbName 并列出候选，一次就能选对。
 	// 只有一个可连库的资产不拦（候选只有一个时默认连它就是正确行为）
 	if strings.TrimSpace(dbName) == "" {
-		if candidates := candidateDbNames(ctx, dbId); len(candidates) > 1 {
+		if candidates := candidateDbNames(ctx, dbCode); len(candidates) > 1 {
 			return nil, tools.NewToolError(fmt.Errorf(
 				"dbName is required: this instance has %d connectable databases [%s]; pick the real schema name (the resource display name is not a schema name)",
 				len(candidates), strings.Join(candidates, ", ")), tools.RecoverRetry)
 		}
 	}
-	conn, err := application.GetDbApp().GetDbConn(ctx, uint64(dbId), dbName)
+	conn, err := application.GetDbApp().GetDbConn(ctx, dbCode, dbName)
 	if err != nil {
 		// 把失败变成一次可自纠的调用：模型常把资源显示名（如「本地库」「ali」）当 schema 名传入。
 		//
@@ -46,7 +48,7 @@ func ensureDbConn(ctx context.Context, dbId int64, dbName string) (*dbi.DbConn, 
 		// 现在直接把该实例可连接的真实库名列出来，一次失败即可纠正
 		if dbName != "" && isUnknownDatabaseError(err) {
 			// 文案由纯函数构造（语义可表驱动断言，见 dbUnknownNameFailure）
-			err = dbUnknownNameFailure(err, candidateDbNames(ctx, dbId))
+			err = dbUnknownNameFailure(err, candidateDbNames(ctx, dbCode))
 		}
 		if hint := connLevelFailureHint(dbName, err); hint != nil {
 			err = hint
@@ -94,9 +96,9 @@ func isConnectionLevelError(err error) bool {
 
 // candidateDbNames 列出指定数据库实例资产上可连接的真实库名（按当前账号可见面）。
 // 拿不到（无登录态/资产已删/无权）返回空，调用方退回通用提示，不因取候选失败而遮蔽原错
-func candidateDbNames(ctx context.Context, dbId int64) []string {
-	// 取数走 resource 的统一入口（可见面过滤、登录态与 ParseInt 都在那里一处实现）
-	r, ok := resource.FindVisibleById(ctx, resource.TypeDb, strconv.FormatInt(dbId, 10))
+func candidateDbNames(ctx context.Context, dbCode string) []string {
+	// 取数走 resource 的统一入口（可见面过滤、登录态都在那里一处实现）
+	r, ok := resource.FindVisibleByCode(ctx, resource.TypeDb, dbCode)
 	if !ok {
 		return nil
 	}
@@ -128,16 +130,15 @@ func listDbOptions(ctx context.Context) []tools.CompletionOption {
 
 	var options []tools.CompletionOption
 	for _, r := range resources {
-		id, err := strconv.ParseInt(r.Id, 10, 64)
-		if err != nil {
-			logx.WarnfContext(ctx, "[queryDbOptions] invalid db resource id %q of asset %s", r.Id, r.Name)
+		if r == nil || r.Code == "" {
+			logx.WarnfContext(ctx, "[queryDbOptions] empty db resource code of asset %v", r)
 			continue
 		}
 
 		// 注意：资产名不能作为连接的数据库名，必须为每个资产展开可连接的真实库名列表
 		for _, item := range listDbNamesOfAsset(ctx, r) {
 			payload := map[string]any{
-				"dbId":   id,
+				"dbCode": r.Code,
 				"dbName": item.dbName,
 			}
 			valueBytes, err := json.Marshal(payload)
@@ -154,6 +155,28 @@ func listDbOptions(ctx context.Context) []tools.CompletionOption {
 	return options
 }
 
+// dbGetDatabaseMode 读取资产库名获取方式：通用目录目标 Extra 统一为字符串（map[string]string），
+// 兼容直接构造的强类型值（测试/旧调用方）
+func dbGetDatabaseMode(r *resource.Resource) entity.DbGetDatabaseMode {
+	switch v := r.Extra[resource.ExtraKeyGetDatabaseMode].(type) {
+	case entity.DbGetDatabaseMode:
+		return v
+	case string:
+		mode, err := strconv.Atoi(v)
+		if err != nil {
+			return 0
+		}
+		return entity.DbGetDatabaseMode(mode)
+	case int:
+		return entity.DbGetDatabaseMode(v)
+	case int8:
+		return entity.DbGetDatabaseMode(v)
+	case float64:
+		return entity.DbGetDatabaseMode(int(v))
+	}
+	return 0
+}
+
 // listDbNamesOfAsset 展开单个数据库资产的可连接库名列表（资产信息取自统一资源 Extra）
 // - 指定库名模式：使用资产配置的 Database（空格分隔多个库名）
 // - 自动获取模式：实时查询实例下的所有库名（否则空 dbName 连接后无默认库，查表结果为空）
@@ -161,7 +184,7 @@ func listDbNamesOfAsset(ctx context.Context, r *resource.Resource) []dbOptionIte
 	assetName := r.Name
 	authCertName, _ := r.Extra[resource.ExtraKeyAuthCertName].(string)
 	database, _ := r.Extra[resource.ExtraKeyDatabase].(string)
-	mode, _ := r.Extra[resource.ExtraKeyGetDatabaseMode].(entity.DbGetDatabaseMode)
+	mode := dbGetDatabaseMode(r)
 
 	// 指定库名模式
 	if mode == entity.DbGetDatabaseModeAssign && database != "" {
@@ -201,4 +224,17 @@ func listDbNamesOfAsset(ctx context.Context, r *resource.Resource) []dbOptionIte
 
 	// 兜底：无法确定库名时传空串（由连接层决定默认库）
 	return []dbOptionItem{{dbName: "", label: assetName}}
+}
+
+// ensureDbParams 校验数据库参数：缺 dbCode 时以工具名与候选库选项触发参数补全中断
+// （dbName 可选，留空使用资产默认库）。调用方须先执行 tools.TryApplyResumedParams 恢复
+// resume 参数；四个数据库工具共用同一参数契约与中断口径。
+func ensureDbParams(ctx context.Context, toolName string, param any, dbCode string) error {
+	if dbCode != "" {
+		return nil
+	}
+	return tools.InterruptOrResumeParamCompletion(ctx, toolName, param, i18n.TC(ctx, imsg.DbInfoIncomplete), "db", []tools.CompletionParamInfo{
+		{Param: "dbCode", Name: "数据库编码"},
+		{Param: "dbName", Name: "数据库名称（可选，留空使用默认库）"},
+	}, queryDbOptions(ctx))
 }

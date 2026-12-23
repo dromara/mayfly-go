@@ -17,7 +17,7 @@ import (
 var (
 	poolGroup = pool.NewPoolGroup[*KafkaConn]()
 
-	// consumerGroup 客户端缓存，key: kafkaId:group
+	// consumerGroup 客户端缓存，key: kafka:<code>:<fingerprint>:group:<group>
 	consumerGroupClients = make(map[string]*consumerGroupClientEntry)
 	cgClientMu           sync.RWMutex
 	cgClientCleanupDelay = 5 * time.Minute // 空闲 5 分钟后清除
@@ -31,9 +31,12 @@ type consumerGroupClientEntry struct {
 	stop     chan struct{}
 }
 
-// 从缓存中获取 kafka 连接信息，若缓存中不存在则会使用回调函数获取 kafkaInfo 进行连接并缓存
-func GetKafkaConn(ctx context.Context, kafkaId uint64, getKafkaInfo func() (*KafkaInfo, error)) (*KafkaConn, error) {
-	cachePool, err := poolGroup.GetCachePool(getConnId(kafkaId), func(context.Context) (*KafkaConn, error) {
+// GetKafkaConn 从缓存中获取 kafka 连接信息，若缓存中不存在则会使用回调函数获取 kafkaInfo 进行连接并缓存。
+//
+// 连接池按 (资源 code, 连接配置指纹) 组键：改名/改备注/改自定义属性不换指纹、不重建连接；
+// 连接字段或凭证变化时指纹变化，新请求不会命中旧池，旧池由监听器按前缀回收。
+func GetKafkaConn(ctx context.Context, code, fingerprint string, getKafkaInfo func() (*KafkaInfo, error)) (*KafkaConn, error) {
+	cachePool, err := poolGroup.GetCachePool(connPoolKey(code, fingerprint), func(context.Context) (*KafkaConn, error) {
 		// 若缓存中不存在，则从回调函数中获取 KafkaInfo
 		mi, err := getKafkaInfo()
 		if err != nil {
@@ -52,8 +55,8 @@ func GetKafkaConn(ctx context.Context, kafkaId uint64, getKafkaInfo func() (*Kaf
 }
 
 // 获取或创建带 group 的消费者客户端（带缓存）
-func GetOrCreateConsumerGroupClient(ctx context.Context, kafkaId uint64, group string, info *KafkaInfo, consumeOpts []kgo.Opt) (*kgo.Client, error) {
-	cacheKey := getConsumerGroupCacheKey(kafkaId, group)
+func GetOrCreateConsumerGroupClient(ctx context.Context, code, group string, info *KafkaInfo, consumeOpts []kgo.Opt) (*kgo.Client, error) {
+	cacheKey := getConsumerGroupCacheKey(code, info.Fingerprint, group)
 
 	cgClientMu.RLock()
 	if entry, exists := consumerGroupClients[cacheKey]; exists {
@@ -147,22 +150,21 @@ func closeConsumerGroupClient(cacheKey string, cl *kgo.Client) {
 	}
 }
 
-// 生成消费者组缓存 key
-func getConsumerGroupCacheKey(kafkaId uint64, group string) string {
-	return fmt.Sprintf("%s:group:%s", getConnId(kafkaId), group)
+// 生成消费者组缓存 key：kafka:<code>:<fingerprint>:group:<group>
+func getConsumerGroupCacheKey(code, fingerprint, group string) string {
+	return fmt.Sprintf("%s:group:%s", connPoolKey(code, fingerprint), group)
 }
 
-// 关闭连接，并移除缓存连接（含该实例的消费者组客户端，避免改配置后继续复用旧客户端）
-func CloseConn(kafkaId uint64) {
-	connId := getConnId(kafkaId)
-	if connId == "" {
-		return
+// CloseResourceConns 回收该资源的全部连接池与消费者组客户端（含旧指纹池），返回关闭的连接池数量。
+//
+// 改配置后旧指纹对应的池与消费者客户端已无法从新快照推出，按资源 code 前缀一次性回收。
+func CloseResourceConns(code string) int {
+	if code == "" {
+		return 0
 	}
-	if err := poolGroup.Close(connId); err != nil {
-		logx.Errorf("关闭kafka连接失败：%v", err)
-	}
+	prefix := "kafka:" + code + ":"
+	closed := poolGroup.CloseByPrefix(prefix)
 
-	prefix := connId + ":group:"
 	type closingEntry struct {
 		key   string
 		entry *consumerGroupClientEntry
@@ -182,4 +184,5 @@ func CloseConn(kafkaId uint64) {
 	for _, item := range closing {
 		closeConsumerGroupClient(item.key, item.entry.client)
 	}
+	return closed
 }

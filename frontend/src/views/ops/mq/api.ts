@@ -1,23 +1,25 @@
 import Api from '@/common/Api';
-import type { PageResult } from '@/types/common';
-import type { Kafka, KafkaTopicDetail, KafkaResourceConfigs, KafkaBroker, KafkaGroup, KafkaGroupMember, KafkaMessage, KafkaListParam } from './types';
+import type { KafkaTopicDetail, KafkaResourceConfigs, KafkaBroker, KafkaGroup, KafkaGroupMember, KafkaMessage } from './types';
+
+/** Kafka 实例操作参数（统一资源模型：实例身份统一使用 code） */
+export interface KafkaOpParam {
+    code: string;
+    [key: string]: unknown;
+}
 
 export const mqApi = {
-    kafkaList: Api.newGet<PageResult<Kafka>, KafkaListParam>('/mq/kafka'),
-    KafkaTestConn: Api.newPost<void>('/mq/kafka/test-conn'),
-    kafkaSave: Api.newPost<void>('/mq/kafka'),
-    kafkaDel: Api.newDelete<void>('/mq/kafka/{id}'),
-    kafkaGetPwd: Api.newGet<Record<string, string>>('/mq/kafka/{id}/pwd'),
-    kafkaTopicList: Api.newGet<KafkaTopicDetail[]>('/mq/kafka/{id}/getTopics'),
-    kafkaTopicCreate: Api.newPost<void>('/mq/kafka/{id}/createTopic'),
-    kafkaTopicInfo: Api.newGet<KafkaResourceConfigs[]>('/mq/kafka/{id}/{topic}/getTopicConfig'),
-    kafkaTopicDelete: Api.newDelete<void>('/mq/kafka/{id}/{topic}/deleteTopic'),
-    kafkaTopicCreatePartitions: Api.newPost<void>('/mq/kafka/{id}/createPartitions'),
-    kafkaTopicProduce: Api.newPost<void>('/mq/kafka/{id}/{topic}/produce'),
-    kafkaTopicConsume: Api.newPost<KafkaMessage[]>('/mq/kafka/{id}/{topic}/consume'),
-    kafkaTopicBrokers: Api.newGet<KafkaBroker[]>('/mq/kafka/{id}/getBrokers'),
-    kafkaTopicBrokerConfig: Api.newGet<KafkaResourceConfigs[]>('/mq/kafka/{id}/getBrokerConfig/{brokerId}'),
-    kafkaGetGroups: Api.newGet<KafkaGroup[]>('/mq/kafka/{id}/getGroups'),
-    kafkaDeleteGroup: Api.newDelete<void>('/mq/kafka/{id}/deleteGroup/{group}'),
-    kafkaGetGroupMembers: Api.newGet<KafkaGroupMember[]>('/mq/kafka/{id}/getGroupMembers/{group}'),
+    kafkaTopicList: Api.newGet<KafkaTopicDetail[], KafkaOpParam>('/mq/kafka/{code}/getTopics'),
+    kafkaTopicCreate: Api.newPost<void, KafkaOpParam>('/mq/kafka/{code}/createTopic'),
+    // 后端 GetTopicConfig 返回单个 *kadm.ResourceConfigs 对象（{ Name, Configs }），不是数组
+    kafkaTopicInfo: Api.newGet<KafkaResourceConfigs, KafkaOpParam>('/mq/kafka/{code}/{topic}/getTopicConfig'),
+    kafkaTopicDelete: Api.newDelete<void, KafkaOpParam>('/mq/kafka/{code}/{topic}/deleteTopic'),
+    kafkaTopicCreatePartitions: Api.newPost<void, KafkaOpParam>('/mq/kafka/{code}/createPartitions'),
+    kafkaTopicProduce: Api.newPost<void, KafkaOpParam>('/mq/kafka/{code}/{topic}/produce'),
+    kafkaTopicConsume: Api.newPost<KafkaMessage[], KafkaOpParam>('/mq/kafka/{code}/{topic}/consume'),
+    kafkaTopicBrokers: Api.newGet<KafkaBroker[], KafkaOpParam>('/mq/kafka/{code}/getBrokers'),
+    // 同 getTopicConfig：返回单个 { Name, Configs } 对象
+    kafkaTopicBrokerConfig: Api.newGet<KafkaResourceConfigs, KafkaOpParam>('/mq/kafka/{code}/getBrokerConfig/{brokerId}'),
+    kafkaGetGroups: Api.newGet<KafkaGroup[], KafkaOpParam>('/mq/kafka/{code}/getGroups'),
+    kafkaDeleteGroup: Api.newDelete<void, KafkaOpParam>('/mq/kafka/{code}/deleteGroup/{group}'),
+    kafkaGetGroupMembers: Api.newGet<KafkaGroupMember[], KafkaOpParam>('/mq/kafka/{code}/getGroupMembers/{group}'),
 };

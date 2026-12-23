@@ -108,7 +108,7 @@ interface MappingRow {
 }
 
 const props = defineProps<{
-    dbId: number;
+    dbCode: string;
     dbName: string;
     tableName: string;
     /** 目标表列元数据，用于构建目标列下拉 */
@@ -172,29 +172,44 @@ function onFileChange(uploadFile: { raw?: File }) {
     if (!raw) return;
     state.file = raw;
     state.filename = raw.name;
-    reloadPreview();
+    // 换文件后旧工作表名不再适用（新工作簿可能没有该表），置空让后端取首个工作表
+    state.sheet = '';
+    state.preview = null;
+    void reloadPreview();
 }
+
+/** 预览请求代次：快速切换文件/分隔符/工作表时只认最后一次结果，避免旧响应覆盖新预览 */
+let previewSeq = 0;
 
 async function reloadPreview() {
     if (!state.file) return;
+    const seq = ++previewSeq;
     try {
-        state.preview = await previewImportFile(state.file, {
-            dbId: props.dbId,
+        const preview = await previewImportFile(state.file, {
+            dbCode: props.dbCode,
             hasHeader: state.hasHeader,
             separator: isExcel.value ? undefined : state.separator,
             sheet: isExcel.value ? state.sheet || undefined : undefined,
         });
+        if (seq !== previewSeq) {
+            return;
+        }
+        state.preview = preview;
         // Excel 默认选中第一个工作表，使下拉有明确当前值（后端 sheet 为空时亦取首个，二者一致）
-        if (isExcel.value && !state.sheet && state.preview?.sheets?.length) {
-            state.sheet = state.preview.sheets[0];
+        if (isExcel.value && !state.sheet && preview?.sheets?.length) {
+            state.sheet = preview.sheets[0];
         }
     } catch (e) {
+        if (seq !== previewSeq) {
+            return;
+        }
         state.preview = null;
         Msg.error('db.importParseFail', { error: e instanceof Error ? e.message : String(e) });
     }
 }
 
 async function onImport() {
+    if (state.importing) return;
     if (!state.file) {
         Msg.warning('db.importNoFile');
         return;
@@ -208,7 +223,7 @@ async function onImport() {
     state.importing = true;
     try {
         const res = await importTableData(state.file, {
-            dbId: props.dbId,
+            dbCode: props.dbCode,
             dbName: props.dbName,
             table: props.tableName,
             columns,
@@ -226,9 +241,8 @@ async function onImport() {
         }
         emit('success');
         visible.value = false;
-    } catch (e) {
-        // 失败详情已由请求中心层统一 toast，此处仅记录调试日志
-        console.error('import table data failed', e);
+    } catch {
+        // 失败详情已由请求层统一 toast
     } finally {
         state.importing = false;
     }
@@ -237,8 +251,11 @@ async function onImport() {
 function onClosed() {
     state.file = null;
     state.filename = '';
+    state.sheet = '';
     state.preview = null;
     state.importing = false;
+    // 作废关闭前仍在途的预览响应
+    previewSeq++;
 }
 </script>
 

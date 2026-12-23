@@ -54,7 +54,7 @@ func GenerateRSAKey(bits int) (string, string, error) {
 	privateBlock := pem.Block{Type: "RSA Private Key", Bytes: X509PrivateKey}
 
 	privateBuf := new(bytes.Buffer)
-	pem.Encode(privateBuf, &privateBlock)
+	_ = pem.Encode(privateBuf, &privateBlock)
 	privateKeyStr = privateBuf.String()
 
 	//保存公钥
@@ -69,7 +69,7 @@ func GenerateRSAKey(bits int) (string, string, error) {
 	publicBlock := pem.Block{Type: "PUBLIC KEY", Bytes: X509PublicKey}
 
 	publicBuf := new(bytes.Buffer)
-	pem.Encode(publicBuf, &publicBlock)
+	_ = pem.Encode(publicBuf, &publicBlock)
 	publicKeyStr = publicBuf.String()
 
 	return privateKeyStr, publicKeyStr, nil

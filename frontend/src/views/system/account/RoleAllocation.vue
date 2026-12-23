@@ -46,7 +46,7 @@
 
             <el-dialog :title="showResourceDialog.title" v-model="showResourceDialog.visible" width="400px">
                 <el-tree
-                    style="height: 50vh; overflow: auto"
+                    class="h-[50vh] overflow-auto"
                     :data="showResourceDialog.resources"
                     node-key="id"
                     :props="showResourceDialog.defaultProps"
@@ -57,7 +57,7 @@
                             <SvgIcon :name="getMenuIcon(data)" class="mb-0.5 mr-0.5" />
 
                             <span v-if="data.type == ResourceTypeEnum.Menu.value">{{ $t(node.label) }}</span>
-                            <span v-if="data.type == ResourceTypeEnum.Permission.value" class="color-success">{{ $t(node.label) }}</span>
+                            <span v-if="data.type == ResourceTypeEnum.Permission.value" class="text-success-readable">{{ $t(node.label) }}</span>
                         </span>
                     </template>
                 </el-tree>
@@ -76,7 +76,7 @@ import { useI18n } from 'vue-i18n';
 import { accountApi, roleApi } from '../api';
 import { ResourceTypeEnum, RoleStatusEnum } from '../enums';
 import { getMenuIcon } from '../resource/index';
-import type { Account, AccountRole, SysResource, SysRole } from '../types';
+import type { Account, AccountRoleVO, SysResource, SysRole } from '../types';
 
 const { t } = useI18n();
 
@@ -94,7 +94,7 @@ const relatedColumns = [
     TableColumn.new('creator', 'system.account.assigner'),
     TableColumn.new('createTime', 'system.account.allocateTime').isTime(),
     TableColumn.new('action', 'common.operation')
-        .setActions<AccountRole>([
+        .setActions<AccountRoleVO>([
             {
                 key: 'remove',
                 label: 'system.account.remove',
@@ -173,13 +173,17 @@ const dialogVisible = defineModel<boolean>('visible', { default: false });
 
 const searchAccountRoles = async () => {
     state.releateQuery.id = props.account?.id || 0;
-    await relateDataTableRef.value?.search();
+    try {
+        await relateDataTableRef.value?.search();
+    } catch {
+        // 失败提示已由请求层统一 toast
+    }
     relatedRoleIds = (relateDataTableRef.value?.getData() ?? []).map((x) => Number(x.roleId));
 };
 
 const searchUnRelateRoles = () => {
     state.unRelatedQuery.notIds = relatedRoleIds.join(',');
-    unRelateDataTableRef.value?.search();
+    void unRelateDataTableRef.value?.search();
 };
 
 const onTabChange = () => {
@@ -188,32 +192,43 @@ const onTabChange = () => {
         return;
     }
 
-    searchAccountRoles();
+    void searchAccountRoles();
 };
 
 const onRelateRole = async (relateType: number, roleId: number) => {
-    await accountApi.saveRole.request({
-        id: props.account!.id,
-        roleId,
-        relateType,
-    });
-    Msg.operateSuccess();
-    if (state.tabName == relatedTabName) {
-        searchAccountRoles();
-    } else {
-        relatedRoleIds.push(roleId);
-        searchUnRelateRoles();
+    if (!props.account) {
+        return;
+    }
+    try {
+        await accountApi.saveRole.request({
+            id: props.account.id,
+            roleId,
+            relateType,
+        });
+        Msg.operateSuccess();
+        if (state.tabName == relatedTabName) {
+            void searchAccountRoles();
+        } else {
+            relatedRoleIds.push(roleId);
+            searchUnRelateRoles();
+        }
+    } catch {
+        // 失败提示已由请求层统一 toast
     }
 };
 
 const onShowResources = async () => {
-    let showResourceDialog = state.showResourceDialog;
+    const showResourceDialog = state.showResourceDialog;
     showResourceDialog.title = t('system.account.userMenuTitle', { name: props.account?.username });
     showResourceDialog.resources = [];
-    showResourceDialog.resources = await accountApi.resources.request({
-        id: props.account?.id,
-    });
-    showResourceDialog.visible = true;
+    try {
+        showResourceDialog.resources = (await accountApi.resources.request({
+            id: props.account?.id,
+        })) ?? [];
+        showResourceDialog.visible = true;
+    } catch {
+        // 失败提示已由请求层统一 toast
+    }
 };
 
 /**

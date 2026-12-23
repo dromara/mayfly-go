@@ -68,7 +68,7 @@ type SkillResource struct {
 	// Path 技能内相对路径（禁 ../ 与绝对路径，SKILL.md 保留为主文件）
 	Path string `gorm:"column:path;size:255;not null;uniqueIndex:uk_ai_skill_resource;comment:相对路径" json:"path"`
 	// Content 文件文本内容
-	Content string `gorm:"column:content;type:mediumtext;comment:文件内容" json:"content"`
+	Content string `gorm:"column:content;size:16777216;comment:文件内容" json:"content"`
 	// Size 内容字节大小（UpsertResourceRequest.size）
 	Size int `gorm:"column:size;not null;default:0;comment:内容字节大小" json:"size"`
 }

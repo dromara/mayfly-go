@@ -37,7 +37,7 @@
 </template>
 
 <script setup lang="ts">
-import { nextTick, ref, useTemplateRef, watch } from 'vue';
+import { nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue';
 import { Contextmenu } from '@/components/contextmenu';
 import TabOverflowMenu from './TabOverflowMenu.vue';
 import type { TabBarEmits, TabBarProps, TabItem } from './types';
@@ -57,8 +57,26 @@ const rootRef = useTemplateRef<HTMLElement>('rootRef');
  * 它靠 transform 平移导航，scrollWidth/clientWidth 恒相等，量不出真实溢出。
  */
 const navScrollable = ref(false);
-watch([() => props.modelValue, () => props.tabs.length], () => nextTick(() => (navScrollable.value = !!rootRef.value?.querySelector('.el-tabs__nav-wrap.is-scrollable'))), {
-    flush: 'post',
+const updateNavScrollable = () => {
+    navScrollable.value = !!rootRef.value?.querySelector('.el-tabs__nav-wrap.is-scrollable');
+};
+const scheduleNavScrollableUpdate = () => {
+    nextTick(updateNavScrollable);
+};
+watch([() => props.modelValue, () => props.tabs], scheduleNavScrollableUpdate, { deep: true, flush: 'post' });
+
+// ResizeObserver 覆盖容器/窗口尺寸变化（初次挂载与后续布局变化都能及时同步溢出菜单）
+let resizeObserver: ResizeObserver | null = null;
+onMounted(() => {
+    scheduleNavScrollableUpdate();
+    if (rootRef.value && typeof ResizeObserver !== 'undefined') {
+        resizeObserver = new ResizeObserver(scheduleNavScrollableUpdate);
+        resizeObserver.observe(rootRef.value);
+    }
+});
+onBeforeUnmount(() => {
+    resizeObserver?.disconnect();
+    resizeObserver = null;
 });
 
 // el-tabs 回调的 key 为 string | number，统一归一成契约的 string

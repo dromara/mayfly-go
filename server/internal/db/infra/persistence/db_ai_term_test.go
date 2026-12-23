@@ -46,9 +46,9 @@ func TestDbAiTermRepoRoundTrip(t *testing.T) {
 	ctx := contextx.WithLoginAccount(context.Background(), &model.LoginAccount{Id: 1, Username: "tester"})
 
 	entries := []*entity.DbAiTerm{
-		{DbId: 7, Schema: "", Term: "金额单位", Tables: nil, Details: "分"},
-		{DbId: 7, Schema: "demo", Term: "实例", Tables: []string{"t_db_instance", "t_es_instance"}, Details: "只算未删除的"},
-		{DbId: 9, Schema: "other", Term: "订单", Tables: []string{"t_order"}},
+		{DbCode: "db_7", Schema: "", Term: "金额单位", Tables: nil, Details: "分"},
+		{DbCode: "db_7", Schema: "demo", Term: "实例", Tables: []string{"t_db_instance", "t_es_instance"}, Details: "只算未删除的"},
+		{DbCode: "db_9", Schema: "other", Term: "订单", Tables: []string{"t_order"}},
 	}
 	for _, entry := range entries {
 		if err := repo.Insert(ctx, entry); err != nil {
@@ -56,12 +56,12 @@ func TestDbAiTermRepoRoundTrip(t *testing.T) {
 		}
 	}
 
-	got, err := repo.ListByDb(7)
+	got, err := repo.ListByDb("db_7")
 	if err != nil {
 		t.Fatalf("ListByDb failed: %v", err)
 	}
 	if len(got) != 2 {
-		t.Fatalf("only the entries of db 7 should be returned, got %d", len(got))
+		t.Fatalf("only the entries of db db_7 should be returned, got %d", len(got))
 	}
 	// 按术语升序：界面上的顺序不能随插入顺序漂移
 	if got[0].Term != "实例" || got[1].Term != "金额单位" {

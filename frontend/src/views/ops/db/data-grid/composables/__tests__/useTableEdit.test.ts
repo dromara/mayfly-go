@@ -21,7 +21,7 @@ import { useTableEdit } from '../useTableEdit';
 
 const createEdit = () =>
     useTableEdit({
-        dbId: () => 7,
+        dbCode: () => 'db_7',
         db: () => 'testdb',
         table: () => 'tbl',
     });
@@ -132,7 +132,7 @@ describe('useTableEdit', () => {
     });
 
     it('切换表（table 为空）时不进入编辑态', () => {
-        const edit = useTableEdit({ dbId: () => 7, db: () => 'testdb', table: () => '' });
+        const edit = useTableEdit({ dbCode: () => 'db_7', db: () => 'testdb', table: () => '' });
         const row = { id: 1, name: 'a' };
         editCell(edit, row, 'name', 'b');
 

@@ -44,7 +44,7 @@
             </el-form>
             <template #footer>
                 <el-button @click="editVisible = false">{{ $t('common.cancel') }}</el-button>
-                <el-button type="primary" @click="onSave">{{ $t('common.save') }}</el-button>
+                <el-button type="primary" :loading="saving" @click="onSave">{{ $t('common.save') }}</el-button>
             </template>
         </el-dialog>
     </div>
@@ -71,8 +71,8 @@ const columns = [
     TableColumn.new('action', 'common.operation')
         .fixedRight()
         .setActions<LabelVO>([
-            { key: 'edit', label: 'common.edit', type: 'primary', onClick: (row) => onEdit(row) },
-            { key: 'del', label: 'common.delete', type: 'danger', onClick: (row) => onDelete(row) },
+            { key: 'edit', label: 'common.edit', type: 'primary', perm: 'label:save', onClick: (row) => onEdit(row) },
+            { key: 'del', label: 'common.delete', type: 'danger', perm: 'label:del', onClick: (row) => onDelete(row) },
         ])
         .alignCenter(),
 ];
@@ -83,6 +83,7 @@ const query = reactive({
 });
 
 const editVisible = ref(false);
+const saving = ref(false);
 const editTitle = ref('label.addLabel');
 const isEditMode = ref(false);
 const editForm = reactive<LabelForm>({
@@ -120,32 +121,42 @@ const onEdit = (row: LabelVO) => {
 };
 
 const onSave = async () => {
+    if (saving.value) {
+        return;
+    }
     if (!editForm.labelKey || !editForm.labelValue) {
         Msg.warning('label.labelRequired');
         return;
     }
-    if (editForm.id) {
-        await labelApi.update.request(editForm);
-    } else {
-        await labelApi.save.request(editForm);
+    saving.value = true;
+    try {
+        if (editForm.id) {
+            await labelApi.update.request(editForm);
+        } else {
+            await labelApi.save.request(editForm);
+        }
+        Msg.saveSuccess();
+        editVisible.value = false;
+        refreshLabelColors();
+        void dataTableRef.value?.search();
+    } catch {
+        // 失败提示已由请求层统一 toast
+    } finally {
+        saving.value = false;
     }
-    Msg.saveSuccess();
-    editVisible.value = false;
-    refreshLabelColors();
-    dataTableRef.value?.search();
 };
 
 const onDelete = async (row: LabelVO) => {
     if (!(await useI18nDeleteConfirm(`${row.labelKey}=${row.labelValue}`))) {
         return;
     }
-    await labelApi.del.request({ id: row.id });
-    Msg.deleteSuccess();
-    refreshLabelColors();
-    dataTableRef.value?.search();
+    try {
+        await labelApi.del.request({ id: row.id });
+        Msg.deleteSuccess();
+        refreshLabelColors();
+        void dataTableRef.value?.search();
+    } catch {
+        // 失败提示已由请求层统一 toast
+    }
 };
 </script>
-
-<style scoped>
-
-</style>

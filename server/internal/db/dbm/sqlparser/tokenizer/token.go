@@ -45,6 +45,11 @@ func (t Token) IsEOF() bool {
 	return t.Type == TokenEOF
 }
 
+// IsNameToken 判断当前 token 是否可作为 SQL 对象名（关键字或标识符）。
+func (t Token) IsNameToken() bool {
+	return t.Type == TokenIdentifier || t.Type == TokenKeyword
+}
+
 // Keywords 是 SQL 标准关键字集合
 var Keywords = map[string]bool{
 	"SELECT": true, "FROM": true, "WHERE": true, "INSERT": true, "INTO": true,

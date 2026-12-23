@@ -57,9 +57,10 @@ export function useDbTabs() {
         return true;
     };
 
-    /** 关闭全部标签页 */
+    /** 关闭全部标签页（同步清空激活项，避免残留指向已删除页签的 key） */
     const clearTabs = () => {
         tabs.clear();
+        activeTabKey.value = '';
     };
 
     /**

@@ -15,7 +15,7 @@ type scriptMachineAccessStub struct {
 	err    error
 }
 
-func (s *scriptMachineAccessStub) CheckById(context.Context, uint64) error {
+func (s *scriptMachineAccessStub) CheckByCode(context.Context, string) error {
 	s.called = true
 	return s.err
 }
@@ -25,9 +25,9 @@ func TestScriptMachineAccessAllowsCommonSentinelWithoutMachineLookup(t *testing.
 	access := &scriptMachineAccessStub{err: denied}
 	handler := &MachineScript{machineAccess: access}
 
-	require.NoError(t, handler.checkScriptMachineAccess(context.Background(), application.Common_Script_Machine_Id))
-	require.False(t, access.called, "公共脚本哨兵不是真实机器，不能触发机器鉴权")
+	require.NoError(t, handler.checkScriptMachineAccess(context.Background(), application.CommonScriptMachineCode))
+	require.False(t, access.called, "公共脚本空 code 不是真实机器，不能触发机器鉴权")
 
-	require.ErrorIs(t, handler.checkScriptMachineAccess(context.Background(), 42), denied)
+	require.ErrorIs(t, handler.checkScriptMachineAccess(context.Background(), "machine_42"), denied)
 	require.True(t, access.called, "私有脚本必须按真实机器做资源鉴权")
 }

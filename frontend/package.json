@@ -13,7 +13,10 @@
         "type-check": "vue-tsc --noEmit -p tsconfig.json",
         "test": "vitest",
         "test:run": "vitest run",
-        "coverage": "vitest run --coverage"
+        "coverage": "vitest run --coverage",
+        "smoke": "node ../scripts/smoke/run.cjs",
+        "smoke:app": "node ../scripts/smoke/run.cjs --spec app",
+        "smoke:resource": "node ../scripts/smoke/run.cjs --spec resource"
     },
     "dependencies": {
         "@element-plus/icons-vue": "^2.3.2",

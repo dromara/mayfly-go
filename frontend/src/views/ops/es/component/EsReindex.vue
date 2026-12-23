@@ -10,16 +10,16 @@
         class="es-reindex h-full"
     >
         <el-tabs v-model="tabActiveName">
-            <el-tab-pane name="basic" label="basic">
+            <el-tab-pane name="basic" :label="t('common.basic')">
                 <auto-form ref="formRef" v-model="formData" :items="items" />
             </el-tab-pane>
-            <el-tab-pane name="otherInst" :label="t('es.ReindexToOtherInst')"> developing... </el-tab-pane>
-            <el-tab-pane name="task" :label="t('es.ReindexSyncTask')"> developing... </el-tab-pane>
+            <el-tab-pane name="otherInst" :label="t('es.ReindexToOtherInst')">{{ t('common.developing') }}</el-tab-pane>
+            <el-tab-pane name="task" :label="t('es.ReindexSyncTask')">{{ t('common.developing') }}</el-tab-pane>
         </el-tabs>
 
         <template #footer>
             <el-button @click="visible = false">{{ t('common.cancel') }}</el-button>
-            <el-button type="primary" @click="confirm">{{ t('common.confirm') }}</el-button>
+            <el-button type="primary" v-auth="'es:data:save'" :loading="loading" @click="confirm">{{ t('common.confirm') }}</el-button>
         </template>
     </el-drawer>
 </template>
@@ -27,17 +27,22 @@
 <script setup lang="ts">
 import { Msg } from '@/hooks/useI18n';
 import { AutoForm, type AutoFormItem } from '@/components/auto-form';
+import { hasPerm } from '@/components/auth/auth';
 import { esApi } from '@/views/ops/es/api';
-import { computed, ref, useTemplateRef } from 'vue';
+import { computed, ref, useTemplateRef, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 
 const { t } = useI18n();
 const visible = defineModel<boolean>('visible');
 
+// 迁移走 POST /_reindex，后端要求 es:data:save
+const canSave = computed(() => hasPerm('es:data:save'));
+
 const formRef = useTemplateRef<{ validate: (...args: unknown[]) => unknown }>('formRef');
+const loading = ref(false);
 
 interface Props {
-    instId: number;
+    instCode: string;
     idxName: string;
     idxNames: string[];
 }
@@ -56,31 +61,46 @@ const items = computed<AutoFormItem[]>(() => [
         label: 'es.ReindexTargetIdx',
         type: 'select',
         required: true,
-        options: props.idxNames.map((idx) => ({ label: idx, value: idx })),
+        options: props.idxNames.map((idx) => ({ label: idx, value: idx, raw: true })),
     },
     { prop: 'sync', label: 'es.ReindexIsSync', type: 'switch', tooltip: 'es.ReindexSyncDescription', description: 'es.ReindexDescription' },
 ]);
 
+watch(visible, (isVisible) => {
+    if (!isVisible) {
+        return;
+    }
+    formData.value = { targetIdxName: '', sync: false };
+    tabActiveName.value = 'basic';
+    loading.value = false;
+});
+
 const confirm = async () => {
+    if (!canSave.value || loading.value) return;
     if (tabActiveName.value === 'basic') {
         await doBasicReindex();
     }
 };
 
 const doBasicReindex = async () => {
-    await formRef.value?.validate();
+    if (!formRef.value || loading.value) return;
+    const valid = await Promise.resolve(formRef.value.validate()).then(() => true).catch(() => false);
+    if (!valid) return;
     let wfc = '';
     if (!formData.value.sync) {
         wfc = '?wait_for_completion=false';
     }
-    let data = { source: { index: props.idxName }, dest: { index: formData.value.targetIdxName } };
+    const data = { source: { index: props.idxName }, dest: { index: formData.value.targetIdxName } };
 
-    let res = await esApi.proxyReq('POST', props.instId, `/_reindex${wfc}`, data);
-    // FIXME 如果是异步，返回异步任务id，添加到任务列表中，可以在任务列表中查看状态
-    Msg.operateSuccess();
+    loading.value = true;
+    try {
+        await esApi.proxyReq('post', props.instCode, `/_reindex${wfc}`, data);
+        Msg.operateSuccess();
+        visible.value = false;
+    } catch (error) {
+        console.error('reindex failed:', error);
+    } finally {
+        loading.value = false;
+    }
 };
 </script>
-
-<style scoped>
-
-</style>

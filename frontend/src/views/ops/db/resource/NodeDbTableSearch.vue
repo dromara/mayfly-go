@@ -13,10 +13,10 @@
 </template>
 
 <script lang="ts" setup>
-import { inject, onMounted, ref } from 'vue';
+import { inject, onBeforeUnmount, onMounted, ref } from 'vue';
 
-import { TreeApiKey } from '@/views/ops/resource/tree/context';
-import type { TreeNode } from '@/views/ops/resource/tree/types';
+import { TreeApiKey } from '@/views/ops/resource';
+import type { TreeNode } from '@/views/ops/resource';
 import { tableResultsKey } from './helpers';
 
 // 表名搜索框节点：仅当某库表数超阈值时出现。输入去抖后把过滤词写入【并列的结果节点】并只刷新它，
@@ -32,7 +32,7 @@ const keyword = ref('');
 
 // 搜索框出现即自动展开并列结果容器：首屏直接加载第一页表（浏览不被搜索门控），免去一次手动展开
 onMounted(() => {
-    tree.expandNode(resultsKey);
+    void tree.expandNode(resultsKey);
 });
 
 const onSearch = () => {
@@ -42,7 +42,7 @@ const onSearch = () => {
         // 先刷新（作废旧结果并重拉第一页），再确保结果容器展开：用户此前手动收起过结果节点时，
         // 收起态下 refresh 只置占位不会水合，不补 expandNode 则搜索后命中不呈现（与「浏览不被门控」相悖）
         tree.refresh(resultsKey);
-        tree.expandNode(resultsKey);
+        void tree.expandNode(resultsKey);
         return;
     }
     // 结果节点尚未水合等异常：兜底刷新表菜单本身
@@ -56,6 +56,14 @@ const scheduleSearch = () => {
     }
     timer = setTimeout(onSearch, 300);
 };
+
+// 卸载（折叠释放/刷新）后不能再触发已游离节点的 refresh
+onBeforeUnmount(() => {
+    if (timer) {
+        clearTimeout(timer);
+        timer = undefined;
+    }
+});
 </script>
 
 <style scoped>

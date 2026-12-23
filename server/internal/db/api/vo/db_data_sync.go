@@ -20,11 +20,9 @@ type DataSyncTaskListVO struct {
 	Status       int                 `json:"status"`
 
 	// 源/目标基本信息
-	SrcDbId         int64  `json:"srcDbId"`
 	SrcDbCode       string `json:"srcDbCode"`
 	SrcDbName       string `json:"srcDbName"`
 	SrcDbType       string `json:"srcDbType"`
-	TargetDbId      int64  `json:"targetDbId"`
 	TargetDbCode    string `json:"targetDbCode"`
 	TargetDbName    string `json:"targetDbName"`
 	TargetDbType    string `json:"targetDbType"`

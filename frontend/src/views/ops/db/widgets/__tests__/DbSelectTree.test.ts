@@ -7,7 +7,14 @@ import DbSelectTree from '../DbSelectTree.vue';
 
 const apiMocks = vi.hoisted(() => ({ dbs: vi.fn() }));
 vi.mock('@/views/ops/db/api', () => ({ dbApi: { dbs: { request: apiMocks.dbs } } }));
-vi.mock('@/views/ops/resource/resource', () => ({ loadResourceTags: vi.fn().mockResolvedValue([]) }));
+vi.mock('@/views/ops/resource/tagResources', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('@/views/ops/resource/tagResources')>();
+    return { ...actual, loadResourceTags: vi.fn().mockResolvedValue([]) };
+});
+vi.mock('@/views/ops/resource', async () => {
+    const base = await import('@/views/ops/resource/base');
+    return { ...base, loadResourceTags: vi.fn().mockResolvedValue([]) };
+});
 
 const ResourceSelectStub = defineComponent({
     name: 'ResourceSelectStub',
@@ -22,7 +29,7 @@ const ResourceSelectStub = defineComponent({
             emit('change', {
                 key: 'inst-code.tree-code.app',
                 label: 'app',
-                params: { id: 11, instanceId: 7, dbCode: 'tree-code', db: 'app', name: 'local', type: 'mysql', tagPath: 'default/' },
+                params: { instCode: 'inst-code', dbCode: 'tree-code', db: 'app', name: 'local', type: 'mysql', tagPath: 'default/' },
             });
         };
         return () =>
@@ -36,7 +43,7 @@ const ResourceSelectStub = defineComponent({
 
 const i18n = createI18n({ missingWarn: false, fallbackWarn: false, legacy: false, locale: 'zh-cn', messages: { 'zh-cn': {} } });
 const mountTree = (
-    props: { dbId?: number; dbName?: string; instanceId?: number; code?: string; databaseOnly?: boolean; nodeKey?: string; nodeLabel?: string } = {}
+    props: { dbCode?: string; dbName?: string; instanceCode?: string; databaseOnly?: boolean; nodeKey?: string; nodeLabel?: string } = {}
 ) =>
     mount(DbSelectTree, {
         props,
@@ -54,7 +61,7 @@ describe('DbSelectTree 选择值与清除', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         apiMocks.dbs.mockResolvedValue({
-            list: [{ id: 11, code: 'db-code', name: 'app', instanceId: 7, instanceCode: 'inst-code' }],
+            list: [{ code: 'db-code', name: 'app', instanceCode: 'inst-code' }],
         });
     });
 
@@ -65,31 +72,56 @@ describe('DbSelectTree 选择值与清除', () => {
     });
 
     it('首次挂载不清空宿主尚未完成回填的实例、库名和 code', async () => {
-        const wrapper = mountTree({ dbName: 'app', instanceId: 7, code: 'existing-code' });
+        const wrapper = mountTree({ dbName: 'app', instanceCode: 'inst-code', dbCode: 'existing-code' });
         await flushPromises();
 
         expect(wrapper.find('.tag-code-path-stub').attributes('data-code')).toBe('existing-code');
         expect(wrapper.emitted('update:dbName')).toBeUndefined();
-        expect(wrapper.emitted('update:instanceId')).toBeUndefined();
-        expect(wrapper.emitted('update:code')).toBeUndefined();
+        expect(wrapper.emitted('update:instanceCode')).toBeUndefined();
+        expect(wrapper.emitted('update:dbCode')).toBeUndefined();
         wrapper.unmount();
     });
 
     it('外部回填会生成真实节点 key 和缓存项，供选择器显示与清除', async () => {
-        const wrapper = mountTree({ dbId: 11, dbName: 'app' });
+        const wrapper = mountTree({ dbCode: 'db-code', dbName: 'app' });
         await flushPromises();
 
         const select = wrapper.findComponent(ResourceSelectStub);
         expect(select.props('modelValue')).toBe('inst-code.db-code.app');
         expect(select.props('cacheData')).toEqual([{ key: 'inst-code.db-code.app', label: 'app' }]);
-        expect(wrapper.emitted('update:instanceId')?.at(-1)).toEqual([7]);
-        expect(wrapper.emitted('update:code')?.at(-1)).toEqual(['db-code']);
+        expect(wrapper.emitted('update:instanceCode')?.at(-1)).toEqual(['inst-code']);
+        expect(wrapper.find('.tag-code-path-stub').attributes('data-code')).toBe('db-code');
         wrapper.unmount();
     });
 
-    it('真实 Element Plus 选择器能显示回填库名并同步实例 id', async () => {
+    it('宿主只绑定 v-model:db-code 时，外部回填不会被选择器自身清空', async () => {
+        const Host = defineComponent({
+            components: { DbSelectTree },
+            data: () => ({ dbCode: 'db-code', dbName: 'app' }),
+            template: '<DbSelectTree v-model:db-code="dbCode" v-model:db-name="dbName" />',
+        });
+        const wrapper = mount(Host, {
+            global: {
+                plugins: [ElementPlus, i18n],
+                stubs: {
+                    ResourceSelect: ResourceSelectStub,
+                    TagCodePath: { props: ['code'], template: '<span class="tag-code-path-stub" :data-code="code" />' },
+                    SvgIcon: { template: '<i />' },
+                },
+            },
+        });
+        await flushPromises();
+
+        const select = wrapper.findComponent(ResourceSelectStub);
+        expect(select.props('modelValue')).toBe('inst-code.db-code.app');
+        expect(select.props('cacheData')).toEqual([{ key: 'inst-code.db-code.app', label: 'app' }]);
+        expect((wrapper.vm as unknown as { dbCode: string }).dbCode).toBe('db-code');
+        wrapper.unmount();
+    });
+
+    it('真实 Element Plus 选择器能显示回填库名并同步实例 code', async () => {
         const wrapper = mount(DbSelectTree, {
-            props: { dbId: 11, dbName: 'app' },
+            props: { dbCode: 'db-code', dbName: 'app' },
             attrs: { load: async () => [], placeholder: '请选择' },
             global: {
                 plugins: [ElementPlus, i18n],
@@ -101,7 +133,7 @@ describe('DbSelectTree 选择值与清除', () => {
         });
         await flushPromises();
 
-        expect(wrapper.emitted('update:instanceId')?.at(-1)).toEqual([7]);
+        expect(wrapper.emitted('update:instanceCode')?.at(-1)).toEqual(['inst-code']);
         expect(wrapper.find('.el-select__selection .el-select__placeholder').text()).toBe('app');
         wrapper.unmount();
     });
@@ -113,24 +145,23 @@ describe('DbSelectTree 选择值与清除', () => {
         select.vm.$emit('change', {
             key: 'inst-code.tree-code.app/public',
             label: 'public',
-            params: { id: 11, instanceId: 7, dbCode: 'tree-code', db: 'app/public', name: 'local', type: 'postgres', tagPath: 'default/' },
+            params: { instCode: 'inst-code', dbCode: 'tree-code', db: 'app/public', name: 'local', type: 'postgres', tagPath: 'default/' },
         });
-        expect(wrapper.emitted('update:instanceId')?.at(-1)).toEqual([7]);
-        expect(wrapper.emitted('update:code')?.at(-1)).toEqual(['tree-code']);
+        expect(wrapper.emitted('update:instanceCode')?.at(-1)).toEqual(['inst-code']);
+        expect(wrapper.emitted('update:dbCode')?.at(-1)).toEqual(['tree-code']);
         await flushPromises();
 
         expect(select.props('modelValue')).toBe('inst-code.tree-code.app/public');
         expect(wrapper.emitted('update:dbName')?.at(-1)).toEqual(['app/public']);
-        expect(wrapper.emitted('update:instanceId')?.at(-1)).toEqual([7]);
         expect(apiMocks.dbs).not.toHaveBeenCalled();
         wrapper.unmount();
     });
 
     it('外部回填保留物理库名，不用资源记录名覆盖节点身份', async () => {
         apiMocks.dbs.mockResolvedValue({
-            list: [{ id: 11, code: 'db-code', name: 'resource-label', instanceId: 7, instanceCode: 'inst-code' }],
+            list: [{ code: 'db-code', name: 'resource-label', instanceCode: 'inst-code' }],
         });
-        const wrapper = mountTree({ dbId: 11, dbName: 'physical_db' });
+        const wrapper = mountTree({ dbCode: 'db-code', dbName: 'physical_db' });
         await flushPromises();
 
         const select = wrapper.findComponent(ResourceSelectStub);
@@ -142,9 +173,9 @@ describe('DbSelectTree 选择值与清除', () => {
 
     it('缺少物理库位时只水合资源节点，不伪造物理库名', async () => {
         apiMocks.dbs.mockResolvedValue({
-            list: [{ id: 11, code: 'db-code', name: 'resource-label', instanceId: 7, instanceCode: 'inst-code' }],
+            list: [{ code: 'db-code', name: 'resource-label', instanceCode: 'inst-code' }],
         });
-        const wrapper = mountTree({ dbId: 11 });
+        const wrapper = mountTree({ dbCode: 'db-code' });
         await flushPromises();
 
         const select = wrapper.findComponent(ResourceSelectStub);
@@ -154,8 +185,8 @@ describe('DbSelectTree 选择值与清除', () => {
         wrapper.unmount();
     });
 
-    it('外部真实 nodeKey 可直接水合，切换同一 dbId 也能更新', async () => {
-        const wrapper = mountTree({ dbId: 11, dbName: 'app', nodeKey: 'inst-code.db-code.app', nodeLabel: 'app' });
+    it('外部真实 nodeKey 可直接水合，切换同一 dbCode 也能更新', async () => {
+        const wrapper = mountTree({ dbCode: 'db-code', dbName: 'app', nodeKey: 'inst-code.db-code.app', nodeLabel: 'app' });
         await flushPromises();
         expect(apiMocks.dbs).not.toHaveBeenCalled();
 
@@ -169,47 +200,45 @@ describe('DbSelectTree 选择值与清除', () => {
         wrapper.unmount();
     });
 
-    it('快速切换外部 dbId 时丢弃过期响应，不覆盖新库路径', async () => {
-        type DbResponse = { list: { id: number; code: string; name: string; instanceId: number; instanceCode: string }[] };
-        const pending = new Map<number, (response: DbResponse) => void>();
-        apiMocks.dbs.mockImplementation(({ id }: { id: number }) => new Promise<DbResponse>((resolve) => pending.set(id, resolve)));
+    it('快速切换外部 dbCode 时丢弃过期响应，不覆盖新库路径', async () => {
+        type DbResponse = { list: { code: string; name: string; instanceCode: string }[] };
+        const pending = new Map<string, (response: DbResponse) => void>();
+        apiMocks.dbs.mockImplementation(({ code }: { code: string }) => new Promise<DbResponse>((resolve) => pending.set(code, resolve)));
 
-        const wrapper = mountTree({ dbId: 1, dbName: 'first' });
+        const wrapper = mountTree({ dbCode: 'db-1', dbName: 'first' });
         await flushPromises();
-        await wrapper.setProps({ dbId: 2, dbName: 'second' });
+        await wrapper.setProps({ dbCode: 'db-2', dbName: 'second' });
         await flushPromises();
 
-        expect(wrapper.find('.tag-code-path-stub').attributes('data-code')).toBe('');
+        expect(wrapper.find('.tag-code-path-stub').attributes('data-code')).toBe('db-2');
         expect(wrapper.findComponent(ResourceSelectStub).props('cacheData')).toEqual([]);
 
-        pending.get(2)!({ list: [{ id: 2, code: 'second-code', name: 'second', instanceId: 8, instanceCode: 'inst-code' }] });
+        pending.get('db-2')!({ list: [{ code: 'second-code', name: 'second', instanceCode: 'inst-code' }] });
         await flushPromises();
-        expect(wrapper.find('.tag-code-path-stub').attributes('data-code')).toBe('second-code');
         expect(wrapper.findComponent(ResourceSelectStub).props('modelValue')).toBe('inst-code.second-code.second');
 
-        pending.get(1)!({ list: [{ id: 1, code: 'first-code', name: 'first', instanceId: 7, instanceCode: 'inst-code' }] });
+        pending.get('db-1')!({ list: [{ code: 'first-code', name: 'first', instanceCode: 'inst-code' }] });
         await flushPromises();
-        expect(wrapper.find('.tag-code-path-stub').attributes('data-code')).toBe('second-code');
-        expect(wrapper.emitted('update:code')?.at(-1)).toEqual(['second-code']);
+        expect(wrapper.findComponent(ResourceSelectStub).props('modelValue')).toBe('inst-code.second-code.second');
+        expect(wrapper.findComponent(ResourceSelectStub).props('cacheData')).toEqual([{ key: 'inst-code.second-code.second', label: 'second' }]);
         wrapper.unmount();
     });
 
-    it('外部清空 dbId 时同步清除资源路径缓存', async () => {
-        const wrapper = mountTree({ dbId: 11, dbName: 'app' });
+    it('外部清空 dbCode 时同步清除资源路径缓存', async () => {
+        const wrapper = mountTree({ dbCode: 'db-code', dbName: 'app' });
         await flushPromises();
         expect(wrapper.find('.tag-code-path-stub').attributes('data-code')).toBe('db-code');
 
-        await wrapper.setProps({ dbId: undefined });
+        await wrapper.setProps({ dbCode: '' });
         await flushPromises();
 
         expect(wrapper.find('.tag-code-path-stub').attributes('data-code')).toBe('');
         expect(wrapper.findComponent(ResourceSelectStub).props('cacheData')).toEqual([]);
-        expect(wrapper.emitted('update:code')?.at(-1)).toEqual(['']);
         wrapper.unmount();
     });
 
     it('清空模型时同步复位实例、库名和缓存，不留下陈旧选中项', async () => {
-        const wrapper = mountTree({ dbId: 11, dbName: 'app' });
+        const wrapper = mountTree({ dbCode: 'db-code', dbName: 'app' });
         await flushPromises();
         await wrapper.find('.clear-node').trigger('click');
         await flushPromises();
@@ -217,10 +246,9 @@ describe('DbSelectTree 选择值与清除', () => {
         const select = wrapper.findComponent(ResourceSelectStub);
         expect(select.props('modelValue')).toBeUndefined();
         expect(select.props('cacheData')).toEqual([]);
-        expect(wrapper.emitted('update:dbId')?.at(-1)).toEqual([undefined]);
+        expect(wrapper.emitted('update:dbCode')?.at(-1)).toEqual(['']);
         expect(wrapper.emitted('update:dbName')?.at(-1)).toEqual(['']);
-        expect(wrapper.emitted('update:instanceId')?.at(-1)).toEqual([undefined]);
-        expect(wrapper.emitted('update:code')?.at(-1)).toEqual(['']);
+        expect(wrapper.emitted('update:instanceCode')?.at(-1)).toEqual([undefined]);
         wrapper.unmount();
     });
 });

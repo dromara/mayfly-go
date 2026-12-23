@@ -107,6 +107,8 @@ export const compileJsonField = (field: JsonField): AutoFormItem | undefined => 
     return {
         prop: field.prop,
         label: field.label,
+        rawLabel: field.rawLabel,
+        control: field.control,
         type,
         placeholder: field.placeholder,
         tooltip: field.tooltip,

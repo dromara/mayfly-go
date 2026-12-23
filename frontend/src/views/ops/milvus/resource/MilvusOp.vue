@@ -2,47 +2,53 @@
     <el-tabs v-model="activeTab" type="border-card" class="milvus-tabs">
         <!-- 数据库管理 -->
         <el-tab-pane :label="$t('milvus.databaseManagement')" name="databases">
-            <Databases :milvus-id="milvusId" :tab-key="tabKey" v-if="activeTab === 'databases'" @use="onUseDb" />
+            <Databases :milvus-code="milvusCode" :tab-key="tabKey" v-if="activeTab === 'databases'" @use="onUseDb" />
         </el-tab-pane>
 
         <!-- Collection 管理 -->
         <el-tab-pane :label="$t('milvus.collectionManagement')" name="collections">
-            <Collections :milvus-id="milvusId" :tab-key="tabKey" v-if="activeTab === 'collections'" @change-tab="(name) => (activeTab = name)" />
+            <Collections :milvus-code="milvusCode" :tab-key="tabKey" v-if="activeTab === 'collections'" @change-tab="(name) => (activeTab = name)" />
         </el-tab-pane>
 
         <!-- 数据操作 -->
         <el-tab-pane :label="$t('milvus.dataOperation')" name="data">
-            <DataOperation :milvus-id="milvusId" :tab-key="tabKey" v-if="activeTab === 'data'" />
+            <DataOperation :milvus-code="milvusCode" :tab-key="tabKey" v-if="activeTab === 'data'" />
         </el-tab-pane>
 
         <!-- 分区管理 -->
         <el-tab-pane :label="$t('milvus.partitionManagement')" name="partitions">
-            <Partitions :milvus-id="milvusId" :tab-key="tabKey" v-if="activeTab === 'partitions'" />
+            <Partitions :milvus-code="milvusCode" :tab-key="tabKey" v-if="activeTab === 'partitions'" />
         </el-tab-pane>
         <!-- 用户权限 -->
         <el-tab-pane :label="$t('milvus.userPermission')" name="users">
-            <Users :milvus-id="milvusId" :tab-key="tabKey" v-if="activeTab === 'users'" />
+            <Users :milvus-code="milvusCode" :tab-key="tabKey" v-if="activeTab === 'users'" />
         </el-tab-pane>
 
         <!-- 角色管理 -->
         <el-tab-pane :label="$t('milvus.roleManagement')" name="roles">
-            <Roles :milvus-id="milvusId" :tab-key="tabKey" v-if="activeTab === 'roles'" />
+            <Roles :milvus-code="milvusCode" :tab-key="tabKey" v-if="activeTab === 'roles'" />
+        </el-tab-pane>
+
+        <!-- 权限组：角色授权（RolesGrantPrivilege）的「按权限组授权」直接引用这里的分组，
+             没有维护面时该授权方式只能选内置组，自定义组无法创建 -->
+        <el-tab-pane :label="$t('milvus.privilegeGroup')" name="privilegeGroups">
+            <PrivilegeGroups :milvus-code="milvusCode" :tab-key="tabKey" v-if="activeTab === 'privilegeGroups'" />
         </el-tab-pane>
 
         <!-- 资源组 -->
         <el-tab-pane :label="$t('milvus.resourceGroup')" name="resourceGroups">
-            <ResourceGroups :milvus-id="milvusId" :tab-key="tabKey" v-if="activeTab === 'resourceGroups'" />
+            <ResourceGroups :milvus-code="milvusCode" :tab-key="tabKey" v-if="activeTab === 'resourceGroups'" />
         </el-tab-pane>
 
         <!-- 系统信息 -->
         <el-tab-pane :label="$t('milvus.systemInfo')" name="system">
-            <SystemInfo :milvus-id="milvusId" :tab-key="tabKey" v-if="activeTab === 'system'" />
+            <SystemInfo :milvus-code="milvusCode" :tab-key="tabKey" v-if="activeTab === 'system'" />
         </el-tab-pane>
     </el-tabs>
 </template>
 
 <script setup lang="ts">
-import { setCurrentAcName } from '@/views/ops/milvus/resource/authCert';
+import { milvusApi } from '@/views/ops/milvus/api';
 import type { MilvusNodeParams } from '@/views/ops/milvus/resource';
 import type { MilvusOpTabApi } from './index';
 import { useMilvusStore } from '@/views/ops/milvus/resource/store';
@@ -51,13 +57,14 @@ import Collections from '../components/Collections.vue';
 import Databases from '../components/Databases.vue';
 import DataOperation from '../components/DataOperation.vue';
 import Partitions from '../components/Partitions.vue';
+import PrivilegeGroups from '../components/PrivilegeGroups.vue';
 import ResourceGroups from '../components/ResourceGroups.vue';
 import Roles from '../components/Roles.vue';
 import SystemInfo from '../components/SystemInfo.vue';
 import Users from '../components/Users.vue';
 
 const props = defineProps<{
-    milvusId: number;
+    milvusCode: string;
     acName: string;
     tabKey: string;
 }>();
@@ -67,27 +74,33 @@ const milvusStore = useMilvusStore(props.tabKey || 'milvusStore');
 
 const activeTab = ref('databases');
 
-// 在子组件挂载前同步全局 ac，确保子组件 watcher / onMounted 发出的 API 请求使用正确的凭证
+// 把本页签选中的库同步到请求层，避免其他页签/实例切库影响当前页签的集合请求
+const syncCurrentDb = () => {
+    milvusApi.useDatabase(props.milvusCode, milvusStore.selectedDb || 'default');
+};
+
+// 在子组件挂载前同步全局 ac 与 store 凭证名，确保子组件 watcher / onMounted 发出的 API 请求使用正确的凭证
 onBeforeMount(() => {
-    if (props.acName) {
-        setCurrentAcName(props.acName);
-    }
+    // 无条件写入：凭证为空（无凭证实例）时也要清掉上一个页签遗留的全局 ac
+    milvusStore.setAuthCertName(props.acName || '');
+    syncCurrentDb();
 });
 
 const initMilvus = (params: MilvusNodeParams) => {
     // 设置当前选中的授权凭证名（同步全局 ac，确保 API 调用使用正确的凭证）
     const newAcName = params.selectAuthCert?.name || '';
     milvusStore.setAuthCertName(newAcName);
+    syncCurrentDb();
 };
 
-// 标签页激活时同步全局 ac（确保 API 调用使用正确的凭证）
+// 标签页激活时同步全局 ac 与当前库（确保 API 调用使用正确的凭证与库）
 const onActivate = () => {
-    if (milvusStore.authCertName) {
-        milvusStore.setAuthCertName(milvusStore.authCertName);
-    }
+    // 从列表行直接打开的页签未走过 initMilvus，此时 store 凭证名可能为空，需回落到页签自身的 acName
+    milvusStore.setAuthCertName(milvusStore.authCertName || props.acName || '');
+    syncCurrentDb();
 };
 
-const onUseDb = (_db: string) => {
+const onUseDb = () => {
     activeTab.value = 'collections';
 };
 

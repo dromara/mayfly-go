@@ -48,13 +48,21 @@ func Init() {
 	zh := zh.New()
 	uni := ut.New(zh, zh)
 
-	trans, _ = uni.GetTranslator("zh")
+	var hasTrans bool
+	trans, hasTrans = uni.GetTranslator("zh")
+	if !hasTrans {
+		panic("zh translator not found")
+	}
 
 	// 注册翻译器
-	zh_trans.RegisterDefaultTranslations(ginValidate, trans)
+	if err := zh_trans.RegisterDefaultTranslations(ginValidate, trans); err != nil {
+		panic(fmt.Sprintf("register default translations failed: %v", err))
+	}
 
 	// 注册自定义校验器
-	ginValidate.RegisterValidation(CustomPatternTagName, patternValidFunc)
+	if err := ginValidate.RegisterValidation(CustomPatternTagName, patternValidFunc); err != nil {
+		panic(fmt.Sprintf("register custom validation failed: %v", err))
+	}
 }
 
 // Translate 翻译错误信息

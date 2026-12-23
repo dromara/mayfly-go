@@ -26,12 +26,10 @@ type DbTransferTask struct {
 	Strategy    int8   `json:"strategy"`                      // 迁移策略  1全量  2增量
 	Concurrency int    `json:"concurrency" gorm:"default:4;"` // 迁移并行度（数据导入工作池大小），0=默认4，范围1~16
 
-	SrcDbId   int64  `json:"srcDbId" gorm:"not null;"`                      // 源库id
 	SrcDbCode string `json:"srcDbCode" gorm:"size:32;not null;default:'';"` // 源库稳定 code
 	SrcDbName string `json:"srcDbName" gorm:"size:255;not null;"`           // 源库名
 
-	TargetDbId   int    `json:"targetDbId" gorm:"not null;"`                      // 目标库id
-	TargetDbCode string `json:"targetDbCode" gorm:"size:32;not null;default:'';"` // 目标库稳定 code
+	TargetDbCode string `json:"targetDbCode" gorm:"size:32;not null;default:'';"` // 目标库稳定 code（迁到文件时可为空）
 	TargetDbName string `json:"targetDbName" gorm:"size:255;not null;"`           // 目标库名
 	TargetDbType string `json:"targetDbType" gorm:"size:32;not null;"`            // 目标库类型
 }

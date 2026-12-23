@@ -14,8 +14,6 @@ import (
 	"mayfly-go/pkg/biz"
 	"mayfly-go/pkg/req"
 	"mayfly-go/pkg/utils/collx"
-
-	"github.com/spf13/cast"
 )
 
 type DbSchemaDiff struct {
@@ -48,17 +46,17 @@ func (d *DbSchemaDiff) ReqConfs() *req.Confs {
 func (d *DbSchemaDiff) Diff(rc *req.Ctx) {
 	reqForm := rc.BindJson[form.DbSchemaDiffForm]()
 	rc.ReqParam = collx.Kvs(
-		"srcDbId", reqForm.SrcDbId, "srcDb", reqForm.SrcDb,
-		"dstDbId", reqForm.DstDbId, "dstDb", reqForm.DstDb,
+		"srcDbCode", reqForm.SrcDbCode, "srcDb", reqForm.SrcDb,
+		"dstDbCode", reqForm.DstDbCode, "dstDb", reqForm.DstDb,
 		"tableCount", len(reqForm.Tables),
 	)
 
 	result, err := d.schemaDiffApp.Diff(rc.MetaCtx, &schema.DiffReq{
-		SrcDbId: reqForm.SrcDbId,
-		SrcDb:   reqForm.SrcDb,
-		DstDbId: reqForm.DstDbId,
-		DstDb:   reqForm.DstDb,
-		Tables:  reqForm.Tables,
+		SrcDbCode: reqForm.SrcDbCode,
+		SrcDb:     reqForm.SrcDb,
+		DstDbCode: reqForm.DstDbCode,
+		DstDb:     reqForm.DstDb,
+		Tables:    reqForm.Tables,
 	})
 	biz.ErrIsNil(err)
 	rc.ResData = result
@@ -67,18 +65,18 @@ func (d *DbSchemaDiff) Diff(rc *req.Ctx) {
 // SaveBaseline 建立或刷新基线
 func (d *DbSchemaDiff) SaveBaseline(rc *req.Ctx) {
 	reqForm := rc.BindJson[form.DbSchemaBaselineForm]()
-	rc.ReqParam = collx.Kvs("dbId", reqForm.Id, "db", reqForm.Db, "tableCount", len(reqForm.Tables))
+	rc.ReqParam = collx.Kvs("dbCode", reqForm.DbCode, "db", reqForm.Db, "tableCount", len(reqForm.Tables))
 
-	result, err := d.baselineApp.Save(rc.MetaCtx, reqForm.Id, reqForm.Db, reqForm.Tables)
+	result, err := d.baselineApp.Save(rc.MetaCtx, reqForm.DbCode, reqForm.Db, reqForm.Tables)
 	biz.ErrIsNil(err)
 	rc.ResData = result
 }
 
 func (d *DbSchemaDiff) ListBaseline(rc *req.Ctx) {
-	dbId := cast.ToUint64(rc.Query("dbId"))
-	assertDbResourceAccess(rc, d.dbApp, dbId)
+	dbCode := rc.Query("dbCode")
+	assertDbResourceAccess(rc, d.dbApp, dbCode)
 
-	rows, err := d.baselineApp.List(rc.MetaCtx, dbId, rc.Query("db"))
+	rows, err := d.baselineApp.List(rc.MetaCtx, dbCode, rc.Query("db"))
 	biz.ErrIsNil(err)
 	rc.ResData = rows
 }
@@ -86,17 +84,17 @@ func (d *DbSchemaDiff) ListBaseline(rc *req.Ctx) {
 // CheckBaseline 立即比对一次：notify 为假，用户在看结果，再推一条通知就是叠床架屋
 func (d *DbSchemaDiff) CheckBaseline(rc *req.Ctx) {
 	reqForm := rc.BindJson[form.DbSchemaBaselineForm]()
-	rc.ReqParam = collx.Kvs("dbId", reqForm.Id, "db", reqForm.Db)
+	rc.ReqParam = collx.Kvs("dbCode", reqForm.DbCode, "db", reqForm.Db)
 
-	result, err := d.baselineApp.Check(rc.MetaCtx, reqForm.Id, reqForm.Db, false)
+	result, err := d.baselineApp.Check(rc.MetaCtx, reqForm.DbCode, reqForm.Db, false)
 	biz.ErrIsNil(err)
 	rc.ResData = result
 }
 
 func (d *DbSchemaDiff) DeleteBaseline(rc *req.Ctx) {
-	dbId := cast.ToUint64(rc.Query("dbId"))
-	assertDbResourceAccess(rc, d.dbApp, dbId)
-	rc.ReqParam = collx.Kvs("dbId", dbId, "db", rc.Query("db"))
+	dbCode := rc.Query("dbCode")
+	assertDbResourceAccess(rc, d.dbApp, dbCode)
+	rc.ReqParam = collx.Kvs("dbCode", dbCode, "db", rc.Query("db"))
 
-	biz.ErrIsNil(d.baselineApp.Delete(rc.MetaCtx, dbId, rc.Query("db")))
+	biz.ErrIsNil(d.baselineApp.Delete(rc.MetaCtx, dbCode, rc.Query("db")))
 }

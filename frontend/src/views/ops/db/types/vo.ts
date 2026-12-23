@@ -62,7 +62,7 @@ export interface SqlExplainPlan {
  * tables 为空表示该库全部表（服务端限额内），与结构对比同一口径
  */
 export interface SchemaBaselineParam {
-    id: number;
+    dbCode: string;
     db: string;
     tables?: string[];
 }
@@ -83,7 +83,7 @@ export interface SchemaDriftTable {
 
 /** 一次漂移比对的结果 */
 export interface SchemaDriftResult {
-    dbId: number;
+    dbCode: string;
     db: string;
     checkedAt?: string;
     driftedTables?: SchemaDriftTable[];
@@ -173,9 +173,9 @@ export interface SchemaIndexDiff {
 
 /** 结构对比入参（对应后端 form.DbSchemaDiffForm） */
 export interface SchemaDiffParam {
-    srcDbId: number;
+    srcDbCode: string;
     srcDb: string;
-    dstDbId: number;
+    dstDbCode: string;
     dstDb: string;
     tables?: string[];
 }
@@ -363,14 +363,12 @@ export interface TableOpData {
  * 带索引签名是因为消费方会以 `(params: Record<string, unknown>)` 形态接收该事件。
  */
 export interface DbNodeParams {
-    /** 实例 id */
-    id: number;
-    /** 所属实例 id，选库回填与脱敏标签保存依赖 */
-    instanceId?: number;
+    /** 所属数据库实例 code（t_resource.code，type=2） */
+    instCode: string;
     /** 库名 */
     db: string;
-    /** 库记录稳定 code，用于资源路径展示与任务身份 */
-    dbCode?: string;
+    /** 库记录稳定 code（t_db.code），用于资源路径展示与任务身份 */
+    dbCode: string;
     /** 当前真实树节点 key，供宿主在新表单中直接水合同一选择状态 */
     nodeKey?: string;
     /** 实例下的库名列表（SQL 补全需要，可能尚未加载） */

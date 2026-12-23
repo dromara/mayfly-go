@@ -14,7 +14,7 @@ const (
 // TableAclVO 表访问控制条目（视图，非存储模型）
 type TableAclVO struct {
 	Id      uint64   `json:"id"`
-	DbId    uint64   `json:"dbId"`
+	DbCode  string   `json:"dbCode"`
 	Table   string   `json:"tableName"`
 	Effect  int8     `json:"effect"`
 	RoleIds []uint64 `json:"roleIds"`
@@ -24,7 +24,7 @@ type TableAclVO struct {
 // ColumnAclVO 列访问控制条目（视图，非存储模型）
 type ColumnAclVO struct {
 	Id      uint64   `json:"id"`
-	DbId    uint64   `json:"dbId"`
+	DbCode  string   `json:"dbCode"`
 	Table   string   `json:"tableName"`
 	Column  string   `json:"columnName"`
 	RoleIds []uint64 `json:"roleIds"`

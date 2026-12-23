@@ -50,7 +50,7 @@ type ViewScopeExpander interface {
 // viewScopeRuleAssertor 视图作用域列/行规则的专用拒绝能力（由 TableAcl 数据面实现）。
 // 独立成可选能力位的原因同 ViewScopeExpander：未实现时回退到 AssertWholeTableAllowed。
 type viewScopeRuleAssertor interface {
-	AssertViewScopeAllowed(ctx context.Context, dbId uint64, tables []string) error
+	AssertViewScopeAllowed(ctx context.Context, dbCode string, tables []string) error
 }
 
 // ExpandAclViewScope 统一的视图依赖展开入口（执行链与同步产物出口共用）。
@@ -71,7 +71,7 @@ func ExpandAclViewScope(ctx context.Context, gate TableAclGate, conn *dbi.DbConn
 // 视图列与底层列的对应关系无法静态建立：只要作用域里有视图，展开失败按不可解析拒绝；
 // 展开成功时要求底层表在当前账号下整表只读口径完全放行（任一行/列规则都拒绝）。
 // 未实现专用能力的闸门回退到 AssertWholeTableAllowed，同样保守拒绝。
-func AssertViewScopeRulesAllowed(ctx context.Context, gate TableAclGate, dbId uint64, scope ViewScope) error {
+func AssertViewScopeRulesAllowed(ctx context.Context, gate TableAclGate, dbCode string, scope ViewScope) error {
 	if !scope.HasView {
 		return nil
 	}
@@ -82,13 +82,13 @@ func AssertViewScopeRulesAllowed(ctx context.Context, gate TableAclGate, dbId ui
 		return errorx.NewBizI(ctx, imsg.ErrViewReadDeniedByRule)
 	}
 	if assertor, ok := gate.(viewScopeRuleAssertor); ok {
-		return assertor.AssertViewScopeAllowed(ctx, dbId, scope.Tables)
+		return assertor.AssertViewScopeAllowed(ctx, dbCode, scope.Tables)
 	}
-	return gate.AssertWholeTableAllowed(ctx, dbId, scope.Tables)
+	return gate.AssertWholeTableAllowed(ctx, dbCode, scope.Tables)
 }
 
 func viewCacheKey(conn *dbi.DbConn) string {
-	return fmt.Sprintf("%d|%s|%s|%s", conn.Info.Id, conn.Info.Type, conn.Info.Database, conn.Info.Schema)
+	return fmt.Sprintf("%s|%s|%s|%s", conn.Info.DbCode, conn.Info.Type, conn.Info.Database, conn.Info.Schema)
 }
 
 // viewNames 取某库的视图名集合（短 TTL 缓存）。
@@ -121,8 +121,8 @@ func (a *tableAclAppImpl) viewNames(ctx context.Context, conn *dbi.DbConn) (map[
 }
 
 // invalidateViewCache 清理指定库的视图清单缓存（DDL 执行成功后调用，避免新视图短暂不可见）。
-func (a *tableAclAppImpl) invalidateViewCache(dbId uint64) {
-	prefix := fmt.Sprintf("%d|", dbId)
+func (a *tableAclAppImpl) invalidateViewCache(dbCode string) {
+	prefix := fmt.Sprintf("%s|", dbCode)
 	a.viewCacheMu.Lock()
 	for key := range a.viewCache {
 		if strings.HasPrefix(key, prefix) {

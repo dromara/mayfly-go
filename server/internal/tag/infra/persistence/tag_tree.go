@@ -31,9 +31,9 @@ func (p *tagTreeRepoImpl) SelectByCondition(condition *entity.TagTreeQuery, toEn
 
 		for i, v := range condition.CodePathLikes {
 			if i == 0 {
-				codePathLikesAnd = codePathLikesAnd + "code_path LIKE ?"
+				codePathLikesAnd = codePathLikesAnd + "LOWER(code_path) LIKE LOWER(?)"
 			} else {
-				codePathLikesAnd = codePathLikesAnd + " OR code_path LIKE ?"
+				codePathLikesAnd = codePathLikesAnd + " OR LOWER(code_path) LIKE LOWER(?)"
 			}
 			cocePathLikesParams = append(cocePathLikesParams, v+"%")
 		}

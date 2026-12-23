@@ -1,4 +1,5 @@
 import { ResourceTypeEnum, TagResourceTypeEnum } from '@/common/commonEnum';
+import { hasPerm } from '@/components/auth/auth';
 import { accountApi, roleApi } from '@/views/system/api';
 import { tagApi } from '@/views/ops/tag/api';
 import { clearCandidateCaches } from './candidates';
@@ -254,21 +255,32 @@ export async function fetchSubjectOptions(type: string) {
     if (pending) {
         return pending;
     }
-    const task = (async () => {
+    let task: Promise<{ id: number; label: string }[]>;
+    task = (async () => {
         let options: { id: number; label: string }[] = [];
         if (type === 'account') {
             const result = await accountApi.querySimple.request({ pageNum: 1, pageSize: 500 });
             options = (result.list || []).map((item) => ({ id: item.id, label: item.username || String(item.id) }));
         } else if (type === 'role') {
-            const result = await roleApi.list.request({ pageNum: 1, pageSize: 500 });
-            options = (result.list || []).map((item) => ({ id: item.id, label: item.name || String(item.id) }));
+            // /sys/roles 受 role 权限码保护：只被授予授权策略权限（无 role）的账号不能发这个请求，
+            // 否则 501 会被全局请求层当作未授权直接跳 401，把本应正常打开的授权策略页踢走。
+            // 名称映射只是展示增强，无码时退化显示角色 id（编辑/诊断里的角色候选同样经此收口）。
+            if (hasPerm('role')) {
+                const result = await roleApi.list.request({ pageNum: 1, pageSize: 500 });
+                options = (result.list || []).map((item) => ({ id: item.id, label: item.name || String(item.id) }));
+            }
         } else if (type === 'team') {
             const result = await tagApi.getTeams.request({ pageNum: 1, pageSize: 500 });
             options = (result.list || []).map((item) => ({ id: item.id, label: item.name || String(item.id) }));
         }
         subjectOptionCache.set(type, options);
         return options;
-    })().finally(() => subjectOptionPending.delete(type));
+    })().finally(() => {
+        // clearAccessPolicyCaches 后同类型可能已发起新请求：只清自己的 pending，避免旧请求误删新占位
+        if (subjectOptionPending.get(type) === task) {
+            subjectOptionPending.delete(type);
+        }
+    });
     subjectOptionPending.set(type, task);
     return task;
 }

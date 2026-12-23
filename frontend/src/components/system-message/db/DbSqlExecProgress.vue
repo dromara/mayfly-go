@@ -1,6 +1,9 @@
 <template>
     <div class="w-full py-1">
-        <el-row> <TagCodePath :code="progress.dbCode" /> / {{ progress.dbName }} </el-row>
+        <!-- 路径行：统一走 NotificationPathRow（auto-fold + 裁切兜底），长库路径不得把通知面板撑出横向滚动条 -->
+        <NotificationPathRow :code="progress.dbCode" :suffix-title="progress.dbName">
+            / {{ progress.dbName }}
+        </NotificationPathRow>
 
         <!-- 文件名 -->
         <div class="flex items-center gap-2 mb-2 mt-2">
@@ -32,7 +35,7 @@
 <script lang="ts" setup>
 import { onMounted, onUnmounted, reactive, ref } from 'vue';
 import { formatTime } from 'element-plus/es/components/countdown/src/utils';
-import TagCodePath from '@/views/ops/component/TagCodePath.vue';
+import NotificationPathRow from '../NotificationPathRow.vue';
 
 const cancelLoading = ref(false);
 
@@ -85,9 +88,14 @@ onUnmounted(async () => {
 
 // 处理取消执行
 const handleCancel = () => {
-    if (props.onCancel) {
-        cancelLoading.value = true;
+    if (!props.onCancel || cancelLoading.value) return;
+    cancelLoading.value = true;
+    try {
         props.onCancel();
+    } catch (error) {
+        console.error('cancel sql execution failed:', error);
+    } finally {
+        cancelLoading.value = false;
     }
 };
 </script>

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"mayfly-go/internal/db/dbm/dbi"
-	"mayfly-go/pkg/errorx"
 	"mayfly-go/pkg/utils/collx"
 	"mayfly-go/pkg/utils/stringx"
 	"strings"
@@ -40,18 +39,7 @@ type MysqlMetadata struct {
 }
 
 func (md *MysqlMetadata) GetDbServer() (*dbi.DbServer, error) {
-	_, res, err := md.di.Query("SELECT VERSION() version")
-	if err != nil {
-		return nil, err
-	}
-	if len(res) == 0 {
-		return nil, errorx.NewBiz("failed to get database version: empty result")
-	}
-	ds := &dbi.DbServer{
-		Version: cast.ToString(res[0]["version"]),
-	}
-	dbi.ParseDbVersion(ds)
-	return ds, nil
+	return dbi.QueryDbServer(md.di, "SELECT VERSION() version", "version")
 }
 
 // GetDbNames 返回实例上的业务库清单。
@@ -60,16 +48,7 @@ func (md *MysqlMetadata) GetDbServer() (*dbi.DbServer, error) {
 // 它们由服务端初始化产生、业务不可删，混入后会被前端库资源树当成普通库展开（sys 的 sys_config 等表尤易误读）。
 // 该清单是「库名枚举」的单一真源，实例库列表、下拉候选等都经此收敛，勿在调用侧另做过滤。
 func (md *MysqlMetadata) GetDbNames() ([]string, error) {
-	_, res, err := md.di.Query(metaSQL.Get(MYSQL_DBS))
-	if err != nil {
-		return nil, err
-	}
-
-	databases := make([]string, 0)
-	for _, re := range res {
-		databases = append(databases, cast.ToString(re["dbname"]))
-	}
-	return databases, nil
+	return dbi.QueryDbNames(md.di, metaSQL.Get(MYSQL_DBS), "dbname")
 }
 
 func (md *MysqlMetadata) GetTables(tableNames ...string) ([]dbi.Table, error) {
@@ -390,19 +369,7 @@ func (md *MysqlMetadata) GetPrimaryKeys(tablename string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	if len(columns) == 0 {
-		return nil, errorx.NewBizf("[%s] 表不存在", tablename)
-	}
-
-	pks := make([]string, 0, 2)
-	for _, v := range columns {
-		if v.IsPrimaryKey {
-			pks = append(pks, v.ColumnName)
-		}
-	}
-
-	// 联合主键返回多列；无主键返回空切片（不兜底首列）
-	return pks, nil
+	return dbi.PrimaryKeyNames(tablename, columns)
 }
 
 // 获取表索引信息

@@ -350,7 +350,9 @@ func (a *Agent) Run(ctx context.Context, messages []*session.Message, runOpts ..
 		events = resumeEvents
 		// 中断恢复消息下发
 		for _, resumeMsg := range resumeMsgs {
-			runOptions.CallOnEvent(ctx, nil, resumeMsg)
+			if cbErr := runOptions.CallOnEvent(ctx, nil, resumeMsg); cbErr != nil {
+				logx.WarnfContext(ctx, "onEvent callback error: %v", cbErr)
+			}
 		}
 	} else {
 		events, err = a.startRun(ctx, runner, messages, adkRunOptions)
@@ -375,7 +377,9 @@ func (a *Agent) Run(ctx context.Context, messages []*session.Message, runOpts ..
 			SetTurnId(toolErrMsg, runOptions.turnId)
 			SetToolStatus(toolErrMsg, tools.ToolStatusError)
 
-			runOptions.CallOnEvent(ctx, nil, toolErrMsg)
+			if cbErr := runOptions.CallOnEvent(ctx, nil, toolErrMsg); cbErr != nil {
+				logx.WarnfContext(ctx, "onEvent callback error: %v", cbErr)
+			}
 			outputMessages = append(outputMessages, toolErrMsg)
 			// 工具错误的 AI 回复消息由 defer 统一处理
 		}
@@ -464,7 +468,9 @@ func (a *Agent) resumeRun(ctx context.Context, runner *agenticRunner, checkPoint
 		return nil, nil, err
 	}
 
-	checkPointStore.Delete(ctx, runOptions.turnId)
+	if delErr := checkPointStore.Delete(ctx, runOptions.turnId); delErr != nil {
+		logx.WarnfContext(ctx, "delete checkpoint error: %v", delErr)
+	}
 	return resumeMsgs, events, nil
 }
 

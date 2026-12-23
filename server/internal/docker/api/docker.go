@@ -13,7 +13,7 @@ func (d *Docker) ReqConfs() *req.Confs {
 		req.NewGet("/info", d.GetDockerInfo),
 	}
 
-	return req.NewConfs("docker/:id", reqs[:]...)
+	return req.NewConfs("docker/:code", reqs[:]...)
 }
 
 func (d *Docker) GetDockerInfo(rc *req.Ctx) {

@@ -39,7 +39,10 @@ const form = defineModel<Record<string, unknown>>('modelValue', { required: true
 const { policySchema, load } = usePolicySchema(() => procdefApi.policySchema.request());
 const { t } = useI18n();
 
-onMounted(load);
+onMounted(() => {
+    // 失败提示由请求层统一 toast
+    load().catch(() => {});
+});
 
 const scenario = computed(() => conditionScenarioOf(policySchema.value, FLOW_INSTANCE_BIZ_TYPE));
 

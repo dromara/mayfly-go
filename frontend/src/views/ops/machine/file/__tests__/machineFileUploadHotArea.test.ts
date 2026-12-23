@@ -61,7 +61,7 @@ function trackInputClicks() {
 
 async function mountFilePage() {
     const wrapper = mount(MachineFile, {
-        props: { machineId: 1, authCertName: 'root', protocol: 1, path: '/srv', fileId: 0 },
+        props: { machineCode: 'machine_1', authCertName: 'root', variant: 'ssh', path: '/srv', fileId: 0 },
         global: { plugins: [ElementPlus], stubs, directives, components, mocks: { $t: (key: string) => key } },
     });
     await flushPromises();

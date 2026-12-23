@@ -203,7 +203,9 @@ func (c *Container) injectWithField(context context.Context, objValue reflect.Va
 
 		// 检查字段是否是通过组合包含在当前结构体中的，即嵌套结构体
 		if field.Anonymous && structx.IndirectType(field.Type).Kind() == reflect.Struct {
-			c.injectWithField(context, fieldValue)
+			if err := c.injectWithField(context, fieldValue); err != nil {
+				return err
+			}
 			continue
 		}
 

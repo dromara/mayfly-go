@@ -1,6 +1,7 @@
 package persistence
 
 import (
+	"context"
 	"mayfly-go/internal/alert/domain/entity"
 	"mayfly-go/internal/alert/domain/repository"
 	"mayfly-go/pkg/base"
@@ -17,16 +18,18 @@ func newAlertEscalationRepo() repository.AlertEscalation {
 	return &alertEscalationRepoImpl{}
 }
 
-func (r *alertEscalationRepoImpl) GetAlertEscalationList(condition *entity.AlertEscalationQuery, orderBy ...string) (*model.PageResult[*entity.AlertEscalation], error) {
-	qd := model.NewCond().
-		Like("name", condition.Name).
-		Eq("status", condition.Status)
+// alertEscalationColumns 整表单覆盖式更新的列清单（MatchLabels 为 gorm:"-" 瞬态字段不在其中）
+var alertEscalationColumns = []string{
+	"name", "status", "rules", "remark",
+	"update_time", "modifier_id", "modifier",
+}
 
-	keyword := condition.Keyword
-	if keyword != "" {
-		keyword = "%" + keyword + "%"
-		qd.And("name like ? or remark like ?", keyword, keyword)
-	}
+func (r *alertEscalationRepoImpl) UpdateAllColumns(ctx context.Context, escalation *entity.AlertEscalation) error {
+	return r.UpdateById(ctx, escalation, alertEscalationColumns...)
+}
+
+func (r *alertEscalationRepoImpl) GetAlertEscalationList(condition *entity.AlertEscalationQuery, orderBy ...string) (*model.PageResult[*entity.AlertEscalation], error) {
+	qd := alertListCond(condition.Name, condition.Status, condition.Keyword)
 	return r.PageByCond(qd, condition.PageParam)
 }
 

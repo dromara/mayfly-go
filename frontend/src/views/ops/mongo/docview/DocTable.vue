@@ -237,7 +237,7 @@ function sortMark(field: string): string {
 }
 
 function onPinnedChange(keys: unknown) {
-    emit('pin', (keys as string[]) ?? []);
+    emit('pin', Array.isArray(keys) ? keys.filter((key): key is string => typeof key === 'string') : []);
 }
 
 function onSelectionChange(docs: MongoDoc[]) {
@@ -279,12 +279,10 @@ function onSelectionChange(docs: MongoDoc[]) {
 .doc-table :deep(.font-mono) {
   font-family: var(--doc-cell-font-family);
 }
-.doc-table {
-  /*
-    主键列渲染成 el-link，Element Plus 给链接自带 14px 字号：不压回基准字号，
-    这一列会比其他列大一号（且量宽口径与渲染不一致）。
-  */
-}
+/*
+  主键列渲染成 el-link，Element Plus 给链接自带 14px 字号：不压回基准字号，
+  这一列会比其他列大一号（且量宽口径与渲染不一致）。
+*/
 .doc-table :deep(.el-table .el-link) {
   font-size: var(--doc-cell-font-size);
 }

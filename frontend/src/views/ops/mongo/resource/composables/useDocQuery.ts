@@ -26,7 +26,7 @@ export const TOTAL_UNKNOWN = -1;
 export interface DocQueryTab {
     key: string;
     label: string;
-    mongoId: number;
+    mongoCode: string;
     database: string;
     collection: string;
     /** 视图（view）不可写：树节点带进来后写入口就地收敛，而不是点了报错才知道 */
@@ -61,10 +61,10 @@ interface ParsedCondition {
     projection?: unknown;
 }
 
-const CONDITION_FIELDS: { tabKey: keyof DocQueryTab; name: string }[] = [
-    { tabKey: 'filterText', name: 'filter' },
-    { tabKey: 'sortText', name: 'sort' },
-    { tabKey: 'projectionText', name: 'projection' },
+const CONDITION_FIELDS: { tabKey: keyof DocQueryTab; name: string; labelKey: string }[] = [
+    { tabKey: 'filterText', name: 'filter', labelKey: 'mongo.filter' },
+    { tabKey: 'sortText', name: 'sort', labelKey: 'mongo.sort' },
+    { tabKey: 'projectionText', name: 'projection', labelKey: 'mongo.projection' },
 ];
 
 /** 查询域的状态形状（给 reactive 显式标注而不是内联断言：断言只能骗过编译器，推导仍会把 tabs 当成 {}） */
@@ -87,7 +87,7 @@ export function useDocQuery() {
     const tabKeys = computed(() => Object.keys(state.tabs));
 
     /** 打开集合 tab（已存在则激活），返回该 tab 以便调用方决定是否立即查询 */
-    function openTab(mongoId: number, database: string, collection: string, readOnly = false): DocQueryTab {
+    function openTab(mongoCode: string, database: string, collection: string, readOnly = false): DocQueryTab {
         const key = `${database}.${collection}`;
         const existed = state.tabs[key];
         if (existed) {
@@ -100,7 +100,7 @@ export function useDocQuery() {
         const tab: DocQueryTab = {
             key,
             label: key,
-            mongoId,
+            mongoCode,
             database,
             collection,
             readOnly,
@@ -132,6 +132,8 @@ export function useDocQuery() {
             state.activeKey = neighbor ?? '';
         }
         delete state.tabs[targetKey];
+        // 已关闭 tab 仍在途的查询会因代际缺失而被丢弃，清掉它的代际记录避免泄漏
+        generations.delete(targetKey);
     }
 
     /** 解析三个条件字段；文本非法时返回可直接展示的说明，不发请求 */
@@ -146,7 +148,7 @@ export function useDocQuery() {
             const value = parseDocText(text);
             // 条件必须是对象：数组与标量会被后端解成非法 BSON 文档，在这里拦下能指明是哪个字段
             if (value === null || typeof value !== 'object' || Array.isArray(value)) {
-                return { error: i18n.global.t('mongo.conditionInvalid', { field: field.name }) };
+                return { error: i18n.global.t('mongo.conditionInvalid', { field: i18n.global.t(field.labelKey) }) };
             }
             if (field.name === 'filter') {
                 parsed.filter = value;
@@ -171,20 +173,23 @@ export function useDocQuery() {
             return false;
         }
 
+        // 代际推进要先于条件校验：条件非法时也必须让此前在途的查询失效，否则旧响应会覆盖当前界面
+        const generation = (generations.get(tab.key) ?? 0) + 1;
+        generations.set(tab.key, generation);
+
         const condition = parseCondition(tab);
         if (condition.error) {
+            tab.loading = false;
             tab.error = condition.error;
             return false;
         }
 
-        const generation = (generations.get(tab.key) ?? 0) + 1;
-        generations.set(tab.key, generation);
         tab.loading = true;
         tab.error = '';
 
         try {
             const page = await mongoApi.queryDocs.request({
-                id: tab.mongoId,
+                code: tab.mongoCode,
                 database: tab.database,
                 collection: tab.collection,
                 filter: condition.filter,

@@ -89,7 +89,7 @@
                     </el-icon>
 
                     <!-- 消息内容（支持搜索高亮） -->
-                    <span class="log-viewer__message" v-html="highlightText(line.message)" />
+                    <span class="log-viewer__message" v-html="highlightLogText(line.message, searchKeyword)" />
                 </div>
             </div>
         </div>
@@ -110,11 +110,12 @@
 <script lang="ts" setup>
 import { Bottom, CircleCheck, CircleCloseFilled, Delete, Download, Loading, MoreFilled, Refresh, Search, WarningFilled } from '@element-plus/icons-vue';
 import { useElementSize } from '@vueuse/core';
-import { computed, nextTick, onMounted, ref, watch, type Component } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, type Component } from 'vue';
 import { useI18n } from 'vue-i18n';
 
 import type { LogLevel, LogViewerTheme, ParsedLogLine } from './types';
 import { LogLevel as LogLevelEnum } from './types';
+import { highlightLogText, normalizeLogText } from './highlight';
 
 const { t } = useI18n();
 
@@ -196,17 +197,14 @@ const filteredLines = computed(() => {
 
     // 搜索过滤（归一化匹配：去掉 _ 和 - 分隔符后比较，使 "syslog" 能匹配 "sys_log"）
     if (searchKeyword.value) {
-        const keyword = normalizeText(searchKeyword.value);
-        result = result.filter((line) => normalizeText(line.message).includes(keyword) || normalizeText(line.raw).includes(keyword));
+        const keyword = normalizeLogText(searchKeyword.value);
+        if (keyword) {
+            result = result.filter((line) => normalizeLogText(line.message).includes(keyword) || normalizeLogText(line.raw).includes(keyword));
+        }
     }
 
     return result;
 });
-
-/** 归一化文本：转小写并移除常见分隔符，用于模糊匹配 */
-const normalizeText = (text: string): string => {
-    return text.toLowerCase().replace(/[_\-\s]/g, '');
-};
 
 // 虚拟滚动计算
 const { height: measuredHeight } = useElementSize(containerRef);
@@ -268,31 +266,6 @@ const getLevelIcon = (level: LogLevel): Component => {
         [LogLevelEnum.FATAL]: CircleCloseFilled,
     };
     return icons[level] || CircleCheck;
-};
-
-/** 转义正则特殊字符，防止用户输入导致 RegExp 构造崩溃 */
-const escapeRegex = (str: string): string => {
-    return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-};
-
-const escapeHtml = (text: string): string => {
-    return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-};
-
-/**
- * 搜索关键词高亮
- *
- * 构建灵活正则：关键词每个字符之间允许出现可选分隔符 [_\-]，
- * 使 "syslog" 能高亮原文中的 "sys_log"，"dbtransfer" 能高亮 "db_transfer"。
- */
-const highlightText = (text: string): string => {
-    const escaped = escapeHtml(text);
-    if (!searchKeyword.value) return escaped;
-    // 将关键词每个字符之间插入可选分隔符模式：syslog → s[_\-]?y[_\-]?s[_\-]?l[_\-]?o[_\-]?g
-    const chars = escapeRegex(searchKeyword.value).split('');
-    const flexiblePattern = chars.join('[_\\-]?');
-    const regex = new RegExp(`(${flexiblePattern})`, 'gi');
-    return escaped.replace(regex, '<mark class="log-viewer__highlight">$1</mark>');
 };
 
 const onScroll = () => {
@@ -360,12 +333,21 @@ watch(
 );
 
 // 组件挂载时滚动到底部（处理初始已有数据的场景）
+let mountedScrollTimer: ReturnType<typeof setTimeout> | null = null;
 onMounted(() => {
     if (props.lines.length > 0 && autoScroll.value) {
         // 延迟滚动，等待 dialog 动画完成和容器高度计算完成
-        setTimeout(() => {
+        mountedScrollTimer = setTimeout(() => {
+            mountedScrollTimer = null;
             scrollToBottom();
         }, 100);
+    }
+});
+
+onBeforeUnmount(() => {
+    if (mountedScrollTimer) {
+        clearTimeout(mountedScrollTimer);
+        mountedScrollTimer = null;
     }
 });
 

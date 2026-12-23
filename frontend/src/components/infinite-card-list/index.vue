@@ -137,7 +137,9 @@ const sentinelRef = ref<HTMLElement>();
 useIntersectionObserver(
     sentinelRef,
     ([entry]) => {
-        if (entry?.isIntersecting) props.loadMore?.();
+        // 初屏/列表不足一屏时哨兵会持续可见，必须由 hasMore/loading 状态护栏拦截，避免重复翻页
+        if (!entry?.isIntersecting || !props.hasMore || props.loading || props.loadingMore) return;
+        props.loadMore?.();
     },
     { rootMargin: '200px' }
 );

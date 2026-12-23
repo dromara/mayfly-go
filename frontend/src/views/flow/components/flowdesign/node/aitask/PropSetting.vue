@@ -1,6 +1,6 @@
 <template>
     <el-tabs v-model="activeTabName">
-        <el-tab-pane :name="approvalRecordTabName" v-if="activeTabName == approvalRecordTabName" :label="$t('flow.approvalRecord')">
+        <el-tab-pane :name="approvalRecordTabName" v-if="hasApprovalRecord" :label="$t('flow.approvalRecord')">
             <el-table :data="props.node?.properties?.tasks" stripe width="100%">
                 <el-table-column :label="$t('common.createTime')" min-width="135">
                     <template #default="scope">
@@ -34,7 +34,13 @@
 
         <el-tab-pane :label="$t('common.basic')" :name="basicTabName">
             <el-form-item prop="auditRule" :label="$t('flow.aiAuditRule')">
-                <MonacoEditor class="w-full!" height="240px" v-model="form.auditRule as string" language="markdown" />
+                <MonacoEditor
+                    class="w-full!"
+                    height="240px"
+                    v-model="auditRule"
+                    language="markdown"
+                    :options="{ readOnly: disabled }"
+                />
             </el-form-item>
         </el-tab-pane>
     </el-tabs>
@@ -47,7 +53,7 @@ import MonacoEditor from '@/components/monaco/MonacoEditor.vue';
 import { useI18nPleaseInput } from '@/hooks/useI18n';
 import { ProcinstTaskStatus } from '@/views/flow/enums';
 import type { NodeFormProps } from '@/views/flow/types';
-import { computed, type PropType } from 'vue';
+import { computed, ref, watch, type PropType } from 'vue';
 import type { FlowNode } from '@/views/flow/types';
 
 const props = defineProps({
@@ -56,20 +62,37 @@ const props = defineProps({
         type: Object as PropType<FlowNode>,
         default: null,
     },
+    // 只读模式（查看流程实例时禁止改配置）
+    disabled: {
+        type: Boolean,
+        default: false,
+    },
 });
 
 const basicTabName = 'basic';
 const approvalRecordTabName = 'approvalRecord';
 
-const activeTabName = computed(() => {
-    // 如果存在审批记录 tasks 且长度大于0，则激活审批记录 tab
-    if (props.node?.properties?.opLog) {
-        return approvalRecordTabName;
-    }
-    return basicTabName;
-});
+// 页签可自由切换；tab 是否展示只看节点是否存在审批记录，不随当前页签隐藏
+const hasApprovalRecord = computed(() => (props.node?.properties?.tasks?.length ?? 0) > 0);
+const activeTabName = ref(basicTabName);
+
+watch(
+    () => props.node,
+    (node) => {
+        // 有审批记录时默认落在审批记录页签，方便回看上次处理结果
+        activeTabName.value = node?.properties?.tasks?.length ? approvalRecordTabName : basicTabName;
+    },
+    { immediate: true }
+);
 
 const form = defineModel<NodeFormProps>('modelValue', { required: true });
+
+const auditRule = computed<string>({
+    get: () => (form.value.auditRule as string) ?? '',
+    set: (value) => {
+        form.value.auditRule = value;
+    },
+});
 
 const confirm = () => {
     notEmpty(form.value.auditRule, useI18nPleaseInput('flow.aiAuditRule'));

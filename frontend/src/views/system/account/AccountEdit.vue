@@ -1,7 +1,6 @@
 <template>
     <div>
         <auto-form-drawer
-            ref="drawerRef"
             v-model:visible="dialogVisible"
             :title="title"
             :items="items"
@@ -9,7 +8,7 @@
             size="600px"
             :confirm-api="onConfirm"
             @opened="onOpened"
-            @submitted="emit('cancel')"
+            @submitted="emit('val-change')"
             @cancel="emit('cancel')"
         >
             <!-- 密码字段：带一键随机生成按钮（自定义插槽） -->
@@ -35,7 +34,7 @@ import { Rules } from '@/common/rule';
 import { randomPassword } from '@/common/utils/string';
 import { AutoFormDrawer, defineFormItems } from '@/components/auto-form';
 import { useAutoFormModel } from '@/hooks/useAutoFormModel';
-import { computed, useTemplateRef, type PropType } from 'vue';
+import { computed, type PropType } from 'vue';
 import { accountApi } from '../api';
 import type { Account, AccountForm } from '../types';
 
@@ -52,10 +51,6 @@ const props = defineProps({
 const dialogVisible = defineModel<boolean>('visible', { default: false });
 
 const emit = defineEmits(['cancel', 'val-change']);
-
-const drawerRef = useTemplateRef<{ validate: (...args: unknown[]) => Promise<unknown>; submitting: boolean; submit: () => Promise<void> }>('drawerRef');
-
-const isEdit = computed(() => !!props.data);
 
 /** 表单声明（defineFormItems<AccountForm>，渲染 + 校验唯一数据源；password 走自定义插槽，extra.* 为嵌套路径字段） */
 const items = defineFormItems<AccountForm>([
@@ -104,9 +99,5 @@ const { execute: saveAccountExec } = accountApi.save.useApi();
 const onConfirm = async () => {
     const form = requireForm();
     await saveAccountExec(form);
-    emit('val-change', form);
 };
 </script>
-<style>
-
-</style>

@@ -7,6 +7,8 @@
  * 返回的 issue.key 是语言包键而不是成品句子，调用方用 `t()` 出词，
  * 以便与全站提示语的语气、占位参数保持一致。
  */
+import { isPlainObject } from './extjson';
+
 export interface JsonIssue {
     /** 语言包键 */
     key: string;
@@ -17,10 +19,6 @@ export type ParsedJson<T> = { ok: true; value: T } | { ok: false; issue: JsonIss
 
 function invalid(key: string, params?: Record<string, unknown>): ParsedJson<never> {
     return { ok: false, issue: { key, params } };
-}
-
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-    return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 /** 读不到的哨兵值：`null` 本身是合法 JSON，不能拿它当「解析失败」的标志 */

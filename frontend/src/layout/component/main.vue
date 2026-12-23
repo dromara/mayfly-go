@@ -13,7 +13,7 @@
 </template>
 
 <script setup lang="ts" name="layoutMain">
-import { watch, defineAsyncComponent, useTemplateRef, nextTick, onMounted } from 'vue';
+import { watch, defineAsyncComponent, useTemplateRef, nextTick } from 'vue';
 import { useRoute } from 'vue-router';
 import { storeToRefs } from 'pinia';
 import { useThemeConfig } from '@/store/themeConfig';

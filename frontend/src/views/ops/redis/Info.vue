@@ -1,6 +1,12 @@
 <template>
-    <div>
-        <el-dialog :title="title" v-model="visible" :show-close="true" width="1000px" body-class="h-[65vh] overflow-y-auto overflow-x-hidden">
+    <el-dialog
+        :title="title || $t('redis.redisInfoTitle')"
+        v-model="visible"
+        :show-close="true"
+        width="1000px"
+        body-class="h-[65vh] overflow-y-auto overflow-x-hidden"
+    >
+        <div v-loading="loading" class="min-h-[240px]">
             <el-row :gutter="20">
                 <el-col :lg="16" :md="16">
                     <el-descriptions class="redis-info info-server" :title="$t('redis.redisInfoTitle')" :column="3" size="small" border label-width="130">
@@ -46,7 +52,7 @@
             <el-row :gutter="20" class="redis-info">
                 <el-col :lg="24" :md="24">
                     <span class="text-sm font-bold">{{ $t('redis.keyCount') }}</span>
-                    <el-table :data="state.keyspaceRows" stripe max-height="250" style="width: 100%" border>
+                    <el-table :data="state.keyspaceRows" stripe max-height="250" class="w-full" border>
                         <el-table-column prop="db" label="DB" min-width="100" show-overflow-tooltip> </el-table-column>
                         <el-table-column prop="keys" label="keys" min-width="70" show-overflow-tooltip> </el-table-column>
                         <el-table-column prop="expires" label="expires" min-width="70" show-overflow-tooltip> </el-table-column>
@@ -64,32 +70,45 @@
             </el-descriptions>
 
             <el-descriptions class="redis-info info-persistence" :title="$t('redis.persistence')" :column="3" size="small" border label-width="180">
-                <el-descriptions-item :label="$t('redis.aofEnable')">{{ info.Persistence?.aof_enabled || false }}</el-descriptions-item>
-                <el-descriptions-item :label="$t('redis.loadingPersistence')">{{ info.Persistence?.loading || false }}</el-descriptions-item>
+                <el-descriptions-item :label="$t('redis.aofEnable')">{{ info.Persistence?.aof_enabled ?? '-' }}</el-descriptions-item>
+                <el-descriptions-item :label="$t('redis.loadingPersistence')">{{ info.Persistence?.loading ?? '-' }}</el-descriptions-item>
             </el-descriptions>
-        </el-dialog>
-    </div>
+        </div>
+    </el-dialog>
 </template>
 
 <script lang="ts" setup>
-import { reactive, watch, nextTick } from 'vue';
+import { reactive, watch, nextTick, ref } from 'vue';
 import { formatByteSize } from '@/common/utils/format';
 import ECharts from '@/components/echarts/ECharts.vue';
 import { ECOption } from '@/components/echarts/config';
 import { useI18n } from 'vue-i18n';
+import { redisApi } from './api';
 
 const { t } = useI18n();
 
-/** INFO 各分段（Server/Clients/CPU/Stats/...）→ 段内字段；父组件从 redisInfo 接口原样透传 */
+/**
+ * Redis 实例 INFO 弹窗（资源树实例节点「查看信息」入口）：打开时按实例 code/host 拉取全量 INFO 分段并渲染。
+ * 由全局浮层通道以「挂载即可见」方式打开，visible watch 必须 immediate 才能触发首次取数
+ */
 const props = withDefaults(
     defineProps<{
+        /** Redis 资源编码 */
+        code: string;
+        /** 实例地址：集群模式后端按 host 定位 master/从节点客户端 */
+        host?: string;
         title?: string;
-        info?: Record<string, Record<string, unknown>>;
     }>(),
-    { info: () => ({}) }
+    { host: '', title: '' }
 );
 
 const visible = defineModel<boolean>('visible', { default: false });
+
+/** INFO 各分段（Server/Clients/CPU/Stats/...）→ 段内字段 */
+type InfoSections = Record<string, Record<string, unknown>>;
+
+const info = ref<InfoSections>({});
+const loading = ref(false);
 
 /** keyspace 表格的行：db 号 + 该库的 keys/expires/avg_ttl */
 interface KeyspaceRow {
@@ -110,42 +129,102 @@ const state = reactive<InfoState>({
     memOption: {},
 });
 
-watch(
-    () => props.info,
-    (info) => {
-        const mem = info['Memory'];
-        if (mem) {
-            state.memInfo = mem;
-            initCharts();
-        }
-        // keyspace 段形如 { db0: 'keys=5,expires=1,avg_ttl=0', ... }，拆成一行一个库
-        const keyspace = info['Keyspace'];
-        if (keyspace) {
-            state.keyspaceRows = Object.entries(keyspace).map(([db, raw]) => {
-                const row: KeyspaceRow = { db };
-                for (const pair of String(raw).split(',')) {
-                    const [key, value] = pair.split('=');
-                    if (key) {
-                        row[key] = value ?? '';
-                    }
-                }
-                return row;
-            });
-        }
-    }
-);
+/** 请求代际：重新打开/关闭时递增，旧回包到达后丢弃，避免旧实例信息闪现 */
+let loadSeq = 0;
+/** 内存图表的渲染代际：applyInfo 被新数据/清空覆盖后，旧的 nextTick 不能再画旧图 */
+let chartSeq = 0;
 
-const initCharts = () => {
-    nextTick(() => {
-        initMemStats();
-    });
+const toFiniteNumber = (value: unknown): number => {
+    const num = Number(value);
+    return Number.isFinite(num) ? num : 0;
 };
 
-const initMemStats = () => {
-    const usedMemory = Number(state.memInfo.used_memory);
-    let maxMem = state.memInfo.maxmemory === '0' ? Number(state.memInfo.total_system_memory) : Number(state.memInfo.maxmemory);
+/** 将接口返回的 INFO 分段换算为内存饼图与 keyspace 表格行 */
+const applyInfo = (sections: InfoSections) => {
+    chartSeq++;
+    const mem = sections['Memory'];
+    state.memInfo = mem ?? {};
+    if (mem) {
+        const seq = chartSeq;
+        nextTick(() => {
+            if (seq === chartSeq) {
+                initMemStats(mem);
+            }
+        });
+    } else {
+        state.memOption = {};
+    }
+    // keyspace 段形如 { db0: 'keys=5,expires=1,avg_ttl=0', ... }，拆成一行一个库
+    const keyspace = sections['Keyspace'];
+    state.keyspaceRows = keyspace
+        ? Object.entries(keyspace).map(([db, raw]) => {
+              const row: KeyspaceRow = { db };
+              for (const pair of String(raw).split(',')) {
+                  const [key, value] = pair.split('=');
+                  if (key) {
+                      row[key] = value ?? '';
+                  }
+              }
+              return row;
+          })
+        : [];
+};
+
+const loadInfo = async () => {
+    const seq = ++loadSeq;
+    info.value = {};
+    applyInfo({});
+    if (!props.code) {
+        loading.value = false;
+        return;
+    }
+    loading.value = true;
+    try {
+        const res = await redisApi.redisInfo.request({ code: props.code, host: props.host || undefined });
+        if (seq !== loadSeq) {
+            return;
+        }
+        info.value = res || {};
+        applyInfo(info.value);
+    } catch {
+        // 请求层已统一提示；保持空态
+    } finally {
+        if (seq === loadSeq) {
+            loading.value = false;
+        }
+    }
+};
+
+watch(
+    visible,
+    (val) => {
+        if (val) {
+            // loadInfo 内部已吞掉请求异常，不会产生未处理拒绝
+            void loadInfo();
+            return;
+        }
+        // 关闭即作废在途请求，避免旧回包写进下一次打开
+        loadSeq++;
+        loading.value = false;
+    },
+    { immediate: true }
+);
+
+const initMemStats = (mem: Record<string, unknown>) => {
+    const usedMemory = toFiniteNumber(mem.used_memory);
+    const maxmemory = toFiniteNumber(mem.maxmemory);
+    const totalSystem = toFiniteNumber(mem.total_system_memory);
+    // maxmemory=0 表示未限制，饼图容量回落系统内存；两者都拿不到时只画已用部分
+    const maxMem = maxmemory > 0 ? maxmemory : totalSystem > 0 ? totalSystem : 0;
+    if (usedMemory <= 0 && maxMem <= 0) {
+        state.memOption = {};
+        return;
+    }
+    const available = maxMem > 0 ? Math.max(maxMem - usedMemory, 0) : 0;
+    // ECharts 走 canvas 不感知 CSS 变量，读取当前主题文本色，保证暗色下标题/图例可读
+    const textColor = getComputedStyle(document.documentElement).getPropertyValue('--el-text-color-primary').trim() || '#303133';
     const data = [
-        { name: t('redis.availableMemory'), value: maxMem - usedMemory },
+        { name: t('redis.availableMemory'), value: available },
         {
             name: t('redis.usedMemory'),
             value: usedMemory,
@@ -154,7 +233,7 @@ const initMemStats = () => {
     const option: ECOption = {
         title: {
             text: t('machine.memory'),
-            textStyle: { fontSize: 14 },
+            textStyle: { fontSize: 14, color: textColor },
         },
         tooltip: {
             trigger: 'item',
@@ -164,7 +243,7 @@ const initMemStats = () => {
             top: '15%',
             orient: 'vertical',
             left: 'left',
-            textStyle: { fontSize: 12 },
+            textStyle: { fontSize: 12, color: textColor },
         },
         series: [
             {

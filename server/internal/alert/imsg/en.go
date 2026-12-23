@@ -27,7 +27,7 @@ var En = map[i18n.MsgId]string{
 	ErrRuleOperatorInvalid:               "condition operator must be and or or",
 	ErrRuleScopeTypeInvalid:              "invalid scope type",
 	ErrRuleScopeValueRequired:            "scope value is required",
-	ErrRuleScopeValueInvalid:             "scope value [{{.value}}] is invalid: a single resource requires a positive numeric id, a tag path requires a non-empty JSON array",
+	ErrRuleScopeValueInvalid:             "scope value [{{.value}}] is invalid: a single resource requires a resource code (letters, digits, underscore, up to 32 chars), a tag path requires a non-empty JSON array",
 	ErrRuleEvalIntervalInvalid:           "evaluation interval must be between 10 and 86400 seconds",
 	ErrRuleCountInvalid:                  "trigger count and recovery count must be between 1 and 1000",
 	ErrRuleStatusInvalid:                 "rule status must be 1(enable) or -1(disable)",
@@ -102,4 +102,10 @@ var En = map[i18n.MsgId]string{
 	MetricDbSchemaDrift:       "Tables differing from the structure baseline",
 	MetricDbPitrNotReady:      "Point-in-time recovery not ready (1 = not ready)",
 	MetricDbTlsCertDaysLeft:   "Remaining days of the TLS certificate",
+
+	ErrRuleLabelsInvalid:      "rule labels must be a valid JSON key-value object",
+	ErrSilenceStatusInvalid:   "silence rule status must be 1(enable) or -1(disable)",
+	ErrInhibitionNameRequired: "inhibition rule name is required",
+	ErrInhibitionNotFound:     "inhibition rule [{{.id}}] not found or already deleted",
+	ErrInhibitionEqualInvalid: "equal labels must be a valid JSON string array without empty items, e.g. [\"cluster\"]",
 }

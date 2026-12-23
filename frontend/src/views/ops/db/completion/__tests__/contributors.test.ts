@@ -223,7 +223,7 @@ describe('tableContributor', () => {
         expect(labelText(result?.suggestions[0]!)).toBe('users');
         expect((result?.suggestions[0]!.label as { description: string }).description).toBe('用户表');
         expect(result?.suggestions[0]!.insertText).toBe('`users`');
-        expect(result?.suggestions[0]!.sortText).toBe('300');
+        expect(result?.suggestions[0]!.sortText).toBe('000300');
     });
 
     it('表名建议一并纳入视图（不同图标 + 注释右侧灰显 + 方言包裹）', async () => {

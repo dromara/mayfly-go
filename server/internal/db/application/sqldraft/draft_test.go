@@ -69,7 +69,7 @@ type fakeAcl struct {
 	deniedNamesErr error
 }
 
-func (f *fakeAcl) VisibleTables(_ context.Context, _ uint64, tables []string) ([]string, error) {
+func (f *fakeAcl) VisibleTables(_ context.Context, _ string, tables []string) ([]string, error) {
 	if f.visible == nil {
 		return tables, nil
 	}
@@ -86,7 +86,7 @@ func (f *fakeAcl) VisibleTables(_ context.Context, _ uint64, tables []string) ([
 	return out, nil
 }
 
-func (f *fakeAcl) DeniedColumns(_ context.Context, _ uint64, _ []string) (map[string]struct{}, error) {
+func (f *fakeAcl) DeniedColumns(_ context.Context, _ string, _ []string) (map[string]struct{}, error) {
 	if f.deniedErr != nil {
 		return nil, f.deniedErr
 	}
@@ -96,7 +96,7 @@ func (f *fakeAcl) DeniedColumns(_ context.Context, _ uint64, _ []string) (map[st
 	return f.denied, nil
 }
 
-func (f *fakeAcl) DeniedColumnNames(_ context.Context, _ uint64, _ []string, columns []string) (map[string]struct{}, error) {
+func (f *fakeAcl) DeniedColumnNames(_ context.Context, _ string, _ []string, columns []string) (map[string]struct{}, error) {
 	if f.deniedNamesErr != nil {
 		return nil, f.deniedNamesErr
 	}
@@ -109,7 +109,7 @@ func (f *fakeAcl) DeniedColumnNames(_ context.Context, _ uint64, _ []string, col
 	return denied, nil
 }
 
-func (f *fakeAcl) AssertStatementAllowed(_ context.Context, _ uint64, _ []string, _ bool, _ []sqlutil.ColumnRef) error {
+func (f *fakeAcl) AssertStatementAllowed(_ context.Context, _ string, _ []string, _ bool, _ []sqlutil.ColumnRef) error {
 	return nil
 }
 
@@ -183,7 +183,7 @@ func newTestRunWithChooser(t *testing.T, replies []string, acl TableAcl, chooser
 			denied:  map[string]struct{}{"phone": {}},
 		}
 	}
-	snap, err := buildSnapshot(context.Background(), meta, dialect, dbi.ToDbType("mysql"), acl, 1, "demo")
+	snap, err := buildSnapshot(context.Background(), meta, dialect, dbi.ToDbType("mysql"), acl, "db_1", "demo")
 	if err != nil {
 		t.Fatalf("build snapshot: %v", err)
 	}
@@ -192,7 +192,7 @@ func newTestRunWithChooser(t *testing.T, replies []string, acl TableAcl, chooser
 		t.Fatal("draft intent not registered")
 	}
 	return &draftRun{
-		req:     &Req{DbId: 1, Db: "demo", Intent: "draft", Prompt: "统计用户"},
+		req:     &Req{DbCode: "db_1", Db: "demo", Intent: "draft", Prompt: "统计用户"},
 		spec:    spec,
 		snap:    snap,
 		meta:    meta,
@@ -411,13 +411,13 @@ func TestResolveTablesIgnoresSharedNamePrefix(t *testing.T) {
 		},
 	}
 	dialect := dbi.GetDialect(dbi.ToDbType("mysql"))
-	snap, err := buildSnapshot(context.Background(), meta, dialect, dbi.ToDbType("mysql"), &fakeAcl{}, 1, "demo")
+	snap, err := buildSnapshot(context.Background(), meta, dialect, dbi.ToDbType("mysql"), &fakeAcl{}, "db_1", "demo")
 	if err != nil {
 		t.Fatalf("build snapshot: %v", err)
 	}
 	spec, _ := specOf("draft")
 	run := &draftRun{
-		req:  &Req{DbId: 1, Db: "demo", Intent: "draft", Prompt: "查日志"},
+		req:  &Req{DbCode: "db_1", Db: "demo", Intent: "draft", Prompt: "查日志"},
 		spec: spec, snap: snap, meta: meta, dialect: dialect, acl: &fakeAcl{},
 		gen: newGenerator(&fakePort{replies: []string{"{}"}, chooseTables: nil}),
 	}

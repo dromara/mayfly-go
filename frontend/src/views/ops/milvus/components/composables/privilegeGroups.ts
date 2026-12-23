@@ -5,22 +5,18 @@
 export const PRIVILEGE_GROUP_CATEGORIES = {
     CLUSTER: {
         name: 'cluster',
-        label: '集群权限',
         groupNames: ['ClusterReadOnly', 'ClusterReadWrite', 'ClusterAdmin'],
     },
     DATABASE: {
         name: 'database',
-        label: '数据库权限',
         groupNames: ['DatabaseReadOnly', 'DatabaseReadWrite', 'DatabaseAdmin'],
     },
     COLLECTION: {
         name: 'collection',
-        label: 'Collection权限',
         groupNames: ['CollectionReadOnly', 'CollectionReadWrite', 'CollectionAdmin'],
     },
     CUSTOM: {
         name: 'custom',
-        label: '自定义权限组',
         groupNames: [], // 其余所有权限组
     },
 };

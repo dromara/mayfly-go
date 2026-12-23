@@ -43,6 +43,22 @@ describe('值字面量转义', () => {
         expect(clickhouse.wrapValue('varchar', 'a\\b')).toBe(`'a\\\\b'`);
     });
 
+    it('新行仅反斜杠方言写成 \\n，标准字符串保留真实换行', () => {
+        expect(mysql.wrapValue('varchar', 'a\nb')).toBe(`'a\\nb'`);
+        expect(pg.wrapValue('varchar', 'a\nb')).toBe(`'a\nb'`);
+        expect(mssql.wrapValue('varchar', 'a\nb')).toBe(`N'a\nb'`);
+    });
+
+    it('SQL Server bit 只能写 1/0（T-SQL 无布尔字面量）', () => {
+        expect(mssql.wrapValue('bit', true)).toBe(1);
+        expect(mssql.wrapValue('bit', false)).toBe(0);
+        expect(mssql.wrapValue('bit', 'true')).toBe(1);
+    });
+
+    it('Oracle 日期字面量单引号也要双写', () => {
+        expect(oracle.wrapValue('DATE', "2020'0101")).toBe(`to_timestamp('2020''0101', 'yyyy-mm-dd hh24:mi:ss')`);
+    });
+
     it('数值与 NULL 不受影响', () => {
         expect(mysql.wrapValue('int', 42)).toBe(42);
         expect(mysql.wrapValue('varchar', null)).toBe('NULL');

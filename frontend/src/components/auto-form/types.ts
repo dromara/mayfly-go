@@ -60,6 +60,15 @@ export interface AutoFormSelectOption {
     raw?: boolean;
     /** 选项禁用（如联动约束：某选项在特定表单值下不可选） */
     disabled?: boolean;
+    /**
+     * 选项前缀图标名（如数据库引擎/协议图标）
+     *
+     * 图标由使用方按选项值从自己的注册表解析后填入（如资源子类型吃方言注册表），AutoForm 不认识具体领域；
+     * 缺省不渲染图标位。与列表同一取源时两处形状自然一致。
+     */
+    icon?: string;
+    /** 图标颜色（品牌色）；缺省继承当前文字色 */
+    iconColor?: string;
 }
 
 // ── 字段配置 ────────────────────────────────────────────────────
@@ -97,6 +106,12 @@ interface AutoFormItemBase {
 
     /** 标签文本 i18n key（divider/group 类型时为分隔标题/分组标题） */
     label?: string;
+
+    /** 标签按原文展示，不走 i18n（自定义属性名是用户原文，可能含点号被误当 key 路径） */
+    rawLabel?: boolean;
+
+    /** 共享特殊控件名（由业务侧控件注册表映射为组件，如 tlsMaterial / machineSelector） */
+    control?: string;
 
     /** 标签 i18n 插值参数（如提示可用资源量的动态文案） */
     labelParams?: Record<string, unknown>;

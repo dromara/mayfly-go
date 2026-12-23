@@ -22,4 +22,8 @@ var En = map[i18n.MsgId]string{
 	ErrRedisDangerousCmd:       "This is a dangerous command which requires the data delete permission",
 	ErrRedisKeyAlreadyExist:    "The target key [{{.key}}] already exists, renaming would overwrite it silently, please use another name",
 	ErrRedisCopySkipped:        "Copy not performed: the target key [{{.key}}] already exists without replace, or the source key is gone",
+
+	ErrRedisNodesRequired:      "the node list is required in {{.mode}} mode",
+	ErrRedisMasterNameRequired: "the master name is required in sentinel mode",
+	ErrRedisHostPortRequired:   "the address must be in host:port form, these entries have no port: {{.hosts}}",
 }

@@ -92,7 +92,7 @@ import { defineAsyncComponent, onMounted, reactive, ref, toRefs, useTemplateRef 
 import { useI18n } from 'vue-i18n';
 import type { PageResult } from '@/types/common';
 import type { DataSyncTaskListVO } from '../types';
-import TagCodePath from '../../component/TagCodePath.vue';
+import { TagCodePath } from '@/views/ops/component/ui';
 
 const DataSyncTaskEdit = defineAsyncComponent(() => import('./SyncTaskEdit.vue'));
 const DataSyncTaskLog = defineAsyncComponent(() => import('./SyncTaskLog.vue'));
@@ -204,9 +204,6 @@ const actionColumn = TableColumn.new('action', 'common.operation').fixedRight().
 const dataTableRef = useTemplateRef<InstanceType<typeof DataTable>>('dataTableRef');
 
 const state = reactive({
-    row: {},
-    dbId: 0,
-    db: '',
     /**
      * 选中的数据
      */
@@ -227,24 +224,23 @@ const state = reactive({
     logsDialog: {
         taskId: 0,
         visible: false,
-        data: null as DataSyncTaskListVO | null,
         running: false,
     },
 });
 
 const { selectionData, query, editDialog, logsDialog } = toRefs(state);
 
-onMounted(async () => {
+onMounted(() => {
     if (Object.keys(actionBtns).length > 0) {
         columns.value.push(actionColumn);
     }
 });
 
 const search = () => {
-    dataTableRef.value?.search();
+    void dataTableRef.value?.search();
 };
 
-const edit = async (data: DataSyncTaskListVO | false) => {
+const edit = (data: DataSyncTaskListVO | false) => {
     if (!data) {
         state.editDialog.data = null;
         state.editDialog.title = useI18nCreateTitle('db.dbSync');
@@ -266,8 +262,8 @@ const run = async (id: number) => {
         state.logsDialog.taskId = id;
         state.logsDialog.visible = true;
         state.logsDialog.running = true;
-    } catch (e) {
-        //
+    } catch {
+        /* 请求层已提示 */
     }
     setTimeout(search, 2000);
 };
@@ -276,12 +272,16 @@ const stop = async (id: number) => {
     if (!(await useI18nConfirm('db.stopConfirm'))) {
         return;
     }
-    await dbSyncApi.stopDatasyncTask.request({ taskId: id });
-    Msg.operateSuccess();
-    search();
+    try {
+        await dbSyncApi.stopDatasyncTask.request({ taskId: id });
+        Msg.operateSuccess();
+        search();
+    } catch {
+        /* 请求层已提示 */
+    }
 };
 
-const log = async (data: DataSyncTaskListVO) => {
+const log = (data: DataSyncTaskListVO) => {
     state.logsDialog.taskId = data.id;
     state.logsDialog.visible = true;
     state.logsDialog.running = data.runningState === 1;
@@ -292,8 +292,8 @@ const updStatus = async (id: number, status: 1 | -1) => {
         await dbSyncApi.updateDatasyncTaskStatus.request({ taskId: id, status });
         Msg.operateSuccess();
         search();
-    } catch (err) {
-        //
+    } catch {
+        /* 请求层已提示 */
     }
 };
 
@@ -305,8 +305,8 @@ const del = async () => {
         await dbSyncApi.deleteDatasyncTask.request({ taskId: state.selectionData.map((x: DataSyncTaskListVO) => x.id).join(',') });
         Msg.deleteSuccess();
         search();
-    } catch (err) {
-        //
+    } catch {
+        /* 请求层已提示 */
     }
 };
 </script>

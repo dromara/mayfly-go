@@ -17,6 +17,8 @@ const HISTORY_LOAD_MORE_SIZE = 20;
 export function useChatMessages(convId: MaybeRef<number>) {
     const store = useChatStore();
     const loading = ref(false);
+    /** 请求序号：切换会话/重载时旧请求不得提前关闭最新一次的 loading */
+    let loadSeq = 0;
 
     /**
      * 加载初始消息（最新一批 turn groups）
@@ -25,14 +27,18 @@ export function useChatMessages(convId: MaybeRef<number>) {
      * 只读轨迹（运维运行回放）是直接按 conversationId 拉取，用 getSlice 取不到就会
      * 表现为「轨迹永远是空」且无任何报错
      */
-    const loadMessages = async () => {
-        const cid = unref(convId);
+    const loadMessages = async (targetConvId?: number) => {
+        const cid = targetConvId ?? unref(convId);
+        const seq = ++loadSeq;
         const slice = store.getOrCreateSlice(cid);
-        if (slice.loaded) return;
+        if (slice.loaded) {
+            if (seq === loadSeq) loading.value = false;
+            return;
+        }
 
         loading.value = true;
         try {
-            const groups = await aiApi.getTurnItems.request({ id: cid, limit: HISTORY_PAGE_SIZE });
+            const groups = (await aiApi.getTurnItems.request({ id: cid, limit: HISTORY_PAGE_SIZE })) || [];
             store.loadTurnGroups(cid, groups);
 
             if (groups.length > 0) {
@@ -45,7 +51,7 @@ export function useChatMessages(convId: MaybeRef<number>) {
             // 失败不能只靠请求层 toast：本地会停在「加载完成但空列表」，用户看不出是错了还是真没数据
             console.error('[ai] load history failed:', e);
         } finally {
-            loading.value = false;
+            if (seq === loadSeq) loading.value = false;
         }
     };
 
@@ -53,14 +59,14 @@ export function useChatMessages(convId: MaybeRef<number>) {
      * 强制重新加载（忽略 loaded 缓存）：attach 目标 turn 已结束（turn_not_running）
      * 而本地流式中间态已被回放前置重置清除时，从服务端拉取落库终态回填
      */
-    const reloadMessages = async () => {
-        const cid = unref(convId);
+    const reloadMessages = async (targetConvId?: number) => {
+        const cid = targetConvId ?? unref(convId);
         const slice = store.getSlice(cid);
         if (slice) {
             slice.messages = [];
             slice.loaded = false;
         }
-        await loadMessages();
+        await loadMessages(cid);
     };
 
     /**
@@ -73,11 +79,12 @@ export function useChatMessages(convId: MaybeRef<number>) {
 
         store.setLoadingMore(cid, true);
         try {
-            const groups = await aiApi.getTurnItems.request({
-                id: cid,
-                beforeTurnId: slice.oldestTurnId || undefined,
-                limit: HISTORY_LOAD_MORE_SIZE,
-            });
+            const groups =
+                (await aiApi.getTurnItems.request({
+                    id: cid,
+                    beforeTurnId: slice.oldestTurnId || undefined,
+                    limit: HISTORY_LOAD_MORE_SIZE,
+                })) || [];
             store.loadTurnGroups(cid, groups);
 
             if (groups.length > 0) {
@@ -95,9 +102,15 @@ export function useChatMessages(convId: MaybeRef<number>) {
     /**
      * 添加用户消息到列表（乐观更新，附件作为元数据供前端渲染）。
      * 返回消息 id：投递失败时调用方据此回滚，不能只加不撤
+     * targetConvId：异步建连期间用户可能已切会话，发送归属仍应是发起时的会话
      */
-    const addUserMessage = (content: string, attachments?: MessageAttachment[], segments?: ContentSegment[]): string => {
-        return store.addMessage(unref(convId), {
+    const addUserMessage = (
+        content: string,
+        attachments?: MessageAttachment[],
+        segments?: ContentSegment[],
+        targetConvId?: number
+    ): string => {
+        return store.addMessage(targetConvId ?? unref(convId), {
             id: `user-${Date.now()}`,
             role: 'user',
             content,

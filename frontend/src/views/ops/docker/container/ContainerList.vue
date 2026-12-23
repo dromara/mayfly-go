@@ -51,14 +51,14 @@
                 </template>
             </el-table-column>
 
-            <el-table-column v-loading="true" prop="stats" :label="$t('docker.stats')" :min-width="130">
+            <el-table-column prop="stats" :label="$t('docker.stats')" :min-width="130">
                 <template #default="{ row }">
                     <SvgIcon v-if="getLoadingState(row.containerId)" class="is-loading" name="loading" color="var(--el-color-primary)" />
 
                     <span v-else-if="row.stats">
                         <el-row>
                             <el-text size="small" class="font11">
-                                CPU:
+                                {{ $t('docker.cpu') }}:
                                 <span>{{ Number(row.stats.cpuPercent).toFixed(2) }}%</span>
                             </el-text>
                         </el-row>
@@ -161,12 +161,12 @@
         draggable
         append-to-body
     >
-        <TerminalBody ref="terminal" :socket-url="getDockerExecSocketUrl(props.id, terminalDialog.containerId)" />
+        <TerminalBody ref="terminal" :socket-url="getDockerExecSocketUrl(props.code, terminalDialog.containerId)" />
     </el-dialog>
 
-    <ContainerLog v-model:visible="logDialog.visible" :id="props.id" :container-id="logDialog.containerId" :title="logDialog.title" />
+    <ContainerLog v-model:visible="logDialog.visible" :code="props.code" :container-id="logDialog.containerId" :title="logDialog.title" />
 
-    <ContainerCreate v-model:visible="containerCreateDialog.visible" :id="props.id" @success="getContainers" />
+    <ContainerCreate v-model:visible="containerCreateDialog.visible" :code="props.code" @success="getContainers" />
 </template>
 
 <script lang="ts" setup>
@@ -179,6 +179,7 @@ import TerminalBody from '@/components/terminal/TerminalBody.vue';
 import { useDataState } from '@/hooks/useDataState';
 import { Msg, useI18nConfirm } from '@/hooks/useI18n';
 import { computed, defineAsyncComponent, onMounted, reactive, toRefs, watch } from 'vue';
+import { useI18n } from 'vue-i18n';
 import { dockerApi, getDockerExecSocketUrl } from '../api';
 import { ContainerStateEnum } from '../enums';
 import type { ContainerListItem } from '../types';
@@ -187,15 +188,15 @@ const ContainerLog = defineAsyncComponent(() => import('./ContainerLog.vue'));
 const ContainerCreate = defineAsyncComponent(() => import('./ContainerCreate.vue'));
 
 const props = defineProps({
-    id: {
-        type: Number,
-        default: 0,
+    code: {
+        type: String,
+        default: '',
     },
 });
 
 const state = reactive({
     params: {
-        id: props.id,
+        code: props.code,
         name: '',
         state: null,
     },
@@ -219,18 +220,19 @@ const state = reactive({
 });
 
 const { params, terminalDialog, logDialog, containerCreateDialog } = toRefs(state);
+const { t } = useI18n();
 
 // 容器状态加载状态，key -> containerId, value -> loading
 const { setState: setLoadingState, getState: getLoadingState } = useDataState<string, boolean>();
 
 onMounted(() => {
-    getContainers();
+    void getContainers();
 });
 
 watch(
-    () => props.id,
+    () => props.code,
     () => {
-        getContainers();
+        void getContainers();
     }
 );
 
@@ -252,77 +254,92 @@ const filterTableDatas = computed(() => {
     return tables;
 });
 
+let containersSeq = 0;
 const getContainers = async () => {
-    if (!props.id) {
+    if (!props.code) {
         return;
     }
-    state.params.id = props.id;
+    const seq = ++containersSeq;
+    state.params.code = props.code;
     state.loadingContainers = true;
     try {
-        state.containers = await dockerApi.containers.request(state.params);
-        setContainersStats();
+        const res = await dockerApi.containers.request(state.params);
+        if (seq !== containersSeq) return;
+        state.containers = res ?? [];
+        void setContainersStats(state.containers.slice(), { ...state.params }, seq);
+    } catch {
+        // 失败提示由请求层统一弹出：这里兜住拒绝，避免成为未处理异常
     } finally {
-        state.loadingContainers = false;
+        if (seq === containersSeq) {
+            state.loadingContainers = false;
+        }
     }
 };
 
-const setContainersStats = () => {
-    if (state.containers.length === 0) {
+/** 统计为二次拉取：按本次获取到的容器快照回填，竞态时旧响应不覆盖新列表 */
+const setContainersStats = async (containers: ContainerListItem[], params: typeof state.params, seq: number) => {
+    if (containers.length === 0) {
         return;
     }
-
-    state.containers.forEach((container) => {
-        if (container.state === ContainerStateEnum.Running.value) {
-            setLoadingState(container.containerId, true);
-        }
-    });
-
-    dockerApi.containersStats
-        .request(state.params)
-        .then((res) => {
-            state.containers.forEach((container) => {
-                const stats = res.find((stat) => stat.containerId === container.containerId);
-                if (stats) {
-                    container.stats = stats;
-                }
-            });
-        })
-        .finally(() => {
-            state.containers.forEach((container) => {
-                if (container.state === ContainerStateEnum.Running.value) {
-                    setLoadingState(container.containerId, false);
-                }
-            });
+    const running = containers.filter((container) => container.state === ContainerStateEnum.Running.value);
+    running.forEach((container) => setLoadingState(container.containerId, true));
+    try {
+        const res = await dockerApi.containersStats.request(params);
+        if (seq !== containersSeq) return;
+        containers.forEach((container) => {
+            const stats = res?.find((stat) => stat.containerId === container.containerId);
+            if (stats) {
+                container.stats = stats;
+            }
         });
+    } catch {
+        // 失败提示由请求层统一弹出
+    } finally {
+        if (seq === containersSeq) {
+            running.forEach((container) => setLoadingState(container.containerId, false));
+        }
+    }
 };
 
 const containerRestart = async (param: Pick<ContainerListItem, 'containerId' | 'name'>) => {
-    await dockerApi.containerRestart.request({ id: props.id, containerId: param.containerId });
-    Msg.operateSuccess();
-    getContainers();
+    try {
+        await dockerApi.containerRestart.request({ code: props.code, containerId: param.containerId });
+        Msg.operateSuccess();
+        void getContainers();
+    } catch {
+        // 失败提示已由请求层统一 toast
+    }
 };
 
 const containerStop = async (param: Pick<ContainerListItem, 'containerId' | 'name'>) => {
     if (!(await useI18nConfirm('docker.stopContainerConfirm', { name: param.name }))) {
         return;
     }
-    await dockerApi.containerStop.request({ id: props.id, containerId: param.containerId });
-    Msg.operateSuccess();
-    getContainers();
+    try {
+        await dockerApi.containerStop.request({ code: props.code, containerId: param.containerId });
+        Msg.operateSuccess();
+        void getContainers();
+    } catch {
+        // 失败提示已由请求层统一 toast
+    }
 };
 
 const containerRemove = async (param: Pick<ContainerListItem, 'containerId' | 'name'>) => {
     if (!(await useI18nConfirm('docker.removeContainerConfirm', { name: param.name }))) {
         return;
     }
-    await dockerApi.containerRemove.request({ id: props.id, containerId: param.containerId });
-    Msg.deleteSuccess();
-    getContainers();
+    try {
+        await dockerApi.containerRemove.request({ code: props.code, containerId: param.containerId });
+        Msg.deleteSuccess();
+        void getContainers();
+    } catch {
+        // 失败提示已由请求层统一 toast
+    }
 };
 
 const openTerminal = (row: ContainerListItem) => {
     state.terminalDialog.containerId = row.containerId;
-    state.terminalDialog.title = `Terminal - ${row.name}`;
+    state.terminalDialog.title = `${t('docker.terminal')} - ${row.name}`;
     state.terminalDialog.visible = true;
 };
 
@@ -332,24 +349,24 @@ const closeTerminal = () => {
 
 const openLog = (row: ContainerListItem) => {
     state.logDialog.containerId = row.containerId;
-    state.logDialog.title = `Log - ${row.name}`;
+    state.logDialog.title = `${t('docker.log')} - ${row.name}`;
     state.logDialog.visible = true;
 };
 
-const handleCommand = async (commond: { type: string; row: ContainerListItem }) => {
+const handleCommand = (commond: { type: string; row: ContainerListItem }) => {
     const row = commond.row;
     const type = commond.type;
     switch (type) {
         case 'restart': {
-            containerRestart({ containerId: row.containerId, name: row.name });
+            void containerRestart({ containerId: row.containerId, name: row.name });
             return;
         }
         case 'stop': {
-            containerStop({ containerId: row.containerId, name: row.name });
+            void containerStop({ containerId: row.containerId, name: row.name });
             return;
         }
         case 'remove': {
-            containerRemove({ containerId: row.containerId, name: row.name });
+            void containerRemove({ containerId: row.containerId, name: row.name });
             return;
         }
     }

@@ -20,7 +20,7 @@ func TestBuildSnapshotDegradesWhenDeniedColumnsNotEnumerable(t *testing.T) {
 		denied:    map[string]struct{}{"phone": {}},
 	}
 
-	snap, err := buildSnapshot(context.Background(), meta, dialect, dbi.ToDbType("mysql"), acl, 1, "demo")
+	snap, err := buildSnapshot(context.Background(), meta, dialect, dbi.ToDbType("mysql"), acl, "db_1", "demo")
 	if err != nil {
 		t.Fatalf("non-enumerable column rules must not fail snapshot: %v", err)
 	}
@@ -50,7 +50,7 @@ func TestBuildSnapshotFailsOnOtherDeniedColumnsError(t *testing.T) {
 	dialect := dbi.GetDialect(dbi.ToDbType("mysql"))
 	acl := &fakeAcl{deniedErr: errors.New("policy store down")}
 
-	if _, err := buildSnapshot(context.Background(), meta, dialect, dbi.ToDbType("mysql"), acl, 1, "demo"); err == nil {
+	if _, err := buildSnapshot(context.Background(), meta, dialect, dbi.ToDbType("mysql"), acl, "db_1", "demo"); err == nil {
 		t.Fatal("policy read failure must fail snapshot")
 	}
 }
@@ -62,7 +62,7 @@ func TestEnsureColumnsFailsClosedWhenDeniedColumnNamesErrors(t *testing.T) {
 	dialect := dbi.GetDialect(dbi.ToDbType("mysql"))
 	acl := &fakeAcl{deniedNamesErr: errors.New("policy store down")}
 
-	snap, err := buildSnapshot(context.Background(), meta, dialect, dbi.ToDbType("mysql"), acl, 1, "demo")
+	snap, err := buildSnapshot(context.Background(), meta, dialect, dbi.ToDbType("mysql"), acl, "db_1", "demo")
 	if err != nil {
 		t.Fatalf("build snapshot: %v", err)
 	}

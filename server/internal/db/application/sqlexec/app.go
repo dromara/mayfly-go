@@ -19,7 +19,7 @@ import (
 // （父包 application 单向导入本子包做 IOC 注册），从而杜绝循环依赖；
 // 运行时由实现了完整 Db 的父包应用满足（inject:"T" 按结构可赋值解析，同 schema.DbConnReader）
 type DbConnReader interface {
-	GetDbConn(ctx context.Context, dbId uint64, dbName string) (*dbi.DbConn, error)
+	GetDbConn(ctx context.Context, dbCode string, dbName string) (*dbi.DbConn, error)
 }
 
 // GetDbSQLExecApp SQL 执行应用（执行 / 预检 / 回滚 / 导出 / 取消）

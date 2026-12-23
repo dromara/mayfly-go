@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"mayfly-go/internal/milvus/api/form"
 	"mayfly-go/internal/milvus/api/vo"
-	"mayfly-go/pkg/biz"
 	"mayfly-go/pkg/errorx"
 	"mayfly-go/pkg/pool"
 	"mayfly-go/pkg/utils/timex"
@@ -24,7 +23,8 @@ import (
 
 // MilvusConn Milvus 客户端实现
 type MilvusConn struct {
-	Id      uint64
+	Code string
+
 	Service milvuspb.MilvusServiceClient
 	cli     *milvusclient.Client // 使用新的 client/v2
 	info    *MilvusInfo
@@ -380,7 +380,7 @@ func (mc *MilvusConn) AddCollectionField(collectionName string, field *entity.Fi
 func (mc *MilvusConn) DropCollectionField(collectionName string, fieldName string) error {
 	mc.CheckConnect()
 	// 注意：Milvus 暂不支持直接删除字段
-	return fmt.Errorf("Milvus 暂不支持直接删除 collection 中的字段")
+	return fmt.Errorf("milvus 暂不支持直接删除 collection 中的字段")
 }
 
 // AlterCollectionProperty 修改 Collection 字段属性
@@ -738,13 +738,17 @@ func (mc *MilvusConn) ListUsers() ([]*vo.UserVO, error) {
 	mc.CheckConnect()
 
 	userNames, err := mc.cli.ListUsers(context.Background(), milvusclient.NewListUserOption())
-	biz.ErrIsNil(err)
+	if err != nil {
+		return nil, err
+	}
 
 	var users []*vo.UserVO
 
 	for _, user := range userNames {
 		describeUser, err := mc.cli.DescribeUser(context.Background(), milvusclient.NewDescribeUserOption(user))
-		biz.ErrIsNil(err)
+		if err != nil {
+			return nil, err
+		}
 		users = append(users, &vo.UserVO{
 			Name:  user,
 			Roles: describeUser.Roles,
@@ -863,7 +867,9 @@ func (mc *MilvusConn) SelectRole(roleName string) (*entity.Role, error) {
 	}
 
 	g1, err := mc.Service.SelectGrant(context.Background(), option.Request())
-	biz.ErrIsNil(err)
+	if err != nil {
+		return nil, err
+	}
 
 	role.Privileges = lo.Map(g1.Entities, func(g *milvuspb.GrantEntity, _ int) entity.GrantItem {
 		return entity.GrantItem{

@@ -43,7 +43,7 @@ type ColumnRef = sqlutil.ColumnRef
 // 与 TableAclAdmin 平级拆开是为了接口隔离：配置入口只拿到列级能力，不会误用表级入口。
 type ColumnAclAdmin interface {
 	// ListColumns 某库的列级规则（界面展示）
-	ListColumns(ctx context.Context, dbId uint64) ([]*dto.ColumnAclVO, error)
+	ListColumns(ctx context.Context, dbCode string) ([]*dto.ColumnAclVO, error)
 
 	// GetColumnById 按 id 取一条列级规则（归属库取自本行，供 api 层做越权校验）
 	GetColumnById(ctx context.Context, id uint64) (*dto.ColumnAclVO, error)
@@ -62,14 +62,14 @@ type ColumnAclAdmin interface {
 //
 // 白名单作用域或存在通配/正则等不可枚举模式时无法完整枚举，本方法返回
 // accessapp.ErrNamesNotEnumerable；调用方必须按拒绝处理，不得当成「没有受保护列」。
-func (a *tableAclAppImpl) DeniedColumns(ctx context.Context, dbId uint64, tables []string) (map[string]struct{}, error) {
-	if dbId == 0 {
+func (a *tableAclAppImpl) DeniedColumns(ctx context.Context, dbCode string, tables []string) (map[string]struct{}, error) {
+	if dbCode == "" {
 		return map[string]struct{}{}, nil
 	}
 	if a.accessApp == nil {
 		return nil, errAclNotReady()
 	}
-	scope, err := a.policyScope(ctx, dbId)
+	scope, err := a.policyScope(ctx, dbCode)
 	if err != nil {
 		return nil, err
 	}
@@ -87,8 +87,8 @@ func (a *tableAclAppImpl) DeniedColumns(ctx context.Context, dbId uint64, tables
 //   - 语句确实不引用任何表（`SELECT 1 AS phone`）：输出是常量，与受保护表无关；
 //   - 表引用不可静态确定（resolvable=false）：机密性由出口按列名遮盖兜住，
 //     这里若拿「整库受保护列名」做拒绝，等于把撞名的常量列一并挡死。
-func (a *tableAclAppImpl) AssertColumnsAllowed(ctx context.Context, dbId uint64, tables []string, refs []ColumnRef) error {
-	if dbId == 0 || len(refs) == 0 || len(tables) == 0 {
+func (a *tableAclAppImpl) AssertColumnsAllowed(ctx context.Context, dbCode string, tables []string, refs []ColumnRef) error {
+	if dbCode == "" || len(refs) == 0 || len(tables) == 0 {
 		return nil
 	}
 	if a.accessApp == nil {
@@ -134,7 +134,7 @@ func (a *tableAclAppImpl) AssertColumnsAllowed(ctx context.Context, dbId uint64,
 	deniedByRef := make([]bool, len(refs))
 	for _, key := range groupOrder {
 		group := groups[key]
-		denied, err := a.deniedColumnNames(ctx, dbId, group.tables, group.columns)
+		denied, err := a.deniedColumnNames(ctx, dbCode, group.tables, group.columns)
 		if err != nil {
 			return err
 		}
@@ -164,10 +164,10 @@ type wholeTableRestriction struct {
 }
 
 // checkWholeTableRestriction 检查这些表在整表只读口径下是否命中行/列规则。
-func (a *tableAclAppImpl) checkWholeTableRestriction(ctx context.Context, dbId uint64, tables []string) (wholeTableRestriction, error) {
+func (a *tableAclAppImpl) checkWholeTableRestriction(ctx context.Context, dbCode string, tables []string) (wholeTableRestriction, error) {
 	var restriction wholeTableRestriction
 	// 行级策略的产物出口：整表导出/复制会带走所有行，无法按谓词裁剪，必须整条拒绝
-	rowFilters, err := a.RowFilters(ctx, dbId, tables)
+	rowFilters, err := a.RowFilters(ctx, dbCode, tables)
 	if err != nil {
 		return restriction, err
 	}
@@ -175,7 +175,7 @@ func (a *tableAclAppImpl) checkWholeTableRestriction(ctx context.Context, dbId u
 		restriction.rowFiltered = true
 		return restriction, nil
 	}
-	denied, err := a.DeniedColumns(ctx, dbId, tables)
+	denied, err := a.DeniedColumns(ctx, dbCode, tables)
 	if err != nil {
 		// 白名单作用域枚举不出「未显式允许的列」：与通配规则同一处置——
 		// 整表产物无法裁剪，必须整条拒绝。
@@ -195,7 +195,7 @@ func (a *tableAclAppImpl) checkWholeTableRestriction(ctx context.Context, dbId u
 	}
 	// 通配模式枚举不出具体列名，但能判断限定符是否命中这些表：
 	// 按名字枚举会把它当「没有列规则」而放行整表导出——泄露不可逆，必须在这里拦住。
-	restricted, err := a.hasColumnRules(ctx, dbId, tables)
+	restricted, err := a.hasColumnRules(ctx, dbCode, tables)
 	if err != nil {
 		return restriction, err
 	}
@@ -204,11 +204,11 @@ func (a *tableAclAppImpl) checkWholeTableRestriction(ctx context.Context, dbId u
 }
 
 // AssertWholeTableAllowed 产物级场景：表上存在当前账号无权的列即拒绝。
-func (a *tableAclAppImpl) AssertWholeTableAllowed(ctx context.Context, dbId uint64, tables []string) error {
-	if dbId == 0 || len(tables) == 0 {
+func (a *tableAclAppImpl) AssertWholeTableAllowed(ctx context.Context, dbCode string, tables []string) error {
+	if dbCode == "" || len(tables) == 0 {
 		return nil
 	}
-	restriction, err := a.checkWholeTableRestriction(ctx, dbId, tables)
+	restriction, err := a.checkWholeTableRestriction(ctx, dbCode, tables)
 	if err != nil {
 		return err
 	}
@@ -225,11 +225,11 @@ func (a *tableAclAppImpl) AssertWholeTableAllowed(ctx context.Context, dbId uint
 
 // AssertViewScopeAllowed 视图作用域的保守判定：视图投影列与底层列的对应关系无法静态建立，
 // 作用域内任一行/列规则都意味着视图可能暴露受保护列或绕过行级过滤，整条拒绝。
-func (a *tableAclAppImpl) AssertViewScopeAllowed(ctx context.Context, dbId uint64, tables []string) error {
-	if dbId == 0 || len(tables) == 0 {
+func (a *tableAclAppImpl) AssertViewScopeAllowed(ctx context.Context, dbCode string, tables []string) error {
+	if dbCode == "" || len(tables) == 0 {
 		return nil
 	}
-	restriction, err := a.checkWholeTableRestriction(ctx, dbId, tables)
+	restriction, err := a.checkWholeTableRestriction(ctx, dbCode, tables)
 	if err != nil {
 		return err
 	}
@@ -243,68 +243,38 @@ func (a *tableAclAppImpl) AssertViewScopeAllowed(ctx context.Context, dbId uint6
 //
 // 导出不能像交互查询那样「裁掉了事」：CSV/Excel 少一列时用户看不出异常，
 // 等到恢复或对外提供数据才暴露，那时已经无法追溯是哪一次导出缺的。
-func (a *tableAclAppImpl) AssertExportAllowed(ctx context.Context, dbId uint64, tables []string, stmt sqlstmt.Stmt, cfg tokenizer.DialectConfig) error {
+func (a *tableAclAppImpl) AssertExportAllowed(ctx context.Context, dbCode string, tables []string, stmt sqlstmt.Stmt, cfg tokenizer.DialectConfig) error {
 	// 表级是独立闸门：列级只覆盖「列规则」，表级 deny/白名单必须单独判
-	if err := a.AssertTablesAllowed(ctx, dbId, tables); err != nil {
+	if err := a.AssertTablesAllowed(ctx, dbCode, tables); err != nil {
 		return err
 	}
 	// 产物出口的行级约束：无论 SELECT * 还是显式列，导出都会把整张表的行带走，
 	// 无法按谓词裁剪，必须整条拒绝（不能只在星号分支里查）。
-	rowFilters, err := a.RowFilters(ctx, dbId, tables)
+	rowFilters, err := a.RowFilters(ctx, dbCode, tables)
 	if err != nil {
 		return err
 	}
 	if len(rowFilters) > 0 {
 		return errorx.NewBizI(ctx, imsg.ErrRowFilterUnsupported)
 	}
-	if err := a.AssertColumnsAllowed(ctx, dbId, tables, statementColumnRefs(stmt, cfg)); err != nil {
+	if err := a.AssertColumnsAllowed(ctx, dbCode, tables, statementColumnRefs(stmt, cfg)); err != nil {
 		return err
 	}
 	selectStmt, ok := stmt.(*sqlstmt.SelectStmt)
 	if !ok || !selectHasStar(selectStmt) {
 		return nil
 	}
-	return a.AssertWholeTableAllowed(ctx, dbId, tables)
+	return a.AssertWholeTableAllowed(ctx, dbCode, tables)
 }
 
 // ListColumns 某库的列级规则
-func (a *tableAclAppImpl) ListColumns(ctx context.Context, dbId uint64) ([]*dto.ColumnAclVO, error) {
-	db, err := a.dbRepo.GetById(dbId, "code")
-	if err != nil {
-		return nil, err
-	}
-	if db == nil || db.Code == "" {
-		return []*dto.ColumnAclVO{}, nil
-	}
-	records, err := a.policyApp.ListByScope(ctx, int8(tagentity.TagTypeDb), db.Code, AccessKindDbColumn)
-	if err != nil {
-		return nil, err
-	}
-	res := make([]*dto.ColumnAclVO, 0, len(records))
-	for _, record := range records {
-		res = append(res, toColumnAclVO(dbId, record))
-	}
-	return res, nil
+func (a *tableAclAppImpl) ListColumns(ctx context.Context, dbCode string) ([]*dto.ColumnAclVO, error) {
+	return listAclByScope(ctx, a.dbRepo, a.policyApp, dbCode, AccessKindDbColumn, toColumnAclVO)
 }
 
 // GetColumnById 按 id 取一条列级规则
 func (a *tableAclAppImpl) GetColumnById(ctx context.Context, id uint64) (*dto.ColumnAclVO, error) {
-	record, err := a.policyApp.GetById(id)
-	if err != nil {
-		return nil, err
-	}
-	if record == nil || record.ObjectKind != AccessKindDbColumn {
-		return nil, nil
-	}
-	db, err := a.dbRepo.GetByCode(record.ScopeRef)
-	if err != nil {
-		return nil, err
-	}
-	dbId := uint64(0)
-	if db != nil {
-		dbId = db.Id
-	}
-	return toColumnAclVO(dbId, record), nil
+	return getAclByID(ctx, a.dbRepo, a.policyApp, id, AccessKindDbColumn, toColumnAclVO)
 }
 
 // SaveColumn 保存列级规则：同一库同一张表同一列只保留一条
@@ -318,42 +288,23 @@ func (a *tableAclAppImpl) SaveColumn(ctx context.Context, acl *dto.ColumnAclVO) 
 		return errorx.NewBiz("table and column cannot be empty")
 	}
 	pattern := aclColumnPattern(table, column)
-	db, err := a.dbRepo.GetById(acl.DbId, "code")
+	dbCode, err := a.getAclDbCode(acl.DbCode)
 	if err != nil {
 		return err
 	}
-	if db == nil || db.Code == "" {
-		return errorx.NewBiz("db not found")
+	if err := a.ensureAclBelongs(acl.Id, AccessKindDbColumn, dbCode, "column acl rule does not belong to this db"); err != nil {
+		return err
 	}
-	// 更新时先校验归属：策略表同时承载其它对象种类与其它库的规则，不能只凭 id 改写。
-	if acl.Id != 0 {
-		existing, err := a.policyApp.GetById(acl.Id)
-		if err != nil {
-			return err
-		}
-		if existing == nil || existing.ObjectKind != AccessKindDbColumn || existing.ScopeRef != db.Code {
-			return errorx.NewBiz("column acl rule does not belong to this db")
-		}
-	}
-	// 同库同表同列只保留一条。先保存新规则再清理冲突旧规则：
-	// 先删后写会在保存失败时丢掉已有列保护；写成功后再清理最多短暂并存，
-	// 且重复 deny 不会改变裁决结论。更新改列名时同样要清，避免留下两条等价规则。
-	records, err := a.policyApp.ListByScope(ctx, int8(tagentity.TagTypeDb), db.Code, AccessKindDbColumn)
+	records, err := a.policyApp.ListByScope(ctx, int8(tagentity.TagTypeDb), dbCode, AccessKindDbColumn)
 	if err != nil {
 		return err
 	}
-	if err := a.policyApp.Save(ctx, aclPolicyRecord(acl.Id, db.Code, AccessKindDbColumn, pattern, accessentity.EffectDeny, acl.RoleIds, acl.Remark)); err != nil {
+	if err := a.policyApp.Save(ctx, aclPolicyRecord(acl.Id, dbCode, AccessKindDbColumn, pattern, accessentity.EffectDeny, acl.RoleIds, acl.Remark)); err != nil {
 		return err
 	}
-	for _, record := range records {
-		if record.Id == acl.Id || !columnPatternMatches(record, table, column) {
-			continue
-		}
-		if err := a.policyApp.Delete(ctx, record.Id); err != nil {
-			return err
-		}
-	}
-	return nil
+	return a.cleanupAclConflicts(ctx, records, acl.Id, func(record *accessentity.PolicyRecord) bool {
+		return columnPatternMatches(record, table, column)
+	})
 }
 
 // columnPatternMatches 旧模式是否与已归一化的表.列指向同一列。
@@ -367,25 +318,18 @@ func columnPatternMatches(record *accessentity.PolicyRecord, table, column strin
 
 // DeleteColumn 删除列级规则
 func (a *tableAclAppImpl) DeleteColumn(ctx context.Context, id uint64) error {
-	record, err := a.policyApp.GetById(id)
-	if err != nil {
-		return err
-	}
-	if record == nil || record.ObjectKind != AccessKindDbColumn {
-		return nil
-	}
-	return a.policyApp.Delete(ctx, id)
+	return deleteAclByID(ctx, a.policyApp, id, AccessKindDbColumn)
 }
 
 // deniedColumnNames 带列清单的列级拒绝集合（按「表.列」精确判定，列名归一后返回）
-func (a *tableAclAppImpl) deniedColumnNames(ctx context.Context, dbId uint64, tables, columns []string) (map[string]struct{}, error) {
-	if dbId == 0 || len(columns) == 0 {
+func (a *tableAclAppImpl) deniedColumnNames(ctx context.Context, dbCode string, tables, columns []string) (map[string]struct{}, error) {
+	if dbCode == "" || len(columns) == 0 {
 		return map[string]struct{}{}, nil
 	}
 	if a.accessApp == nil {
 		return nil, errAclNotReady()
 	}
-	scope, err := a.policyScope(ctx, dbId)
+	scope, err := a.policyScope(ctx, dbCode)
 	if err != nil {
 		return nil, err
 	}
@@ -397,19 +341,19 @@ func (a *tableAclAppImpl) deniedColumnNames(ctx context.Context, dbId uint64, ta
 }
 
 // DeniedColumnNames 已导出列名的拒绝集合（供元数据/扫描等已知列清单的出口使用）
-func (a *tableAclAppImpl) DeniedColumnNames(ctx context.Context, dbId uint64, tables, columns []string) (map[string]struct{}, error) {
-	return a.deniedColumnNames(ctx, dbId, tables, columns)
+func (a *tableAclAppImpl) DeniedColumnNames(ctx context.Context, dbCode string, tables, columns []string) (map[string]struct{}, error) {
+	return a.deniedColumnNames(ctx, dbCode, tables, columns)
 }
 
 // hasColumnRules 这些表上是否存在可能命中的列规则（无需列清单，通配模式也能判）
-func (a *tableAclAppImpl) hasColumnRules(ctx context.Context, dbId uint64, tables []string) (bool, error) {
-	if dbId == 0 || len(tables) == 0 {
+func (a *tableAclAppImpl) hasColumnRules(ctx context.Context, dbCode string, tables []string) (bool, error) {
+	if dbCode == "" || len(tables) == 0 {
 		return false, nil
 	}
 	if a.accessApp == nil {
 		return false, errAclNotReady()
 	}
-	scope, err := a.policyScope(ctx, dbId)
+	scope, err := a.policyScope(ctx, dbCode)
 	if err != nil {
 		return false, err
 	}
@@ -429,11 +373,11 @@ func statementColumnRefs(stmt sqlstmt.Stmt, cfg tokenizer.DialectConfig) []Colum
 //
 // 只动返回给调用方的列与行数据，不改 SQL、不重查：裁剪发生在结果已经取回之后，
 // 越权的值从未离开服务端的这一层。
-func (a *tableAclAppImpl) TrimDeniedColumns(ctx context.Context, dbId uint64, tables []string, cols []*dbi.QueryColumn, rows []map[string]any) ([]*dbi.QueryColumn, []map[string]any, error) {
+func (a *tableAclAppImpl) TrimDeniedColumns(ctx context.Context, dbCode string, tables []string, cols []*dbi.QueryColumn, rows []map[string]any) ([]*dbi.QueryColumn, []map[string]any, error) {
 	// 没有表来源（如 `SELECT 1`）就没有「这张表的列」可裁。此处若沿用「空表=整库」的
 	// 兜底，会按列名与任意保护表撞名而静默删列——用户看到的是一份少了列却「成功」的
 	// 结果集。表引用不可解析的语句走的是另一条路：按列名遮盖值、保留列。
-	if len(tables) == 0 || dbId == 0 || len(cols) == 0 {
+	if len(tables) == 0 || dbCode == "" || len(cols) == 0 {
 		return cols, rows, nil
 	}
 	if a.accessApp == nil {
@@ -445,7 +389,7 @@ func (a *tableAclAppImpl) TrimDeniedColumns(ctx context.Context, dbId uint64, ta
 			columns = append(columns, col.Name)
 		}
 	}
-	denied, err := a.deniedColumnNames(ctx, dbId, tables, columns)
+	denied, err := a.deniedColumnNames(ctx, dbCode, tables, columns)
 	if err != nil {
 		return nil, nil, err
 	}

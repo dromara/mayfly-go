@@ -164,8 +164,8 @@ const pwdRules: FormRules = {
 };
 
 onMounted(() => {
-    loadAccountInfo();
-    loadAuthStatus();
+    void loadAccountInfo();
+    void loadAuthStatus();
 });
 
 const loadAccountInfo = async () => {
@@ -178,13 +178,17 @@ const loadAccountInfo = async () => {
 
 const loadAuthStatus = async () => {
     try {
-        state.authStatus = await personApi.authStatus.request();
+        const status = await personApi.authStatus.request();
+        if (status) {
+            state.authStatus = status;
+        }
     } catch (error) {
         console.error('Failed to load oauth2 status:', error);
     }
 };
 
 const submitPassword = async () => {
+    if (saving.value) return;
     // 字段级错误提示交给 el-form（视觉反馈）；是否放行由 validatePasswordChange 兜底判定
     const formValid = pwdFormRef.value ? await pwdFormRef.value.validate().then(() => true).catch(() => false) : false;
     if (!formValid) {
@@ -218,6 +222,7 @@ const submitPassword = async () => {
 
 // OAuth2 绑定弹窗消息监听的清理函数
 let oauth2BindCleanup: (() => void) | undefined;
+let reloadTimer: ReturnType<typeof setTimeout> | undefined;
 
 const bindOAuth2 = () => {
     const width = 700;
@@ -243,7 +248,11 @@ const bindOAuth2 = () => {
         errorAction: OAUTH2_POPUP_ERROR_ACTION,
         onMessage: () => {
             Msg.success('personal.bindingSuccess');
-            setTimeout(() => {
+            if (reloadTimer) {
+                clearTimeout(reloadTimer);
+            }
+            reloadTimer = setTimeout(() => {
+                reloadTimer = undefined;
                 location.reload();
             }, 1000);
         },
@@ -254,7 +263,13 @@ const bindOAuth2 = () => {
 };
 
 // 离开页面时收尾，避免监听与轮询常驻
-onBeforeUnmount(() => oauth2BindCleanup?.());
+onBeforeUnmount(() => {
+    oauth2BindCleanup?.();
+    if (reloadTimer) {
+        clearTimeout(reloadTimer);
+        reloadTimer = undefined;
+    }
+});
 
 const unbindOAuth2 = async () => {
     try {

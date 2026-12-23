@@ -10,6 +10,4 @@ var En = map[i18n.MsgId]string{
 
 	LogDockerImageRemove: "Image - Remove",
 	LogDockerImageLoad:   "Image - Load",
-
-	ErrContainerConfExist: "Container conf already exists",
 }

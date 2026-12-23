@@ -227,7 +227,6 @@ type DataSyncTask struct {
 	SyncMode DataSyncMode `json:"syncMode" gorm:"not null;default:1;comment:同步模式 1增量追加 2增量合并 3全量刷新 4增量+软删除 5增量+硬删除 6数据校验"` // 同步模式
 
 	// 源数据库信息
-	SrcDbId     int64  `json:"srcDbId" gorm:"not null;comment:源数据库ID"`                                                           // 源数据库ID
 	SrcDbCode   string `json:"srcDbCode" gorm:"size:32;not null;default:'';comment:源数据库稳定code"`                                  // 源数据库稳定 code
 	SrcDbName   string `json:"srcDbName" gorm:"size:100;comment:源数据库名"`                                                          // 源数据库名
 	DataSQL     string `json:"dataSql" gorm:"not null;type:text;comment:数据查询sql"`                                                // 数据源查询sql
@@ -250,7 +249,6 @@ type DataSyncTask struct {
 	SoftDeleteValue string `json:"softDeleteValue" gorm:"size:100;comment:软删除标记值"`   // 软删除标记值（如 "1" 表示已删除）
 
 	// 目标数据库信息
-	TargetDbId        int64  `json:"targetDbId" gorm:"not null;comment:目标数据库ID"`                                  // 目标数据库ID
 	TargetDbCode      string `json:"targetDbCode" gorm:"size:32;not null;default:'';comment:目标数据库稳定code"`         // 目标数据库稳定 code
 	TargetDbName      string `json:"targetDbName" gorm:"size:150;comment:目标数据库名"`                                 // 目标数据库名
 	TargetTableName   string `json:"targetTableName" gorm:"size:150;comment:目标数据库表名"`                             // 目标数据库表名

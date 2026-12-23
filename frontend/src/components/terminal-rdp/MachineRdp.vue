@@ -1,11 +1,11 @@
 <template>
-    <div>
+    <div data-shortcut-local>
         <div ref="viewportRef" class="viewport" :style="{ width: state.size.width + 'px', height: state.size.height + 'px' }">
             <div ref="displayRef" class="display" tabindex="0" />
             <div class="btn-box">
                 <SvgIcon name="DocumentCopy" @click="openPaste" :size="20" class="pointer-icon mr-2" :title="$t('components.terminal-rdp.clipboard')" />
                 <SvgIcon
-                    v-if="props.protocol === MachineProtocolEnum.Rdp.value"
+                    v-if="props.variant === MachineProtocolEnum.Rdp.value"
                     name="FolderOpened"
                     @click="openFilesystem"
                     :size="20"
@@ -47,9 +47,9 @@
                 width="70%"
             >
                 <machine-file
-                    :machine-id="state.filesystemDialog.machineId"
+                    :machine-code="state.filesystemDialog.machineCode"
                     :auth-cert-name="state.filesystemDialog.authCertName"
-                    :protocol="state.filesystemDialog.protocol"
+                    :variant="state.filesystemDialog.variant"
                     :file-id="state.filesystemDialog.fileId"
                     :path="state.filesystemDialog.path"
                 />
@@ -150,12 +150,12 @@ const clipboardRef = ref<InstanceType<typeof ClipboardDialog> | null>(null);
 
 const props = withDefaults(
     defineProps<{
-        machineId: number;
+        machineCode: string;
         authCert: string;
-        protocol?: number;
+        variant?: string;
         clipboardList?: unknown[];
     }>(),
-    { protocol: 2, clipboardList: () => [] }
+    { variant: 'rdp', clipboardList: () => [] }
 );
 
 const emit = defineEmits(['statusChange']);
@@ -183,8 +183,8 @@ const state = reactive({
     filesystemDialog: {
         visible: false,
         authCertName: '',
-        machineId: 0,
-        protocol: 1,
+        machineCode: '',
+        variant: 'rdp',
         title: '',
         fileId: 0,
         path: '',
@@ -410,8 +410,8 @@ const resize = () => {
 
     // VNC 协议只发送尺寸，不重连；RDP 协议在连接状态下发送尺寸，未连接时重连
     if (state.display && (state.display.getWidth() !== width || state.display.getHeight() !== height)) {
-        // VNC 协议（protocol=3）只发送尺寸变化，不触发重连
-        if (props.protocol === MachineProtocolEnum.Vnc.value) {
+        // VNC 协议（variant=vnc）只发送尺寸变化，不触发重连
+        if (props.variant === MachineProtocolEnum.Vnc.value) {
             // VNC: 仅发送尺寸
             state.client?.sendSize(width, height);
         } else {
@@ -486,10 +486,10 @@ const onsubmitClipboard = (val: string) => {
 };
 
 const openFilesystem = async () => {
-    state.filesystemDialog.protocol = props.protocol;
-    state.filesystemDialog.machineId = props.machineId;
+    state.filesystemDialog.variant = props.variant;
+    state.filesystemDialog.machineCode = props.machineCode;
     state.filesystemDialog.authCertName = props.authCert;
-    state.filesystemDialog.fileId = props.machineId;
+    state.filesystemDialog.fileId = 0;
     state.filesystemDialog.path = '/';
     state.filesystemDialog.title = t('machine.remoteFileDesktopManage');
     state.filesystemDialog.visible = true;

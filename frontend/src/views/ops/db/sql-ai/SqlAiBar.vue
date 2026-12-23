@@ -35,7 +35,7 @@
             :maxlength="MAX_PROMPT_LENGTH"
             :placeholder="placeholder"
             @keydown.enter.exact.prevent="submit"
-            @keydown.tab.prevent="onTab"
+            @keydown.tab="onTab"
         />
 
         <!-- 键位说明常驻：浮层没有按钮之外的第二个入口，忘了键位就等于卡在原地 -->
@@ -132,21 +132,21 @@ import { canRunWithoutPrompt, listDraftIntents } from './draftIntents';
 import {
     MAX_PROMPT_LENGTH,
     buildDraftPayload,
-    canWriteback,
-    isEmptyDraft,
+    canAdoptDraft,
     joinStatements,
     pushRecentPrompt,
     readRecentPrompts,
     validateDraftInput,
     verificationTagType,
 } from './draftModel';
+import { useElapsedSeconds } from './useElapsedSeconds';
 import type { DraftIntentId } from './types';
 import type { DraftIntentDef } from './draftIntents';
 import type { EditorMaterials } from './draftEditor';
 import type { DraftHandle } from './useSqlDraft';
 
 const props = defineProps<{
-    dbId: number;
+    dbCode: string;
     dbName: string;
     /** 打开那一刻快照的材料：生成期间编辑器内容变了要靠它复现「当时问的是什么」 */
     materials: EditorMaterials;
@@ -177,7 +177,7 @@ const { t } = useI18n();
 
 const prompt = ref('');
 const includePlans = ref(false);
-const elapsed = ref(0);
+const elapsed = useElapsedSeconds(() => props.draft.state.loading);
 const recentPrompts = ref<string[]>([]);
 const inputRef = ref<{ focus: () => void; blur: () => void } | null>(null);
 
@@ -191,36 +191,13 @@ const zeroInputReady = computed(() => !prompt.value.trim() && canRunWithoutPromp
 /** 结果正文：散文产物取 explanation，否则取可写回的语句 */
 const prose = computed(() => (props.draft.state.result?.verification === '' ? (props.draft.state.result?.explanation ?? '') : ''));
 const adoptText = computed(() => joinStatements(props.draft.state.result?.statements));
-const canAdopt = computed(() => {
-    const result = props.draft.state.result;
-    return !!result && canWriteback(result.verification) && !isEmptyDraft(result.statements);
-});
+const canAdopt = computed(() => canAdoptDraft(props.draft.state.result));
 
 /** 模板 chips 只服务「按描述生成且还没开始写」：已有材料或已写了一半时，它们只会把视线从输入框上挤走 */
 const showTemplates = computed(() => activeIntent.value?.promptOptional === false && !prompt.value.trim());
 
 /** 常用需求模板：本地化后的整句，点一下填进输入框再改几个词 */
 const templatePrompts = computed(() => [t('db.draft.templateCount'), t('db.draft.templateRecent'), t('db.draft.templateTop')]);
-
-/** 等待秒数：只在 loading 期间计数，结束后清零（让「上次等了 20 秒」不残留到下一次） */
-let timer: ReturnType<typeof setInterval> | null = null;
-watch(
-    () => props.draft.state.loading,
-    (loading) => {
-        if (timer) {
-            clearInterval(timer);
-            timer = null;
-        }
-        if (!loading) {
-            elapsed.value = 0;
-            return;
-        }
-        const startedAt = Date.now();
-        timer = setInterval(() => {
-            elapsed.value = Math.floor((Date.now() - startedAt) / 1000);
-        }, 1000);
-    }
-);
 
 const submit = async () => {
     const intentDef: DraftIntentDef | undefined = activeIntent.value;
@@ -252,7 +229,7 @@ const submit = async () => {
         })
     );
     if (result && text) {
-        recentPrompts.value = pushRecentPrompt(window.localStorage, props.dbId, text);
+        recentPrompts.value = pushRecentPrompt(window.localStorage, props.dbCode, text);
     }
 };
 
@@ -273,10 +250,11 @@ const onPickPrompt = (text: string) => {
 };
 
 /** Tab 采纳：结果可用时一口吞掉按键，否则 Tab 归还给焦点流转（不能让键位随结果状态漂移） */
-const onTab = () => {
+const onTab = (event: KeyboardEvent) => {
     if (!canAdopt.value) {
         return;
     }
+    event.preventDefault();
     onAdopt();
 };
 
@@ -301,14 +279,17 @@ const onCancelWaiting = () => {
 // 打开时：聚焦输入框、同步默认材料选项；runOnOpen 的零输入路径直接跑起来
 watch(
     () => visible.value,
-    (open) => {
+    (open, wasOpen) => {
         if (!open) {
             elapsed.value = 0;
-            // 收起即放弃这一轮：留着在途请求，下次打开会看到上一版结果突然冒出来
-            props.draft.cancel();
+            // 收起即放弃这一轮：留着在途请求，下次打开会看到上一版结果突然冒出来；
+            // 初始挂载时 visible 本就为 false，不能因此清掉父级共享的结果
+            if (wasOpen) {
+                props.draft.cancel();
+            }
             return;
         }
-        recentPrompts.value = readRecentPrompts(window.localStorage, props.dbId);
+        recentPrompts.value = readRecentPrompts(window.localStorage, props.dbCode);
         includePlans.value = activeIntent.value?.includePlansByDefault ?? false;
         nextTick(() => {
             inputRef.value?.focus();

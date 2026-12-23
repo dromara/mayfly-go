@@ -27,7 +27,7 @@ func IsUnauthorized(err error) bool {
 }
 
 type MongoConn struct {
-	Id   string
+	Code string
 	Info *MongoInfo
 
 	Cli *mongo.Client
@@ -48,7 +48,7 @@ func (mc *MongoConn) Close() error {
 		// 外层再加一道硬预算：Disconnect 对 ctx 的遵守取决于驱动内部阶段，
 		// 不能假设它在任何状态下都会返回
 		if err := pool.BoundedClose(func() error { return cli.Disconnect(ctx) }); err != nil {
-			logx.Errorf("关闭mongo实例[%s]连接失败: %s", mc.Id, err)
+			logx.Errorf("关闭mongo实例[%s]连接失败: %s", mc.Code, err)
 			return err
 		}
 	}

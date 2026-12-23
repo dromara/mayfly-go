@@ -1,125 +1,76 @@
 package application
 
-// 实例连接池失效的语义与接线守卫。
+// 实例/库连接池失效的语义与接线守卫。
 //
-// 连接语义变化（host/port/类型/参数/SSH/凭证/TLS）必须失效旧池；名称/备注等展示字段
-// 不应打断活跃会话。池键是 locator，逐个关池枚举不全，因此统一走实例索引。
-//
-// 运行：cd server && go test -count=1 -run TestInstancePoolInvalidationWiring ./internal/db/application/
+// 统一资源模型下实例的保存/删除由资源模块承接，db 模块通过 ChangeListener 在提交后
+// 按实例 code 回收名下全部连接池（含旧指纹池与按实例直连产生的池）；库配置的保存/删除
+// 仍由 dbApp 在事务提交后按库 code 关池。
 
 import (
+	"context"
+	"mayfly-go/internal/pkg/consts"
+	resourceapp "mayfly-go/internal/resource/application"
+	resentity "mayfly-go/internal/resource/domain/entity"
 	"os"
 	"regexp"
 	"strings"
 	"testing"
-
-	"mayfly-go/internal/db/domain/entity"
-	tagentity "mayfly-go/internal/tag/domain/entity"
 )
 
+func readSource(t *testing.T, path string) string {
+	t.Helper()
+	src, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read %s: %v", path, err)
+	}
+	return string(src)
+}
+
+// TestInstancePoolInvalidationWiring 实例保存/删除必须按实例 code 回收全部连接池。
 func TestInstancePoolInvalidationWiring(t *testing.T) {
-	src, err := os.ReadFile("db_instance.go")
-	if err != nil {
-		t.Fatalf("read db_instance.go: %v", err)
-	}
-	body := string(src)
+	body := readSource(t, "resource_type.go")
 
-	// 定位保存（新增/编辑共用）函数：以 SaveDbInstance 方法签名到下一个顶层函数为界
-	start := strings.Index(body, "func (app *instanceAppImpl) SaveDbInstance(")
+	if !strings.Contains(body, "resourceapp.WithPoolEvictListener(closeInstanceConns)") {
+		t.Fatal("数据库实例类型必须注册连接池回收监听器，否则保存/删除后不会失效连接池")
+	}
+	start := strings.Index(body, "func closeInstanceConns(instanceCode string) {")
 	if start == -1 {
-		t.Fatal("instanceAppImpl.SaveDbInstance 应存在")
+		t.Fatal("closeInstanceConns 应存在")
 	}
 	fn := body[start:]
-	if end := strings.Index(fn[1:], "\nfunc "); end != -1 {
-		fn = fn[:end+1]
+	if !strings.Contains(fn, "dbm.CloseInstanceConns(instanceCode)") {
+		t.Fatal("closeInstanceConns 必须委托 dbm.CloseInstanceConns 按实例索引回收")
 	}
 
-	txPos := strings.Index(fn, "app.Tx(")
-	closePos := strings.Index(fn, "dbm.CloseInstanceConns(oldInstance.Id)")
-	guardPos := strings.Index(fn, "if dbInstanceConnectionChanged(oldInstance, instanceEntity, credentialsChanged)")
-	if closePos == -1 || guardPos == -1 {
-		t.Fatal("实例保存后必须按连接语义变化条件失效该实例的全部连接池")
-	}
-	if txPos == -1 || txPos > guardPos || guardPos > closePos {
-		t.Fatal("连接语义判断与关池必须发生在保存事务之后")
-	}
+	// 回调不得修改资源实体或 panic（无连接池时回收是空操作）
+	l := resourceapp.NewPoolEvictListener(closeInstanceConns)
+	r := &resentity.Resource{Type: consts.ResourceTypeDbInstance, Code: "db_none"}
+	l.AfterSave(context.Background(), r)
+	l.AfterDelete(context.Background(), r)
 }
 
-func TestDbInstanceConnectionChangedOnlyForConnectionFields(t *testing.T) {
-	empty := ""
-	params := "charset=utf8mb4"
-	base := &entity.DbInstance{Type: "mysql", Host: "127.0.0.1", Port: 3306, Network: "tcp", Params: &params}
-
-	if dbInstanceConnectionChanged(base, &entity.DbInstance{
-		Type: base.Type, Host: base.Host, Port: base.Port, Network: base.Network, Params: &params,
-		Name: "renamed", Remark: &empty,
-	}, false) {
-		t.Fatal("名称/备注变化不得失效连接池")
-	}
-	if !dbInstanceConnectionChanged(base, &entity.DbInstance{
-		Type: base.Type, Host: "127.0.0.2", Port: base.Port, Network: base.Network, Params: &params,
-	}, false) {
-		t.Fatal("host 变化必须失效连接池")
-	}
-	if !dbInstanceConnectionChanged(base, &entity.DbInstance{
-		Type: base.Type, Host: base.Host, Port: base.Port, Network: base.Network, Params: &empty,
-	}, false) {
-		t.Fatal("连接参数变化必须失效连接池")
-	}
-	next := &entity.DbInstance{
-		Type: base.Type, Host: base.Host, Port: base.Port, Network: base.Network, Params: &params,
-	}
-	next.SetExtraValue(entity.ExtraKeyTLSMode, "require")
-	if !dbInstanceConnectionChanged(base, next, false) {
-		t.Fatal("TLS/Extra 变化必须失效连接池")
-	}
-	if !dbInstanceConnectionChanged(base, base, true) {
-		t.Fatal("凭证变化必须失效连接池")
-	}
-}
-
-func TestDbInstanceAuthCertsChanged(t *testing.T) {
-	old := []*tagentity.ResourceAuthCert{{Name: "ac", Username: "u", Ciphertext: "cipher", Type: tagentity.AuthCertTypePrivate}}
-	unchanged := []*tagentity.ResourceAuthCert{{Name: "ac", Username: "u", Ciphertext: "", Type: tagentity.AuthCertTypePrivate}}
-	if dbInstanceAuthCertsChanged(old, unchanged) {
-		t.Fatal("前端不回显密码时不得误判凭证变化")
-	}
-	if !dbInstanceAuthCertsChanged(old, []*tagentity.ResourceAuthCert{{Name: "ac", Username: "u2", Type: tagentity.AuthCertTypePrivate}}) {
-		t.Fatal("用户名变化必须判为连接变化")
-	}
-	if !dbInstanceAuthCertsChanged(old, []*tagentity.ResourceAuthCert{{Name: "ac", Username: "u", Ciphertext: "new", Type: tagentity.AuthCertTypePrivate}}) {
-		t.Fatal("显式修改密码必须判为连接变化")
-	}
-}
-
-// TestInstanceDeleteInvalidatesPools 删除实例必须按实例索引回收它名下全部连接池。
+// TestInstanceDeleteInvalidatesPools 删除实例必须回收它名下全部连接池。
 //
-// 级联的 dbApp.Delete 只盖得到还有库配置行的连接；按实例直连产生的池（取库名、元数据）
-// 没有任何配置可反推键，不在这里兜底就会留在内存里直到进程重启。
-// 关池必须排在删除事务成功之后：事务失败时配置仍在，不该把活跃会话的池拆掉
+// 统一资源模型下实例删除由资源模块承接，db 模块通过 DeleteGuard 拦住仍挂有库记录的实例；
+// 保存与删除共用资源核心的 WithPoolEvictListener（AfterSave/AfterDelete 一对回调），
+// 因此删除路径的关池由注册项本身保证，不会与保存路径分叉。
 func TestInstanceDeleteInvalidatesPools(t *testing.T) {
-	src, err := os.ReadFile("db_instance.go")
-	if err != nil {
-		t.Fatalf("read db_instance.go: %v", err)
-	}
-	body := string(src)
+	body := readSource(t, "resource_type.go")
 
-	start := strings.Index(body, "func (app *instanceAppImpl) Delete(")
+	start := strings.Index(body, "func (dbDeleteGuard) GuardDelete(")
 	if start == -1 {
-		t.Fatal("instanceAppImpl.Delete 应存在")
+		t.Fatal("dbDeleteGuard.GuardDelete 应存在")
 	}
 	fn := body[start:]
 	if end := strings.Index(fn[1:], "\nfunc "); end != -1 {
 		fn = fn[:end+1]
 	}
-
-	closePos := strings.Index(fn, "dbm.CloseInstanceConns(")
-	if closePos == -1 {
-		t.Fatal("删除实例必须按实例索引回收全部连接池，否则按库建立的池全部残留")
+	if !strings.Contains(fn, "CountByCondCtx(ctx, &entity.Db{InstanceCode: r.Code})") {
+		t.Fatal("删除实例前必须校验实例下是否仍有库记录，避免悬空引用")
 	}
-	txPos := strings.Index(fn, "app.Tx(")
-	if txPos == -1 || txPos > closePos {
-		t.Fatal("关池必须发生在删除事务之后，事务失败不得拆池")
+
+	if !strings.Contains(body, "resourceapp.WithPoolEvictListener(closeInstanceConns)") {
+		t.Fatal("删除实例必须按实例 code 回收全部连接池，否则按库建立的池全部残留")
 	}
 }
 

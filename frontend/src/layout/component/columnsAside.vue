@@ -18,14 +18,14 @@
                     :title="$t(v.meta.title)"
                 >
                     <div class="mx-auto my-auto" v-if="!v.meta.link || (v.meta.link && v.meta.linkType == 1)">
-                        <i :class="v.meta.icon"></i>
+                        <SvgIcon :name="v.meta.icon" :size="18" />
                         <div class="pt-[1px] text-xs!">
                             {{ $t(v.meta.title) && $t(v.meta.title).length >= 4 ? $t(v.meta.title).substring(0, 4) : $t(v.meta.title) }}
                         </div>
                     </div>
                     <div class="mx-auto my-auto" v-else>
                         <a :href="v.meta.link" target="_blank" class="no-underline color-[var(--bg-columnsMenuBarColor)]">
-                            <i :class="v.meta.icon"></i>
+                            <SvgIcon :name="v.meta.icon" :size="18" />
                             <div class="pt-[1px] text-xs!">
                                 {{ $t(v.meta.title) && $t(v.meta.title).length >= 4 ? $t(v.meta.title).substring(0, 4) : $t(v.meta.title) }}
                             </div>
@@ -49,7 +49,6 @@
 <script lang="ts" setup name="layoutColumnsAside">
 import { reactive, ref, computed, onMounted, nextTick, watch, inject, type Ref } from 'vue';
 import { useRoute, useRouter, onBeforeRouteUpdate } from 'vue-router';
-import pinia from '@/store/index';
 import { useThemeConfig } from '@/store/themeConfig';
 import { useRoutesList } from '@/store/routesList';
 
@@ -57,6 +56,8 @@ const columnsAsideOffsetTopRefs = ref<HTMLElement[]>([]);
 const columnsAsideActiveRef = ref();
 const route = useRoute();
 const router = useRouter();
+const themeConfigStore = useThemeConfig();
+const routesListStore = useRoutesList();
 const state = reactive({
     columnsAsideList: [] as RouteItem[],
     liIndex: 0,
@@ -69,14 +70,15 @@ const columnsMenuData = inject<Ref<SendChildrenResult | null> | undefined>('colu
 
 // 设置高亮样式
 const setColumnsAsideStyle = computed(() => {
-    return useThemeConfig().themeConfig.columnsAsideStyle;
+    return themeConfigStore.themeConfig.columnsAsideStyle;
 });
 
 // 设置菜单高亮位置移动
 const setColumnsAsideMove = (k: number) => {
     state.liIndex = k;
-    if (columnsAsideActiveRef.value) {
-        columnsAsideActiveRef.value.style.top = `${columnsAsideOffsetTopRefs.value[k].offsetTop + state.difference}px`;
+    const el = columnsAsideOffsetTopRefs.value[k];
+    if (columnsAsideActiveRef.value && el) {
+        columnsAsideActiveRef.value.style.top = `${el.offsetTop + state.difference}px`;
     }
 };
 
@@ -88,11 +90,6 @@ const onColumnsAsideMenuClick = (v: RouteItem, k: number) => {
     } else {
         router.push(v.path);
     }
-    // if (redirect) {
-    //     router.push(redirect);
-    // } else {
-    //     router.push(path);
-    // }
 };
 // 设置高亮动态位置
 const onColumnsAsideDown = (k: number) => {
@@ -102,9 +99,12 @@ const onColumnsAsideDown = (k: number) => {
 };
 // 设置/过滤路由（非静态路由/是否显示在菜单中）
 const setFilterRoutes = () => {
-    state.columnsAsideList = filterRoutesFun(useRoutesList().routesList);
+    state.columnsAsideList = filterRoutesFun(routesListStore.routesList);
     const resData = setSendChildren(route.path);
-    onColumnsAsideDown(resData.item[0].k);
+    const rootIndex = (resData.item?.[0] as (RouteItem & { k?: number }) | undefined)?.k;
+    if (typeof rootIndex === 'number') {
+        onColumnsAsideDown(rootIndex);
+    }
 
     nextTick(() => {
         setTimeout(() => {
@@ -177,14 +177,14 @@ const findRootRoute = (routes: RouteItem[], currentPath: string): RouteItem | nu
     return null;
 };
 
-// 监听路由的变化，动态赋值给菜单中
-watch(pinia.state, (val) => {
-    val.themeConfig.themeConfig.columnsAsideStyle === 'columnsRound' ? (state.difference = 3) : (state.difference = 0);
-    if (val.routesList.routesList.length === state.columnsAsideList.length) {
-        return;
+// 监听菜单与分栏样式变化，动态重建分栏菜单
+watch(
+    [() => routesListStore.routesList, () => themeConfigStore.themeConfig.columnsAsideStyle],
+    ([, style]) => {
+        state.difference = style === 'columnsRound' ? 3 : 0;
+        setFilterRoutes();
     }
-    setFilterRoutes();
-});
+);
 
 // 页面加载时
 onMounted(() => {

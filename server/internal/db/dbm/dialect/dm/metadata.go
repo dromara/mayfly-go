@@ -4,7 +4,6 @@ import (
 	_ "embed"
 	"fmt"
 	"mayfly-go/internal/db/dbm/dbi"
-	"mayfly-go/pkg/errorx"
 	"mayfly-go/pkg/utils/anyx"
 	"mayfly-go/pkg/utils/collx"
 	"mayfly-go/pkg/utils/stringx"
@@ -40,32 +39,11 @@ type DMMetadata struct {
 }
 
 func (dd *DMMetadata) GetDbServer() (*dbi.DbServer, error) {
-	_, res, err := dd.di.Query("select * from v$instance")
-	if err != nil {
-		return nil, err
-	}
-	if len(res) == 0 {
-		return nil, errorx.NewBiz("failed to get database version: empty result")
-	}
-	ds := &dbi.DbServer{
-		Version: cast.ToString(res[0]["SVR_VERSION"]),
-	}
-	dbi.ParseDbVersion(ds)
-	return ds, nil
+	return dbi.QueryDbServer(dd.di, "select * from v$instance", "SVR_VERSION")
 }
 
 func (dd *DMMetadata) GetDbNames() ([]string, error) {
-	_, res, err := dd.di.Query("SELECT name AS DBNAME FROM v$database")
-	if err != nil {
-		return nil, err
-	}
-
-	databases := make([]string, 0)
-	for _, re := range res {
-		databases = append(databases, cast.ToString(re["DBNAME"]))
-	}
-
-	return databases, nil
+	return dbi.QueryDbNames(dd.di, "SELECT name AS DBNAME FROM v$database", "DBNAME")
 }
 
 func (dd *DMMetadata) GetTables(tableNames ...string) ([]dbi.Table, error) {
@@ -151,18 +129,7 @@ func (dd *DMMetadata) GetPrimaryKeys(tablename string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	if len(columns) == 0 {
-		return nil, errorx.NewBizf("[%s] 表不存在", tablename)
-	}
-	pks := make([]string, 0, 2)
-	for _, v := range columns {
-		if v.IsPrimaryKey {
-			pks = append(pks, v.ColumnName)
-		}
-	}
-
-	// 联合主键返回多列；无主键返回空切片（不兜底首列）
-	return pks, nil
+	return dbi.PrimaryKeyNames(tablename, columns)
 }
 
 // 获取表索引信息

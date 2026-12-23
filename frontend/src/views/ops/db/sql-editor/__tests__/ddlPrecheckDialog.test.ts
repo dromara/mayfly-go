@@ -53,7 +53,7 @@ const i18n = createI18n({
 
 function mountDialog(sql = 'ALTER TABLE t_a DROP COLUMN c') {
     return mount(DdlPrecheckDialog, {
-        props: { modelValue: false, dbId: 1, dbName: 'mayfly_go', sql },
+        props: { modelValue: false, dbCode: 'db_1', dbName: 'mayfly_go', sql },
         // el-dialog 默认 teleport 到 body：桩掉 teleport 才能在 wrapper 里断言内容
         global: { plugins: [i18n, ElementPlus], stubs: { teleport: true } },
     });
@@ -78,7 +78,8 @@ describe('DDL 预检结果框', () => {
         await wrapper.setProps({ modelValue: true });
         await flushPromises();
 
-        expect(precheckRequest).toHaveBeenCalledWith({ id: 1, db: 'mayfly_go', sql: 'ALTER TABLE t_a DROP COLUMN c' });
+        // silentError：失败原因由对话框内联展示，避免再叠一条全局错误 toast
+        expect(precheckRequest).toHaveBeenCalledWith({ dbCode: 'db_1', db: 'mayfly_go', sql: 'ALTER TABLE t_a DROP COLUMN c' }, { silentError: true });
         const text = wrapper.text();
         // 汇总里的 1/2 与逐条文字都要在；大表行数插值成功
         expect(text).toContain('预检发现：1 项不可逆、2 项需注意');
@@ -86,7 +87,7 @@ describe('DDL 预检结果框', () => {
         expect(text).toContain('该表约 2000000 行');
         expect(text).toContain('该表无主键');
         // 表规模要能看见，不能只说「大」
-        expect(text).toContain('2.0 KB');
+        expect(text).toContain('2KB');
         expect(text).toContain('无主键');
     });
 

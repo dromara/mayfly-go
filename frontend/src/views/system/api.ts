@@ -1,6 +1,6 @@
 import Api from '@/common/Api';
 import type { PageParam, PageResult } from '@/types/common';
-import type { Account, AccountListParam, SysConfig, SysLog, SysResource, SysRole } from './types';
+import type { Account, AccountDetail, AccountListParam, AccountRoleVO, SysConfig, SysLog, SysResource, SysRole } from './types';
 
 export const resourceApi = {
     list: Api.newGet<SysResource[]>('/sys/resources'),
@@ -28,13 +28,12 @@ export const roleApi = {
 export const accountApi = {
     list: Api.newGet<PageResult<Account>, AccountListParam>('/sys/accounts'),
     querySimple: Api.newGet<PageResult<Account>, AccountListParam>('/sys/accounts/simple'),
-    getAccountDetail: Api.newGet<Account>('/sys/accounts/detail'),
+    getAccountDetail: Api.newGet<AccountDetail>('/sys/accounts/detail'),
     save: Api.newPost<void>('/sys/accounts'),
-    update: Api.newPut<void>('/sys/accounts/{id}'),
     del: Api.newDelete<void>('/sys/accounts/{id}'),
     changeStatus: Api.newPut<void>('/sys/accounts/change-status/{id}/{status}'),
     resetOtpSecret: Api.newPut<void>('/sys/accounts/{id}/reset-otp'),
-    roles: Api.newGet<SysRole[]>('/sys/accounts/{id}/roles'),
+    roles: Api.newGet<AccountRoleVO[]>('/sys/accounts/{id}/roles'),
     resources: Api.newGet<SysResource[]>('/sys/accounts/{id}/resources'),
     saveRole: Api.newPost<void>('/sys/accounts/roles'),
 };
@@ -48,9 +47,4 @@ export const configApi = {
 export const logApi = {
     list: Api.newGet<PageResult<SysLog>, PageParam>('/syslogs'),
     detail: Api.newGet<SysLog>('/syslogs/{id}'),
-};
-
-export const authApi = {
-    info: Api.newGet<Record<string, unknown>>('/sys/auth'),
-    saveOAuth2: Api.newPut<void>('/sys/auth/oauth2'),
 };

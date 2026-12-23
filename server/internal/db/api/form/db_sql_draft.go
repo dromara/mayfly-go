@@ -5,8 +5,8 @@ package form
 // 只传「用户这次说了什么」与编辑器里的材料：库结构、权限过滤、审批事实全部由后端
 // 自己取——前端传结构等于开了个「伪造上下文」的口子，也让权限判定无处安放。
 type SqlDraft struct {
-	// DbId 数据源 id
-	DbId uint64 `json:"dbId" validate:"required"`
+	// DbCode 数据源 code
+	DbCode string `json:"dbCode" validate:"required"`
 	// Db 库名（可空，空则用资产默认库）
 	Db string `json:"db" `
 	// Intent 意图：draft（按描述生成）/ fix（按描述改写选中 SQL）

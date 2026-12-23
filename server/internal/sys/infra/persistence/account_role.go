@@ -21,7 +21,7 @@ func newAccountRoleRepo() repository.AccountRole {
 func (m *accountRoleRepoImpl) GetPageList(condition *entity.RoleAccountQuery, orderBy ...string) (*model.PageResult[*entity.AccountRolePO], error) {
 	qd := gormx.NewQueryWithTableName("t_sys_account_role t").
 		Joins("JOIN t_sys_account a ON t.account_id = a.id AND a.status = 1").
-		WithCond(model.NewCond().Columns("t.creator, t.create_time, a.username, a.name accountName, a.status accountStatus, a.id accountId").
+		WithCond(model.NewCond().Columns("t.creator, t.create_time, a.username, a.name AS account_name, a.status AS account_status, a.id AS account_id").
 			EqStrict("a.is_deleted", model.ModelUndeleted).
 			EqStrict("t.is_deleted", model.ModelUndeleted).
 			RLike("a.username", condition.Username).

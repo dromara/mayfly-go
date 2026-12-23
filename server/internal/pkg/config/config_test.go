@@ -229,3 +229,64 @@ func TestAesKeyValidation(t *testing.T) {
 		t.Errorf("非法长度应报 aes.key 配置错误，got: %v", err)
 	}
 }
+
+// TestInitPostgresConf 配置文件直接声明 postgres 方言应通过 options 校验并保留连接参数。
+func TestInitPostgresConf(t *testing.T) {
+	p := writeConf(t, "db:\n  dialect: postgres\n  address: 127.0.0.1:5432\n  name: mayfly\n  username: postgres\n  password: postgres\n  config: sslmode=disable&TimeZone=Asia/Shanghai\n")
+	c, err := Init(p)
+	if err != nil {
+		t.Fatalf("postgres 配置应合法: %v", err)
+	}
+	if c.DB.Dialect != starter.DialectPostgres || c.DB.Address != "127.0.0.1:5432" ||
+		c.DB.Config != "sslmode=disable&TimeZone=Asia/Shanghai" {
+		t.Errorf("postgres 配置解析有误: %+v", c.DB)
+	}
+}
+
+// TestReplaceOsEnvPostgresDialect 显式 DIALECT 支持 postgres：与 DB_HOST 组合可从 docker 既有
+// 环境变量形态切到 postgres，其余连接字段照常直覆。
+func TestReplaceOsEnvPostgresDialect(t *testing.T) {
+	t.Setenv("MAYFLY_DB_HOST", "127.0.0.1:5432")
+	t.Setenv("MAYFLY_DB_DIALECT", "postgres")
+	t.Setenv("MAYFLY_DB_NAME", "mayfly")
+	t.Setenv("MAYFLY_DB_USER", "postgres")
+	t.Setenv("MAYFLY_DB_PASS", "pwd")
+	c := &Config{}
+	if err := c.ReplaceOsEnv(); err != nil {
+		t.Fatal(err)
+	}
+	if c.DB.Dialect != starter.DialectPostgres || c.DB.Address != "127.0.0.1:5432" ||
+		c.DB.Name != "mayfly" || c.DB.Username != "postgres" || c.DB.Password != "pwd" {
+		t.Errorf("postgres env 覆盖有误: %+v", c.DB)
+	}
+}
+
+// TestReplaceOsEnvDialectValidation 未知方言必须拒绝启动；显式方言与地址类变量指向不同数据库时拒绝，
+// 避免把 sqlite 文件路径当成 pg 主机去连接。
+func TestReplaceOsEnvDialectValidation(t *testing.T) {
+	t.Setenv("MAYFLY_DB_DIALECT", "oracle")
+	if err := (&Config{}).ReplaceOsEnv(); err == nil {
+		t.Fatal("未知方言应报错")
+	}
+
+	t.Setenv("MAYFLY_DB_DIALECT", "postgres")
+	t.Setenv("MAYFLY_SQLITE_PATH", "/data/x.db")
+	if err := (&Config{}).ReplaceOsEnv(); err == nil {
+		t.Fatal("postgres 方言与 SQLITE_PATH 同设应报冲突")
+	}
+
+	t.Setenv("MAYFLY_DB_DIALECT", "sqlite")
+	t.Setenv("MAYFLY_SQLITE_PATH", "")
+	t.Setenv("MAYFLY_DB_HOST", "h:3306")
+	if err := (&Config{}).ReplaceOsEnv(); err == nil {
+		t.Fatal("sqlite 方言与 DB_HOST 同设应报冲突")
+	}
+
+	t.Setenv("MAYFLY_DB_DIALECT", "sqlite")
+	t.Setenv("MAYFLY_DB_HOST", "")
+	t.Setenv("MAYFLY_SQLITE_PATH", "/data/x.db")
+	c := &Config{}
+	if err := c.ReplaceOsEnv(); err != nil || c.DB.Dialect != starter.DialectSQLite {
+		t.Errorf("sqlite 方言与 SQLITE_PATH 应兼容: err=%v dialect=%s", err, c.DB.Dialect)
+	}
+}

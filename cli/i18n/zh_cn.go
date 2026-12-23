@@ -10,6 +10,7 @@ var zhCN = map[string]string{
 	MsgNo:       "否",
 	MsgIndex:    "序号",
 	MsgName:     "名称",
+	MsgCode:     "编码",
 	MsgType:     "类型",
 	MsgAddress:  "地址",
 	MsgMode:     "模式",
@@ -39,14 +40,14 @@ var zhCN = map[string]string{
 
 	// 全局标志
 	MsgFlagTimeout:  "请求超时时间（秒）",
-	MsgFlagName:     "资源名称（可替代 --id）",
+	MsgFlagName:     "资源名称（可替代 --code）",
 	MsgFlagOutput:   "输出格式 (table/json/csv/yaml)",
 	MsgFlagProfile:  "服务器配置档案名称",
 	MsgFlagAgent:    "Agent 模式（禁用交互，JSON 输出，结构化错误码）",
 	MsgFlagDryRun:   "预演模式（显示将执行的操作，不实际执行）",
 	MsgFlagPage:     "页码（从 1 开始）",
 	MsgFlagPageSize: "每页数量",
-	MsgFlagIds:      "多个 ID（逗号分隔）",
+	MsgFlagIds:      "多个资源编码（逗号分隔）",
 
 	// Agent 命令
 	MsgAgentCommandsShort: "列出所有可用命令（机器可读）",
@@ -54,9 +55,9 @@ var zhCN = map[string]string{
 
 	// 资源解析错误
 	MsgResolveNotFound:    "{{.type}} '{{.name}}' 未找到",
-	MsgResolveMultiple:    "多个 {{.type}} 匹配 '{{.name}}'，请使用精确名称或 ID",
+	MsgResolveMultiple:    "多个 {{.type}} 匹配 '{{.name}}'，请使用精确名称或 code",
 	MsgResolveUnsupported: "不支持的资源类型: {{.type}}",
-	MsgResolveCannotParse: "无法解析匹配的 {{.type}} 的 ID",
+	MsgResolveCannotParse: "无法解析匹配的 {{.type}} 的 code",
 
 	MsgCfgHomeDirFailed:   "获取用户目录失败",
 	MsgCfgReadFailed:      "读取配置文件失败",
@@ -76,9 +77,9 @@ var zhCN = map[string]string{
 Agent 使用示例:
   mayfly-cli --json login -s http://host -u admin -p password
   mayfly-cli --json db list
-  mayfly-cli --json db exec --id 1 --db mydb --sql "SELECT 1"
+  mayfly-cli --json db exec --code <code> --db mydb --sql "SELECT 1"
   mayfly-cli --json ssh list
-  mayfly-cli --json redis exec --id 1 --db 0 --cmd "GET key"
+  mayfly-cli --json redis exec --code <code> --db 0 --cmd "GET key"
 
 使用 --json 标志可获得结构化 JSON 输出，便于程序解析。`,
 
@@ -180,13 +181,13 @@ Agent 使用:
 	MsgDbNoResource:   "没有找到数据库资源",
 	MsgDbTableHeaders: "序号,名称,类型,地址",
 	MsgDbTableTip:     "输入序号选择数据库，或按 q 退出",
-	MsgDbExecShort:    "执行 SQL 语句（使用实际 ID）",
-	MsgDbExecLong: `使用数据库实际 ID 执行 SQL 语句，适合 agent 和脚本调用。
+	MsgDbExecShort:    "执行 SQL 语句（使用资源编码）",
+	MsgDbExecLong: `使用数据库资源编码执行 SQL 语句，适合 agent 和脚本调用。
 
 示例:
-  mayfly-cli --json db exec --id 1 --db mydb --sql "SELECT * FROM users LIMIT 10"
-  mayfly-cli db exec --id 1 --db mydb --sql "SHOW TABLES"`,
-	MsgDbExecRequired: "必须提供 --id, --db, --sql 三个参数",
+  mayfly-cli --json db exec --code <code> --db mydb --sql "SELECT * FROM users LIMIT 10"
+  mayfly-cli db exec --code <code> --db mydb --sql "SHOW TABLES"`,
+	MsgDbExecRequired: "必须提供 --code, --db, --sql 三个参数",
 	MsgDbExecFailed:   "SQL 执行失败",
 	MsgDbSqlShort:     "进入 SQL 执行模式",
 	MsgDbSqlLong: `进入指定数据库的 SQL 执行模式。
@@ -196,8 +197,8 @@ Agent 使用:
   mayfly-cli db sql 1      # 选择实例后交互
 
 非交互模式（agent）:
-  mayfly-cli --json db sql --id 1 --db mydb --sql "SELECT 1"
-  mayfly-cli --json db sql --id 1 --db mydb  # 进入指定库执行单条 SQL`,
+  mayfly-cli --json db sql --code <code> --db mydb --sql "SELECT 1"
+  mayfly-cli --json db sql --code <code> --db mydb  # 进入指定库执行单条 SQL`,
 	MsgDbSqlInvalidIdx: "无效的数据库实例序号: {{.arg}}，请输入 1-{{.max}}",
 	MsgDbSqlGetDbInfo:  "🔍 获取数据库实例 {{.name}} 的库信息...",
 	MsgDbSqlNoDb:       "该实例下没有可用的数据库",
@@ -210,42 +211,42 @@ Agent 使用:
 	MsgDbTablesLong: `查看指定数据库的表列表。
 
 Agent 使用:
-  mayfly-cli --json db tables --id 1 --db mydb`,
-	MsgDbTablesRequired: "必须提供 --id 和 --db 参数",
+  mayfly-cli --json db tables --code <code> --db mydb`,
+	MsgDbTablesRequired: "必须提供 --code 和 --db 参数",
 	MsgDbTablesFailed:   "获取表列表失败: {{.err}}",
 	MsgDbDescShort:      "查看表结构",
 	MsgDbDescLong: `查看指定表的结构信息。
 
 Agent 使用:
-  mayfly-cli --json db desc --id 1 --db mydb --table users`,
-	MsgDbDescRequired: "必须提供 --id, --db, --table 参数",
+  mayfly-cli --json db desc --code <code> --db mydb --table users`,
+	MsgDbDescRequired: "必须提供 --code, --db, --table 参数",
 	MsgDbDescFailed:   "查询表结构失败: {{.err}}",
 
 	MsgDbColumnsShort: "查看表列信息（含备注）",
 	MsgDbColumnsLong: `查看表的列元数据信息，包含列名、类型、是否主键、默认值、备注等。
 
 示例:
-  mayfly-cli db columns --id 1 --db mydb --table users
-  mayfly-cli --json db columns --id 1 --db mydb --table users`,
-	MsgDbColumnsRequired: "必须提供 --id, --db, --table 参数",
+  mayfly-cli db columns --code <code> --db mydb --table users
+  mayfly-cli --json db columns --code <code> --db mydb --table users`,
+	MsgDbColumnsRequired: "必须提供 --code, --db, --table 参数",
 	MsgDbColumnsFailed:   "查询列信息失败: {{.err}}",
 
 	MsgDbDdlShort: "查看建表语句",
 	MsgDbDdlLong: `查看表的 CREATE TABLE 语句。
 
 示例:
-  mayfly-cli db ddl --id 1 --db mydb --table users
-  mayfly-cli --json db ddl --id 1 --db mydb --table users`,
-	MsgDbDdlRequired: "必须提供 --id, --db, --table 参数",
+  mayfly-cli db ddl --code <code> --db mydb --table users
+  mayfly-cli --json db ddl --code <code> --db mydb --table users`,
+	MsgDbDdlRequired: "必须提供 --code, --db, --table 参数",
 	MsgDbDdlFailed:   "查询建表语句失败: {{.err}}",
 
 	MsgDbIndexShort: "查看表索引信息",
 	MsgDbIndexLong: `查看表的索引信息。
 
 示例:
-  mayfly-cli db index --id 1 --db mydb --table users
-  mayfly-cli --json db index --id 1 --db mydb --table users`,
-	MsgDbIndexRequired: "必须提供 --id, --db, --table 参数",
+  mayfly-cli db index --code <code> --db mydb --table users
+  mayfly-cli --json db index --code <code> --db mydb --table users`,
+	MsgDbIndexRequired: "必须提供 --code, --db, --table 参数",
 	MsgDbIndexFailed:   "查询索引信息失败: {{.err}}",
 
 	MsgDbDumpShort: "导出数据库 SQL",
@@ -254,9 +255,9 @@ Agent 使用:
 type: 1=结构, 2=数据, 3=结构+数据
 
 示例:
-  mayfly-cli db dump --id 1 --db mydb --type 3
-  mayfly-cli db dump --id 1 --db mydb --type 1 --tables users,orders -o ./backup.sql`,
-	MsgDbDumpRequired: "必须提供 --id, --db, --type 参数",
+  mayfly-cli db dump --code <code> --db mydb --type 3
+  mayfly-cli db dump --code <code> --db mydb --type 1 --tables users,orders -o ./backup.sql`,
+	MsgDbDumpRequired: "必须提供 --code, --db, --type 参数",
 	MsgDbDumpFailed:   "导出失败: {{.err}}",
 	MsgDbDumpOk:       "✅ 已导出到",
 
@@ -299,9 +300,9 @@ type: 1=结构, 2=数据, 3=结构+数据
 	MsgDbHelpStruct:      "📌 表结构操作:",
 	MsgDbHelpShortcut:    "📌 快捷命令:",
 	MsgDbHelpAgent:       "💡 Agent 直接调用:",
-	MsgDbHelpAgentExec:   "mayfly-cli --json db exec --id <ID> --db <db_name> --sql \"<SQL>\"",
-	MsgDbHelpAgentTables: "mayfly-cli --json db tables --id <ID> --db <db_name>",
-	MsgDbHelpAgentDesc:   "mayfly-cli --json db desc --id <ID> --db <db_name> --table <table_name>",
+	MsgDbHelpAgentExec:   "mayfly-cli --json db exec --code <code> --db <db_name> --sql \"<SQL>\"",
+	MsgDbHelpAgentTables: "mayfly-cli --json db tables --code <code> --db <db_name>",
+	MsgDbHelpAgentDesc:   "mayfly-cli --json db desc --code <code> --db <db_name> --table <table_name>",
 
 	MsgDbErrTitle:        "❌ SQL 执行失败",
 	MsgDbErrConnRefused:  "🔌 连接被拒绝: 无法连接到数据库服务器",
@@ -329,30 +330,30 @@ type: 1=结构, 2=数据, 3=结构+数据
 	MsgDbNonInteractiveGetListFail: "获取数据库列表失败",
 	MsgDbNonInteractiveConnFail:    "数据库连接失败",
 	MsgDbNonInteractiveExecFail:    "执行 SQL 失败",
-	MsgDbNonInteractiveConnOk:      "✅ 数据库连接成功: {{.db}} (id={{.id}})",
+	MsgDbNonInteractiveConnOk:      "✅ 数据库连接成功: {{.db}} (code={{.code}})",
 	MsgDbSqlResultOk:               "✅ 查询成功，无返回结果",
-	MsgDbFlagExecId:                "数据库实例 ID（从 db list 获取）",
+	MsgDbFlagExecId:                "数据库实例编码（从 db list 获取）",
 	MsgDbFlagExecDb:                "数据库名称",
 	MsgDbFlagExecSql:               "要执行的 SQL 语句",
-	MsgDbFlagSqlId:                 "数据库实例 ID",
+	MsgDbFlagSqlId:                 "数据库实例编码",
 	MsgDbFlagSqlDb:                 "数据库名称",
 	MsgDbFlagSqlSql:                "要执行的 SQL 语句（可选，不提供则仅测试连接）",
-	MsgDbFlagTablesId:              "数据库实例 ID",
+	MsgDbFlagTablesId:              "数据库实例编码",
 	MsgDbFlagTablesDb:              "数据库名称",
-	MsgDbFlagDescId:                "数据库实例 ID",
+	MsgDbFlagDescId:                "数据库实例编码",
 	MsgDbFlagDescDb:                "数据库名称",
 	MsgDbFlagDescTable:             "表名",
 	MsgDbFlagDescType:              "数据库类型 (mysql/postgresql/sqlite/dm)",
-	MsgDbFlagColumnsId:             "数据库实例 ID（从 db list 获取）",
+	MsgDbFlagColumnsId:             "数据库实例编码（从 db list 获取）",
 	MsgDbFlagColumnsDb:             "数据库名称",
 	MsgDbFlagColumnsTable:          "表名",
-	MsgDbFlagDdlId:                 "数据库实例 ID（从 db list 获取）",
+	MsgDbFlagDdlId:                 "数据库实例编码（从 db list 获取）",
 	MsgDbFlagDdlDb:                 "数据库名称",
 	MsgDbFlagDdlTable:              "表名",
-	MsgDbFlagIndexId:               "数据库实例 ID（从 db list 获取）",
+	MsgDbFlagIndexId:               "数据库实例编码（从 db list 获取）",
 	MsgDbFlagIndexDb:               "数据库名称",
 	MsgDbFlagIndexTable:            "表名",
-	MsgDbFlagDumpId:                "数据库实例 ID（从 db list 获取）",
+	MsgDbFlagDumpId:                "数据库实例编码（从 db list 获取）",
 	MsgDbFlagDumpDb:                "数据库名称",
 	MsgDbFlagDumpType:              "导出类型: 1=结构, 2=数据, 3=结构+数据",
 	MsgDbFlagDumpTables:            "指定表名（逗号分隔，可选）",
@@ -383,49 +384,49 @@ Agent 使用:
 	MsgSshStatsLong: `查看指定机器的 CPU/内存/磁盘统计信息。
 
 Agent 使用:
-  mayfly-cli --json ssh stats --id 1`,
-	MsgSshStatsRequired: "必须提供 --id 参数",
+  mayfly-cli --json ssh stats --code <code>`,
+	MsgSshStatsRequired: "必须提供 --code 参数",
 	MsgSshStatsFailed:   "获取统计信息失败: {{.err}}",
-	MsgSshStatsTitle:    "📊 机器统计信息 (ID: {{.id}})",
+	MsgSshStatsTitle:    "📊 机器统计信息 (code: {{.code}})",
 	MsgSshProcessShort:  "查看机器进程列表",
 	MsgSshProcessLong: `查看指定机器的进程列表。
 
 Agent 使用:
-  mayfly-cli --json ssh process --id 1`,
-	MsgSshProcessRequired: "必须提供 --id 参数",
+  mayfly-cli --json ssh process --code <code>`,
+	MsgSshProcessRequired: "必须提供 --code 参数",
 	MsgSshProcessFailed:   "获取进程列表失败: {{.err}}",
-	MsgSshProcessTitle:    "📋 进程列表 (ID: {{.id}})",
+	MsgSshProcessTitle:    "📋 进程列表 (code: {{.code}})",
 	MsgSshUsersShort:      "查看机器用户列表",
 	MsgSshUsersLong: `查看指定机器的用户列表。
 
 Agent 使用:
-  mayfly-cli --json ssh users --id 1`,
-	MsgSshUsersRequired: "必须提供 --id 参数",
+  mayfly-cli --json ssh users --code <code>`,
+	MsgSshUsersRequired: "必须提供 --code 参数",
 	MsgSshUsersFailed:   "获取用户列表失败: {{.err}}",
-	MsgSshUsersTitle:    "👥 用户列表 (ID: {{.id}})",
+	MsgSshUsersTitle:    "👥 用户列表 (code: {{.code}})",
 	MsgSshUsersNoData:   "暂无用户数据",
 	MsgSshUsersCount:    "共 {{.count}} 个用户",
 	MsgSshExecShort:     "在远程机器上执行命令",
 	MsgSshExecLong: `在远程机器上非交互式执行命令并返回结果。
 
 Agent 使用:
-  mayfly-cli --json ssh exec --id 1 --cmd "ls -la"
-  mayfly-cli --json ssh exec --id 1 --cmd "df -h" --auth-cert certName`,
-	MsgSshExecRequired:    "必须提供 --id 参数",
+  mayfly-cli --json ssh exec --code <code> --cmd "ls -la"
+  mayfly-cli --json ssh exec --code <code> --cmd "df -h" --auth-cert certName`,
+	MsgSshExecRequired:    "必须提供 --code 参数",
 	MsgSshExecCmdRequired: "必须提供 --cmd 参数",
-	MsgSshExecNotFound:    "未找到 ID={{.id}} 的机器或无法获取认证凭证",
+	MsgSshExecNotFound:    "未找到 code={{.code}} 的机器或无法获取认证凭证",
 	MsgSshExecFailed:      "命令执行失败: {{.err}}",
-	MsgSshExecTitle:       "📋 命令执行结果 (机器ID: {{.id}})",
+	MsgSshExecTitle:       "📋 命令执行结果 (机器 code: {{.code}})",
 	MsgSshExecErrLabel:    "⚠️  执行错误: {{.err}}",
 	MsgSshConnectShort:    "连接 SSH 终端",
 	MsgSshConnectLong: `通过 WebSocket 连接到远程机器的 SSH 终端。
 
 Agent 使用:
-  mayfly-cli ssh connect --id 1
-  mayfly-cli ssh connect --id 1 --auth-cert certName`,
-	MsgSshConnectRequired: "必须提供 --id 参数",
-	MsgSshConnectNotFound: "未找到 ID={{.id}} 的机器或无法获取认证凭证",
-	MsgSshConnecting:      "🚀 正在连接 SSH 终端 (机器ID: {{.id}})...",
+  mayfly-cli ssh connect --code <code>
+  mayfly-cli ssh connect --code <code> --auth-cert certName`,
+	MsgSshConnectRequired: "必须提供 --code 参数",
+	MsgSshConnectNotFound: "未找到 code={{.code}} 的机器或无法获取认证凭证",
+	MsgSshConnecting:      "🚀 正在连接 SSH 终端 (机器 code: {{.code}})...",
 	MsgSshConnectFailed:   "SSH 终端连接失败: {{.err}}",
 	MsgSshConnectClosed:   "✅ SSH 会话已关闭",
 
@@ -449,13 +450,13 @@ Agent 使用:
 	MsgSshUsersHeader: "用户名,组,Shell",
 	MsgSshNoCert:      "⚠️  无法获取认证凭证信息",
 
-	MsgSshFlagStatsId:     "机器 ID（从 ssh list 获取）",
-	MsgSshFlagProcessId:   "机器 ID",
-	MsgSshFlagUsersId:     "机器 ID",
-	MsgSshFlagExecId:      "机器 ID",
+	MsgSshFlagStatsId:     "机器编码（从 ssh list 获取）",
+	MsgSshFlagProcessId:   "机器编码",
+	MsgSshFlagUsersId:     "机器编码",
+	MsgSshFlagExecId:      "机器编码",
 	MsgSshFlagExecCmd:     "要执行的命令",
 	MsgSshFlagExecCert:    "认证凭证名称（可选，不指定则自动获取）",
-	MsgSshFlagConnectId:   "机器 ID",
+	MsgSshFlagConnectId:   "机器编码",
 	MsgSshFlagConnectCert: "认证凭证名称（可选，不指定则自动获取）",
 
 	MsgSshSysInfoTitle:   "📊  {{.name}} 系统信息",
@@ -480,25 +481,25 @@ Agent 使用:
 	MsgSshLsLong: `列出远程机器指定目录的文件和子目录。
 
 示例:
-  mayfly-cli ssh ls --id 1 --path /etc
-  mayfly-cli --json ssh ls --id 1 --path /var/log`,
-	MsgSshLsRequired: "必须提供 --id, --path 参数",
+  mayfly-cli ssh ls --code <code> --path /etc
+  mayfly-cli --json ssh ls --code <code> --path /var/log`,
+	MsgSshLsRequired: "必须提供 --code, --path 参数",
 	MsgSshLsFailed:   "列出目录失败: {{.err}}",
 	MsgSshCatShort:   "读取远程文件内容",
 	MsgSshCatLong: `读取远程机器上的文件内容（文件需小于 1MB）。
 
 示例:
-  mayfly-cli ssh cat --id 1 --path /etc/hosts
-  mayfly-cli --json ssh cat --id 1 --path /etc/nginx/nginx.conf`,
-	MsgSshCatRequired:   "必须提供 --id, --path 参数",
+  mayfly-cli ssh cat --code <code> --path /etc/hosts
+  mayfly-cli --json ssh cat --code <code> --path /etc/nginx/nginx.conf`,
+	MsgSshCatRequired:   "必须提供 --code, --path 参数",
 	MsgSshCatFailed:     "读取文件失败: {{.err}}",
 	MsgSshDownloadShort: "下载远程文件到本地",
 	MsgSshDownloadLong: `从远程机器下载文件到本地。
 
 示例:
-  mayfly-cli ssh download --id 1 --path /var/log/app.log
-  mayfly-cli ssh download --id 1 --path /etc/nginx/nginx.conf -o ./conf/`,
-	MsgSshDownloadRequired:    "必须提供 --id, --path 参数",
+  mayfly-cli ssh download --code <code> --path /var/log/app.log
+  mayfly-cli ssh download --code <code> --path /etc/nginx/nginx.conf -o ./conf/`,
+	MsgSshDownloadRequired:    "必须提供 --code, --path 参数",
 	MsgSshDownloadFailed:      "下载失败: {{.err}}",
 	MsgSshDownloadWriteFailed: "写入本地文件失败: {{.err}}",
 	MsgSshDownloadOk:          "✅ 已下载",
@@ -506,9 +507,9 @@ Agent 使用:
 	MsgSshUploadLong: `将本地文件上传到远程机器指定目录。
 
 示例:
-  mayfly-cli ssh upload --id 1 --path /tmp/ --file ./deploy.sh
-  mayfly-cli --json ssh upload --id 1 --path /opt/app/ --file ./app.jar`,
-	MsgSshUploadRequired:   "必须提供 --id, --path, --file 参数",
+  mayfly-cli ssh upload --code <code> --path /tmp/ --file ./deploy.sh
+  mayfly-cli --json ssh upload --code <code> --path /opt/app/ --file ./app.jar`,
+	MsgSshUploadRequired:   "必须提供 --code, --path, --file 参数",
 	MsgSshUploadReadFailed: "读取本地文件失败: {{.err}}",
 	MsgSshUploadFailed:     "上传失败: {{.err}}",
 	MsgSshUploadOk:         "✅ 已上传",
@@ -516,28 +517,28 @@ Agent 使用:
 	MsgSshWriteLong: `将内容写入远程机器的指定文件。
 
 示例:
-  mayfly-cli ssh write --id 1 --path /tmp/test.txt --content "hello world"`,
-	MsgSshWriteRequired: "必须提供 --id, --path, --content 参数",
+  mayfly-cli ssh write --code <code> --path /tmp/test.txt --content "hello world"`,
+	MsgSshWriteRequired: "必须提供 --code, --path, --content 参数",
 	MsgSshWriteFailed:   "写入失败: {{.err}}",
 	MsgSshWriteOk:       "✅ 已写入",
 	MsgSshRmShort:       "删除远程文件/目录",
 	MsgSshRmLong: `删除远程机器上的文件或目录。
 
 示例:
-  mayfly-cli ssh rm --id 1 --path /tmp/test.txt`,
-	MsgSshRmRequired: "必须提供 --id, --path 参数",
+  mayfly-cli ssh rm --code <code> --path /tmp/test.txt`,
+	MsgSshRmRequired: "必须提供 --code, --path 参数",
 	MsgSshRmFailed:   "删除失败: {{.err}}",
 	MsgSshRmOk:       "✅ 已删除",
 	MsgSshKillShort:  "终止远程进程",
 	MsgSshKillLong: `终止远程机器上的指定进程（kill -9）。
 
 示例:
-  mayfly-cli ssh kill --id 1 --pid 12345`,
-	MsgSshKillRequired: "必须提供 --id, --pid 参数",
+  mayfly-cli ssh kill --code <code> --pid 12345`,
+	MsgSshKillRequired: "必须提供 --code, --pid 参数",
 	MsgSshKillFailed:   "终止进程失败: {{.err}}",
 	MsgSshKillOk:       "✅ 已终止",
 
-	MsgSshFlagId:        "机器 ID（从 ssh list 获取）",
+	MsgSshFlagId:        "机器编码（从 ssh list 获取）",
 	MsgSshFlagPath:      "远程文件/目录路径",
 	MsgSshFlagAuthCert:  "认证凭证名称（可选，默认自动获取）",
 	MsgSshFlagOutput:    "本地保存路径（默认为当前目录）",
@@ -562,6 +563,7 @@ Agent 使用:
 	MsgSshMkdirLong:   "在远程机器上创建目录",
 	MsgSshMkdirOk:     "已创建目录",
 	MsgSshTouchShort:  "创建远程空文件",
+	MsgSshTouchLong:   "创建远程空文件（touch）",
 	MsgSshTouchOk:     "已创建文件",
 	MsgSshStatShort:   "查看文件/目录状态信息",
 	MsgSshOpFailed:    "操作失败",
@@ -579,31 +581,31 @@ Agent 使用:
 	MsgRedisNoResource:   "没有找到 Redis 资源",
 	MsgRedisTableHeaders: "序号,名称,地址,模式",
 	MsgRedisTableTip:     "输入序号选择 Redis，或按 q 退出",
-	MsgRedisExecShort:    "执行 Redis 命令（使用实际 ID）",
-	MsgRedisExecLong: `使用 Redis 实际 ID 执行命令，适合 agent 和脚本调用。
+	MsgRedisExecShort:    "执行 Redis 命令（使用资源编码）",
+	MsgRedisExecLong: `使用 Redis 资源编码执行命令，适合 agent 和脚本调用。
 
 示例:
-  mayfly-cli --json redis exec --id 1 --db 0 --cmd "GET mykey"
-  mayfly-cli --json redis exec --id 1 --db 0 --cmd "SET foo bar"
-  mayfly-cli --json redis exec --id 1 --db 0 --cmd "KEYS *"`,
-	MsgRedisExecRequired: "必须提供 --id 和 --cmd 参数",
+  mayfly-cli --json redis exec --code <code> --db 0 --cmd "GET mykey"
+  mayfly-cli --json redis exec --code <code> --db 0 --cmd "SET foo bar"
+  mayfly-cli --json redis exec --code <code> --db 0 --cmd "KEYS *"`,
+	MsgRedisExecRequired: "必须提供 --code 和 --cmd 参数",
 	MsgRedisExecFailed:   "执行 Redis 命令失败: {{.err}}",
 	MsgRedisInfoShort:    "查看 Redis 服务器信息",
 	MsgRedisInfoLong: `查看 Redis 服务器详细信息。
 
 Agent 使用:
-  mayfly-cli --json redis info --id 1`,
-	MsgRedisInfoRequired: "必须提供 --id 参数",
+  mayfly-cli --json redis info --code <code>`,
+	MsgRedisInfoRequired: "必须提供 --code 参数",
 	MsgRedisInfoFailed:   "查询失败: {{.err}}",
-	MsgRedisInfoTitle:    "📊 Redis 服务器信息 (ID: {{.id}})",
+	MsgRedisInfoTitle:    "📊 Redis 服务器信息 (code: {{.code}})",
 	MsgRedisMemShort:     "查看 Redis 内存使用",
 	MsgRedisMemLong: `查看 Redis 内存使用信息。
 
 Agent 使用:
-  mayfly-cli --json redis mem --id 1`,
-	MsgRedisMemRequired: "必须提供 --id 参数",
+  mayfly-cli --json redis mem --code <code>`,
+	MsgRedisMemRequired: "必须提供 --code 参数",
 	MsgRedisMemFailed:   "查询失败: {{.err}}",
-	MsgRedisMemTitle:    "💾 Redis 内存使用 (ID: {{.id}})",
+	MsgRedisMemTitle:    "💾 Redis 内存使用 (code: {{.code}})",
 
 	MsgRedisMenuTitle:    "🔴  {{.name}} Redis 操作菜单",
 	MsgRedisMenuExec:     "执行 Redis 命令",
@@ -640,21 +642,21 @@ Agent 使用:
 	MsgRedisKeyspaceHeader:    "数据库,键数量,过期时间",
 	MsgRedisKeyspaceQueryFail: "❌ 查询失败: {{.err}}",
 
-	MsgRedisFlagExecId:  "Redis 实例 ID（从 redis list 获取）",
+	MsgRedisFlagExecId:  "Redis 实例编码（从 redis list 获取）",
 	MsgRedisFlagExecDb:  "Redis DB 编号",
 	MsgRedisFlagExecCmd: "要执行的 Redis 命令",
-	MsgRedisFlagInfoId:  "Redis 实例 ID",
-	MsgRedisFlagMemId:   "Redis 实例 ID",
+	MsgRedisFlagInfoId:  "Redis 实例编码",
+	MsgRedisFlagMemId:   "Redis 实例编码",
 
 	MsgRedisScanShort: "扫描 Redis Key 列表",
 	MsgRedisScanLong: `使用 SCAN 命令扫描 Redis Key 列表，支持模式匹配。
 
 示例:
-  mayfly-cli redis scan --id 1 --db 0 --match "user:*" --count 100
-  mayfly-cli --json redis scan --id 1 --db 0`,
-	MsgRedisScanRequired:  "必须提供 --id 参数",
+  mayfly-cli redis scan --code <code> --db 0 --match "user:*" --count 100
+  mayfly-cli --json redis scan --code <code> --db 0`,
+	MsgRedisScanRequired:  "必须提供 --code 参数",
 	MsgRedisScanFailed:    "扫描 Key 失败: {{.err}}",
-	MsgRedisFlagScanId:    "Redis 实例 ID（从 redis list 获取）",
+	MsgRedisFlagScanId:    "Redis 实例编码（从 redis list 获取）",
 	MsgRedisFlagScanDb:    "Redis DB 编号",
 	MsgRedisFlagScanMatch: "Key 匹配模式（默认 *）",
 	MsgRedisFlagScanCount: "每次扫描数量（默认 100）",
@@ -666,7 +668,7 @@ Agent 使用:
 	MsgRedisKeyMemShort:  "查看键内存占用（字节）",
 	MsgRedisKeyTtlResult: "TTL: {{.ttl}}",
 	MsgRedisKeyMemResult: "内存: {{.mem}} 字节",
-	MsgRedisFlagKeyId:    "Redis 实例 ID",
+	MsgRedisFlagKeyId:    "Redis 实例编码",
 	MsgRedisFlagKeyDb:    "Redis 数据库编号",
 	MsgRedisFlagKeyName:  "Redis 键名",
 
@@ -725,8 +727,8 @@ Agent 使用:
 	MsgMongoFindLong:       "使用 JSON 过滤器查询集合中的文档",
 	MsgMongoRunShort:       "执行 MongoDB 命令 (JSON)",
 	MsgMongoRunLong:        "执行原始 MongoDB 命令",
-	MsgMongoTableTip:       "使用: mayfly-cli mongo databases --id <ID>",
-	MsgMongoFlagId:         "MongoDB 实例 ID",
+	MsgMongoTableTip:       "使用: mayfly-cli mongo databases --code <code>",
+	MsgMongoFlagId:         "MongoDB 实例编码",
 	MsgMongoFlagDb:         "数据库名",
 	MsgMongoFlagCollection: "集合名",
 	MsgMongoFlagFilter:     "查询过滤器 (JSON)",
@@ -750,7 +752,7 @@ Agent 使用:
 	// DB Version
 	MsgDbVersionShort:  "查看数据库服务器版本",
 	MsgDbVersionLong:   "获取数据库实例的版本信息",
-	MsgDbVersionResult: "数据库 ID {{.id}} ({{.db}}) 版本: {{.version}}",
-	MsgDbFlagVersionId: "数据库实例 ID",
+	MsgDbVersionResult: "数据库 code {{.code}} ({{.db}}) 版本: {{.version}}",
+	MsgDbFlagVersionId: "数据库实例编码",
 	MsgDbFlagVersionDb: "数据库名",
 }

@@ -94,7 +94,7 @@ const running = ref(false);
 const history = ref<ConsoleEntry[]>([]);
 // 目录缓存挂在模块级（commandCatalog.ts）：<script setup> 里的变量是组件实例一份，
 // tab 重开就丢，这里只需要在挂载时把共享缓存同步进来
-const commands = ref<RedisCommandSpec[]>(cachedCommandCatalog(props.redis.id) ?? []);
+const commands = ref<RedisCommandSpec[]>(cachedCommandCatalog(props.redis.code) ?? []);
 
 const commandSpecOf = (name: string) => commands.value.find((item) => item.name === name.toUpperCase());
 
@@ -105,7 +105,7 @@ const onSubmitTicket = (item: ConsoleEntry) => {
     // redisCode 决定这张工单归哪个流程审批：不带它就解析不出审批节点，确定按钮会一直不可点
     ticketRef.value?.open({
         bizForm: {
-            id: props.redis.id,
+            code: props.redis.code,
             db: props.redis.db,
             cmd: item.cmd,
             redisCode: props.redis.code,
@@ -120,7 +120,7 @@ onMounted(async () => {
         return;
     }
     try {
-        commands.value = await loadCommandCatalog(props.redis.id, props.redis.db);
+        commands.value = await loadCommandCatalog(props.redis.code, props.redis.db);
     } catch {
         // 提示只是增强能力：拿不到目录就没有补全，命令照样能执行，不可逆动作由兜底确认名单挡住
     }
@@ -166,23 +166,32 @@ const onRun = async () => {
         pickedBySuggestion = false;
         return;
     }
+    // 确认框/提醒分流期间也占住防重入，否则连按回车会弹出多个确认框或重复执行命令
+    if (running.value) {
+        return;
+    }
     const line = cmdLine.value.trim();
     const args = splitCommand(line);
     if (!args.length) {
         return;
     }
-    if (commandNeedsConfirm(commandSpecOf(args[0]), args[0])) {
-        if (!(await useI18nConfirm('redis.consoleDangerConfirm', { cmd: line }))) {
-            // 取消或关掉弹窗：不继续后续操作
-            return;
-        }
-    }
-
     running.value = true;
-    const outcome = await runAndRecord(line, args);
-    if (outcome.kind == 'warn') {
-        // 命中「仅提醒」：此刻命令还没执行，这是唯一能改走审批的时机，交给确认框分流
-        await onWarnAck(line, args, outcome.message);
+    try {
+        if (commandNeedsConfirm(commandSpecOf(args[0]), args[0])) {
+            if (!(await useI18nConfirm('redis.consoleDangerConfirm', { cmd: line }))) {
+                // 取消或关掉弹窗：不继续后续操作
+                return;
+            }
+        }
+        const outcome = await runAndRecord(line, args);
+        if (outcome.kind == 'warn') {
+            // 命中「仅提醒」：此刻命令还没执行，这是唯一能改走审批的时机，交给确认框分流
+            await onWarnAck(line, args, outcome.message);
+        }
+    } catch {
+        // 请求层已统一提示；兜底避免事件处理器产生未处理的拒绝
+    } finally {
+        running.value = false;
     }
 };
 
@@ -193,7 +202,6 @@ async function runAndRecord(
     args: (string | number)[],
     opts: { ackWarn?: boolean; notice?: string } = {}
 ): Promise<{ kind: 'ok' } | { kind: 'warn'; message: string } | { kind: 'failed' }> {
-    running.value = true;
     try {
         const result = await props.redis.runCmd<unknown>(args, opts.ackWarn === true);
         history.value.unshift({ cmd: line, output: formatOpResult(result), error: '', notice: opts.notice });
@@ -202,15 +210,13 @@ async function runAndRecord(
     } catch (error) {
         // 命令失败也要留在历史里，否则用户看不到服务端返回的错误原因；
         // 分流按响应码而不是提示文案：文案会随语言或措辞调整，给错方向比不给入口更糟
-        const message = (error as Error).message;
+        const message = error instanceof Error ? error.message : String(error);
         if (isWarnAckError(error)) {
             // 需要确认：命令未执行，先不当失败记进历史，等确认结果出来再记
             return { kind: 'warn', message };
         }
         history.value.unshift({ cmd: line, output: '', error: message, needApproval: isNeedWorkTicketError(error) });
         return { kind: 'failed' };
-    } finally {
-        running.value = false;
     }
 }
 

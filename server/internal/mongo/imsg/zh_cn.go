@@ -55,4 +55,11 @@ var Zh_CN = map[i18n.MsgId]string{
 
 	ErrMongoCollectionAccessDenied: "无权访问集合 {{.collection}}（受访问策略限制）",
 	ErrMongoScriptUnsupported:      "配置了集合访问策略时不允许使用服务端 JavaScript（$where/$function/$accumulator）",
+	ErrMongoInvalidCode:            "Mongo实例code不合法",
+
+	ErrMongoUriEmbeddedCredentials: "Mongo 连接串不得内嵌账号口令，请改用授权凭证填写",
+	ErrMongoUriInvalid:             "Mongo 连接串格式非法：{{.reason}}",
+	ErrMongoRowFilterUnsupported:   "该集合配置了行级过滤策略，当前操作无法安全应用过滤条件（仅支持单集合查询/聚合，其他形态已拒绝）",
+	ErrMongoRowFilterWriteDenied:   "该集合配置了行级过滤策略，禁止写入/修改/删除数据",
+	ErrMongoRowFilterInvalid:       "行级过滤条件配置无效（必须是 JSON 对象且不含脚本操作符），已拒绝执行",
 }

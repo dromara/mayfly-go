@@ -65,7 +65,7 @@ import { SearchItem } from '@/components/data-table/SearchForm';
 import { Msg, useI18nCreateTitle, useI18nDeleteConfirm, useI18nEditTitle } from '@/hooks/useI18n';
 import { onMounted, reactive, ref, toRefs, useTemplateRef } from 'vue';
 import { useI18n } from 'vue-i18n';
-import TagCodePath from '../ops/component/TagCodePath.vue';
+import { TagCodePath } from '@/views/ops/component/ui';
 import ProcdefEdit from './ProcdefEdit.vue';
 import { procdefApi } from './api';
 import FlowDesignDrawer from './components/flowdesign/FlowDesignDrawer.vue';
@@ -126,7 +126,7 @@ const scenarioText = (item: { bizType: string; severity: Severity }) => {
     return `${bizLabel === bizKey ? item.bizType : bizLabel} · ${t(SEVERITY_LABEL_KEYS[item.severity])}`;
 };
 
-// 该用户拥有的的操作列按钮权限
+// 该用户拥有的操作列按钮权限
 const actionBtns = hasPerms([perms.save, perms.del]) as Record<string, boolean>;
 const actionColumn = TableColumn.new('action', 'common.operation')
     .setActions<Procdef>([
@@ -171,7 +171,8 @@ onMounted(async () => {
     if (Object.keys(actionBtns).length > 0) {
         columns.push(actionColumn);
     }
-    await loadPolicySchema();
+    // 失败提示由请求层统一 toast；不向上抛避免未捕获 rejection
+    await loadPolicySchema().catch(() => {});
 });
 
 const search = async () => {
@@ -202,21 +203,37 @@ const onDeleteProcdef = async () => {
         await procdefApi.del.request({ id: state.selectionData.map((x: Procdef) => x.id).join(',') });
         Msg.deleteSuccess();
         search();
-    } catch (err) {
-        //
+    } catch {
+        // 失败提示由请求层统一 toast
     }
 };
 
+// 连续点击不同流程的行内「设计」时，只允许最后一次响应打开抽屉
+let flowDefSeq = 0;
+
 const onShowFlowDesign = async (data: Procdef) => {
-    state.flowDesignEditor.procdefId = data.id;
-    state.flowDesignEditor.data = await procdefApi.flowDef.request({ id: data.id });
-    state.flowDesignEditor.visible = true;
+    const seq = ++flowDefSeq;
+    try {
+        const flowDef = await procdefApi.flowDef.request({ id: data.id });
+        if (seq !== flowDefSeq) {
+            return;
+        }
+        state.flowDesignEditor.procdefId = data.id;
+        state.flowDesignEditor.data = flowDef ?? null;
+        state.flowDesignEditor.visible = true;
+    } catch {
+        // 失败提示由请求层统一 toast
+    }
 };
 
 const onSaveFlowDesign = async (data: unknown) => {
-    await procdefApi.saveFlowDef.request({ id: state.flowDesignEditor.procdefId, flow: data });
-    Msg.saveSuccess();
-    state.flowDesignEditor.visible = false;
+    try {
+        await procdefApi.saveFlowDef.request({ id: state.flowDesignEditor.procdefId, flow: data });
+        Msg.saveSuccess();
+        state.flowDesignEditor.visible = false;
+    } catch {
+        // 失败保持抽屉打开，提示由请求层统一 toast
+    }
 };
 </script>
 <style scoped>

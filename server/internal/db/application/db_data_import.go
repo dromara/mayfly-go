@@ -270,7 +270,7 @@ func (d *dbDataImportAppImpl) Import(ctx context.Context, req *dto.DataImportReq
 	// 表/列访问控制先于写库：它判的是「这张表能不能碰」，与触发策略（要不要人批）是两件事。
 	// 缺了这一步，被保护的表虽然编辑器读不到，却可以用 CSV/Excel 导入直接写进去。
 	if d.tableAcl != nil && conn.Info != nil {
-		if aclErr := d.tableAcl.AssertStatementAllowed(ctx, conn.Info.Id, []string{req.TableName}, true, buildImportColumnRefs(req.TableName, insertColumns)); aclErr != nil {
+		if aclErr := d.tableAcl.AssertStatementAllowed(ctx, conn.Info.DbCode, []string{req.TableName}, true, buildImportColumnRefs(req.TableName, insertColumns)); aclErr != nil {
 			return nil, aclErr
 		}
 	}

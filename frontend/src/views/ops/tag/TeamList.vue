@@ -60,13 +60,13 @@
                 <!-- 行内操作由表格统一渲染（见 columns 里的 setActions），列宽与按钮同源 -->
             </data-table>
 
-            <el-dialog width="400px" :title="$t('team.addMember')" :before-close="onCancelAddMember" v-model="showMemDialog.addVisible">
+            <el-dialog width="400px" :title="$t('team.addMember')" :before-close="onCancelAddMember" v-model="showMemDialog.addVisible" append-to-body>
                 <el-form :model="showMemDialog.memForm" label-width="auto">
                     <AccountSelectFormItem v-model="showMemDialog.memForm.accountIds" multiple focus />
                 </el-form>
                 <template #footer>
                     <el-button @click="onCancelAddMember()">{{ $t('common.cancel') }}</el-button>
-                    <el-button @click="onAddMember" type="primary">{{ $t('common.confirm') }}</el-button>
+                    <el-button @click="onAddMember" type="primary" :loading="addMemberSaving">{{ $t('common.confirm') }}</el-button>
                 </template>
             </el-dialog>
         </el-dialog>
@@ -74,7 +74,6 @@
 </template>
 
 <script lang="ts" setup>
-import { notBlank } from '@/common/assert';
 import { formatDate } from '@/common/utils/format';
 import { AutoFormDrawer, defineFormItems } from '@/components/auto-form';
 import { useAutoFormModel } from '@/hooks/useAutoFormModel';
@@ -83,10 +82,9 @@ import DataTable from '@/components/data-table/DataTable.vue';
 import { SearchItem } from '@/components/data-table/SearchForm';
 import { Msg, useI18nCreateTitle, useI18nDeleteConfirm, useI18nEditTitle } from '@/hooks/useI18n';
 import AccountSelectFormItem from '@/views/system/account/components/AccountSelectFormItem.vue';
-import { onMounted, reactive, toRefs, useTemplateRef } from 'vue';
+import { reactive, ref, toRefs, useTemplateRef } from 'vue';
 import { useI18n } from 'vue-i18n';
-import TagCodePath from '../component/TagCodePath.vue';
-import TagTreeCheck from '../component/TagTreeCheck.vue';
+import { TagCodePath, TagTreeCheck } from '@/views/ops/component/ui';
 import { tagApi } from './api';
 import type { Team, TeamMember } from './types';
 
@@ -158,7 +156,6 @@ const initialTeamForm: TeamForm = { id: 0, name: '', validityDate: ['', ''], val
 const initialMemberForm: TeamMemberForm = { accountIds: [], teamId: 0 };
 
 const state = reactive({
-    currentEditPermissions: false,
     addTeamDialog: {
         title: '',
         visible: false,
@@ -199,26 +196,21 @@ const state = reactive({
             teamId: null as number | null,
             username: null,
         },
-        members: {
-            list: [],
-            total: 0,
-        },
         title: '',
         addVisible: false,
-        memForm: { ...initialMemberForm },
-        accounts: Array(),
+        memForm: { ...initialMemberForm, accountIds: [] },
     },
 });
 
 const { query, addTeamDialog, selectionData, showMemDialog } = toRefs(state);
 
-onMounted(() => {});
+const addMemberSaving = ref(false);
 
-const search = async () => {
-    dataTableRef.value?.search();
+const search = () => {
+    void dataTableRef.value?.search();
 };
 
-const onShowSaveTeamDialog = async (data: Team | null) => {
+const onShowSaveTeamDialog = (data: Team | null) => {
     if (data) {
         state.addTeamDialog.title = useI18nEditTitle('team.team');
         state.addTeamDialog.form = {
@@ -273,53 +265,74 @@ const onDeleteTeam = async () => {
     if (!(await useI18nDeleteConfirm(state.selectionData.map((x: Team) => x.name).join('、')))) {
         return;
     }
-    await tagApi.delTeam.request({ id: state.selectionData.map((x: Team) => x.id).join(',') });
-    Msg.deleteSuccess();
-    search();
+    try {
+        await tagApi.delTeam.request({ id: state.selectionData.map((x: Team) => x.id).join(',') });
+        Msg.deleteSuccess();
+        search();
+    } catch {
+        // 失败提示已由请求层统一 toast
+    }
 };
 
 /********** 团队成员相关 ***********/
 
-const onShowMembers = async (team: Team) => {
+const onShowMembers = (team: Team) => {
     state.showMemDialog.query.teamId = team.id;
-    state.showMemDialog.visible = true;
+    // 每次打开重置筛选与页码，避免沿用上一个团队的搜索条件
+    state.showMemDialog.query.username = null;
+    state.showMemDialog.query.pageNum = 1;
     state.showMemDialog.title = t('team.teamMember', { teamName: team.name });
+    state.showMemDialog.visible = true;
 };
 
 const onDeleteMember = async (data: TeamMember) => {
-    await tagApi.delTeamMem.request(data);
-    Msg.operateSuccess();
-    // 重新赋值成员列表
-    setMemebers();
+    try {
+        await tagApi.delTeamMem.request({ teamId: data.teamId, accountId: data.accountId });
+        Msg.operateSuccess();
+        // 重新赋值成员列表
+        setMemebers();
+    } catch {
+        // 失败提示已由请求层统一 toast
+    }
 };
 
 /**
  * 设置成员列表信息
  */
-const setMemebers = async () => {
-    showMemDataTableRef.value?.search();
+const setMemebers = () => {
+    void showMemDataTableRef.value?.search();
 };
 
 const onShowAddMemberDialog = () => {
+    state.showMemDialog.memForm = { ...initialMemberForm, accountIds: [], teamId: state.showMemDialog.query.teamId };
     state.showMemDialog.addVisible = true;
 };
 
 const onAddMember = async () => {
+    if (addMemberSaving.value) {
+        return;
+    }
     const memForm = state.showMemDialog.memForm;
+    if (!memForm.accountIds?.length) {
+        Msg.warning(t('team.selectAccountTips'));
+        return;
+    }
     memForm.teamId = state.showMemDialog.query.teamId;
-    notBlank(memForm.accountIds, t('team.selectAccountTips'));
-
-    await tagApi.saveTeamMem.request(memForm);
-    Msg.saveSuccess();
-    setMemebers();
-    onCancelAddMember();
+    addMemberSaving.value = true;
+    try {
+        await tagApi.saveTeamMem.request({ teamId: memForm.teamId, accountIds: memForm.accountIds });
+        Msg.saveSuccess();
+        setMemebers();
+        onCancelAddMember();
+    } catch {
+        // 失败提示已由请求层统一 toast
+    } finally {
+        addMemberSaving.value = false;
+    }
 };
 
 const onCancelAddMember = () => {
-    state.showMemDialog.memForm = { ...initialMemberForm };
+    state.showMemDialog.memForm = { ...initialMemberForm, accountIds: [] };
     state.showMemDialog.addVisible = false;
 };
 </script>
-<style scoped>
-
-</style>

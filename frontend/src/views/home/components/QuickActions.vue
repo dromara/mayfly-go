@@ -1,11 +1,14 @@
 <template>
-    <div v-if="visibleActions.length" class="quick-actions">
+    <div v-if="visibleActions.length" class="quick-actions" :class="{ 'is-single': visibleActions.length === 1 }">
         <button
             v-for="(action, index) of visibleActions"
             :key="action.key"
             type="button"
             class="quick-action"
-            :class="[`quick-action--${action.tone}`, { 'is-wide': index === visibleActions.length - 1 && visibleActions.length % 2 === 1 }]"
+            :class="[
+                `quick-action--${action.tone}`,
+                { 'is-wide': visibleActions.length > 1 && index === visibleActions.length - 1 && visibleActions.length % 2 === 1 },
+            ]"
             @click="$emit('navigate', action)"
         >
             <span class="quick-action__icon">
@@ -23,7 +26,9 @@
 </template>
 
 <script lang="ts" setup>
-import { hasPerm } from '@/components/auth/auth';
+import { hasMenu, hasPerm } from '@/components/auth/auth';
+import { resourceSavePerms } from '../resources/creatable';
+import { RESOURCE_ENTRY_MENU_CODE, RESOURCE_ENTRY_PERMISSION } from '../resources/entry';
 import SvgIcon from '@/components/svg-icon/index.vue';
 import { computed } from 'vue';
 import type { QuickActionItem } from '../types';
@@ -36,31 +41,18 @@ defineEmits<{
 const createIntent = { intent: 'create' };
 
 /**
- * 权限码与各资源列表页「新建」按钮同源（MachineList 的 perms.addMachine、
- * InstanceList 的 perms.saveInstance），保证首页入口与列表页入口同进同退：
- * 只有查询/操作资源权限的账号看不到任何创建动作
+ * 「新建资源」入口的权限码与统一资源管理页「新建」按钮同源（见 resources/creatable.ts）：
+ * 能保存任一资源类型就展示该入口，具体类型在统一编辑抽屉内选择（不再按机器/数据库各摆一个入口）。
  */
-
 const actions: QuickActionItem[] = [
     {
-        key: 'newMachine',
-        icon: 'Monitor',
+        key: 'newResource',
+        icon: 'Plus',
         tone: 'primary',
-        titleKey: 'home.newMachine',
-        descKey: 'home.newMachineDesc',
+        titleKey: 'home.newResource',
+        descKey: 'home.newResourceDesc',
         mode: 'dialog',
-        dialog: 'machine',
-        permission: 'machine:add',
-    },
-    {
-        key: 'newDatabase',
-        icon: 'Coin',
-        tone: 'primary',
-        titleKey: 'home.newDatabase',
-        descKey: 'home.newDatabaseDesc',
-        mode: 'dialog',
-        dialog: 'dbInstance',
-        permission: 'db:instance:save',
+        permissions: resourceSavePerms,
     },
     {
         key: 'startFlow',
@@ -71,7 +63,7 @@ const actions: QuickActionItem[] = [
         mode: 'route',
         routeName: 'ProcinstList',
         query: createIntent,
-        permission: 'flow:base',
+        permissions: ['flow:base'],
     },
     {
         key: 'ai',
@@ -81,7 +73,7 @@ const actions: QuickActionItem[] = [
         descKey: 'home.goAiAssistantDesc',
         mode: 'route',
         routeName: 'AiAssistant',
-        permission: 'ai:chat',
+        permissions: ['ai:chat'],
     },
 ];
 
@@ -94,19 +86,23 @@ const fallbackAction: QuickActionItem = {
     descKey: 'home.goMyResourceDesc',
     mode: 'route',
     routeName: 'ResourceOp',
-    permission: 'resource:base',
+    permissions: [RESOURCE_ENTRY_PERMISSION],
+    menuCodes: [RESOURCE_ENTRY_MENU_CODE],
 };
 
 /**
- * 动作可见性只看权限码：没有对应权限码就说明做不了这个动作，入口直接不渲染。
+ * 动作可见性声明式判定：权限码或菜单授权任一命中即可见。
  * 菜单被下线导致路由缺失的异常配置由跳转前的 router.hasRoute 兜底报错，不参与显隐判据
  */
+const isActionVisible = (action: QuickActionItem): boolean =>
+    action.permissions.some((code) => hasPerm(code)) || (action.menuCodes?.some((code) => hasMenu(code)) ?? false);
+
 const visibleActions = computed(() => {
-    const available = actions.filter((action) => hasPerm(action.permission));
+    const available = actions.filter(isActionVisible);
     if (available.length) {
         return available;
     }
-    return hasPerm(fallbackAction.permission) ? [fallbackAction] : [];
+    return isActionVisible(fallbackAction) ? [fallbackAction] : [];
 });
 </script>
 
@@ -117,8 +113,13 @@ const visibleActions = computed(() => {
   gap: 10px;
   padding: 16px 18px 18px;
 }
+/* 只剩一个入口时按常规卡片宽度停放，不让整张卡横拉满宽（无资源概览时面板独占整行尤其明显） */
+.quick-actions.is-single {
+  grid-template-columns: minmax(0, 420px);
+}
 @container (max-width: 640px) {
-  .quick-actions {
+  .quick-actions,
+  .quick-actions.is-single {
     grid-template-columns: minmax(0, 1fr);
   }
 }

@@ -30,7 +30,7 @@ export async function loadTriggerSources(): Promise<string[]> {
     }
     if (!inflight) {
         const gen = ++generation;
-        inflight = agentTriggerSourceApi.list
+        const request = agentTriggerSourceApi.list
             .request()
             .then((list) => {
                 const sources = list ?? [];
@@ -38,8 +38,9 @@ export async function loadTriggerSources(): Promise<string[]> {
                 return sources;
             })
             .finally(() => {
-                inflight = null;
+                if (inflight === request) inflight = null;
             });
+        inflight = request;
     }
     return inflight;
 }

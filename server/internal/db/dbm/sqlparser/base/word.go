@@ -88,11 +88,6 @@ func (l *Lexer) peekIsWordAt(offset int, words ...string) bool {
 	return containsWord(words, tok.Value)
 }
 
-// wordAt 判断相对当前位置偏移 offset 的 token 值是否为给定单词
-func wordAt(l *Lexer, offset int, word string) bool {
-	return l.PeekIsWord(offset, word)
-}
-
 // 子句边界的关键词集合（与 IsExprEnd/IsFromClauseEnd 同源，供名称位排除使用）：
 // 边界词一律不可作表名/别名，否则 `FROM a INTERSECT SELECT ...` 的 INTERSECT 会被吃成别名，
 // 整段集合操作随之丢失；`WHERE x = 1 EXCEPT SELECT ...` 的边界词被吞进条件，

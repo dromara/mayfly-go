@@ -42,7 +42,6 @@
                                     <span
                                         class="simple-search-field"
                                         :class="{ 'is-open': fieldMenuOpen }"
-                                        :title="$t('common.searchFields')"
                                         :aria-label="$t('common.searchFields')"
                                     >
                                         {{ $t(nowSearchItem?.label) }}
@@ -83,11 +82,12 @@
                         </transition>
 
                         <div class="ml-2">
+                            <!-- 纯图标工具钮只留 aria-label 给读屏；不挂 el-tooltip / 原生 title：
+                                 图形自明（搜索/重置/展开/列设置），title 还会另弹一个系统原生气泡与 el-tooltip 叠双份 -->
                             <el-button
                                 v-if="showToolButton('search') && searchItems?.length"
                                 icon="Search"
                                 circle
-                                :title="$t('common.search')"
                                 :aria-label="$t('common.search')"
                                 @click="search"
                             />
@@ -100,7 +100,6 @@
                                 v-if="showToolButton('search') && searchItems?.length && !isShowSearch"
                                 icon="RefreshLeft"
                                 circle
-                                :title="$t('common.reset')"
                                 :aria-label="$t('common.reset')"
                                 @click="reset"
                             />
@@ -109,7 +108,6 @@
                             <el-button
                                 v-if="showToolButton('search') && props.searchItems?.length > 1"
                                 circle
-                                :title="$t(isShowSearch ? 'common.collapse' : 'common.expand')"
                                 :aria-label="$t(isShowSearch ? 'common.collapse' : 'common.expand')"
                                 @click="isShowSearch = !isShowSearch"
                             >
@@ -132,14 +130,13 @@
                                     />
                                 </div>
                                 <div v-for="(item, index) in tableColumns" :key="index" class="column-config-item">
-                                    <el-checkbox v-model="item.show" :label="$t(item.label)" :true-value="1" :false-value="0" />
+                                    <el-checkbox v-model="item.show" :label="item.rawLabel ? item.label : $t(item.label)" :true-value="1" :false-value="0" />
                                 </div>
                                 <template #reference>
                                     <el-button
                                         icon="Operation"
                                         circle
                                         :size="props.size"
-                                        :title="$t('common.columnConfig')"
                                         :aria-label="$t('common.columnConfig')"
                                     ></el-button>
                                 </template>
@@ -170,7 +167,7 @@
                             :key="index"
                             v-if="item.show"
                             :prop="item.prop"
-                            :label="$t(item.label)"
+                            :label="item.rawLabel ? item.label : $t(item.label)"
                             :fixed="item.fixed"
                             :align="item.align"
                             :show-overflow-tooltip="item.showOverflowTooltip"
@@ -278,6 +275,7 @@ import Pagination from '@/components/pagination/index.vue';
 import { resolveDefaultPageSize } from '@/components/pagination/size';
 import { usePageTable } from '@/hooks/usePageTable';
 import { ElCard, ElInput, type TableInstance } from 'element-plus';
+import type { DataTableProps } from './tableProps';
 
 const emit = defineEmits(['pageSizeChange', 'pageNumChange']);
 
@@ -289,25 +287,6 @@ const emit = defineEmits(['pageSizeChange', 'pageNumChange']);
  * 所以类型收敛放在脚本里，模板只留一个普通绑定
  */
 const tableSize = computed(() => (props.size === 'large' || props.size === 'small' ? props.size : 'default'));
-
-export interface DataTableProps {
-    size?: string;
-    pageApi?: Api<any, any>; // 请求表格数据的 api
-    columns: TableColumn[]; // 列配置项  ==> 必传
-    showSelection?: boolean;
-    selectable?: (row: Record<string, unknown>) => boolean; // 是否可选
-    pageable?: boolean; // 是否分页：true 走 pageApi 的分页返回（res.list/res.total）并显示分页条；false 或无 pageApi 时按整份列表渲染 ==> 非必传（默认 true）
-    showSearch?: boolean; // 是否显示搜索表单
-    data?: Record<string, unknown>[]; // 静态/受控列表数据：直接渲染该数组（响应式，上游过滤后自动更新），无需 pageApi 与分页 ==> 非必传
-    lazy?: boolean; // 是否自动执行请求 api ==> 非必传（默认为false）
-    beforeQueryFn?: (params: Record<string, unknown>) => Record<string, unknown>; // 执行查询时对查询参数进行处理，调整等
-    dataHandlerFn?: (data: any) => any; // 数据处理回调函数，用于将请求回来的数据（分页时为 PageResult）二次加工处理等
-    searchItems?: SearchItem[];
-    border?: boolean; // 是否带有纵向边框 ==> 非必传（默认为false）
-    card?: boolean; // 是否用 el-card 外壳包裹：顶层列表页保持 true；抽屉/弹窗内嵌列表传 false 走裸容器，避免「卡片套卡片」 ==> 非必传（默认为true）
-    toolButton?: ('setting' | 'search')[] | boolean; // 是否显示表格功能按钮 ==> 非必传（默认为true）
-    searchCol?: Record<string, number> | number; // 表格搜索项 每列占比配置 ==> 非必传 { xs: 1, sm: 2, md: 2, lg: 3, xl: 4 } | number 如 3
-}
 
 // 接受父组件参数，配置默认值
 const props = withDefaults(defineProps<DataTableProps>(), {
@@ -464,7 +443,11 @@ onMounted(async () => {
     queryForm.value.pageSize = pageSize;
 
     if (!props.lazy) {
-        await getTableData();
+        try {
+            await getTableData();
+        } catch {
+            // 失败已由请求层统一提示，避免挂载期产生未处理的 Promise rejection
+        }
     }
 });
 
@@ -492,7 +475,8 @@ const getData = () => {
 
 defineExpose({
     tableRef: tableRef,
-    search: getTableData,
+    // 对外 search 不把 rejected Promise 抛给调用方（页面习惯 `void ref.search()`）；失败已由请求层统一 toast
+    search: () => getTableData().catch(() => {}),
     getData,
     total,
 });
@@ -551,6 +535,15 @@ defineExpose({
 
 :deep(th.el-table__cell) {
     background-color: var(--el-fill-color-light);
+}
+
+/* 插槽单元格的省略号兜底：页面插槽常把「图标 + 文本」装在 inline-flex 根元素里。
+   inline-flex 是原子内联盒，会按内容宽撑开溢出 .cell，.cell 的 text-overflow 穿不进去、
+   内部 truncate 也因外层无约束压不窄 → 硬裁没有省略号。把表体 .cell 的直接子元素约束在
+   单元格宽内，自带 truncate 的插槽就能被压窄并显示出省略号。
+   默认文本列的 <span> 是 inline 元素，max-width 不参与其排版，仍由 .cell 自身的 ellipsis 截断。 */
+:deep(.el-table__body .cell > *) {
+    max-width: 100%;
 }
 
 .simple-search-field {

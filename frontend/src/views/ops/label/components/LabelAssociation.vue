@@ -21,8 +21,8 @@ const emit = defineEmits<{
 const parseJsonToPairs = (text: string): LabelSelectValue[] => {
     if (!text?.trim()) return [];
     try {
-        const parsed = JSON.parse(text);
-        if (typeof parsed !== 'object' || parsed === null) return [];
+        const parsed: unknown = JSON.parse(text);
+        if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return [];
         return Object.entries(parsed).map(([key, value]) => ({
             key,
             value: String(value),

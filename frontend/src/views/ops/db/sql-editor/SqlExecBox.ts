@@ -4,7 +4,7 @@ import SqlExecDialog from './SqlExecDialog.vue';
 
 export type SqlExecProps = {
     sql: string;
-    dbId: number;
+    dbCode: string;
     db: string;
     /**
      * 弹窗内格式化 sql 用的方言标识，一律传 `dialect.getInfo().formatSqlDialect`。
@@ -20,15 +20,15 @@ export type SqlExecProps = {
      * 一批改动里有一半落库一半失败，比整批不生效更难收拾
      */
     atomic?: boolean;
-    runSuccessCallback?: Function;
-    cancelCallback?: Function;
+    runSuccessCallback?: () => void;
+    cancelCallback?: () => void;
 };
 
 const SqlExecBox = (props: SqlExecProps): void => {
     const propsCancelFn = props.cancelCallback;
-    //  包装取消回调函数，新增销毁组件代码
-    props.cancelCallback = () => {
-        propsCancelFn && propsCancelFn();
+    // 包装取消回调函数，新增销毁组件代码（不直接写传入的 props 对象）
+    const cancelCallback = () => {
+        propsCancelFn?.();
         setTimeout(() => {
             // 销毁组件
             render(null, document.body);
@@ -36,6 +36,7 @@ const SqlExecBox = (props: SqlExecProps): void => {
     };
     const vnode = h(SqlExecDialog, {
         ...props,
+        cancelCallback,
     });
     render(vnode, document.body);
 };

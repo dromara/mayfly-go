@@ -27,12 +27,6 @@ export interface ResourceOpLog {
     creator: string;
 }
 
-/** 资源标签查询参数 */
-export interface ResourceTagQueryParam {
-    resourceCode?: string;
-    resourceType?: number;
-}
-
 /** 资源关联的标签信息 (对应 entity.ResourceTag) */
 export interface ResourceTag {
     tagId: number;

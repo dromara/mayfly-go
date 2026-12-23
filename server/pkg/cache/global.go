@@ -1,6 +1,7 @@
 package cache
 
 import (
+	"mayfly-go/pkg/logx"
 	"mayfly-go/pkg/rediscli"
 	"time"
 )
@@ -38,7 +39,9 @@ func Set(key string, value any, duration time.Duration) error {
 
 // 删除指定key
 func Del(key string) {
-	c.Delete(key)
+	if err := c.Delete(key); err != nil {
+		logx.Warnf("cache delete key failed, key=%s: %v", key, err)
+	}
 }
 
 // Incr 原子自增缓存中的整数值并返回新值。

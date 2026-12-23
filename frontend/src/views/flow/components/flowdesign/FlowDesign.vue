@@ -13,7 +13,7 @@
 </template>
 
 <script lang="ts" setup>
-import { onMounted, ref, useTemplateRef, watch, type PropType } from 'vue';
+import { onBeforeUnmount, onMounted, ref, useTemplateRef, watch, type PropType } from 'vue';
 import LogicFlow from '@logicflow/core';
 import '@logicflow/core/lib/style/index.css';
 import '@logicflow/extension/lib/style/index.css';
@@ -27,6 +27,12 @@ import { useI18n } from 'vue-i18n';
 import { storeToRefs } from 'pinia';
 import { useThemeConfig } from '@/store/themeConfig';
 import type { FlowDef } from '@/views/flow/types';
+
+// 插件只需注册一次：画布会被抽屉反复挂载/销毁，不在 onMounted 里重复注册
+LogicFlow.use(DndPanel);
+LogicFlow.use(SelectionSelect);
+LogicFlow.use(Control);
+LogicFlow.use(Menu);
 
 const props = defineProps({
     disabled: {
@@ -68,17 +74,18 @@ const propSettingEditor = ref<{
 
 const saveing = ref(false);
 
-let lf: LogicFlow;
+let lf: LogicFlow | undefined;
+let destroyed = false;
+let pointerDownPoint: { x: number; y: number } | null = null;
+
+const onPointerDown = (e: PointerEvent) => {
+    pointerDownPoint = { x: e.clientX, y: e.clientY };
+};
 
 onMounted(() => {
-    LogicFlow.use(DndPanel);
-    LogicFlow.use(SelectionSelect);
-    LogicFlow.use(Control);
-    LogicFlow.use(Menu);
-
     const isDark = themeConfig.value.isDark;
 
-    lf = new LogicFlow({
+    const instance = new LogicFlow({
         container: flowContainerRef.value as HTMLElement,
         grid: true,
         nodeTextEdit: false, // 节点文本不可编辑
@@ -89,9 +96,10 @@ onMounted(() => {
             backgroundColor: isDark ? '#000000' : false,
         },
     });
+    lf = instance;
 
     if (isDark) {
-        lf.setTheme({
+        instance.setTheme({
             baseEdge: {
                 stroke: '#FFFFFF', // 连线颜色
                 strokeWidth: 2,
@@ -99,34 +107,42 @@ onMounted(() => {
         });
     }
 
-    initCustomNodes(lf, props.disabled);
+    initCustomNodes(instance, props.disabled);
     initControl();
     initEvent();
 
     // custom node -> logicflow node,userData由 lf.render(userData)传入
-    lf.adapterIn = function (userData: any) {
-        const nodes = userData.nodes?.map((node: any) => {
-            const extra = node.extra;
-            const lfNode = extra.lfNode;
-            extra.lfNode = null; // 置空节点信息
-            lfNode.properties = extra;
-            return lfNode;
-        });
+    instance.adapterIn = function (userData: any) {
+        const nodes = (Array.isArray(userData?.nodes) ? userData.nodes : [])
+            .map((node: any) => {
+                const extra = node?.extra;
+                const lfNode = extra?.lfNode;
+                if (!lfNode) {
+                    return null;
+                }
+                lfNode.properties = { ...extra, lfNode: null };
+                return lfNode;
+            })
+            .filter(Boolean);
 
-        const edges = userData.edges?.map((edge: any) => {
-            const extra = edge.extra;
-            const lfEdge = extra.lfEdge;
-            extra.lfEdge = null; // 置空连线信息
-            lfEdge.properties = extra;
-            return lfEdge;
-        });
+        const edges = (Array.isArray(userData?.edges) ? userData.edges : [])
+            .map((edge: any) => {
+                const extra = edge?.extra;
+                const lfEdge = extra?.lfEdge;
+                if (!lfEdge) {
+                    return null;
+                }
+                lfEdge.properties = { ...extra, lfEdge: null };
+                return lfEdge;
+            })
+            .filter(Boolean);
 
         // 这里把userData转换为LogicFlow支持的格式
         return { nodes, edges };
     };
 
     // logicflow node -> custom node
-    lf.adapterOut = function (logicFlowData) {
+    instance.adapterOut = function (logicFlowData) {
         const flowNodes = logicFlowData.nodes.map((node) => {
             const nodeProps = node.properties;
             node.properties = {};
@@ -159,6 +175,16 @@ onMounted(() => {
     renderData(props.data);
 });
 
+onBeforeUnmount(() => {
+    destroyed = true;
+    flowContainerRef.value?.removeEventListener('pointerdown', onPointerDown);
+    pointerDownPoint = null;
+    if (lf) {
+        lf.destroy();
+        lf = undefined;
+    }
+});
+
 watch(
     () => props.data,
     (data) => {
@@ -166,12 +192,26 @@ watch(
     }
 );
 
-const renderData = (data: any) => {
-    if (typeof data == 'string') {
-        data = JSON.parse(data);
+const renderData = (raw: any) => {
+    if (!lf || destroyed) {
+        return;
+    }
+    let data: any = {};
+    if (typeof raw === 'string') {
+        if (raw.trim()) {
+            try {
+                const parsed = JSON.parse(raw);
+                data = parsed && typeof parsed === 'object' ? parsed : {};
+            } catch {
+                data = {};
+            }
+        }
+    } else if (raw && typeof raw === 'object') {
+        // adapterIn 会就地改写 extra 中的 lfNode/lfEdge，先克隆避免污染调用方传入的数据
+        data = JSON.parse(JSON.stringify(raw));
     }
 
-    lf.render(data || {});
+    lf.render(data);
     if (props.center) {
         centerWhenReady();
     }
@@ -188,6 +228,9 @@ const renderData = (data: any) => {
 const centerWhenReady = () => {
     let attempts = 0;
     const tryCenter = () => {
+        if (destroyed || !lf) {
+            return;
+        }
         const el = flowContainerRef.value;
         if (!el) {
             return;
@@ -204,7 +247,7 @@ const centerWhenReady = () => {
 };
 
 const getLfExtension = (): any => {
-    return lf.extension;
+    return lf?.extension;
 };
 
 /**
@@ -214,15 +257,18 @@ function initControl() {
     if (props.disabled) {
         return;
     }
-    const control = getLfExtension().control;
+    const control = getLfExtension()?.control;
+    if (!control) {
+        return;
+    }
     localizeControlItems(control);
     // 控制面板-清空画布
     control.addItem({
         iconClass: 'lf-control-clear',
         title: 'clear',
         text: t('flow.clear'),
-        onClick: (lf: LogicFlow, ev: any) => {
-            lf.clearData();
+        onClick: (instance: LogicFlow) => {
+            instance.clearData();
         },
     });
     // 控制面板-保存
@@ -230,12 +276,14 @@ function initControl() {
         iconClass: 'lf-control-save',
         title: '',
         text: t('common.save'),
-        onClick: async (lf: LogicFlow, ev: any) => {
-            validateFlow(lf.getGraphRawData());
+        onClick: async (instance: LogicFlow) => {
             try {
+                validateFlow(instance.getGraphRawData());
                 saveing.value = true;
-                let graphData = lf.getGraphData();
+                const graphData = instance.getGraphData();
                 emit('save', graphData);
+            } catch {
+                // 校验失败提示已由 assert 统一 toast
             } finally {
                 saveing.value = false;
             }
@@ -301,32 +349,46 @@ function validateFlow(rawData: LogicFlow.GraphData) {
 }
 
 const initEvent = () => {
-    const { eventCenter } = lf.graphModel;
-    eventCenter.on('node:dbclick', (args: any) => {
-        propSettingEditor.value.node = args.data;
+    const currentLf = lf;
+    if (!currentLf) {
+        return;
+    }
+    const { eventCenter } = currentLf.graphModel;
+
+    const openPropSetting = (data: LogicFlow.NodeData | LogicFlow.EdgeData, isEdge: boolean) => {
+        if (!lf) {
+            return;
+        }
+        propSettingEditor.value.node = data;
         let graphData: any = lf.getGraphData();
-        propSettingEditor.value.nodes = graphData['nodes'];
+        propSettingEditor.value.nodes = graphData[isEdge ? 'edges' : 'nodes'];
         propSettingEditor.value.visible = true;
+    };
+
+    // 单击节点/连线即打开属性抽屉。原来只监听 node:dbclick / edge:dbclick，
+    // 单击画布上的节点毫无反应，属性入口没有可发现性。
+    // 防误触：LogicFlow 只拦截按住超过 300ms 的拖动（不派发 click），快速拖动（<300ms）松手仍会补发
+    // node:click，所以按按下点到点击点的位移区分「点击」与「拖动」，拖完节点不应顺手弹出抽屉。
+    // 抽屉本身是非模态的（无遮罩且可穿透，见 PropSettingDrawer），打开后画布仍可操作：
+    // 点另一个节点直接切换属性，点画布空白关闭抽屉。
+    flowContainerRef.value?.addEventListener('pointerdown', onPointerDown);
+
+    eventCenter.on('node:click', (args: any) => {
+        const start = pointerDownPoint;
+        pointerDownPoint = null;
+        if (start && Math.hypot(args.e.clientX - start.x, args.e.clientY - start.y) > 4) {
+            return;
+        }
+        openPropSetting(args.data, false);
     });
 
-    eventCenter.on('edge:dbclick', (args: any) => {
-        propSettingEditor.value.node = args.data;
-        let graphData: any = lf.getGraphData();
-        propSettingEditor.value.nodes = graphData['edges'];
-        propSettingEditor.value.visible = true;
+    eventCenter.on('edge:click', (args: any) => {
+        openPropSetting(args.data, true);
     });
 
-    eventCenter.on('edge:add', (args: any) => {
-        // 调整边类型
-        // lf.changeEdgeType(args.data.id, NodeTypeEnum.Edge.value);
-        // lf.setProperties(args.data.id, {
-        //     condition: 'PASS',
-        // });
+    eventCenter.on('blank:click', () => {
+        propSettingEditor.value.visible = false;
     });
-
-    // eventCenter.on('blank:click', () => {
-    //     propSettingEditor.value.visible = false;
-    // });
 };
 </script>
 

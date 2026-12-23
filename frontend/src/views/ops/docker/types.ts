@@ -51,20 +51,17 @@ export interface DockerPort {
     ip?: string;
 }
 
-/** Docker 容器统计信息 */
+/** Docker 容器统计信息（字段与后端 vo.ContainerStats 同源） */
 export interface DockerContainerStats {
-    id: string;
     containerId: string;
-    name: string;
     cpuPercent: number;
     cpuTotalUsage: number;
     systemUsage: number;
-    memUsage: number;
-    memLimit: number;
-    memPercent: number;
-    netIO: { input: number; output: number };
-    blockIO: { read: number; write: number };
-    pids: number;
+    percpuUsage: number;
+    memoryCache: number;
+    memoryUsage: number;
+    memoryLimit: number;
+    memoryPercent: number;
 }
 
 /** Docker 容器列表项 (包含统计信息，对应后端 vo.Container) */
@@ -87,7 +84,8 @@ export interface DockerImageItem {
     tags: string[];
     size: number;
     createTime: string;
-    isUse: number;
+    /** 后端 vo.Image.IsUse 为 bool：已被容器使用 */
+    isUse: boolean;
     containerId?: string;
     name?: string;
 }

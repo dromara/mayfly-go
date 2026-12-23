@@ -36,7 +36,7 @@ func TestMetricSamplesFromHealth(t *testing.T) {
 		BaselineExists:  true,
 		DriftedTables:   2,
 	}
-	values := metricValues(metricSamplesFromHealth(7, health, at))
+	values := metricValues(metricSamplesFromHealth("inst_7", health, at))
 	expect := map[string]float64{
 		MetricPingFail:          0,
 		MetricSessionsActive:    3,
@@ -52,7 +52,7 @@ func TestMetricSamplesFromHealth(t *testing.T) {
 	}
 
 	// 2) 会话不可内省：不写连接数/最长耗时/等锁数（写 0 会被读成「没有连接」）
-	values = metricValues(metricSamplesFromHealth(7, &dbi.DbHealth{PingErr: errors.New("refused")}, at))
+	values = metricValues(metricSamplesFromHealth("inst_7", &dbi.DbHealth{PingErr: errors.New("refused")}, at))
 	if values[MetricPingFail] != 1 {
 		t.Fatalf("unreachable instance must record ping_fail=1, got %v", values[MetricPingFail])
 	}
@@ -64,21 +64,21 @@ func TestMetricSamplesFromHealth(t *testing.T) {
 
 	// 3) PITR 前提：探测过就写（1 就绪 / 0 未就绪），没探测到不写
 	pitrReady := true
-	values = metricValues(metricSamplesFromHealth(7, &dbi.DbHealth{SessionsAvailable: true, RecoveryPrepared: &pitrReady}, at))
+	values = metricValues(metricSamplesFromHealth("inst_7", &dbi.DbHealth{SessionsAvailable: true, RecoveryPrepared: &pitrReady}, at))
 	if values[MetricPitrReady] != 1 {
 		t.Fatalf("ready instance must record pitr_ready=1, got %v", values[MetricPitrReady])
 	}
 	pitrNotReady := false
-	values = metricValues(metricSamplesFromHealth(7, &dbi.DbHealth{RecoveryPrepared: &pitrNotReady}, at))
+	values = metricValues(metricSamplesFromHealth("inst_7", &dbi.DbHealth{RecoveryPrepared: &pitrNotReady}, at))
 	if values[MetricPitrReady] != 0 {
 		t.Fatalf("not-ready instance must record pitr_ready=0, got %v", values[MetricPitrReady])
 	}
-	if _, ok := metricValues(metricSamplesFromHealth(7, &dbi.DbHealth{}, at))[MetricPitrReady]; ok {
+	if _, ok := metricValues(metricSamplesFromHealth("inst_7", &dbi.DbHealth{}, at))[MetricPitrReady]; ok {
 		t.Fatal("pitr_ready must be absent when readiness was not probed")
 	}
 
 	// 4) 没配证书 / 没建基线：对应指标不写（0 会被读成「今天到期」「结构稳定」）
-	values = metricValues(metricSamplesFromHealth(7, &dbi.DbHealth{SessionsAvailable: true}, at))
+	values = metricValues(metricSamplesFromHealth("inst_7", &dbi.DbHealth{SessionsAvailable: true}, at))
 	if _, ok := values[MetricTLSCertDays]; ok {
 		t.Fatal("tls_cert_days must be absent when no certificate is configured")
 	}

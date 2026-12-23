@@ -35,7 +35,6 @@ func newTestApp() resource.App {
 	app.RegisterProvider(&fakeProvider{typ: resource.TypeMachine, list: []*resource.Resource{
 		{
 			Type:        resource.TypeMachine,
-			Id:          "1",
 			Code:        "ali",
 			Name:        "aliyun",
 			Description: "1.1.1.1:22",
@@ -43,7 +42,6 @@ func newTestApp() resource.App {
 		},
 		{
 			Type:        resource.TypeMachine,
-			Id:          "2",
 			Code:        "web",
 			Name:        "web-server",
 			Description: "10.0.0.2:22",
@@ -52,7 +50,6 @@ func newTestApp() resource.App {
 	app.RegisterProvider(&fakeProvider{typ: resource.TypeDb, list: []*resource.Resource{
 		{
 			Type:        resource.TypeDb,
-			Id:          "3",
 			Code:        "local",
 			Name:        "本地库",
 			Description: "local",
@@ -94,21 +91,21 @@ func TestListResources_AllTypes(t *testing.T) {
 		t.Fatalf("expected 3 resources no truncation, got %+v", out)
 	}
 	// 输出顺序取决于类型遍历，按类型定位断言
-	machineItem := findResourceItem(t, out, "1")
+	machineItem := findResourceItem(t, out, "ali")
 	if machineItem.ResourceType != resource.TypeMachine || machineItem.Detail["ip"] != "1.1.1.1" {
 		t.Fatalf("unexpected machine item: %+v", machineItem)
 	}
 }
 
-// findResourceItem 按 id 定位输出条目
-func findResourceItem(t *testing.T, out ListResourcesOutput, id string) ResourceItem {
+// findResourceItem 按 code 定位输出条目
+func findResourceItem(t *testing.T, out ListResourcesOutput, code string) ResourceItem {
 	t.Helper()
 	for _, item := range out.Resources {
-		if item.Id == id {
+		if item.Code == code {
 			return item
 		}
 	}
-	t.Fatalf("resource %s not found in output: %+v", id, out)
+	t.Fatalf("resource %s not found in output: %+v", code, out)
 	return ResourceItem{}
 }
 
@@ -124,8 +121,8 @@ func TestListResources_TypeFilter(t *testing.T) {
 	if err := json.Unmarshal([]byte(raw), &out); err != nil {
 		t.Fatalf("unmarshal output failed: %v", err)
 	}
-	if out.Total != 1 || len(out.Resources) != 1 || out.Resources[0].Id != "3" {
-		t.Fatalf("expected only db resource id=3, got %+v", out)
+	if out.Total != 1 || len(out.Resources) != 1 || out.Resources[0].Code != "local" {
+		t.Fatalf("expected only db resource code=local, got %+v", out)
 	}
 }
 
@@ -158,8 +155,8 @@ func TestListResources_Keyword(t *testing.T) {
 	if err := json.Unmarshal([]byte(raw), &out); err != nil {
 		t.Fatalf("unmarshal output failed: %v", err)
 	}
-	if out.Total != 1 || len(out.Resources) != 1 || out.Resources[0].Id != "1" {
-		t.Fatalf("expected only machine id=1 by ip keyword, got %+v", out)
+	if out.Total != 1 || len(out.Resources) != 1 || out.Resources[0].Code != "ali" {
+		t.Fatalf("expected only machine code=ali by ip keyword, got %+v", out)
 	}
 }
 
@@ -171,7 +168,7 @@ func TestListResources_Truncate(t *testing.T) {
 		for i := 0; i < maxOutputResources+10; i++ {
 			list = append(list, &resource.Resource{
 				Type: resource.TypeMachine,
-				Id:   fmt.Sprintf("%d", i),
+				Code: fmt.Sprintf("m-%d", i),
 				Name: fmt.Sprintf("m-%d", i),
 			})
 		}

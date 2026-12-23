@@ -207,7 +207,7 @@ func TestSaveTableAclWritesPolicyRecord(t *testing.T) {
 	acl := newTestAcl(&fakeDecisionAccess{}, store, testDb())
 
 	err := acl.SaveAcl(context.Background(), &dto.TableAclVO{
-		DbId: 1, Table: "`PUBLIC`.`T_ORDER`", Effect: dto.AclEffectAllow, RoleIds: []uint64{7}, Remark: "sensitive",
+		DbCode: "dbCode", Table: "`PUBLIC`.`T_ORDER`", Effect: dto.AclEffectAllow, RoleIds: []uint64{7}, Remark: "sensitive",
 	})
 	require.NoError(t, err)
 	require.Len(t, store.records, 1)
@@ -230,7 +230,7 @@ func TestSaveTableAclEveryoneUsesAllSubject(t *testing.T) {
 	store := newFakePolicyApp()
 	acl := newTestAcl(&fakeDecisionAccess{}, store, testDb())
 
-	require.NoError(t, acl.SaveAcl(context.Background(), &dto.TableAclVO{DbId: 1, Table: "t_account", Effect: dto.AclEffectDeny}))
+	require.NoError(t, acl.SaveAcl(context.Background(), &dto.TableAclVO{DbCode: "dbCode", Table: "t_account", Effect: dto.AclEffectDeny}))
 	require.Len(t, store.records, 1)
 	for _, record := range store.records {
 		require.Equal(t, string(accessentity.SubjectAll), record.SubjectType)
@@ -242,7 +242,7 @@ func TestSaveTableAclEveryoneUsesAllSubject(t *testing.T) {
 func TestSaveTableAclDefaultsZeroEffectToDeny(t *testing.T) {
 	store := newFakePolicyApp()
 	acl := newTestAcl(&fakeDecisionAccess{}, store, testDb())
-	require.NoError(t, acl.SaveAcl(context.Background(), &dto.TableAclVO{DbId: 1, Table: "t_account", Effect: 0}))
+	require.NoError(t, acl.SaveAcl(context.Background(), &dto.TableAclVO{DbCode: "dbCode", Table: "t_account", Effect: 0}))
 	require.Len(t, store.records, 1, "effect 缺省（0）必须按 deny 落库，与表单契约一致")
 	for _, record := range store.records {
 		require.Equal(t, accessentity.EffectDeny, record.Effect)
@@ -251,24 +251,24 @@ func TestSaveTableAclDefaultsZeroEffectToDeny(t *testing.T) {
 
 func TestSaveTableAclRejectsUnknownEffect(t *testing.T) {
 	acl := newTestAcl(&fakeDecisionAccess{}, newFakePolicyApp(), testDb())
-	err := acl.SaveAcl(context.Background(), &dto.TableAclVO{DbId: 1, Table: "t_account", Effect: 9})
+	err := acl.SaveAcl(context.Background(), &dto.TableAclVO{DbCode: "dbCode", Table: "t_account", Effect: 9})
 	require.Error(t, err)
 }
 
 func TestListByDbMapsPoliciesToViews(t *testing.T) {
 	store := newFakePolicyApp()
 	acl := newTestAcl(&fakeDecisionAccess{}, store, testDb())
-	require.NoError(t, acl.SaveAcl(context.Background(), &dto.TableAclVO{DbId: 1, Table: "T_ORDER", Effect: dto.AclEffectDeny, RoleIds: []uint64{3}}))
-	require.NoError(t, acl.SaveColumn(context.Background(), &dto.ColumnAclVO{DbId: 1, Table: "t_order", Column: "Phone", RoleIds: []uint64{9}}))
+	require.NoError(t, acl.SaveAcl(context.Background(), &dto.TableAclVO{DbCode: "dbCode", Table: "T_ORDER", Effect: dto.AclEffectDeny, RoleIds: []uint64{3}}))
+	require.NoError(t, acl.SaveColumn(context.Background(), &dto.ColumnAclVO{DbCode: "dbCode", Table: "t_order", Column: "Phone", RoleIds: []uint64{9}}))
 
-	tables, err := acl.ListByDb(context.Background(), 1)
+	tables, err := acl.ListByDb(context.Background(), "dbCode")
 	require.NoError(t, err)
 	require.Len(t, tables, 1)
 	require.Equal(t, "t_order", tables[0].Table)
-	require.Equal(t, uint64(1), tables[0].DbId)
+	require.Equal(t, "dbCode", tables[0].DbCode)
 	require.Equal(t, []uint64{3}, tables[0].RoleIds)
 
-	columns, err := acl.ListColumns(context.Background(), 1)
+	columns, err := acl.ListColumns(context.Background(), "dbCode")
 	require.NoError(t, err)
 	require.Len(t, columns, 1)
 	require.Equal(t, "t_order", columns[0].Table)
@@ -280,7 +280,7 @@ func TestListByDbMapsPoliciesToViews(t *testing.T) {
 		require.NoError(t, err)
 		if record.ObjectKind == AccessKindDbTable {
 			require.NotNil(t, vo)
-			require.Equal(t, uint64(1), vo.DbId)
+			require.Equal(t, "dbCode", vo.DbCode)
 		}
 	}
 }
@@ -288,9 +288,9 @@ func TestListByDbMapsPoliciesToViews(t *testing.T) {
 func TestSaveColumnRejectsMissingTableOrColumn(t *testing.T) {
 	acl := newTestAcl(&fakeDecisionAccess{}, newFakePolicyApp(), testDb())
 
-	require.Error(t, acl.SaveColumn(context.Background(), &dto.ColumnAclVO{DbId: 1, Column: "phone"}),
+	require.Error(t, acl.SaveColumn(context.Background(), &dto.ColumnAclVO{DbCode: "dbCode", Column: "phone"}),
 		"空表名会造出一条永远匹配不上的规则，必须在入口拒绝")
-	require.Error(t, acl.SaveColumn(context.Background(), &dto.ColumnAclVO{DbId: 1, Table: "t_order", Column: " "}),
+	require.Error(t, acl.SaveColumn(context.Background(), &dto.ColumnAclVO{DbCode: "dbCode", Table: "t_order", Column: " "}),
 		"空列名同理")
 }
 
@@ -299,8 +299,8 @@ func TestSaveColumnRejectsMissingTableOrColumn(t *testing.T) {
 func TestSaveColumnUpdateDedupesTargetPattern(t *testing.T) {
 	store := newFakePolicyApp()
 	acl := newTestAcl(&fakeDecisionAccess{}, store, testDb())
-	require.NoError(t, acl.SaveColumn(context.Background(), &dto.ColumnAclVO{DbId: 1, Table: "t_order", Column: "phone", RoleIds: []uint64{1}}))
-	require.NoError(t, acl.SaveColumn(context.Background(), &dto.ColumnAclVO{DbId: 1, Table: "t_user", Column: "phone", RoleIds: []uint64{2}}))
+	require.NoError(t, acl.SaveColumn(context.Background(), &dto.ColumnAclVO{DbCode: "dbCode", Table: "t_order", Column: "phone", RoleIds: []uint64{1}}))
+	require.NoError(t, acl.SaveColumn(context.Background(), &dto.ColumnAclVO{DbCode: "dbCode", Table: "t_user", Column: "phone", RoleIds: []uint64{2}}))
 	require.Len(t, store.records, 2)
 
 	var orderId uint64
@@ -310,7 +310,7 @@ func TestSaveColumnUpdateDedupesTargetPattern(t *testing.T) {
 		}
 	}
 	require.NotZero(t, orderId)
-	require.NoError(t, acl.SaveColumn(context.Background(), &dto.ColumnAclVO{Id: orderId, DbId: 1, Table: "t_user", Column: "phone", RoleIds: []uint64{3}}))
+	require.NoError(t, acl.SaveColumn(context.Background(), &dto.ColumnAclVO{Id: orderId, DbCode: "dbCode", Table: "t_user", Column: "phone", RoleIds: []uint64{3}}))
 
 	require.Len(t, store.records, 1, "目标模式上的旧规则必须被清掉")
 	for _, record := range store.records {
@@ -322,8 +322,8 @@ func TestSaveColumnUpdateDedupesTargetPattern(t *testing.T) {
 func TestSaveColumnKeepsOneRulePerTableColumn(t *testing.T) {
 	store := newFakePolicyApp()
 	acl := newTestAcl(&fakeDecisionAccess{}, store, testDb())
-	require.NoError(t, acl.SaveColumn(context.Background(), &dto.ColumnAclVO{DbId: 1, Table: "t_order", Column: "phone", RoleIds: []uint64{1}}))
-	require.NoError(t, acl.SaveColumn(context.Background(), &dto.ColumnAclVO{DbId: 1, Table: "t_order", Column: "phone", RoleIds: []uint64{2}}))
+	require.NoError(t, acl.SaveColumn(context.Background(), &dto.ColumnAclVO{DbCode: "dbCode", Table: "t_order", Column: "phone", RoleIds: []uint64{1}}))
+	require.NoError(t, acl.SaveColumn(context.Background(), &dto.ColumnAclVO{DbCode: "dbCode", Table: "t_order", Column: "phone", RoleIds: []uint64{2}}))
 	require.Len(t, store.records, 1)
 	for _, record := range store.records {
 		require.Equal(t, accessentity.PatternFields{"table": "t_order", "column": "phone"}, record.Pattern)
@@ -336,11 +336,11 @@ func TestSaveColumnKeepsOneRulePerTableColumn(t *testing.T) {
 func TestSaveAclKeepsOldRuleWhenSaveFails(t *testing.T) {
 	store := newFakePolicyApp()
 	acl := newTestAcl(&fakeDecisionAccess{}, store, testDb())
-	require.NoError(t, acl.SaveAcl(context.Background(), &dto.TableAclVO{DbId: 1, Table: "t_order", Effect: dto.AclEffectDeny}))
+	require.NoError(t, acl.SaveAcl(context.Background(), &dto.TableAclVO{DbCode: "dbCode", Table: "t_order", Effect: dto.AclEffectDeny}))
 	require.Len(t, store.records, 1)
 
 	store.saveErr = errors.New("validation failed")
-	require.Error(t, acl.SaveAcl(context.Background(), &dto.TableAclVO{DbId: 1, Table: "t_order", Effect: dto.AclEffectAllow}))
+	require.Error(t, acl.SaveAcl(context.Background(), &dto.TableAclVO{DbCode: "dbCode", Table: "t_order", Effect: dto.AclEffectAllow}))
 	require.Len(t, store.records, 1, "保存失败不得删掉旧规则")
 	for _, record := range store.records {
 		require.Equal(t, accessentity.EffectDeny, record.Effect)
@@ -351,11 +351,11 @@ func TestSaveAclKeepsOldRuleWhenSaveFails(t *testing.T) {
 func TestSaveColumnKeepsOldRuleWhenSaveFails(t *testing.T) {
 	store := newFakePolicyApp()
 	acl := newTestAcl(&fakeDecisionAccess{}, store, testDb())
-	require.NoError(t, acl.SaveColumn(context.Background(), &dto.ColumnAclVO{DbId: 1, Table: "t_order", Column: "phone", RoleIds: []uint64{1}}))
+	require.NoError(t, acl.SaveColumn(context.Background(), &dto.ColumnAclVO{DbCode: "dbCode", Table: "t_order", Column: "phone", RoleIds: []uint64{1}}))
 	require.Len(t, store.records, 1)
 
 	store.saveErr = errors.New("validation failed")
-	require.Error(t, acl.SaveColumn(context.Background(), &dto.ColumnAclVO{DbId: 1, Table: "t_order", Column: "phone", RoleIds: []uint64{2}}))
+	require.Error(t, acl.SaveColumn(context.Background(), &dto.ColumnAclVO{DbCode: "dbCode", Table: "t_order", Column: "phone", RoleIds: []uint64{2}}))
 	require.Len(t, store.records, 1, "保存失败不得删掉旧规则")
 	for _, record := range store.records {
 		require.Equal(t, []uint64{1}, record.SubjectIds)
@@ -370,7 +370,7 @@ func TestSaveAclDedupesNormalizedEquivalentPatterns(t *testing.T) {
 	require.NoError(t, store.Save(context.Background(), stale))
 	acl := newTestAcl(&fakeDecisionAccess{}, store, testDb())
 
-	require.NoError(t, acl.SaveAcl(context.Background(), &dto.TableAclVO{DbId: 1, Table: "t_order", Effect: dto.AclEffectAllow, RoleIds: []uint64{2}}))
+	require.NoError(t, acl.SaveAcl(context.Background(), &dto.TableAclVO{DbCode: "dbCode", Table: "t_order", Effect: dto.AclEffectAllow, RoleIds: []uint64{2}}))
 	require.Len(t, store.records, 1, "归一化后等价的旧规则必须被清掉")
 	for _, record := range store.records {
 		require.Equal(t, accessentity.PatternFields{"table": "t_order"}, record.Pattern)
@@ -385,7 +385,7 @@ func TestSaveColumnDedupesNormalizedEquivalentPatterns(t *testing.T) {
 	require.NoError(t, store.Save(context.Background(), stale))
 	acl := newTestAcl(&fakeDecisionAccess{}, store, testDb())
 
-	require.NoError(t, acl.SaveColumn(context.Background(), &dto.ColumnAclVO{DbId: 1, Table: "t_order", Column: "phone", RoleIds: []uint64{2}}))
+	require.NoError(t, acl.SaveColumn(context.Background(), &dto.ColumnAclVO{DbCode: "dbCode", Table: "t_order", Column: "phone", RoleIds: []uint64{2}}))
 	require.Len(t, store.records, 1, "归一化后等价的旧规则必须被清掉")
 	for _, record := range store.records {
 		require.Equal(t, accessentity.PatternFields{"table": "t_order", "column": "phone"}, record.Pattern)
@@ -399,7 +399,7 @@ func TestAssertTablesAllowedUsesNormalizedNames(t *testing.T) {
 	access := &fakeDecisionAccess{deniedTables: map[string]struct{}{"t_order": {}}}
 	acl := newTestAcl(access, newFakePolicyApp(), testDb())
 
-	err := acl.AssertTablesAllowed(context.Background(), 1, []string{"`PUBLIC`.`T_ORDER`"})
+	err := acl.AssertTablesAllowed(context.Background(), "dbCode", []string{"`PUBLIC`.`T_ORDER`"})
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "t_order")
 	require.Equal(t, "t_order", access.lastObjects[0].Name)
@@ -408,14 +408,14 @@ func TestAssertTablesAllowedUsesNormalizedNames(t *testing.T) {
 	require.Equal(t, "dbCode", access.lastObjects[0].Scope.Ref)
 
 	// 未命中的表必须放行（证明不是「配了规则就全拒」）
-	require.NoError(t, acl.AssertTablesAllowed(context.Background(), 1, []string{"t_user"}))
+	require.NoError(t, acl.AssertTablesAllowed(context.Background(), "dbCode", []string{"t_user"}))
 }
 
 func TestAssertTablesAllowedFailsClosedOnIndeterminate(t *testing.T) {
 	acl := newTestAcl(&verdictAccess{verdicts: []accessentity.Verdict{{
 		Allowed: false, Reason: accessentity.ReasonIndeterminate, Detail: "policy read failed",
 	}}}, newFakePolicyApp(), testDb())
-	err := acl.AssertTablesAllowed(context.Background(), 1, []string{"t_order"})
+	err := acl.AssertTablesAllowed(context.Background(), "dbCode", []string{"t_order"})
 	require.Error(t, err)
 	require.NotNil(t, err)
 }
@@ -424,7 +424,7 @@ func TestVisibleTablesFiltersDenied(t *testing.T) {
 	access := &fakeDecisionAccess{deniedTables: map[string]struct{}{"t_order": {}}}
 	acl := newTestAcl(access, newFakePolicyApp(), testDb())
 
-	kept, err := acl.VisibleTables(context.Background(), 1, []string{"t_order", "t_user"})
+	kept, err := acl.VisibleTables(context.Background(), "dbCode", []string{"t_order", "t_user"})
 	require.NoError(t, err)
 	require.Equal(t, []string{"t_user"}, kept)
 }
@@ -436,21 +436,21 @@ func TestSchemaQualifiedTablesAreNormalizedBeforePolicy(t *testing.T) {
 	access := &fakeDecisionAccess{deniedColumns: map[string]struct{}{"orders.phone": {}}}
 	acl := newTestAcl(access, newFakePolicyApp(), testDb())
 
-	err := acl.AssertColumnsAllowed(context.Background(), 1, []string{"public.orders"},
+	err := acl.AssertColumnsAllowed(context.Background(), "dbCode", []string{"public.orders"},
 		[]ColumnRef{{Table: "public.orders", Column: "phone"}})
 	require.Error(t, err, "schema 限定表名必须仍能命中列规则")
 	require.Equal(t, []string{"orders"}, access.lastDeniedTables)
 
 	rowAccess := &fakeDecisionAccess{rowFilters: map[string][]string{"orders": {"tenant_id = 1"}}}
 	rowAcl := newTestAcl(rowAccess, newFakePolicyApp(), testDb())
-	filters, err := rowAcl.RowFilters(context.Background(), 1, []string{"`PUBLIC`.`ORDERS`"})
+	filters, err := rowAcl.RowFilters(context.Background(), "dbCode", []string{"`PUBLIC`.`ORDERS`"})
 	require.NoError(t, err)
 	require.Len(t, filters, 1)
 	require.Equal(t, []string{"orders"}, rowAccess.lastRowTables)
 
 	patternAccess := &fakeDecisionAccess{hasColumnRules: true}
 	patternAcl := newTestAcl(patternAccess, newFakePolicyApp(), testDb())
-	ok, err := patternAcl.hasColumnRules(context.Background(), 1, []string{"public.orders"})
+	ok, err := patternAcl.hasColumnRules(context.Background(), "dbCode", []string{"public.orders"})
 	require.NoError(t, err)
 	require.True(t, ok)
 	require.Equal(t, []string{"orders"}, patternAccess.lastPatternTables)
@@ -463,27 +463,27 @@ func TestAssertExportAllowedRejectsRowFiltersForExplicitColumns(t *testing.T) {
 	acl := newTestAcl(access, newFakePolicyApp(), testDb())
 	stmt := &sqlstmt.SelectStmt{Items: []sqlstmt.SelectItem{{}}}
 
-	require.Error(t, acl.AssertExportAllowed(context.Background(), 1, []string{"orders"}, stmt, tokenizer.StdConfig))
+	require.Error(t, acl.AssertExportAllowed(context.Background(), "dbCode", []string{"orders"}, stmt, tokenizer.StdConfig))
 
 	access.rowFilters = nil
-	require.NoError(t, acl.AssertExportAllowed(context.Background(), 1, []string{"orders"}, stmt, tokenizer.StdConfig))
+	require.NoError(t, acl.AssertExportAllowed(context.Background(), "dbCode", []string{"orders"}, stmt, tokenizer.StdConfig))
 }
 
 func TestAssertColumnsAllowedUsesQualifiedNames(t *testing.T) {
 	access := &fakeDecisionAccess{deniedColumns: map[string]struct{}{"orders.phone": {}}}
 	acl := newTestAcl(access, newFakePolicyApp(), testDb())
 
-	err := acl.AssertColumnsAllowed(context.Background(), 1, []string{"orders"},
+	err := acl.AssertColumnsAllowed(context.Background(), "dbCode", []string{"orders"},
 		[]ColumnRef{{Table: "orders", Column: "phone"}})
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "phone")
 
 	// 同名但不同表：不得误伤
-	require.NoError(t, acl.AssertColumnsAllowed(context.Background(), 1, []string{"users"},
+	require.NoError(t, acl.AssertColumnsAllowed(context.Background(), "dbCode", []string{"users"},
 		[]ColumnRef{{Table: "users", Column: "phone"}}))
 
 	// 表清单为空（解析盲区）不做拒绝判定：机密性由出口遮盖兜住
-	require.NoError(t, acl.AssertColumnsAllowed(context.Background(), 1, nil,
+	require.NoError(t, acl.AssertColumnsAllowed(context.Background(), "dbCode", nil,
 		[]ColumnRef{{Table: "orders", Column: "phone"}}))
 }
 
@@ -493,17 +493,17 @@ func TestAssertColumnsAllowedNarrowsSameNameByOwningTable(t *testing.T) {
 	access := &fakeDecisionAccess{deniedColumns: map[string]struct{}{"orders.phone": {}}}
 	acl := newTestAcl(access, newFakePolicyApp(), testDb())
 
-	require.NoError(t, acl.AssertColumnsAllowed(context.Background(), 1, []string{"users", "orders"},
+	require.NoError(t, acl.AssertColumnsAllowed(context.Background(), "dbCode", []string{"users", "orders"},
 		[]ColumnRef{{Table: "users", Column: "phone"}}), "users.phone 不得被 orders.phone 规则误伤")
-	require.Error(t, acl.AssertColumnsAllowed(context.Background(), 1, []string{"users", "orders"},
+	require.Error(t, acl.AssertColumnsAllowed(context.Background(), "dbCode", []string{"users", "orders"},
 		[]ColumnRef{{Table: "orders", Column: "phone"}}), "所属表命中规则必须拒绝")
-	require.Error(t, acl.AssertColumnsAllowed(context.Background(), 1, []string{"users", "orders"},
+	require.Error(t, acl.AssertColumnsAllowed(context.Background(), "dbCode", []string{"users", "orders"},
 		[]ColumnRef{{Column: "phone"}}), "归属未知的裸列名必须全表保守判定")
 
 	// 父无关规则（未限定表名）对所有表仍生效
 	globalAccess := &fakeDecisionAccess{deniedColumns: map[string]struct{}{"phone": {}}}
 	globalAcl := newTestAcl(globalAccess, newFakePolicyApp(), testDb())
-	require.Error(t, globalAcl.AssertColumnsAllowed(context.Background(), 1, []string{"users"},
+	require.Error(t, globalAcl.AssertColumnsAllowed(context.Background(), "dbCode", []string{"users"},
 		[]ColumnRef{{Table: "users", Column: "phone"}}))
 }
 
@@ -516,13 +516,13 @@ func TestAssertColumnsAllowedJoinSameNameEndToEnd(t *testing.T) {
 	safeStmt, err := parser.Parse("SELECT u.phone, u.id FROM users u JOIN orders o ON o.user_id = u.id")
 	require.NoError(t, err)
 	require.NotNil(t, safeStmt)
-	require.NoError(t, acl.AssertColumnsAllowed(context.Background(), 1, []string{"users", "orders"}, statementColumnRefs(safeStmt, mysql.Config)),
+	require.NoError(t, acl.AssertColumnsAllowed(context.Background(), "dbCode", []string{"users", "orders"}, statementColumnRefs(safeStmt, mysql.Config)),
 		"只引用 users.phone 时不得因 orders.phone 上方有规则而误拦")
 
 	deniedStmt, err := parser.Parse("SELECT o.phone FROM users u JOIN orders o ON o.user_id = u.id")
 	require.NoError(t, err)
 	require.NotNil(t, deniedStmt)
-	require.Error(t, acl.AssertColumnsAllowed(context.Background(), 1, []string{"users", "orders"}, statementColumnRefs(deniedStmt, mysql.Config)))
+	require.Error(t, acl.AssertColumnsAllowed(context.Background(), "dbCode", []string{"users", "orders"}, statementColumnRefs(deniedStmt, mysql.Config)))
 }
 
 // TestTrimTablesOnlyForStarOrNonSelect 显式列投影不参与结果集按表清单裁剪：
@@ -550,7 +550,7 @@ func TestTrimDeniedColumnsRemovesPolicyColumn(t *testing.T) {
 
 	cols := []*dbi.QueryColumn{{Name: "id", Key: "id"}, {Name: "phone", Key: "phone"}}
 	rows := []map[string]any{{"id": 1, "phone": "13800000000"}}
-	kept, trimmed, err := acl.TrimDeniedColumns(context.Background(), 1, []string{"orders"}, cols, rows)
+	kept, trimmed, err := acl.TrimDeniedColumns(context.Background(), "dbCode", []string{"orders"}, cols, rows)
 	require.NoError(t, err)
 	require.Len(t, kept, 1)
 	require.Equal(t, "id", kept[0].Name)
@@ -560,26 +560,26 @@ func TestTrimDeniedColumnsRemovesPolicyColumn(t *testing.T) {
 func TestAssertWholeTableAllowedRejectsWildcardRule(t *testing.T) {
 	// 通配列规则枚举不出列名：必须靠 HasPatternRules 兜住，否则整表导出会放行受保护列
 	acl := newTestAcl(&fakeDecisionAccess{hasColumnRules: true}, newFakePolicyApp(), testDb())
-	require.Error(t, acl.AssertWholeTableAllowed(context.Background(), 1, []string{"t_order"}))
+	require.Error(t, acl.AssertWholeTableAllowed(context.Background(), "dbCode", []string{"t_order"}))
 }
 
 func TestAssertWholeTableAllowedRejectsWhenAnyColumnDenied(t *testing.T) {
 	access := &fakeDecisionAccess{deniedColumns: map[string]struct{}{"orders.phone": {}}}
 	acl := newTestAcl(access, newFakePolicyApp(), testDb())
 
-	require.Error(t, acl.AssertWholeTableAllowed(context.Background(), 1, []string{"orders"}))
-	require.NoError(t, acl.AssertWholeTableAllowed(context.Background(), 1, []string{"users"}))
+	require.Error(t, acl.AssertWholeTableAllowed(context.Background(), "dbCode", []string{"orders"}))
+	require.NoError(t, acl.AssertWholeTableAllowed(context.Background(), "dbCode", []string{"users"}))
 }
 
 func TestHasRulesIncludesPolicyProtection(t *testing.T) {
 	acl := newTestAcl(&fakeDecisionAccess{hasPolicies: true}, newFakePolicyApp(), testDb())
-	has, err := acl.HasRules(context.Background(), 1)
+	has, err := acl.HasRules(context.Background(), "dbCode")
 	require.NoError(t, err)
 	require.True(t, has)
 
 	// 读策略失败不能当成「没有规则」：那是保护被摘掉的路径
 	acl = newTestAcl(&fakeDecisionAccess{hasErr: errors.New("db down")}, newFakePolicyApp(), testDb())
-	has, err = acl.HasRules(context.Background(), 1)
+	has, err = acl.HasRules(context.Background(), "dbCode")
 	require.Error(t, err)
 	require.False(t, has)
 }
@@ -587,20 +587,20 @@ func TestHasRulesIncludesPolicyProtection(t *testing.T) {
 func TestAssertDumpTablesAllowedCallsBothGates(t *testing.T) {
 	access := &fakeDecisionAccess{deniedTables: map[string]struct{}{"t_order": {}}}
 	acl := newTestAcl(access, newFakePolicyApp(), testDb())
-	require.Error(t, AssertDumpTablesAllowed(context.Background(), acl, 1, []string{"t_order"}))
+	require.Error(t, AssertDumpTablesAllowed(context.Background(), acl, "dbCode", []string{"t_order"}))
 
 	access = &fakeDecisionAccess{deniedColumns: map[string]struct{}{"t_order.phone": {}}}
 	acl = newTestAcl(access, newFakePolicyApp(), testDb())
-	require.Error(t, AssertDumpTablesAllowed(context.Background(), acl, 1, []string{"t_order"}),
+	require.Error(t, AssertDumpTablesAllowed(context.Background(), acl, "dbCode", []string{"t_order"}),
 		"只配列规则时也必须拦住产物出口")
 }
 
 func TestAclGatesSkipWithoutDbOrTables(t *testing.T) {
 	acl := newTestAcl(&fakeDecisionAccess{}, newFakePolicyApp(), testDb())
-	require.NoError(t, acl.AssertTablesAllowed(context.Background(), 0, []string{"t_order"}))
-	require.NoError(t, acl.AssertTablesAllowed(context.Background(), 1, nil))
-	require.NoError(t, acl.AssertWholeTableAllowed(context.Background(), 0, []string{"t_order"}))
-	kept, _, err := acl.TrimDeniedColumns(context.Background(), 1, nil, nil, nil)
+	require.NoError(t, acl.AssertTablesAllowed(context.Background(), "", []string{"t_order"}))
+	require.NoError(t, acl.AssertTablesAllowed(context.Background(), "dbCode", nil))
+	require.NoError(t, acl.AssertWholeTableAllowed(context.Background(), "", []string{"t_order"}))
+	kept, _, err := acl.TrimDeniedColumns(context.Background(), "dbCode", nil, nil, nil)
 	require.NoError(t, err)
 	require.Empty(t, kept)
 }

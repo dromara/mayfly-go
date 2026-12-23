@@ -8,17 +8,17 @@
                 :mount-init="false"
                 @status-change="onStatusChange"
                 :socket-url="socketUrl"
-                :machine-id="machineId"
+                :machine-code="machineCode"
                 :auth-cert-name="authCertName"
                 :file-id="0"
-                :protocol="protocol"
+                :variant="variant"
             >
-                <template v-if="protocol != MachineProtocolEnum.Ssh.value" #pane="{ register, setStatus }">
+                <template v-if="variant != MachineProtocolEnum.Ssh.value" #pane="{ register, setStatus }">
                     <MachineRdp
                         :ref="register"
-                        :machine-id="machineId"
+                        :machine-code="machineCode"
                         :auth-cert="authCertName"
-                        :protocol="protocol"
+                        :variant="variant"
                         class="h-full w-full"
                         @status-change="(status: TerminalStatus) => setStatus(status)"
                     />
@@ -34,18 +34,19 @@ import TerminalPanes from '@/components/terminal/TerminalPanes.vue';
 import { TerminalStatus, TerminalStatusEnum } from '@/components/terminal/common';
 import { getMachineTerminalSocketUrl } from '@/views/ops/machine/api';
 import { MachineProtocolEnum } from '@/views/ops/machine/enums';
-import { updateTabComponentProps } from '@/views/ops/resource/resourceOp';
-import { computed, nextTick, onMounted, ref, watch } from 'vue';
+import { updateTabComponentProps } from '@/views/ops/resource';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 
 const props = defineProps<{
     tabKey?: string;
-    machineId: number;
+    machineCode: string;
     authCertName: string;
-    protocol: number; // Machine protocol
+    variant: string; // Machine variant
 }>();
 
 const terminalRef = ref();
 const status = ref<TerminalStatus>(TerminalStatusEnum.Disconnected.value);
+let fitTimer: ReturnType<typeof setTimeout> | null = null;
 
 // 映射终端状态到 tab 标签状态
 const getTabStatus = (terminalStatus: number): string => {
@@ -80,8 +81,18 @@ onMounted(() => {
     // Auto-connect terminal on mount
     nextTick(() => {
         handleReconnect();
-        setTimeout(() => fitTerminal(), 300);
+        fitTimer = setTimeout(() => {
+            fitTimer = null;
+            fitTerminal();
+        }, 300);
     });
+});
+
+onBeforeUnmount(() => {
+    if (fitTimer) {
+        clearTimeout(fitTimer);
+        fitTimer = null;
+    }
 });
 
 const onStatusChange = (statusValue: TerminalStatus) => {
@@ -119,14 +130,14 @@ defineExpose({
 });
 </script>
 
-<style>
+<style scoped>
 .machine-terminal-tab {
-  height: 100%;
-  display: flex;
-  flex-direction: column;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
 }
 
 .terminal-body {
-  overflow: hidden;
+    overflow: hidden;
 }
 </style>

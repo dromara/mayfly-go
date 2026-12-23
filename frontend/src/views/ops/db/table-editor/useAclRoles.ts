@@ -1,5 +1,6 @@
 import { onMounted, ref } from 'vue';
 import { roleApi } from '@/views/system/api';
+import type { SysRole } from '@/views/system/types';
 
 /**
  * 角色下拉与角色名回显。
@@ -8,11 +9,16 @@ import { roleApi } from '@/views/system/api';
  * 这一份「id → 名称」映射，而不是各自写一遍。
  */
 export function useAclRoles() {
-    const roles = ref<any[]>([]);
+    const roles = ref<SysRole[]>([]);
 
     onMounted(async () => {
-        const res = await roleApi.list.request();
-        roles.value = res.list;
+        try {
+            // 角色下拉需要全量：不带分页参数会按后端默认页大小截断
+            const res = await roleApi.list.request({ pageNum: 1, pageSize: 500 });
+            roles.value = res.list ?? [];
+        } catch {
+            /* 请求层已提示，角色下拉保持为空 */
+        }
     });
 
     const roleNames = (roleIds: number[]) =>

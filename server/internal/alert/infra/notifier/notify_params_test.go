@@ -33,7 +33,7 @@ func tmplPlaceholders(body string) []string {
 func sampleEventAndRule() (*entity.AlertEvent, *entity.AlertRule) {
 	now := time.Now()
 	return &entity.AlertEvent{
-		RuleId: 7, RuleName: "磁盘使用率", ResourceType: 1, ResourceId: 1, ResourceName: "aliyun",
+		RuleId: 7, RuleName: "磁盘使用率", ResourceType: 1, ResourceCode: "res-1", ResourceName: "aliyun",
 		Priority: entity.AlertPriorityHigh, Metric: "disk_usage", CurrentValue: 91.5, Threshold: ">90",
 		FirstTriggerTime: now.Add(-time.Hour), LastTriggerTime: now,
 	}, &entity.AlertRule{

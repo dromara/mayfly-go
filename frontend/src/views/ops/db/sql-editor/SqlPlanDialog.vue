@@ -20,7 +20,7 @@ import { watch } from 'vue';
 import SqlPlanList from './SqlPlanList.vue';
 import { useSqlExplain } from './useSqlExplain';
 
-const props = defineProps<{ dbId: number; db: string; sql: string }>();
+const props = defineProps<{ dbCode: string; db: string; sql: string }>();
 
 const visible = defineModel<boolean>('visible', { default: false });
 
@@ -28,6 +28,6 @@ const { plans, loading, error, fetchPlans } = useSqlExplain();
 
 // 每次打开按当前 SQL 重新拉取（destroy-on-close 保证状态干净）
 watch(visible, (opened) => {
-    if (opened) fetchPlans(props.dbId, props.db, props.sql);
+    if (opened) void fetchPlans(props.dbCode, props.db, props.sql);
 });
 </script>

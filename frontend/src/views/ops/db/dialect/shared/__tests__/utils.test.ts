@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { getDefaultDataType } from '../utils';
+import { appendLimitSql, escapeSqlStringLiteral, getDefaultDataType, matchNumericType, wrapValueMssql } from '../utils';
 
 /**
  * 列类型 → 基本数据类型 归一的守卫
@@ -41,5 +41,34 @@ describe('getDefaultDataType', () => {
         // point 含 "int"、interval 含 "int"，但都不是整词，必须落回 string
         expect(getDefaultDataType('point')).toBe('string');
         expect(getDefaultDataType('interval')).toBe('string');
+    });
+});
+
+describe('方言共享工具', () => {
+    it('matchNumericType 与 getDefaultDataType 同源整词匹配', () => {
+        expect(matchNumericType('point')).toBeNull();
+        expect(matchNumericType('interval')).toBeNull();
+        expect(matchNumericType('NUMBER')).toBeTruthy();
+        expect(matchNumericType('decimal(10,2)')).toBeTruthy();
+        expect(matchNumericType('')).toBeNull();
+    });
+
+    it('转义：换行仅在反斜杠方言转成 \\n，单引号始终双写', () => {
+        expect(escapeSqlStringLiteral('a\nb')).toBe('a\nb');
+        expect(escapeSqlStringLiteral('a\nb', { escapeBackslash: true })).toBe('a\\nb');
+        expect(escapeSqlStringLiteral("O'Brien")).toBe("O''Brien");
+        expect(escapeSqlStringLiteral('a\\b')).toBe('a\\b');
+    });
+
+    it('appendLimitSql 去除尾分号与空白', () => {
+        expect(appendLimitSql('select 1;\n', 5)).toBe('select 1 LIMIT 5');
+        expect(appendLimitSql('select 1', 1)).toBe('select 1 LIMIT 1');
+    });
+
+    it('MSSQL bit 值统一输出 1/0', () => {
+        expect(wrapValueMssql('bit', true)).toBe(1);
+        expect(wrapValueMssql('bit', false)).toBe(0);
+        expect(wrapValueMssql('bit', 'true')).toBe(1);
+        expect(wrapValueMssql('bit', '0')).toBe(0);
     });
 });

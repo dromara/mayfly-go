@@ -34,7 +34,7 @@ type MaskColumn interface {
 	GetPageList(condition *entity.DbMaskColumnQuery, orderBy ...string) (*model.PageResult[*entity.DbMaskColumn], error)
 
 	// ListByInstance 获取指定实例的所有列标签
-	ListByInstance(instanceId uint64) ([]*entity.DbMaskColumn, error)
+	ListByInstance(instanceCode string) ([]*entity.DbMaskColumn, error)
 
 	// SaveAllColumns 整表单覆盖式保存，语义与 MaskRule.SaveAllColumns 一致。
 	//

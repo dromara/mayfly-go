@@ -22,9 +22,9 @@
 
             <template #footer>
                 <div class="drawer-footer">
-                    <el-button @click="ctx.handleClose">{{ $t('common.cancel') }}</el-button>
+                    <el-button :disabled="ctx.loading.value" @click="ctx.handleClose">{{ $t('common.cancel') }}</el-button>
                     <el-button type="primary" @click="ctx.handleSubmit" :loading="ctx.loading.value">{{ $t('common.confirm') }}</el-button>
-                    <el-button type="primary" @click="ctx.handlePreview" :loading="ctx.loading.value">{{ 'Json' + $t('common.preview') }}</el-button>
+                    <el-button type="primary" @click="ctx.handlePreview" :loading="ctx.loading.value">{{ $t('milvus.jsonPreview') }}</el-button>
                 </div>
             </template>
         </auto-form-drawer>
@@ -35,12 +35,13 @@
 import FieldConfigPanel from './collection/FieldConfigPanel.vue';
 import SchemaFieldEditor from './collection/SchemaFieldEditor.vue';
 import { AutoFormDrawer, type AutoFormItem } from '@/components/auto-form';
+import { ConsistencyLevels } from './collection/constants';
 import type { ApiCollection } from './collection/types';
 import { provideCollectionForm, useCollectionForm } from './composables/useCollectionForm';
 import type { FormInstance } from 'element-plus';
 
 const props = defineProps<{
-    milvusId: number;
+    milvusCode: string;
     mode?: 'create' | 'edit' | 'copy';
     editData?: ApiCollection | null;
 }>();
@@ -50,7 +51,7 @@ const emits = defineEmits(['success']);
 const visible = defineModel<boolean>('visible', { default: false });
 
 const ctx = useCollectionForm({
-    milvusId: props.milvusId,
+    milvusCode: props.milvusCode,
     get mode() {
         return props.mode;
     },
@@ -78,12 +79,8 @@ const collectionItems: AutoFormItem[] = [
         label: 'milvus.consistencyLevel',
         type: 'select',
         span: 8,
-        options: [
-            { label: 'Bounded', value: 'Bounded' },
-            { label: 'Strong', value: 'Strong' },
-            { label: 'Session', value: 'Session' },
-            { label: 'Eventually', value: 'Eventually' },
-        ],
+        // 与提交时的一致性级别枚举映射同源（Strong=0, Session=1, Bounded=2, Eventually=3）
+        options: ConsistencyLevels.map((level) => ({ label: level, value: level })),
     },
     { prop: 'description', label: 'milvus.description', type: 'textarea', props: { rows: 2 }, placeholder: 'milvus.descriptionPlaceholder' },
     { prop: 'schemaDivider', label: 'Schema', type: 'divider' },

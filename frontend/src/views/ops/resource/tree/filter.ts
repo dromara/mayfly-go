@@ -103,9 +103,48 @@ export type NodeVisibilityFilter = (node: {
     params?: unknown;
 }) => boolean;
 
-/** 文本命中 + 视图级过滤的组合判定（伪节点已由 nodeMatchesQuery 排除） */
+/**
+ * 节点在引擎过滤下的可见性（文本命中 + 视图级筛选的组合）：引擎的 filterMethod 与业务侧的
+ * 命中计数/行序共用同一份，三处不合一就会出现「计数说 N 个、实际只渲染 M 行」的分叉。
+ *
+ * 伪节点（懒加载占位/重试行）不走「文本命中」也不内置放行：文本查询时被 nodeMatchesQuery
+ * 排除（防占位被搜到）；仅视图级筛选时由 `withPlaceholderFollow` 包装后的谓词决定。
+ */
+export function isNodeVisible(query: string, node: Parameters<NodeVisibilityFilter>[0], extra?: NodeVisibilityFilter): boolean {
+    return nodeMatchesQuery(query, node) && (extra?.(node) ?? true);
+}
+
+/** 占位/重试行沿 parentKey 上溯的步数护栏：占位正常只挂一层，异常父子环不应把过滤变成死循环 */
+const MAX_PLACEHOLDER_HOPS = 12;
+
+/**
+ * 把宿主的视图级判定包成引擎可用的完整谓词：懒加载占位/重试行的可见性跟随父节点。
+ *
+ * 为什么必须由树容器统一处理，而不是让每个视图谓词自己判断：占位行（LOADING_KIND/ERROR_KIND）
+ * 是懒加载水合层的内部产物，挂在所有未水合节点下、本身不是资产。若把它当普通节点交给宿主谓词，
+ * 会被判不匹配而隐藏，el-tree-v2 的 doFilter 随即认为该节点的子项全被隐藏、把它的展开箭头
+ * 强隐（树看着永远点不开）；若一律放行，不匹配父节点的子树又会顺带漏出来。正确规则是跟随父：
+ * 父节点通过则占位通过（保住箭头），父不通过则占位照常隐藏。
+ *
+ * 无宿主谓词时返回 undefined（等价「不过滤」）。视图谓词保持纯业务语义，不感知伪节点。
+ */
+export function withPlaceholderFollow(
+    extra: NodeVisibilityFilter | undefined,
+    lookupNode: (key: string) => Parameters<NodeVisibilityFilter>[0] | undefined
+): NodeVisibilityFilter | undefined {
+    if (!extra) return undefined;
+    const pass = (node: Parameters<NodeVisibilityFilter>[0], hops: number): boolean => {
+        if (!isPseudoNode(node)) return extra(node);
+        if (hops >= MAX_PLACEHOLDER_HOPS) return false;
+        const parent = typeof node.parentKey === 'string' ? lookupNode(node.parentKey) : undefined;
+        return !!parent && pass(parent, hops + 1);
+    };
+    return (node) => pass(node, 0);
+}
+
+/** 文本命中 + 视图级过滤的组合判定 */
 function hitOf(query: string, extra?: NodeVisibilityFilter): (node: Parameters<NodeVisibilityFilter>[0]) => boolean {
-    return (node) => nodeMatchesQuery(query, node) && (extra?.(node) ?? true);
+    return (node) => isNodeVisible(query, node, extra);
 }
 
 /**
@@ -169,8 +208,9 @@ export function collectVisibleRowKeys(
     for (const node of nodes) {
         const childRows =
             node.children?.length && expandedKeys.has(node.key) ? collectVisibleRowKeys(query, node.children, expandedKeys, extra) : [];
-        // 完全无过滤时引擎渲染展开链上的每一行（含占位/错误行）；有过滤时只留命中及其祖先链
-        const selfVisible = filtering ? hit(node) && !isPseudoNode(node) : true;
+        // 完全无过滤时引擎渲染展开链上的每一行（含占位/错误行）；有过滤时与引擎谓词同一个命中规则（
+        // 文本查询下占位行被排除，仅视图级筛选时占位行的可见性由视图谓词自己定，如类型筛选跟随父）
+        const selfVisible = filtering ? hit(node) : true;
         if (selfVisible || childRows.length) {
             acc.push(node.key);
             acc.push(...childRows);

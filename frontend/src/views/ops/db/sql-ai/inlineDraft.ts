@@ -16,7 +16,7 @@ import { sqlDraftApi } from './api';
 
 /** 每个编辑器实例的补全上下文 */
 export interface InlineDraftScope {
-    dbId: number;
+    dbCode: string;
     dbName: string;
     enabled: boolean;
 }
@@ -184,7 +184,7 @@ export async function ensureInlineDraftProvider() {
 
             try {
                 const result = await sqlDraftApi.draft.request({
-                    dbId: scope.dbId,
+                    dbCode: scope.dbCode,
                     db: scope.dbName,
                     intent: 'suggest',
                     prompt,

@@ -5,6 +5,7 @@ import (
 	"mayfly-go/internal/sys/consts"
 	"mayfly-go/internal/sys/domain/entity"
 	"mayfly-go/internal/sys/domain/repository"
+	"mayfly-go/internal/sys/imsg"
 	"mayfly-go/pkg/base"
 	"mayfly-go/pkg/contextx"
 	"mayfly-go/pkg/errorx"
@@ -24,7 +25,7 @@ type Role interface {
 
 	DeleteRole(ctx context.Context, id uint64) error
 
-	GetRoleResourceIds(roleId uint64) []uint64
+	GetRoleResourceIds(roleId uint64) ([]uint64, error)
 
 	GetRoleResources(ctx context.Context, roleId uint64, toEntity any) error
 
@@ -56,8 +57,6 @@ type roleAppImpl struct {
 
 var _ Role = (*roleAppImpl)(nil)
 
-var _ (Role) = (*roleAppImpl)(nil)
-
 func (m *roleAppImpl) GetPageList(condition *entity.RoleQuery, orderBy ...string) (*model.PageResult[*entity.Role], error) {
 	return m.GetRepo().GetPageList(condition, orderBy...)
 }
@@ -71,6 +70,18 @@ func (m *roleAppImpl) SaveRole(ctx context.Context, role *entity.Role) error {
 		// code不可更改，防止误传
 		role.Code = ""
 		return m.UpdateById(ctx, role)
+	}
+
+	// 角色编码是权限语义的一部分：以 COMMON 开头的角色，其资源对所有账号生效（见
+	// resourceRepoImpl.GetAccountResources 的公共角色分支）。不查重会让两个同码角色各自持有
+	// 不同授权而无法区分，也会让「新建一个 COMMON* 编码的角色」成为给全员放权的捷径。
+	// 按未删除行精确查重（ListByCond 等值匹配，不像 ListByQuery 那样 LIKE），已删角色的编码可复用
+	existed, err := m.ListByCond(&entity.Role{Code: role.Code})
+	if err != nil {
+		return err
+	}
+	if len(existed) > 0 {
+		return errorx.NewBizI(ctx, imsg.ErrRoleCodeExist)
 	}
 
 	role.Status = 1
@@ -88,7 +99,7 @@ func (m *roleAppImpl) DeleteRole(ctx context.Context, id uint64) error {
 	})
 }
 
-func (m *roleAppImpl) GetRoleResourceIds(roleId uint64) []uint64 {
+func (m *roleAppImpl) GetRoleResourceIds(roleId uint64) ([]uint64, error) {
 	return m.roleResourceRepo.GetRoleResourceIds(roleId)
 }
 
@@ -101,7 +112,10 @@ func (m *roleAppImpl) GetResourceRoles(resourceId uint64) ([]*entity.RoleResourc
 }
 
 func (m *roleAppImpl) SaveRoleResource(ctx context.Context, roleId uint64, resourceIds []uint64) error {
-	oIds := m.GetRoleResourceIds(roleId)
+	oIds, err := m.GetRoleResourceIds(roleId)
+	if err != nil {
+		return err
+	}
 
 	addIds, delIds, _ := collx.ArrayCompare(resourceIds, oIds)
 
@@ -125,7 +139,9 @@ func (m *roleAppImpl) SaveRoleResource(ctx context.Context, roleId uint64, resou
 		return nil
 	}, func(ctx context.Context) error {
 		if len(delIds) > 0 {
-			return m.roleResourceRepo.DeleteByCond(ctx, model.NewCond().In("resource_id", delIds))
+			// 删旧必须限定 role_id：只按 resource_id 删会顺带软删其他角色（含 COMMON 公共基线）
+			// 对同一批资源的授权，给一个角色缩权就会让其他角色集体丢权限
+			return m.roleResourceRepo.DeleteByCond(ctx, model.NewCond().Eq("role_id", roleId).In("resource_id", delIds))
 		}
 		return nil
 	})

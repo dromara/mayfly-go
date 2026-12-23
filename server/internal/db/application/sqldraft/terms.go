@@ -32,10 +32,10 @@ var termAuditColumns = []string{"modifier", "modifier_id", "update_time"}
 // Terms 业务词典服务
 type Terms interface {
 	// ListByDb 某库资源下全部条目（管理界面，含其它库的条目）
-	ListByDb(ctx context.Context, dbId uint64) ([]*entity.DbAiTerm, error)
+	ListByDb(ctx context.Context, dbCode string) ([]*entity.DbAiTerm, error)
 
 	// ListForSchema 本次生成可用的条目：该库登记的 + 声明全库共用的（Schema 为空）
-	ListForSchema(ctx context.Context, dbId uint64, schema string) ([]*entity.DbAiTerm, error)
+	ListForSchema(ctx context.Context, dbCode string, schema string) ([]*entity.DbAiTerm, error)
 
 	// GetTerm 按 id 取条目（删除前先拿到它自己的库，再按那个库判可达）
 	GetTerm(ctx context.Context, id uint64) (*entity.DbAiTerm, error)
@@ -44,7 +44,7 @@ type Terms interface {
 	SaveTerm(ctx context.Context, term *entity.DbAiTerm) error
 
 	// DeleteTerm 删除条目：id 必须属于给定库，否则按「不存在」处理
-	DeleteTerm(ctx context.Context, dbId, id uint64) error
+	DeleteTerm(ctx context.Context, dbCode string, id uint64) error
 }
 
 type TermsAppImpl struct {
@@ -53,15 +53,15 @@ type TermsAppImpl struct {
 
 var _ Terms = (*TermsAppImpl)(nil)
 
-func (t *TermsAppImpl) ListByDb(_ context.Context, dbId uint64) ([]*entity.DbAiTerm, error) {
-	if dbId == 0 {
+func (t *TermsAppImpl) ListByDb(_ context.Context, dbCode string) ([]*entity.DbAiTerm, error) {
+	if dbCode == "" {
 		return []*entity.DbAiTerm{}, nil
 	}
-	return t.termRepo.ListByDb(dbId)
+	return t.termRepo.ListByDb(dbCode)
 }
 
-func (t *TermsAppImpl) ListForSchema(ctx context.Context, dbId uint64, schema string) ([]*entity.DbAiTerm, error) {
-	terms, err := t.ListByDb(ctx, dbId)
+func (t *TermsAppImpl) ListForSchema(ctx context.Context, dbCode string, schema string) ([]*entity.DbAiTerm, error) {
+	terms, err := t.ListByDb(ctx, dbCode)
 	if err != nil {
 		return nil, err
 	}
@@ -98,13 +98,13 @@ func (t *TermsAppImpl) SaveTerm(ctx context.Context, term *entity.DbAiTerm) erro
 	term.Schema = strings.TrimSpace(term.Schema)
 	term.Details = strings.TrimSpace(term.Details)
 	term.Tables = normalizeTermTables(term.Tables)
-	if term.DbId == 0 || term.Term == "" {
+	if term.DbCode == "" || term.Term == "" {
 		return errorx.NewBizI(ctx, imsg.ErrAiTermRequired)
 	}
 	if term.Id > 0 {
 		return t.termRepo.UpdateById(ctx, term, append([]string{"schema_name", "term", "table_names", "details"}, termAuditColumns...)...)
 	}
-	terms, err := t.termRepo.ListByDb(term.DbId)
+	terms, err := t.termRepo.ListByDb(term.DbCode)
 	if err != nil {
 		return err
 	}
@@ -124,14 +124,14 @@ func (t *TermsAppImpl) SaveTerm(ctx context.Context, term *entity.DbAiTerm) erro
 	return t.termRepo.Insert(ctx, term)
 }
 
-func (t *TermsAppImpl) DeleteTerm(ctx context.Context, dbId, id uint64) error {
+func (t *TermsAppImpl) DeleteTerm(ctx context.Context, dbCode string, id uint64) error {
 	exist, err := t.termRepo.GetById(id)
 	if err != nil {
 		return err
 	}
 	// 查不到、已删除、或属于别的库，对外都是「不存在」：
 	// 借 id 删他库条目必须失败，但也不能用不同文案告诉调用方「那条存在、只是不是你的」
-	if exist == nil || exist.Id == 0 || (dbId != 0 && exist.DbId != dbId) {
+	if exist == nil || exist.Id == 0 || (dbCode != "" && exist.DbCode != dbCode) {
 		return errorx.NewBizI(ctx, imsg.ErrAiTermNotFound)
 	}
 	return t.termRepo.DeleteById(ctx, id)

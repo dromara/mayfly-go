@@ -6,13 +6,11 @@ import (
 )
 
 type DbListVO struct {
-	Id              *int64                   `json:"id"`
 	Code            string                   `json:"code"`
 	Name            *string                  `json:"name"`
 	GetDatabaseMode entity.DbGetDatabaseMode `json:"getDatabaseMode"` // 获取数据库方式
 	Database        *string                  `json:"database"`
 	Remark          *string                  `json:"remark"`
-	InstanceId      uint64                   `json:"instanceId"`
 	AuthCertName    string                   `json:"authCertName"`
 
 	InstanceCode string `json:"instanceCode" gorm:"-"`

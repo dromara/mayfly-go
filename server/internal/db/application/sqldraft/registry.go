@@ -284,8 +284,8 @@ type checkCtx struct {
 	meta    metadataReader
 	dialect dbi.Dialect
 	// conn 仅审批闸门需要（CheckSqlsWithoutTicket 的入参）；离线测试里可为空
-	conn *dbi.DbConn
-	dbId uint64
+	conn   *dbi.DbConn
+	dbCode string
 	// gate 执行闸门（审批事实来源，与交互执行同源）
 	gate SqlGate
 	// acl 表列权限（语句级 dry 判定）

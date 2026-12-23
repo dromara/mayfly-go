@@ -59,7 +59,7 @@ var En = map[i18n.MsgId]string{
 	ErrBatchConnFailed:      "connection failed: {{.reason}}",
 	BatchExecTotalTimeout:   "batch execution timed out overall: the command was not run on this machine",
 
-	ErrMachineNotFoundById: "machine [{{.machineId}}] not found",
+	ErrMachineNotFoundById: "machine [{{.machineCode}}] not found",
 
 	LogMachineDiskAnalyze:         "Machine - Disk usage analysis",
 	ErrDiskPathInvalid:            "invalid path: only letters, digits and . _ / - are allowed",
@@ -79,4 +79,13 @@ var En = map[i18n.MsgId]string{
 	LogMachineExecTaskDelete:      "Machine - Delete exec task",
 	LogMachineExecTaskCancel:      "Machine - Cancel exec task",
 	LogMachineExecTaskRetry:       "Machine - Retry exec task",
+
+	ErrMachineProxyTypeUnsupported: "unsupported proxy type [{{.proxyType}}]",
+	ErrMachineProxyAddrRequired:    "the socks5 proxy address is required when the proxy is enabled",
+	ErrSshTunnelMachineNotFound:    "ssh tunnel machine [{{.code}}] does not exist or is disabled",
+	ErrMachineUsedAsTunnel:         "this machine is used as an ssh tunnel by other resources; remove the references first",
+	ErrMachineHasExecTasks:         "this machine has pending or running execution tasks; finish them first",
+	ErrMachineBusy:                 "the machine is busy with another operation; try again later",
+	ErrMachineProbeRunning:         "a machine probe is running; try again later",
+	ErrMachineDisabled:             "machine [{{.machineCode}}] has been disabled",
 }

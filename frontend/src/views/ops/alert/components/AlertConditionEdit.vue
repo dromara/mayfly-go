@@ -54,13 +54,24 @@ const AlertCompareEnumValues = Object.values(AlertCompareEnum);
 // 写死机器指标会让 Redis/DB 等其他资源类型配置出永不生效的规则
 const metrics = ref<MetricDefinition[]>([]);
 
+let metricsReqSeq = 0;
 const loadMetrics = async (resourceType?: number) => {
-    metrics.value = await resourceMetricsOf(resourceType);
+    const seq = ++metricsReqSeq;
+    try {
+        const list = await resourceMetricsOf(resourceType);
+        if (seq === metricsReqSeq) {
+            metrics.value = list;
+        }
+    } catch {
+        if (seq === metricsReqSeq) {
+            metrics.value = [];
+        }
+    }
 };
 
 watch(
     () => props.resourceType,
-    (val) => loadMetrics(val),
+    (val) => void loadMetrics(val),
     { immediate: true }
 );
 
@@ -110,12 +121,13 @@ const addItem = () => {
         localCondition.value.items = [];
     }
     const first = metrics.value[0];
-    localCondition.value.items.push({
+    const item: ConditionItem = {
         metric: first?.key || '',
         compare: 'gt',
         value: first?.hasRange ? first.min : 0,
         duration: 0,
-    } as ConditionItem);
+    };
+    localCondition.value.items.push(item);
 };
 
 const removeItem = (index: number) => {

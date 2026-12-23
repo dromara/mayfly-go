@@ -18,7 +18,7 @@ import (
 )
 
 type KafkaInfo struct {
-	Id   uint64 `json:"id"`
+	Code string `json:"code"`
 	Name string `json:"name"`
 
 	// Kafka 连接地址，格式: host1:port1,host2:port2 或单个 broker
@@ -27,10 +27,11 @@ type KafkaInfo struct {
 	Username string `json:"-"`
 	Password string `json:"-"`
 
-	SshTunnelMachineId int `json:"-"` // ssh隧道机器id
+	SshTunnelMachineCode string `json:"-"` // ssh隧道机器code
+	// Fingerprint 连接配置指纹：连接池键的一部分，修改名称/备注/自定义属性不改变指纹
+	Fingerprint string `json:"-"`
 
 	// SASL 配置
-	SaslEnabled   bool   `json:"-"`
 	SaslMechanism string `json:"-"` // PLAIN, SCRAM-SHA-256, SCRAM-SHA-512
 }
 
@@ -64,7 +65,7 @@ func (mi *KafkaInfo) Conn() (*KafkaConn, error) {
 	logx.Infof("连接 kafka: %s", mi.Hosts)
 
 	return &KafkaConn{
-		Id:      getConnId(mi.Id),
+		PoolKey: connPoolKey(mi.Code, mi.Fingerprint),
 		Info:    mi,
 		Client:  client,
 		Configs: opts,
@@ -117,9 +118,9 @@ func (mi *KafkaInfo) BuildBaseOpts(ctx context.Context) ([]kgo.Opt, error) {
 		}
 	}
 
-	// SSH 隧道
-	if mi.SshTunnelMachineId > 0 {
-		stm, err := machineapp.GetMachineApp().GetSshTunnelMachine(ctx, mi.SshTunnelMachineId)
+	// SSH 隧道（以机器 code 为身份，池键含连接配置指纹）
+	if mi.SshTunnelMachineCode != "" {
+		stm, err := machineapp.GetMachineApp().GetSshTunnelMachineByCode(ctx, mi.SshTunnelMachineCode)
 		if err != nil {
 			return nil, fmt.Errorf("failed to get ssh tunnel for kafka [%s]: %w", mi.Name, err)
 		}
@@ -136,34 +137,12 @@ func (mi *KafkaInfo) BuildBaseOpts(ctx context.Context) ([]kgo.Opt, error) {
 	return opts, nil
 }
 
-type KafkaSshProxyDialer struct {
-	machineId int
-}
-
-func (sd *KafkaSshProxyDialer) DialContext(ctx context.Context, network, address string) (net.Conn, error) {
-	stm, err := machineapp.GetMachineApp().GetSshTunnelMachine(ctx, sd.machineId)
-	if err != nil {
-		return nil, err
-	}
-	if sshConn, err := stm.GetDialConn(network, address); err == nil {
-		// 将ssh conn包装，否则内部设置超时会报错,ssh conn不支持设置超时会返回错误: ssh: tcpChan: deadline not supported
-		return &netx.WrapSshConn{Conn: sshConn}, nil
-	} else {
-		return nil, err
-	}
-}
-
-// Dial 实现 sarama.Dialer 接口
-func (sd *KafkaSshProxyDialer) Dial(network, address string) (net.Conn, error) {
-	return sd.DialContext(context.Background(), network, address)
-}
-
-// 生成kafka连接id
-func getConnId(id uint64) string {
-	if id == 0 {
+// connPoolKey 连接池键：kafka:<code>:<fingerprint>
+func connPoolKey(code, fingerprint string) string {
+	if code == "" {
 		return ""
 	}
-	return fmt.Sprintf("kafka:%d", id)
+	return fmt.Sprintf("kafka:%s:%s", code, fingerprint)
 }
 
 // CreateTopicParam 创建Topic参数

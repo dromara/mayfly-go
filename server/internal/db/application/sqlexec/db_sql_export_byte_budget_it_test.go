@@ -55,7 +55,7 @@ func TestITQueryExportByteBudgetSplitsLargeValues(t *testing.T) {
 			batches := 0
 			var seq []int64
 			err := exportQuery(context.Background(), exportApp(), conn, &dto.QueryExportReq{
-				DbId: 1, Db: conn.Info.Database, Format: "csv",
+				DbCode: "db_1", Db: conn.Info.Database, Format: "csv",
 				SQL: fmt.Sprintf("SELECT %s, %s FROM %s", quote("id"), quote("v"), quote(exportBigTable)),
 			}, writerTo(&buf), func(written int64) { batches++; seq = append(seq, written) })
 			require.NoError(t, err)

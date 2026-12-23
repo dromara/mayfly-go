@@ -37,7 +37,7 @@
 
                         <span class="text-sm! ml-1">
                             {{ data.name }}
-                            <el-tag v-if="data.children !== null" size="small">{{ data.children.length }} </el-tag>
+                            <el-tag v-if="data.children?.length" size="small">{{ data.children.length }} </el-tag>
                         </span>
                     </span>
                 </template>
@@ -47,7 +47,7 @@
 </template>
 
 <script lang="ts" setup>
-import { computed, ref, reactive, onMounted, watch, type PropType } from 'vue';
+import { computed, ref, reactive, onBeforeUnmount, onMounted, watch, type PropType } from 'vue';
 import { tagApi } from '../tag/api';
 import type { TagTreeNode } from '../tag/types';
 import { TagResourceTypeEnum } from '@/common/commonEnum';
@@ -77,6 +77,9 @@ interface TreeInstance {
     getCheckedKeys: (leafOnly?: boolean) => string[];
     setChecked: (node: TreeNode, checked: boolean, deep: boolean) => void;
 }
+
+// 透传属性全部交给内部 el-tree（$attrs），根 div 不再重复挂一份
+defineOptions({ inheritAttrs: false });
 
 const props = defineProps({
     /** 高度模式：'fixed'=固定高度（height），'max'=最大高度（max-height，内容少时自适应） */
@@ -137,7 +140,7 @@ const state = reactive({
 });
 
 onMounted(() => {
-    search();
+    void search();
 });
 
 // tagType 可能是异步算出来的（如「可治理资源类型」由 policy-schema 下发），而子组件的 onMounted 早于父组件拿到数据：
@@ -147,27 +150,54 @@ watch(
     () => (Array.isArray(props.tagType) ? props.tagType.join(',') : String(props.tagType)),
     (next, previous) => {
         if (next !== previous) {
-            search();
+            void search();
         }
     }
 );
 
+let searchSeq = 0;
+let disableTimer: ReturnType<typeof setTimeout> | null = null;
+
 const search = async () => {
+    const seq = ++searchSeq;
     let tagType: string | number | Array<number | string> = props.tagType;
     if (Array.isArray(props.tagType)) {
         tagType = props.tagType.join(',');
     }
 
-    state.tags = await tagApi.getTagTrees.request({ type: tagType });
+    try {
+        const tags = await tagApi.getTagTrees.request({ type: tagType });
+        if (seq !== searchSeq) {
+            return;
+        }
+        state.tags = tags ?? [];
+    } catch {
+        // 失败由统一请求层 toast；清空旧树避免展示与当前类型范围不符的节点
+        if (seq === searchSeq) {
+            state.tags = [];
+        }
+        return;
+    }
 
-    setTimeout(() => {
+    if (disableTimer) {
+        clearTimeout(disableTimer);
+    }
+    disableTimer = setTimeout(() => {
+        disableTimer = null;
         const checkedNodes = tagTreeRef.value?.getCheckedNodes() ?? [];
         // 禁用选中节点的所有父节点，不可选中
-        for (let checkNodeData of checkedNodes) {
+        for (const checkNodeData of checkedNodes) {
             disableParentNodes(tagTreeRef.value?.getNode(checkNodeData.codePath)?.parent ?? null);
         }
     }, 200);
 };
+
+onBeforeUnmount(() => {
+    if (disableTimer) {
+        clearTimeout(disableTimer);
+        disableTimer = null;
+    }
+});
 
 const filterNode = (value: unknown, data: unknown) => {
     const d = data as TagTreeData;
@@ -175,7 +205,7 @@ const filterNode = (value: unknown, data: unknown) => {
 };
 
 const onFilterValChanged = (val: string) => {
-    tagTreeRef.value!.filter(val);
+    tagTreeRef.value?.filter(val);
 };
 
 const tagTreeNodeCheck = (data: TagTreeData) => {

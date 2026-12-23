@@ -22,6 +22,7 @@ import {
     resetCommandsForTest,
     resolveNodeActions,
     resolveNodeMenu,
+    runTreeCommand,
     validateMenuCommands,
 } from '../commands';
 
@@ -119,7 +120,8 @@ describe('tree/commands 命令与菜单注册表', () => {
         const problems = validateMenuCommands();
         expect(problems).toHaveLength(1);
         expect(problems[0]).toContain('ghost.cmd');
-        expect(warn).toHaveBeenCalled();
+        // 校验器本身是纯函数（不打印），告警统一由 selfCheck 启动引导输出，避免同一问题被重复打印
+        expect(warn).not.toHaveBeenCalled();
         // 悬空菜单不进入渲染项（不抛错不崩树），正常菜单不受影响
         expect(resolveNodeMenu('k').map((i) => i.clickId)).toEqual(['good.cmd']);
     });
@@ -130,6 +132,32 @@ describe('tree/commands 命令与菜单注册表', () => {
         registerMenu({ command: 'only.cmd', kinds: ['k'] });
         expect(validateMenuCommands()).toEqual([]);
         expect(warn).not.toHaveBeenCalled();
+    });
+
+    it('registerCommand 会使按 kind 缓存的菜单失效（命令后注册/重注册也能立即生效）', () => {
+        // 先挂菜单再注册命令：解析时缓存了「无可用菜单项」的空结果
+        registerMenu({ command: 'late.cmd', kinds: ['late-kind'] });
+        expect(resolveNodeMenu('late-kind')).toEqual([]);
+
+        registerCommand({ id: 'late.cmd', txt: 'late', handler: vi.fn() });
+        expect(resolveNodeMenu('late-kind').map((i) => i.clickId)).toEqual(['late.cmd']);
+
+        // 命令重注册（HMR）后缓存也必须失效，文案取新定义
+        registerCommand({ id: 'late.cmd', txt: 'late-v2', handler: vi.fn() });
+        expect(resolveNodeMenu('late-kind')[0].txt).toBe('late-v2');
+    });
+
+    it('runTreeCommand 兜住同步异常与异步拒绝（不产生 unhandled rejection）', async () => {
+        const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+        const ctx = makeCtx(makeNode('k'));
+
+        expect(() => runTreeCommand({ id: 'sync.fail', txt: 'x', handler: () => { throw new Error('sync boom'); } }, ctx)).not.toThrow();
+        runTreeCommand({ id: 'async.fail', txt: 'x', handler: async () => { throw new Error('async boom'); } }, ctx);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+
+        expect(error).toHaveBeenCalledTimes(2);
+        expect(String(error.mock.calls[0][0])).toContain('sync.fail');
+        expect(String(error.mock.calls[1][0])).toContain('async.fail');
     });
 });
 

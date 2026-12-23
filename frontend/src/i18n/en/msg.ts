@@ -20,5 +20,12 @@ export default {
         tmplNoReadPerm: 'Requires message template read permission',
         msgTmplTooltip:
             "Message template supports variable replacement, the variable format is {'{{.variable}}'} </br> the following are common built-in variables <br/>{'{{.receiver}}'}: used to {'@'} specify the recipient",
+        selectReceiver: 'Please select recipients',
+        invalidParamsJson: 'Template params must be valid JSON',
+        tmplType: {
+            text: 'Text',
+            markdown: 'Markdown',
+            html: 'HTML',
+        },
     },
 };

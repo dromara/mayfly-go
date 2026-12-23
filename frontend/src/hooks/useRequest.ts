@@ -1,4 +1,4 @@
-import Api from '@/common/Api';
+import type Api from '@/common/Api';
 import config from '@/common/config';
 import openApi from '@/common/openApi';
 import { Result, ResultEnum, WARN_ACK_CODE, EXEC_JUST_FINISHED_CODE, newBizFailureError } from '@/common/request';
@@ -8,7 +8,7 @@ import { URL_401 } from '@/router/staticRouter';
 import { useThemeConfig } from '@/store/themeConfig';
 import { createFetch, UseFetchReturn } from '@vueuse/core';
 import JSONBig from 'json-bigint';
-import { ref, unref } from 'vue';
+import { ref, unref, type MaybeRef } from 'vue';
 import { Msg } from './useI18n';
 
 const baseUrl: string = config.baseApiUrl;
@@ -74,15 +74,56 @@ export interface RequestOptions extends RequestInit, EsReq {
      * 只关掉统一提示：拒绝、错误码、error 状态都照常带回，调用方仍需自行处理失败
      */
     silentError?: boolean;
+    /**
+     * 跳过 accessToken 失效时的自动刷新（refreshToken 请求自身与刷新链路内的权限重取必须携带，
+     * 否则 refresh 接口自身返回 502 时会再次进入刷新流程，造成死锁或递归刷新）
+     */
+    skipAuthRefresh?: boolean;
 }
 
-export function useApiFetch<T, P = unknown>(api: Api, params?: P, reqOptions?: RequestOptions) {
+/**
+ * 序列化查询参数：`0` / `false` 都是合法查询值（如 Redis 位图 BITPOS 命中第 0 位），
+ * 仅跳过 undefined / null / 空字符串。
+ *
+ * 数组按逗号拼接成单值：后端查询参数统一经 `rc.Query(key)` 取单值再按逗号拆分
+ * （如 `/tag-trees/query` 的 `tagPaths`），重复同名 key 只会被读到第一个，
+ * 其余项静默丢失（表现为标签路径除首段外全部退化成 code 显示）。
+ */
+export function buildQueryParams(params: Record<string, unknown>): string {
+    const searchParam = new URLSearchParams();
+    Object.keys(params).forEach((key) => {
+        const val = params[key];
+        if (val === undefined || val === null || val === '') {
+            return;
+        }
+        if (Array.isArray(val)) {
+            const joined = val
+                .filter((item) => item !== undefined && item !== null && item !== '')
+                .map((item) => String(item))
+                .join(',');
+            if (joined !== '') {
+                searchParam.append(key, joined);
+            }
+            return;
+        }
+        searchParam.append(key, String(val));
+    });
+    return searchParam.toString();
+}
+
+/**
+ * @param params 请求参数，可传 ref：取数时才 unref（`ref()` 对已是 ref 的入参直接返回同一引用），
+ *               因此表单边改边提交、防抖重发等场景拿到的是最新值而不是调用当时的快照
+ */
+export function useApiFetch<T, P = unknown>(api: Api<T, P>, params?: MaybeRef<P>, reqOptions?: RequestOptions) {
     const currentParam = ref(params);
+    // 参数形状由各接口自行约定（查询串/路由占位替换/FormData），此处统一按松散记录读取
+    const readParam = (): any => unref(currentParam);
 
     const uaf: any = useCustomFetch<T>(api.url, {
         async beforeFetch({ url, options }: { url: string; options: RequestInit }) {
             options.method = api.method;
-            let paramsValue = unref(currentParam);
+            let paramsValue: any = readParam();
 
             let apiUrl = url;
             // 提取 ac（授权凭证名）参数，始终以查询参数方式传递
@@ -117,16 +158,9 @@ export function useApiFetch<T, P = unknown>(api: Api, params?: P, reqOptions?: R
                     options.body = JSON.stringify(paramsValue);
                 }
             } else if (paramsValue && method !== 'post' && method !== 'put') {
-                const searchParam = new URLSearchParams();
-                Object.keys(paramsValue).forEach((key) => {
-                    const val = paramsValue[key];
-                    if (val) {
-                        searchParam.append(key, val);
-                    }
-                });
-                const qs = searchParam.toString();
+                const qs = buildQueryParams(paramsValue as Record<string, unknown>);
                 if (qs) {
-                    apiUrl = `${apiUrl}?${qs}`;
+                    apiUrl = `${apiUrl}${apiUrl.includes('?') ? '&' : '?'}${qs}`;
                 }
             }
 
@@ -189,10 +223,35 @@ export function useApiFetch<T, P = unknown>(api: Api, params?: P, reqOptions?: R
     };
 }
 
-let refreshingToken = false;
-let queue: (() => void)[] = [];
+let refreshTokenPromise: Promise<boolean> | null = null;
 
-async function execCustomFetch(uaf: UseFetchReturn<unknown>, reqOptions?: RequestOptions) {
+/**
+ * 单飞刷新 accessToken：并发失效请求共用同一次刷新，成功后各自重试一次。
+ * refreshToken 请求自身携带 skipAuthRefresh，刷新失败时不会再次进入本流程。
+ */
+function refreshAccessToken(): Promise<boolean> {
+    if (!refreshTokenPromise) {
+        refreshTokenPromise = (async () => {
+            try {
+                const res = await openApi.refreshToken({ refresh_token: getRefreshToken() });
+                saveToken(res.token);
+                saveRefreshToken(res.refresh_token);
+                // 重新缓存后端用户权限code
+                await openApi.getPermissions();
+                return true;
+            } catch (e: unknown) {
+                console.error('refreshToken failed:', e);
+                clearUser();
+                return false;
+            } finally {
+                refreshTokenPromise = null;
+            }
+        })();
+    }
+    return refreshTokenPromise;
+}
+
+async function execCustomFetch(uaf: UseFetchReturn<unknown>, reqOptions?: RequestOptions, hasRetried = false) {
     /**
      * 失败是否统一弹提示：silentError 的请求由调用方就地呈现原因，
      * 判据只在这一处定，下面三个失败分支共用，避免新增分支时漏掉一道
@@ -249,38 +308,26 @@ async function execCustomFetch(uaf: UseFetchReturn<unknown>, reqOptions?: Reques
         return;
     }
 
-    // 如果是accessToken失效，则使用refreshToken刷新token
+    // 如果是accessToken失效，则使用refreshToken刷新后重试一次
     if (resultCode == ResultEnum.ACCESS_TOKEN_INVALID) {
-        if (refreshingToken) {
-            // 请求加入队列等待, 防止并发多次请求refreshToken
-            return new Promise((resolve) => {
-                queue.push(() => {
-                    resolve(execCustomFetch(uaf, reqOptions));
-                });
-            });
+        const tokenInvalidError = newBizFailureError(result.msg || 'common.requestFailedError', resultCode);
+        if (reqOptions?.skipAuthRefresh) {
+            // 刷新请求自身失效：交由 refreshAccessToken 收口（clearUser），不再递归刷新
+            return Promise.reject(tokenInvalidError);
         }
-
-        try {
-            refreshingToken = true;
-            const res = await openApi.refreshToken({ refresh_token: getRefreshToken() });
-            saveToken(res.token);
-            saveRefreshToken(res.refresh_token);
-            // 重新缓存后端用户权限code
-            await openApi.getPermissions();
-
-            // 执行accessToken失效的请求
-            queue.forEach((resolve: () => void) => {
-                resolve();
-            });
-        } catch (e: unknown) {
-            clearUser();
-        } finally {
-            refreshingToken = false;
-            queue = [];
+        if (!hasRetried) {
+            const refreshed = await refreshAccessToken();
+            if (refreshed) {
+                // 仅重试一次：刷新后仍 502 时不再刷新，避免无限循环
+                return execCustomFetch(uaf, reqOptions, true);
+            }
+            notify(result.msg || 'common.requestFailedError');
+            return Promise.reject(tokenInvalidError);
         }
-
-        await execCustomFetch(uaf, reqOptions);
-        return;
+        // 刷新成功但重试仍返回 token 失效：会话不可恢复，清本地登录态
+        clearUser();
+        notify(result.msg || 'common.requestFailedError');
+        return Promise.reject(tokenInvalidError);
     }
 
     // 如果提示没有权限，则跳转至无权限页面

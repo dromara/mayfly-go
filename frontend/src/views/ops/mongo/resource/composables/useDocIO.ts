@@ -53,6 +53,9 @@ export function useDocIO() {
      * 前端不传 limit，避免「以为能导全量」。
      */
     async function exportDocs(target: CollectionParam, filter: unknown) {
+        if (state.exporting) {
+            return false;
+        }
         state.exporting = true;
         state.error = '';
         state.exported = null;
@@ -77,12 +80,22 @@ export function useDocIO() {
         state.fileName = file.name;
         state.progress = { done: 0, total: 0 };
 
-        const text = await file.text();
-        const parsed = parseImportText(text);
-        state.docs = parsed.docs;
-        state.issues = parsed.issues;
-        state.progress = { done: 0, total: parsed.docs.length };
-        return parsed;
+        try {
+            const text = await file.text();
+            const parsed = parseImportText(text);
+            state.docs = parsed.docs;
+            state.issues = parsed.issues;
+            state.progress = { done: 0, total: parsed.docs.length };
+            return parsed;
+        } catch (e) {
+            // 读文件失败（文件被移走/无权限等）不能当作「没有可导入文档」：清掉文件名让界面直接显示原因
+            state.fileName = '';
+            state.docs = [];
+            state.issues = [];
+            state.progress = { done: 0, total: 0 };
+            state.error = e instanceof Error ? e.message : i18n.global.t('mongo.importFailed');
+            return { docs: [], issues: [] };
+        }
     }
 
     function resetImport() {
@@ -100,21 +113,24 @@ export function useDocIO() {
      * 只有如实报出这个数，调用方才能给出「已导入 n/m」而不是「导入失败」。
      */
     async function importDocs(target: CollectionParam) {
-        if (!state.docs.length) {
+        if (state.importing || !state.docs.length) {
             return 0;
         }
 
+        // 快照本次导入的文档与总数：进度读数不随外部对 state.docs 的改动而漂移
+        const docs = state.docs;
+        const total = docs.length;
         state.importing = true;
         state.error = '';
         let inserted = 0;
-        const batches = chunk(state.docs, IMPORT_BATCH_SIZE);
+        const batches = chunk(docs, IMPORT_BATCH_SIZE);
 
         try {
             for (const batch of batches) {
                 const res = await mongoApi.insertDocs.request({ ...target, docs: batch });
                 // 有序插入可能在批内中断，实际写入条数以服务端回包为准
                 inserted += res?.insertedCount ?? 0;
-                state.progress = { done: Math.min(inserted, state.docs.length), total: state.docs.length };
+                state.progress = { done: Math.min(inserted, total), total };
             }
             return inserted;
         } catch (e) {

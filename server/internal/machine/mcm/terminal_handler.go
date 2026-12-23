@@ -631,15 +631,6 @@ func (p *Parser) EditorMode() bool {
 	return p.editorMode
 }
 
-func matchMark(p []byte, marks [][]byte) bool {
-	for _, item := range marks {
-		if bytes.Contains(p, item) {
-			return true
-		}
-	}
-	return false
-}
-
 // extractCmdAfterPrompt 从包含 shell 提示符的文本中提取实际命令。
 //
 // 从最后一行向前找：PromptCmd 传入的是屏幕最后一行，直接调用可能带多行输出，

@@ -32,12 +32,10 @@ type DbTransferTaskListVO struct {
 	// 迁移并发度：列表也需返回，编辑抽屉直接以列表行作为回填数据源，缺字段会把已保存的并发度重置回默认值
 	Concurrency int `json:"concurrency"`
 
-	SrcDbId   int64  `json:"srcDbId"`   // 源库id
 	SrcDbCode string `json:"srcDbCode"` // 源库稳定 code
 	SrcDbName string `json:"srcDbName"` // 源库名
-	SrcDbType string `json:"srcDbType"` // 源库类型（列表按 dbId 回查）
+	SrcDbType string `json:"srcDbType"` // 源库类型（列表按 dbCode 回查）
 
-	TargetDbId   int    `json:"targetDbId"`   // 目标库id
 	TargetDbCode string `json:"targetDbCode"` // 目标库稳定 code
 	TargetDbName string `json:"targetDbName"` // 目标库名
 	TargetDbType string `json:"targetDbType"` // 目标库类型

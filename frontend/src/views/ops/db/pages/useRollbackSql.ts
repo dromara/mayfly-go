@@ -30,7 +30,7 @@ export function useRollbackSqlDialog() {
         dialog.rows = 0;
         dialog.conflicts = [];
         try {
-            const res = await dbApi.rollbackSql.request({ id: execId });
+            const res = await dbApi.rollbackSql.request({ execId });
             if (!res) {
                 return false;
             }

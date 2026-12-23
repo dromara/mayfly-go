@@ -50,7 +50,6 @@ export default {
         // Alert Event
         alertEvent: 'Alert Events',
         ruleId: 'Rule ID',
-        resourceId: 'Resource ID',
         metricName: 'Metric',
         currentValue: 'Current Value',
         thresholdDesc: 'Threshold',
@@ -173,8 +172,7 @@ export default {
         ruleNameRequired: 'Please enter the rule name',
         conditionRequired: 'Please add at least one alert condition',
         scopeValueRequired: 'Please specify the resource scope',
-        resourceIdPlaceholder: 'Enter resource ID',
-        scopeResourceInvalid: 'Resource ID must be a number in single-resource scope',
+        scopeResourceKept: 'This rule targets a single resource ({code}); pick tag paths to switch it to tag-path scope',
         labelsInvalidJson: 'Labels must be a flat JSON object, e.g. [env:prod]',
         matchLabelsInvalidJson: 'Match labels must be a JSON object, e.g. [env:prod]',
         labelKeyPlaceholder: 'Label key',

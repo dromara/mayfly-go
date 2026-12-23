@@ -55,9 +55,9 @@ func wmTask(watermark string) *entity.DataSyncTask {
 	return &entity.DataSyncTask{
 		Id:              wmTaskId,
 		TaskName:        "it-sync-watermark",
-		SrcDbId:         1,
+		SrcDbCode:       "db_1",
 		SrcDbName:       "mayfly_dbm_it",
-		TargetDbId:      2,
+		TargetDbCode:    "db_2",
 		TargetDbName:    "mayfly_pg_it",
 		TargetTableName: wmTgtTable,
 		FieldMap:        `[{"src":"id","target":"id"},{"src":"name","target":"name"}]`,

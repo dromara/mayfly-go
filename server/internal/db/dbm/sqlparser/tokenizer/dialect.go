@@ -447,16 +447,6 @@ func isScannerSpace(r rune) bool {
 }
 
 // skipScannerSpace 跳过空白，返回首个非空白字符下标（无则返回 len(sql)）
-func skipScannerSpace(sql string, i int) int {
-	for i < len(sql) {
-		r, size := utf8.DecodeRuneInString(sql[i:])
-		if !unicode.IsSpace(r) {
-			return i
-		}
-		i += size
-	}
-	return i
-}
 
 func isSpaceOrEOF(sql string, i int) bool {
 	if i >= len(sql) {

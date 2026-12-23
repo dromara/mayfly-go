@@ -46,9 +46,9 @@ func mergeTask(updField, watermark string) *entity.DataSyncTask {
 	task := &entity.DataSyncTask{
 		Id:              mergeItTaskId,
 		TaskName:        "it-sync-merge",
-		SrcDbId:         1,
+		SrcDbCode:       "db_1",
 		SrcDbName:       "mayfly_dbm_it",
-		TargetDbId:      2,
+		TargetDbCode:    "db_2",
 		TargetDbName:    "mayfly_pg_it",
 		TargetTableName: mergeItTgtTable,
 		FieldMap:        `[{"src":"id","target":"id"},{"src":"name","target":"name"},{"src":"update_time","target":"update_time"}]`,

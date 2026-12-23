@@ -120,9 +120,9 @@ const ACTION_TO_RESUME_STATUS: Record<string, string> = {
     skipped: InterruptResumeStatus.Skipped,
 };
 
-/** 将用户操作解释为恢复状态（未知 action 视为已解决） */
+/** 将用户操作解释为恢复状态（未知 action 视为已解决；hasOwn 防止 toString 等原型键误命中） */
 export function interpretActionStatus(action: string): string {
-    return ACTION_TO_RESUME_STATUS[action] ?? InterruptResumeStatus.Resolved;
+    return Object.hasOwn(ACTION_TO_RESUME_STATUS, action) ? ACTION_TO_RESUME_STATUS[action] : InterruptResumeStatus.Resolved;
 }
 
 // ==================== resume.type → UI status 归一化（单一权威来源） ====================
@@ -146,7 +146,7 @@ export const RESUME_TYPE_TO_STATUS: Readonly<Record<string, string>> = {};
 /** 将持久化 resume.type 归一化为 UI 恢复状态：空值视为待决策，未登记类型同值透传 */
 export function normalizeResumeStatus(resumeType: string): string {
     if (!resumeType) return InterruptResumeStatus.Pending;
-    return RESUME_TYPE_TO_STATUS[resumeType] ?? resumeType;
+    return Object.hasOwn(RESUME_TYPE_TO_STATUS, resumeType) ? RESUME_TYPE_TO_STATUS[resumeType] : resumeType;
 }
 
 /**
@@ -170,3 +170,8 @@ export const RESUME_STATUS_BADGES: Readonly<Record<string, { class: string; labe
 
 /** 未登记状态的兜底徽章（与历史实现一致，不抛错也不显示空白） */
 export const FALLBACK_RESUME_BADGE = { class: 'bg-muted text-muted-foreground border-border', labelKey: 'ai.chat.resumeStatus.cancelled' };
+
+/** 按状态解析决议徽章配置（单一真源：工具行与中断卡片共用；未知/原型键回退兑底） */
+export function resumeStatusBadge(status: string): { class: string; labelKey: string } {
+    return Object.hasOwn(RESUME_STATUS_BADGES, status) ? RESUME_STATUS_BADGES[status] : FALLBACK_RESUME_BADGE;
+}

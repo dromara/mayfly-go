@@ -3,7 +3,7 @@ import { downloadFile as downloadByIframe } from '@/common/utils/file';
 import { convertToBytes } from '@/common/utils/format';
 import { Msg } from '@/hooks/useI18n';
 import { useI18nDeleteConfirm } from '@/hooks/useI18n';
-import { reactive } from 'vue';
+import { getCurrentInstance, onScopeDispose, reactive } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { buildFileDownloadUrl, machineApi, uploadFile, uploadFolder } from '../../api';
 import { DIR_TYPE, FILE_TYPE, PATH_SEP, PROTECTED_PATHS } from '../constants';
@@ -15,10 +15,10 @@ export const isDir = (file: MachineFileInfo) => file.type === DIR_TYPE;
 export const isFile = (file: MachineFileInfo) => file.type === FILE_TYPE;
 
 export interface UseFileOperationsOptions {
-    machineId: () => number | undefined;
+    machineCode: () => string | undefined;
     authCertName: () => string | undefined;
     fileId: () => number;
-    protocol: () => number;
+    variant: () => string;
     nowPath: () => string;
     setLoading: (loading: boolean) => void;
     refresh: () => void;
@@ -27,6 +27,22 @@ export interface UseFileOperationsOptions {
 
 export function useFileOperations(options: UseFileOperationsOptions) {
     const { t } = useI18n();
+
+    // 上传成功后的延时刷新可能落在面板已关闭/切换之后，卸载时清掉待执行定时器
+    const refreshTimers = new Set<ReturnType<typeof setTimeout>>();
+    const scheduleRefresh = () => {
+        const timer = setTimeout(() => {
+            refreshTimers.delete(timer);
+            options.refresh();
+        }, 1000);
+        refreshTimers.add(timer);
+    };
+    if (getCurrentInstance()) {
+        onScopeDispose(() => {
+            refreshTimers.forEach((timer) => clearTimeout(timer));
+            refreshTimers.clear();
+        });
+    }
 
     /**
      * 剪贴板（待复制/待移动的路径集）。
@@ -69,16 +85,18 @@ export function useFileOperations(options: UseFileOperationsOptions) {
         try {
             options.setLoading(true);
             await api.request({
-                machineId: options.machineId(),
+                machineCode: options.machineCode() as string,
                 fileId: options.fileId(),
-                authCertName: options.authCertName(),
+                authCertName: options.authCertName() as string,
                 paths: copyOrMvFile.paths,
                 toPath: options.nowPath(),
-                protocol: options.protocol(),
+                variant: options.variant(),
             });
             Msg.success('machine.pasteSuccess');
             copyOrMvFile.paths = [];
             options.refresh();
+        } catch {
+            // 失败已由统一请求层提示；保留剪贴板内容便于重试
         } finally {
             options.setLoading(false);
         }
@@ -91,12 +109,12 @@ export function useFileOperations(options: UseFileOperationsOptions) {
     const fileRename = async (row: MachineFileInfo, oldname: string) => {
         notBlank(row.name, t('machine.newFileNameNotEmpty'));
         await machineApi.renameFile.request({
-            machineId: options.machineId(),
-            authCertName: options.authCertName(),
+            machineCode: options.machineCode() as string,
+            authCertName: options.authCertName() as string,
             fileId: options.fileId(),
             path: options.nowPath() + PATH_SEP + oldname,
             newname: options.nowPath() + PATH_SEP + row.name,
-            protocol: options.protocol(),
+            variant: options.variant(),
         });
         // 刷新是异步的，成功后先把当前行路径同步到新名称；否则刷新完成前若立即删除/下载，
         // 行名称已是新名但 path 仍是旧路径，会把后续操作指向错误文件。
@@ -119,12 +137,14 @@ export function useFileOperations(options: UseFileOperationsOptions) {
             await machineApi.rmFile.request({
                 fileId: options.fileId(),
                 paths: files.map((x: MachineFileInfo) => x.path),
-                machineId: options.machineId(),
-                authCertName: options.authCertName(),
-                protocol: options.protocol(),
+                machineCode: options.machineCode() as string,
+                authCertName: options.authCertName() as string,
+                variant: options.variant(),
             });
             Msg.deleteSuccess();
             options.refresh();
+        } catch {
+            // 失败已由统一请求层提示
         } finally {
             options.setLoading(false);
         }
@@ -143,10 +163,10 @@ export function useFileOperations(options: UseFileOperationsOptions) {
         isTrue(!name.includes(PATH_SEP), 'machine.fileNameNoSeparator');
         const path = options.nowPath() + PATH_SEP + name;
         await machineApi.createFile.request({
-            machineId: options.machineId(),
-            authCertName: options.authCertName(),
-            id: options.fileId(),
-            protocol: options.protocol(),
+            machineCode: options.machineCode() as string,
+            authCertName: options.authCertName() as string,
+            fileId: options.fileId(),
+            variant: options.variant(),
             path,
             type,
         });
@@ -163,11 +183,11 @@ export function useFileOperations(options: UseFileOperationsOptions) {
     const downloadFile = (data: MachineFileInfo) => {
         downloadByIframe(
             buildFileDownloadUrl({
-                machineId: options.machineId() as number,
+                machineCode: options.machineCode() as string,
                 fileId: options.fileId(),
                 path: data.path,
                 authCertName: options.authCertName(),
-                protocol: options.protocol(),
+                variant: options.variant(),
             })
         );
     };
@@ -176,13 +196,15 @@ export function useFileOperations(options: UseFileOperationsOptions) {
         try {
             data.loadingDirSize = true;
             const res = await machineApi.dirSize.request({
-                machineId: options.machineId(),
+                machineCode: options.machineCode() as string,
                 fileId: options.fileId(),
                 path: data.path,
-                protocol: options.protocol(),
-                authCertName: options.authCertName(),
+                variant: options.variant(),
+                authCertName: options.authCertName() as string,
             });
             data.dirSize = res;
+        } catch {
+            // 失败已由统一请求层提示，按钮恢复以便重试
         } finally {
             data.loadingDirSize = false;
         }
@@ -195,13 +217,15 @@ export function useFileOperations(options: UseFileOperationsOptions) {
             }
             data.loadingStat = true;
             const res = await machineApi.fileStat.request({
-                machineId: options.machineId(),
+                machineCode: options.machineCode() as string,
                 fileId: options.fileId(),
                 path: data.path,
-                protocol: options.protocol(),
-                authCertName: options.authCertName(),
+                variant: options.variant(),
+                authCertName: options.authCertName() as string,
             });
             data.stat = res;
+        } catch {
+            // 失败已由统一请求层提示，弹层保持空内容以便重试
         } finally {
             data.loadingStat = false;
         }
@@ -227,9 +251,9 @@ export function useFileOperations(options: UseFileOperationsOptions) {
         uploadFile(
             file,
             {
-                machineId: options.machineId() as number,
+                machineCode: options.machineCode() as string,
                 authCertName: options.authCertName() as string,
-                protocol: options.protocol(),
+                variant: options.variant(),
                 fileId: options.fileId(),
                 path: path,
                 filename: file.name,
@@ -237,9 +261,7 @@ export function useFileOperations(options: UseFileOperationsOptions) {
             {
                 onSuccess: () => {
                     Msg.success('machine.uploadSuccess');
-                    setTimeout(() => {
-                        options.refresh();
-                    }, 1000);
+                    scheduleRefresh();
                 },
                 onError: (error: Error) => {
                     Msg.error(error.message);
@@ -265,18 +287,16 @@ export function useFileOperations(options: UseFileOperationsOptions) {
         uploadFolder(
             files,
             {
-                machineId: options.machineId() as number,
+                machineCode: options.machineCode() as string,
                 authCertName: options.authCertName() as string,
-                protocol: options.protocol(),
+                variant: options.variant(),
                 fileId: options.fileId(),
                 path: options.nowPath(),
             },
             {
                 onSuccess: () => {
                     Msg.success('machine.uploadSuccess');
-                    setTimeout(() => {
-                        options.refresh();
-                    }, 1000);
+                    scheduleRefresh();
                 },
                 onError: (error) => {
                     Msg.error(error.message);

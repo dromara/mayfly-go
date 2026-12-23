@@ -5,7 +5,6 @@ import (
 	"mayfly-go/internal/flow/domain/entity"
 	"mayfly-go/internal/flow/domain/trigger"
 	"mayfly-go/internal/flow/imsg"
-	"mayfly-go/internal/flow/infra/persistence"
 	msgdto "mayfly-go/internal/msg/application/dto"
 	"mayfly-go/internal/pkg/event"
 	"mayfly-go/pkg/base"
@@ -199,6 +198,6 @@ func (u *UserTaskNodeBehavior) Execute(ctx *ExecutionCtx) error {
 			}
 		}
 
-		return persistence.GetProcinstTaskCandidateRepo().BatchInsert(c, taskCandidates)
+		return getProcinstTaskCandidateRepo().BatchInsert(c, taskCandidates)
 	})
 }

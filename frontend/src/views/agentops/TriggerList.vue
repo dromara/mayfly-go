@@ -23,13 +23,18 @@
                  「看得到触发器、看不到那个任务」的行就又会退化成裸 id -->
             <template #runConfig="{ data }">
                 <el-tag v-if="data.taskId" type="warning" effect="plain">
-                    {{ $t('agentops.bindTask') }}：{{ data.taskName || $t('agentops.bindTaskMissing', { id: data.taskId }) }}
+                    {{
+                        $t('agentops.bindTaskLabel', {
+                            label: $t('agentops.bindTask'),
+                            name: data.taskName || $t('agentops.bindTaskMissing', { id: data.taskId }),
+                        })
+                    }}
                 </el-tag>
                 <el-tag v-else type="info" effect="plain">{{ enumLabel(ProfileEnum, data.profileId, t) }}</el-tag>
             </template>
         </data-table>
 
-        <TriggerEdit v-model:visible="triggerEdit.visible" v-model:data="triggerEdit.data" :title="triggerEdit.title" @submit-success="search" />
+        <TriggerEdit v-model:visible="triggerEdit.visible" :data="triggerEdit.data" :title="triggerEdit.title" @submit-success="search" />
     </div>
 </template>
 
@@ -134,30 +139,34 @@ const openFormDialog = (data: AgentTrigger | false) => {
  * 而列表 GET 按平台惯例不带权限码（任意登录用户可达）
  */
 const copyWebhookUrl = async (row: AgentTrigger) => {
-    const detail = await agentTriggerApi.detail.request({ id: row.id });
-    if (!detail?.webhookToken) {
-        Msg.warning('agentops.webhookTokenMissing');
-        return;
+    try {
+        const detail = await agentTriggerApi.detail.request({ id: row.id });
+        if (!detail?.webhookToken) {
+            Msg.warning('agentops.webhookTokenMissing');
+            return;
+        }
+        // 地址拼装收在 buildWebhookUrl（baseApiUrl 默认是含 origin 的绝对地址，
+        // 旧写法无条件前置 origin 会拼出 http://hosthttp://host/api/… 这种外部监控无法使用的地址）
+        await copyToClipboard(buildWebhookUrl(baseUrl, detail.webhookToken, window.location.origin));
+    } catch {
+        // 失败提示已由请求层统一 toast
     }
-    // 地址拼装收在 buildWebhookUrl（baseApiUrl 默认是含 origin 的绝对地址，
-    // 旧写法无条件前置 origin 会拼出 http://hosthttp://host/api/… 这种外部监控无法使用的地址）
-    void copyToClipboard(buildWebhookUrl(baseUrl, detail.webhookToken, window.location.origin));
 };
 
 const deleteTrigger = async () => {
+    if (!(await useI18nDeleteConfirm(state.selectionData.map((x) => x.name).join('、')))) {
+        return;
+    }
     try {
-        if (!(await useI18nDeleteConfirm(state.selectionData.map((x) => x.name).join('、')))) {
-            return;
-        }
         await agentTriggerApi.del.request({ ids: state.selectionData.map((x) => x.id).join(',') });
         Msg.deleteSuccess();
         search();
-    } catch (err) {
-        // 取消删除
+    } catch {
+        // 失败提示已由请求层统一 toast
     }
 };
 
 const search = () => {
-    dataTableRef.value?.search();
+    void dataTableRef.value?.search();
 };
 </script>

@@ -45,6 +45,8 @@ describe('hexToBytes / bytesToBase64', () => {
         expect(hexToBytes('')).toBeNull();
         expect(hexToBytes('abc')).toBeNull(); // 奇数长度
         expect(hexToBytes('zz01')).toBeNull();
+        // parseInt 会接受前缀合法字符：'0z' 形似 hex 但不是合法字节
+        expect(hexToBytes('0z')).toBeNull();
         expect(hexToBytes('hello!')).toBeNull();
     });
 

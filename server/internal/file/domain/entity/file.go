@@ -27,7 +27,7 @@ type File struct {
 	Path        string     `json:"path" gorm:"size:500;"`              // 文件路径
 	Size        int64      `json:"size"`
 	StorageType string     `json:"storageType" gorm:"size:20;not null;default:local;"` // 存储介质类型：local/s3，用于介质切换后仍按原介质读写存量文件
-	AccessMode  AccessMode `json:"accessMode" gorm:"type:tinyint;not null;default:1;comment:访问模式 1公开可匿名读 2私有须走业务模块下载入口"`
+	AccessMode  AccessMode `json:"accessMode" gorm:"not null;default:1;comment:访问模式 1公开可匿名读 2私有须走业务模块下载入口"`
 }
 
 func (a *File) TableName() string {

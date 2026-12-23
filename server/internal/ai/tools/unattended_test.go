@@ -42,7 +42,8 @@ func withEmptySessionStore(t *testing.T) {
 func TestUnattendedCtxRoundTrip(t *testing.T) {
 	// 缺省必须是 false：对话路径仍按「有人应答」弹卡片，不能因为开了这个接缝就静默改掉等待语义
 	require.False(t, IsUnattended(context.Background()))
-	require.False(t, IsUnattended(nil), "nil ctx 不得 panic，也不得被判成无人值守")
+	var nilCtx context.Context
+	require.False(t, IsUnattended(nilCtx), "nil ctx 不得 panic，也不得被判成无人值守")
 
 	require.True(t, IsUnattended(WithUnattended(context.Background())))
 	// 标记不可反向清除：一次注入即整条运行有效（嵌套 WithValue 只增不减）

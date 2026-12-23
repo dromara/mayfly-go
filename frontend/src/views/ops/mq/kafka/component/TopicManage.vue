@@ -13,10 +13,10 @@
                     {{ $t('mq.kafka.partitions') }}
                 </el-button>
             </div>
-            <span class="text-sm text-muted-foreground">{{ `count: ${filteredTopics.length}` }}</span>
+            <span class="text-sm text-muted-foreground">{{ $t('common.total') }} {{ filteredTopics.length }}</span>
         </div>
 
-        <el-table :data="filteredTopics" stripe style="width: 100%" v-loading="loading" @row-contextmenu="handleRowContextmenu">
+        <el-table :data="filteredTopics" stripe class="w-full" v-loading="loading" @row-contextmenu="handleRowContextmenu">
             <el-table-column prop="name" :label="$t('mq.kafka.topicName')" min-width="200">
                 <template #default="{ row }">
                     <el-link type="primary" @click="viewTopicConfig(row)">{{ row.name }}</el-link>
@@ -106,10 +106,10 @@
                 <div class="">
                     <el-input v-model="searchTopicConfig" :placeholder="$t('mq.kafka.configName')" clearable size="small" class="mb-2" />
                 </div>
-                <span class="text-sm text-muted-foreground">{{ `count: ${filteredTopicConfigs.length}` }}</span>
+                <span class="text-sm text-muted-foreground">{{ $t('common.total') }} {{ filteredTopicConfigs.length }}</span>
             </div>
 
-            <el-table :data="filteredTopicConfigs" stripe style="width: 100%" v-loading="loading">
+            <el-table :data="filteredTopicConfigs" stripe class="w-full" v-loading="loading">
                 <el-table-column type="index" label="#" width="50" />
                 <el-table-column prop="Key" :label="$t('mq.kafka.configName')" min-width="200" />
                 <el-table-column prop="Value" :label="$t('mq.kafka.configValue')" min-width="300" />
@@ -135,46 +135,25 @@
                         clearable
                         size="small"
                         filterable
-                        style="width: 150px"
+                        class="w-[150px]"
                         @change="loadTopicPartitions"
                     >
-                        <el-option v-for="topic in topics" :key="topic.name" :label="topic.name" :value="topic.name" @select="viewPartitions(topic)" />
+                        <el-option v-for="topic in topics" :key="topic.name" :label="topic.name" :value="topic.name" />
                     </el-select>
 
                     <el-button @click="showCreatePartitionsDialog" class="ml-3" type="primary" size="small" icon="plus" v-auth="'kafka:topic:create'">
                         {{ $t('mq.kafka.createPartitions') }}
                     </el-button>
-
-                    <el-select
-                        v-model="topicPartitionsDialog.group"
-                        :placeholder="$t('mq.kafka.selectGroupPlaceholder')"
-                        clearable
-                        size="small"
-                        filterable
-                        class="ml-3"
-                        style="width: 150px"
-                        @change="loadOffsets"
-                    >
-                        <el-option v-for="g in groups" :key="g.Group" :label="g.Group" :value="g.Group" />
-                    </el-select>
-
-                    <el-button @click="loadGroups" icon="refresh" :loading="groupLoading" size="small" plain class="ml-3">
-                        {{ $t('common.refresh') }}group
-                    </el-button>
-
-                    <el-button @click="loadOffsets" icon="refresh" :loading="groupLoading" size="small" plain class="ml-3">
-                        {{ $t('mq.kafka.loadOffsets') }}
-                    </el-button>
                 </div>
-                <span class="text-sm text-muted-foreground">{{ `count: ${topicPartitionsDialog.topicPartitions.length}` }}</span>
+                <span class="text-sm text-muted-foreground">{{ $t('common.total') }} {{ topicPartitionsDialog.topicPartitions.length }}</span>
             </div>
 
-            <el-table :data="topicPartitionsDialog.topicPartitions" style="width: 100%" v-loading="loading">
+            <el-table :data="topicPartitionsDialog.topicPartitions" class="w-full" v-loading="loading">
                 <el-table-column type="index" label="ID" width="50" :index="topicPartitionsIndexMethod" />
                 <el-table-column prop="leader" label="Leader" min-width="150" />
                 <el-table-column prop="Health" label="Health" min-width="150">
                     <template #default="{ row }">
-                        <el-tag :type="row.err == 0 ? 'success' : 'danger'" size="small">{{ row.err == 0 ? 'HEALTHY' : `Error: ${row.err}` }}</el-tag>
+                        <el-tag :type="!row.err ? 'success' : 'danger'" size="small">{{ !row.err ? 'HEALTHY' : `Error: ${row.err}` }}</el-tag>
                     </template>
                 </el-table-column>
                 <el-table-column prop="LeaderEpoch" label="LeaderEpoch" min-width="150" />
@@ -202,24 +181,17 @@
 import { AutoForm, type AutoFormItem } from '@/components/auto-form';
 import { Contextmenu, ContextmenuItem } from '@/components/contextmenu';
 import { Msg, useI18nDeleteConfirm } from '@/hooks/useI18n';
-import { computed, nextTick, reactive, ref, toRefs, useTemplateRef } from 'vue';
-import { useI18n } from 'vue-i18n';
+import { computed, nextTick, onBeforeUnmount, reactive, ref, toRefs, useTemplateRef } from 'vue';
 import { mqApi } from '../../api';
-import type { KafkaConfigEntry, KafkaGroup, KafkaTopicPartition, KafkaTopicView } from '../../types';
-
-const { t } = useI18n();
+import type { KafkaConfigEntry, KafkaTopicPartition, KafkaTopicView } from '../../types';
 
 const props = defineProps({
-    kafkaId: {
-        type: Number,
+    kafkaCode: {
+        type: String,
         required: true,
     },
     topics: {
         type: Array as () => KafkaTopicView[],
-        default: () => [],
-    },
-    groups: {
-        type: Array as () => KafkaGroup[],
         default: () => [],
     },
     loading: {
@@ -232,7 +204,6 @@ const emits = defineEmits(['produce', 'consume', 'refresh']);
 
 const searchTopic = ref('');
 const searchTopicConfig = ref('');
-const groupLoading = ref(false);
 
 const state = reactive({
     createTopicDialog: {
@@ -260,7 +231,6 @@ const state = reactive({
     topicPartitionsDialog: {
         visible: false,
         topic: '',
-        group: '',
         topicPartitions: [] as KafkaTopicPartition[],
     },
     contextmenu: {
@@ -269,16 +239,16 @@ const state = reactive({
             y: 0,
         },
         items: [
-            new ContextmenuItem('produce', 'kafka.produceMessage')
+            new ContextmenuItem('produce', 'mq.kafka.produceMessage')
                 .withIcon('upload')
                 .withPermission('kafka:topic:produce')
                 .withOnClick((data: KafkaTopicView) => handleProduceMessage(data)),
-            new ContextmenuItem('consume', 'kafka.consumeMessage')
+            new ContextmenuItem('consume', 'mq.kafka.consumeMessage')
                 .withIcon('download')
                 .withPermission('kafka:topic:consume')
                 .withOnClick((data: KafkaTopicView) => handleConsumeMessage(data)),
-            new ContextmenuItem('partitions', 'kafka.viewPartitions').withIcon('data-line').withOnClick((data: KafkaTopicView) => viewPartitions(data)),
-            new ContextmenuItem('config', 'kafka.viewConfig').withIcon('setting').withOnClick((data: KafkaTopicView) => viewTopicConfig(data)),
+            new ContextmenuItem('partitions', 'mq.kafka.viewPartitions').withIcon('data-line').withOnClick((data: KafkaTopicView) => viewPartitions(data)),
+            new ContextmenuItem('config', 'mq.kafka.viewConfig').withIcon('setting').withOnClick((data: KafkaTopicView) => viewTopicConfig(data)),
             new ContextmenuItem('delete', 'common.delete')
                 .withIcon('delete')
                 .withPermission('kafka:topic:delete')
@@ -296,7 +266,6 @@ const topicPartitionsIndexMethod = (index: number) => {
 
 // 使用 computed 包装 props，保持模板中的响应性
 const topics = computed(() => props.topics);
-const groups = computed(() => props.groups);
 const loading = computed(() => props.loading);
 
 const filteredTopicConfigs = computed(() => {
@@ -307,6 +276,14 @@ const filteredTopicConfigs = computed(() => {
 });
 const createTopicFormRef = useTemplateRef<{ validate: (...args: unknown[]) => unknown }>('createTopicFormRef');
 const createPartitionsFormRef = useTemplateRef<{ validate: (...args: unknown[]) => unknown }>('createPartitionsFormRef');
+let loadPartitionsTimer: ReturnType<typeof setTimeout> | null = null;
+
+onBeforeUnmount(() => {
+    if (loadPartitionsTimer) {
+        clearTimeout(loadPartitionsTimer);
+        loadPartitionsTimer = null;
+    }
+});
 
 /** 创建 Topic 表单声明（原 rules 键名与字段不匹配，此处同步修正为真实校验） */
 const createTopicItems: AutoFormItem[] = [
@@ -327,20 +304,14 @@ const loadTopics = () => {
     emits('refresh');
 };
 
-const loadGroups = () => {
-    emits('refresh');
-};
-
-const loadTopicPartitions = (topicName: string) => {
-    // 根据选中的 topic 名称查找对应的 topic 数据并更新分区信息
-    const selectedTopic = props.topics.find((t) => t.name === topicName);
-    if (selectedTopic) {
-        state.topicPartitionsDialog.topicPartitions = selectedTopic.partitions;
+const loadTopicPartitions = (topicName?: string) => {
+    // 根据选中的 topic 名称查找对应的 topic 数据并更新分区信息；清空选择时一并清空分区表
+    if (!topicName) {
+        state.topicPartitionsDialog.topicPartitions = [];
+        return;
     }
-};
-
-const loadOffsets = async () => {
-    // Load offsets for topic partitions
+    const selectedTopic = props.topics.find((t) => t.name === topicName);
+    state.topicPartitionsDialog.topicPartitions = selectedTopic?.partitions ?? [];
 };
 
 const showCreateTopicDialog = () => {
@@ -365,66 +336,71 @@ const showCreatePartitionsDialog = () => {
 };
 
 const confirmCreateTopic = async () => {
-    if (!createTopicFormRef.value) return;
-    await createTopicFormRef.value?.validate();
+    if (!createTopicFormRef.value || state.createTopicDialog.loading) return;
+    const valid = await Promise.resolve(createTopicFormRef.value.validate())
+        .then(() => true)
+        .catch(() => false);
+    if (!valid) return;
     state.createTopicDialog.loading = true;
     try {
         await mqApi.kafkaTopicCreate.request({
-            id: props.kafkaId,
+            code: props.kafkaCode,
             ...state.createTopicDialog.form,
         });
         Msg.saveSuccess();
         state.createTopicDialog.visible = false;
         emits('refresh');
-    } catch (error: unknown) {
-        Msg.error(error instanceof Error ? error.message : String(error));
+    } catch {
+        // 失败提示已由请求层统一 toast
     } finally {
         state.createTopicDialog.loading = false;
     }
 };
 const confirmCreatePartitions = async () => {
-    if (!createPartitionsFormRef.value) return;
-    await createPartitionsFormRef.value?.validate();
+    if (!createPartitionsFormRef.value || state.createPartitionsDialog.loading) return;
+    const valid = await Promise.resolve(createPartitionsFormRef.value.validate())
+        .then(() => true)
+        .catch(() => false);
+    if (!valid) return;
     state.createPartitionsDialog.loading = true;
     try {
         await mqApi.kafkaTopicCreatePartitions.request({
-            id: props.kafkaId,
+            code: props.kafkaCode,
             ...state.createPartitionsDialog.form,
         });
         Msg.saveSuccess();
         state.createPartitionsDialog.visible = false;
         emits('refresh');
-        await nextTick(() => {
-            setTimeout(() => {
-                loadTopicPartitions(state.createPartitionsDialog.form.topic);
-            }, 200);
-        });
-    } catch (error: unknown) {
-        Msg.error(error instanceof Error ? error.message : String(error));
+        await nextTick();
+        if (loadPartitionsTimer) clearTimeout(loadPartitionsTimer);
+        const topicName = state.createPartitionsDialog.form.topic;
+        loadPartitionsTimer = setTimeout(() => {
+            loadPartitionsTimer = null;
+            loadTopicPartitions(topicName);
+        }, 200);
+    } catch {
+        // 失败提示已由请求层统一 toast
     } finally {
         state.createPartitionsDialog.loading = false;
     }
 };
 
+let topicConfigSeq = 0;
 const viewTopicConfig = async (topic: KafkaTopicView) => {
+    const seq = ++topicConfigSeq;
     try {
         const res = await mqApi.kafkaTopicInfo.request({
-            id: props.kafkaId,
+            code: props.kafkaCode,
             topic: topic.name,
         });
+        if (seq !== topicConfigSeq) return;
         state.topicConfigDialog.topic = topic.name;
-
-        if (res && res[0].Configs) {
-            res[0].Configs.sort((a, b) => (a['Key'] > b['Key'] ? 1 : -1));
-            state.topicConfigDialog.topicConfigs = res && res[0].Configs;
-        } else {
-            state.topicConfigDialog.topicConfigs = [];
-        }
-
+        const configs = [...(res?.Configs ?? [])];
+        configs.sort((a, b) => a.Key.localeCompare(b.Key));
+        state.topicConfigDialog.topicConfigs = configs;
         state.topicConfigDialog.visible = true;
-    } catch (error: unknown) {
-        Msg.error(error instanceof Error ? error.message : String(error));
-    } finally {
+    } catch {
+        // 失败提示已由请求层统一 toast
     }
 };
 
@@ -441,26 +417,25 @@ const cancelViewTopicPartitions = () => {
 };
 
 const handleDeleteTopic = async (topic: KafkaTopicView) => {
-    if (!(await useI18nDeleteConfirm(`Topic: ${topic.name}`))) {
+    if (!(await useI18nDeleteConfirm(topic.name))) {
         return;
     }
     try {
         await mqApi.kafkaTopicDelete.request({
-            id: props.kafkaId,
+            code: props.kafkaCode,
             topic: topic.name,
         });
-        Msg.saveSuccess();
+        Msg.deleteSuccess();
         emits('refresh');
-    } catch (error: unknown) {
-        Msg.error(error instanceof Error ? error.message : String(error));
+    } catch {
+        // 失败提示已由请求层统一 toast
     }
 };
 
 const viewPartitions = (topic: KafkaTopicView) => {
-    state.topicPartitionsDialog.visible = true;
     state.topicPartitionsDialog.topicPartitions = topic.partitions;
     state.topicPartitionsDialog.topic = topic.name;
-    openViewPartitions();
+    state.topicPartitionsDialog.visible = true;
 };
 
 const openViewPartitions = () => {

@@ -35,22 +35,37 @@ const localValue = computed({
 const options = ref<Account[]>([]);
 const loading = ref(false);
 
-const queryAccounts = async (params: Record<string, unknown>) => {
+let querySeq = 0;
+const queryAccounts = async (params: Record<string, unknown>, append = false) => {
+    const seq = ++querySeq;
     loading.value = true;
     try {
         const res = await accountApi.querySimple.request(params);
-        options.value = res?.list ?? [];
+        if (seq !== querySeq) {
+            return;
+        }
+        const list = res?.list ?? [];
+        if (!append) {
+            options.value = list;
+            return;
+        }
+        // 回显已选接收人时与已有选项合并，避免覆盖搜索出的候选导致已选标签只剩 ID
+        const merged = new Map(options.value.map((item) => [item.id, item]));
+        for (const item of list) {
+            merged.set(item.id, item);
+        }
+        options.value = [...merged.values()];
+    } catch {
+        // 请求层已提示失败，保持当前选项
     } finally {
-        loading.value = false;
+        if (seq === querySeq) {
+            loading.value = false;
+        }
     }
 };
 
 const searchAccounts = (username: string) => {
-    if (!username) {
-        queryAccounts({ pageSize: 20 });
-        return;
-    }
-    queryAccounts({ username, pageSize: 20 });
+    void queryAccounts(username ? { username, pageSize: 20 } : { pageSize: 20 });
 };
 
 // 回显已选接收人：远程搜索模式下 options 初始为空，未选中项会只显示 ID，需按 id 拉取一次
@@ -61,7 +76,7 @@ watch(
         if (!pending.length) {
             return;
         }
-        queryAccounts({ ids: pending.join(','), pageSize: pending.length });
+        void queryAccounts({ ids: pending.join(','), pageSize: pending.length }, true);
     },
     { immediate: true }
 );

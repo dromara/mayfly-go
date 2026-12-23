@@ -77,35 +77,12 @@ func (od *OracleMetadata11) GetCompatibleDbVersion() dbi.DbVersion {
 }
 
 func (od *OracleMetadata) GetDbServer() (*dbi.DbServer, error) {
-	// 使用Oracle内置函数获取版本号，任何用户都有权限
-	_, res, err := od.di.Query("SELECT dbms_utility.db_version AS VERSION FROM SYS.dual")
-	if err != nil {
-		return nil, err
-	}
-
-	if len(res) == 0 {
-		return nil, errorx.NewBiz("failed to get database version: empty result")
-	}
-
-	ds := &dbi.DbServer{
-		Version: cast.ToString(res[0]["VERSION"]),
-	}
-	dbi.ParseDbVersion(ds)
-	return ds, nil
+	// 使用 Oracle 内置函数获取版本号，任何用户都有权限
+	return dbi.QueryDbServer(od.di, "SELECT dbms_utility.db_version AS VERSION FROM SYS.dual", "VERSION")
 }
 
 func (od *OracleMetadata) GetDbNames() ([]string, error) {
-	_, res, err := od.di.Query("SELECT sys_context('USERENV', 'DB_NAME') AS DBNAME FROM SYS.dual")
-	if err != nil {
-		return nil, err
-	}
-
-	databases := make([]string, 0)
-	for _, re := range res {
-		databases = append(databases, cast.ToString(re["DBNAME"]))
-	}
-
-	return databases, nil
+	return dbi.QueryDbNames(od.di, "SELECT sys_context('USERENV', 'DB_NAME') AS DBNAME FROM SYS.dual", "DBNAME")
 }
 
 // tableInfoSQL 组装表元数据查询：ORACLE_TABLE_INFO 模板 + owner 谓词，tableNames 为名单过滤
@@ -265,18 +242,7 @@ func (od *OracleMetadata) GetPrimaryKeys(tablename string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	if len(columns) == 0 {
-		return nil, errorx.NewBizf("[%s] 表不存在", tablename)
-	}
-	pks := make([]string, 0, 2)
-	for _, v := range columns {
-		if v.IsPrimaryKey {
-			pks = append(pks, v.ColumnName)
-		}
-	}
-
-	// 联合主键返回多列；无主键返回空切片（不兜底首列）
-	return pks, nil
+	return dbi.PrimaryKeyNames(tablename, columns)
 }
 
 // oracleIndexExprKey 定位某索引的某个键位（函数索引的 COLUMN_EXPRESSION 是 LONG，须单独查询后按键位回填）。

@@ -203,3 +203,23 @@ func BuildBatchDeleteSubQuery(keyColumns []string, keyValues [][]any, quote func
 	}
 	return strings.Join(selects, " UNION ALL ")
 }
+
+// BuildBatchDeleteByNotInSQL 构建「DELETE FROM t WHERE pk(s) NOT IN (SELECT ... FROM dual UNION ALL ...)」删除语句。
+// 供 Oracle/DM 等使用 dual 子查询语法的方言复用。
+func BuildBatchDeleteByNotInSQL(tableName string, keyColumns []string, keyValues [][]any, quote func(string) string) []string {
+	if len(keyColumns) == 0 || len(keyValues) == 0 {
+		return nil
+	}
+	subQuery := BuildBatchDeleteSubQuery(keyColumns, keyValues, quote)
+	var where string
+	if len(keyColumns) == 1 {
+		where = fmt.Sprintf("%s NOT IN (%s)", quote(keyColumns[0]), subQuery)
+	} else {
+		quotedCols := make([]string, len(keyColumns))
+		for i, col := range keyColumns {
+			quotedCols[i] = quote(col)
+		}
+		where = fmt.Sprintf("(%s) NOT IN (%s)", strings.Join(quotedCols, ", "), subQuery)
+	}
+	return []string{fmt.Sprintf("DELETE FROM %s WHERE %s", quote(tableName), where)}
+}

@@ -270,27 +270,27 @@ func Migrations() []*gormigrate.Migration {
 			// 数据库字段脱敏：规则库 + 列标签表 + 内置脱敏规则 + 菜单
 			ID: "v1.12.0-db-field-mask",
 			Migrate: func(tx *gorm.DB) error {
-				if err := tx.AutoMigrate(&dbentity.DbMaskRule{}, &dbentity.DbMaskColumn{}); err != nil {
+				if err := tx.AutoMigrate(&dbentity.DbMaskRule{}, &migrationx.LegacyV112DbMaskColumn{}); err != nil {
 					return err
 				}
 				// 内置脱敏规则（按 id 查重）
 				seedRules := []struct {
 					id        uint64
 					name      string
-					matchType dbentity.MaskMatchType
+					matchType migrationx.LegacyV112MaskMatchType
 					pattern   string
 					algorithm string
 					params    string
 					weight    int
 				}{
-					{1780000001, "手机号", dbentity.MaskMatchTypeRegex, `(?i)(mobile|phone|tel)$`, "phone", "", 100},
-					{1780000002, "邮箱", dbentity.MaskMatchTypeRegex, `(?i)e?mail$`, "email", "", 100},
-					{1780000003, "身份证", dbentity.MaskMatchTypeRegex, `(?i)(id_?card|identity_?no|id_?number|idcard)$`, "idcard", "", 100},
-					{1780000004, "银行卡", dbentity.MaskMatchTypeRegex, `(?i)(bank_?card|card_?no)$`, "bankCard", "", 100},
-					{1780000005, "姓名", dbentity.MaskMatchTypeRegex, `(?i)(real_?name|nick_?name|user_?name)$`, "full", "", 90},
-					{1780000006, "地址", dbentity.MaskMatchTypeRegex, `(?i)address$`, "partial", `{"keepFirst":2}`, 90},
-					{1780000007, "联系方式-前缀", dbentity.MaskMatchTypePrefix, `contact_`, "phone", "", 80},
-					{1780000008, "密钥令牌", dbentity.MaskMatchTypeRegex, `(?i)(secret|token|api_?key)$`, "full", "", 110},
+					{1780000001, "手机号", migrationx.LegacyV112MaskMatchTypeRegex, `(?i)(mobile|phone|tel)$`, "phone", "", 100},
+					{1780000002, "邮箱", migrationx.LegacyV112MaskMatchTypeRegex, `(?i)e?mail$`, "email", "", 100},
+					{1780000003, "身份证", migrationx.LegacyV112MaskMatchTypeRegex, `(?i)(id_?card|identity_?no|id_?number|idcard)$`, "idcard", "", 100},
+					{1780000004, "银行卡", migrationx.LegacyV112MaskMatchTypeRegex, `(?i)(bank_?card|card_?no)$`, "bankCard", "", 100},
+					{1780000005, "姓名", migrationx.LegacyV112MaskMatchTypeRegex, `(?i)(real_?name|nick_?name|user_?name)$`, "full", "", 90},
+					{1780000006, "地址", migrationx.LegacyV112MaskMatchTypeRegex, `(?i)address$`, "partial", `{"keepFirst":2}`, 90},
+					{1780000007, "联系方式-前缀", migrationx.LegacyV112MaskMatchTypePrefix, `contact_`, "phone", "", 80},
+					{1780000008, "密钥令牌", migrationx.LegacyV112MaskMatchTypeRegex, `(?i)(secret|token|api_?key)$`, "full", "", 110},
 				}
 				for _, r := range seedRules {
 					var count int64
@@ -320,8 +320,8 @@ func Migrations() []*gormigrate.Migration {
 			// DB 迁移任务增强：并发度列 + 断点续传检查点表
 			ID: "v1.12.0-db-transfer-concurrency-checkpoint",
 			Migrate: func(tx *gorm.DB) error {
-				if !tx.Migrator().HasColumn(&dbentity.DbTransferTask{}, "concurrency") {
-					if err := tx.Migrator().AddColumn(&dbentity.DbTransferTask{}, "concurrency"); err != nil {
+				if !tx.Migrator().HasColumn(&migrationx.LegacyV112DbTransferTask{}, "concurrency") {
+					if err := tx.Migrator().AddColumn(&migrationx.LegacyV112DbTransferTask{}, "concurrency"); err != nil {
 						return err
 					}
 				}
@@ -340,19 +340,19 @@ func Migrations() []*gormigrate.Migration {
 			ID: "v1.12.0-db-transfer-cron-column-rename",
 			Migrate: func(tx *gorm.DB) error {
 				migrator := tx.Migrator()
-				if !migrator.HasColumn(&dbentity.DbTransferTask{}, "cron_able") {
+				if !migrator.HasColumn(&migrationx.LegacyV112DbTransferTask{}, "cron_able") {
 					// 旧列不存在：全新库由 AutoMigrate 直接建出 cron_enabled，无需处理
 					return nil
 				}
 				// 两列并存（历史版本曾用别名映射过）：先搬运数据再删旧列，避免改名撞列报错
-				if migrator.HasColumn(&dbentity.DbTransferTask{}, "cron_enabled") {
+				if migrator.HasColumn(&migrationx.LegacyV112DbTransferTask{}, "cron_enabled") {
 					if err := tx.Exec("UPDATE t_db_transfer_task SET cron_enabled = cron_able WHERE cron_able IS NOT NULL").Error; err != nil {
 						return err
 					}
 					// 不用 Migrator().DropColumn：sqlite 驱动走重建表流程且对该列静默无操作，DROP COLUMN 是 MySQL/SQLite 通用语法
 					return tx.Exec("ALTER TABLE t_db_transfer_task DROP COLUMN cron_able").Error
 				}
-				return migrator.RenameColumn(&dbentity.DbTransferTask{}, "cron_able", "cron_enabled")
+				return migrator.RenameColumn(&migrationx.LegacyV112DbTransferTask{}, "cron_able", "cron_enabled")
 			},
 			Rollback: migrationx.NoopRollback,
 		},
@@ -367,7 +367,7 @@ func Migrations() []*gormigrate.Migration {
 			Migrate: func(tx *gorm.DB) error {
 				return tx.AutoMigrate(
 					new(alertentity.AlertRule),
-					new(alertentity.AlertEvent),
+					new(migrationx.LegacyV112AlertEvent),
 					new(alertentity.AlertSilence),
 					new(alertentity.AlertEscalation),
 					new(alertentity.AlertInhibition),
@@ -394,7 +394,7 @@ func Migrations() []*gormigrate.Migration {
 			// 标签注册表 + 绑定表
 			ID: "v1.12.0-label-tables",
 			Migrate: func(tx *gorm.DB) error {
-				return tx.AutoMigrate(new(labelentity.Label), new(labelentity.LabelBinding))
+				return tx.AutoMigrate(new(labelentity.Label), new(migrationx.LegacyV112LabelBinding))
 			},
 			Rollback: migrationx.NoopRollback,
 		},
@@ -416,7 +416,7 @@ func Migrations() []*gormigrate.Migration {
 			// 软删除配置、Schema 演化、双向同步等字段。AutoMigrate 幂等，仅添加缺失列。
 			ID: "v1.12.0-sync-task-columns",
 			Migrate: func(tx *gorm.DB) error {
-				return tx.AutoMigrate(&dbentity.DataSyncTask{})
+				return tx.AutoMigrate(&migrationx.LegacyV112DataSyncTask{})
 			},
 			Rollback: migrationx.NoopRollback,
 		},
@@ -452,7 +452,7 @@ func Migrations() []*gormigrate.Migration {
 			// AutoMigrate 不会重跑，需新开一个登记项触发列的创建。
 			ID: "v1.12.0-sync-task-extra-column",
 			Migrate: func(tx *gorm.DB) error {
-				return tx.AutoMigrate(&dbentity.DataSyncTask{})
+				return tx.AutoMigrate(&migrationx.LegacyV112DataSyncTask{})
 			},
 			Rollback: migrationx.NoopRollback,
 		},
@@ -674,7 +674,7 @@ func Migrations() []*gormigrate.Migration {
 			// 机器指标历史采样点（时序，追加写 + 定期物理清理，不做软删除）
 			ID: "v1.12.0-machine-metric",
 			Migrate: func(tx *gorm.DB) error {
-				return tx.AutoMigrate(&machineentity.MachineMetric{})
+				return tx.AutoMigrate(&migrationx.LegacyV112MachineMetric{})
 			},
 			Rollback: migrationx.NoopRollback,
 		},
@@ -733,7 +733,7 @@ func Migrations() []*gormigrate.Migration {
 			// 不往已执行过的迁移 ID 里追加建表逻辑：对升级过的库那等于没写，新动作必须用新 ID。
 			ID: "v1.12.1-db-schema-baseline",
 			Migrate: func(tx *gorm.DB) error {
-				return tx.AutoMigrate(&dbentity.DbSchemaBaseline{})
+				return tx.AutoMigrate(&migrationx.LegacyV112DbSchemaBaseline{})
 			},
 			Rollback: migrationx.NoopRollback,
 		},
@@ -755,7 +755,7 @@ func Migrations() []*gormigrate.Migration {
 			// sqlite 侧 mediumtext 属 TEXT 亲和性，不引入方言差异
 			ID: "v1.12.1-db-sql-exec-row-snapshot",
 			Migrate: func(tx *gorm.DB) error {
-				return tx.AutoMigrate(&dbentity.DbSQLExec{})
+				return tx.AutoMigrate(&migrationx.LegacyV112DbSQLExec{})
 			},
 			Rollback: migrationx.NoopRollback,
 		},
@@ -1087,8 +1087,14 @@ func convertLegacyFormParams(params string) (string, error) {
 // migrateFormParamsToJsonSchema 存量动态表单定义升级：t_sys_config.params 与 machine_scripts.params
 func migrateFormParamsToJsonSchema(tx *gorm.DB) error {
 	// 转换后 JSON 膨胀约 20%，先扩列（t_sys_config varchar 1500→4000，machine_scripts 500→1500）
-	if err := tx.AutoMigrate(&sysentity.Config{}, &machineentity.MachineScript{}); err != nil {
+	// machine_script 用冻结旧结构扩列：v1.13 之后 machine_id 列已删除，重放本迁移不得把旧列加回来
+	if err := tx.AutoMigrate(&sysentity.Config{}); err != nil {
 		return err
+	}
+	if tx.Migrator().HasTable("t_machine_script") && tx.Migrator().HasColumn("t_machine_script", "machine_id") {
+		if err := tx.AutoMigrate(&migrationx.LegacyMachineScript{}); err != nil {
+			return err
+		}
 	}
 	// t_sys_config：逐行转换，更新后失效对应配置缓存
 	var configs []sysentity.Config
@@ -1109,9 +1115,14 @@ func migrateFormParamsToJsonSchema(tx *gorm.DB) error {
 		}
 		cache.Del(sysapp.SysConfigKeyPrefix + config.Key)
 	}
-	// t_machine_script：脚本入参定义，无缓存依赖
-	var scripts []machineentity.MachineScript
-	if err := tx.Find(&scripts).Error; err != nil {
+	// t_machine_script：脚本入参定义，无缓存依赖。
+	// 只投影本次需要的列：v1.13 之后 machine_id 列已删除，整行扫描冻结结构依赖 GORM
+	// 的 SELECT * 隐式行为，列集合变化时随时会碎
+	var scripts []struct {
+		Id     uint64 `gorm:"column:id"`
+		Params string `gorm:"column:params"`
+	}
+	if err := tx.Table("t_machine_script").Select("id, params").Find(&scripts).Error; err != nil {
 		return err
 	}
 	for _, script := range scripts {
@@ -1123,7 +1134,7 @@ func migrateFormParamsToJsonSchema(tx *gorm.DB) error {
 		if converted == "" {
 			continue
 		}
-		if err := tx.Model(&machineentity.MachineScript{}).Where("id = ?", script.Id).Update("params", converted).Error; err != nil {
+		if err := tx.Table("t_machine_script").Where("id = ?", script.Id).Update("params", converted).Error; err != nil {
 			return err
 		}
 	}

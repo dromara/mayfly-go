@@ -63,7 +63,10 @@ var execCmd = &cobra.Command{
 	Short:   i18n.T(i18n.MsgDbExecShort),
 	Long:    i18n.T(i18n.MsgDbExecLong),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		dbId, _ := cmd.Flags().GetUint64("id")
+		dbCode, err := shared.GetCodeFromFlags(cmd, "db")
+		if err != nil {
+			return shared.Fail(i18n.MsgDbExecFailed, err)
+		}
 		dbName, _ := cmd.Flags().GetString("db")
 		sqlStr, _ := cmd.Flags().GetString("sql")
 		sqlFile, _ := cmd.Flags().GetString("file")
@@ -81,7 +84,7 @@ var execCmd = &cobra.Command{
 		}
 
 		apiClient := shared.NewClient(cmd)
-		result, err := apiClient.ExecSql(dbId, dbName, sqlStr)
+		result, err := apiClient.ExecSql(dbCode, dbName, sqlStr)
 		if err != nil {
 			return shared.Fail(i18n.MsgDbExecFailed, err)
 		}
@@ -102,7 +105,7 @@ var sqlCmd = &cobra.Command{
 	Long:  i18n.T(i18n.MsgDbSqlLong),
 	Args:  cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		if cmd.Flags().Changed("id") {
+		if shared.HasResourceCodeFlag(cmd) {
 			return dbSqlNonInteractive(cmd)
 		}
 
@@ -145,11 +148,14 @@ var tablesCmd = &cobra.Command{
 	Short: i18n.T(i18n.MsgDbTablesShort),
 	Long:  i18n.T(i18n.MsgDbTablesLong),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		dbId, _ := cmd.Flags().GetUint64("id")
+		dbCode, err := shared.GetCodeFromFlags(cmd, "db")
+		if err != nil {
+			return shared.Fail(i18n.MsgDbTablesFailed, err)
+		}
 		dbName, _ := cmd.Flags().GetString("db")
 
 		apiClient := shared.NewClient(cmd)
-		result, err := apiClient.GetTableInfos(dbId, dbName)
+		result, err := apiClient.GetTableInfos(dbCode, dbName)
 		if err != nil {
 			return shared.Fail(i18n.MsgDbTablesFailed, err)
 		}
@@ -169,7 +175,10 @@ var descCmd = &cobra.Command{
 	Short: i18n.T(i18n.MsgDbDescShort),
 	Long:  i18n.T(i18n.MsgDbDescLong),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		dbId, _ := cmd.Flags().GetUint64("id")
+		dbCode, err := shared.GetCodeFromFlags(cmd, "db")
+		if err != nil {
+			return shared.Fail(i18n.MsgDbDescFailed, err)
+		}
 		dbName, _ := cmd.Flags().GetString("db")
 		tableName, _ := cmd.Flags().GetString("table")
 		dbType, _ := cmd.Flags().GetString("type")
@@ -180,7 +189,7 @@ var descCmd = &cobra.Command{
 		}
 
 		apiClient := shared.NewClient(cmd)
-		result, err := apiClient.ExecSql(dbId, dbName, descSQL)
+		result, err := apiClient.ExecSql(dbCode, dbName, descSQL)
 		if err != nil {
 			return shared.Fail(i18n.MsgDbDescFailed, err)
 		}
@@ -200,12 +209,15 @@ var columnsCmd = &cobra.Command{
 	Short: i18n.T(i18n.MsgDbColumnsShort),
 	Long:  i18n.T(i18n.MsgDbColumnsLong),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		dbId, _ := cmd.Flags().GetUint64("id")
+		dbCode, err := shared.GetCodeFromFlags(cmd, "db")
+		if err != nil {
+			return shared.Fail(i18n.MsgDbColumnsFailed, err)
+		}
 		dbName, _ := cmd.Flags().GetString("db")
 		tableName, _ := cmd.Flags().GetString("table")
 
 		apiClient := shared.NewClient(cmd)
-		result, err := apiClient.GetColumnMetadata(dbId, dbName, tableName)
+		result, err := apiClient.GetColumnMetadata(dbCode, dbName, tableName)
 		if err != nil {
 			return shared.Fail(i18n.MsgDbColumnsFailed, err)
 		}
@@ -225,12 +237,15 @@ var ddlCmd = &cobra.Command{
 	Short: i18n.T(i18n.MsgDbDdlShort),
 	Long:  i18n.T(i18n.MsgDbDdlLong),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		dbId, _ := cmd.Flags().GetUint64("id")
+		dbCode, err := shared.GetCodeFromFlags(cmd, "db")
+		if err != nil {
+			return shared.Fail(i18n.MsgDbDdlFailed, err)
+		}
 		dbName, _ := cmd.Flags().GetString("db")
 		tableName, _ := cmd.Flags().GetString("table")
 
 		apiClient := shared.NewClient(cmd)
-		result, err := apiClient.GetTableDDL(dbId, dbName, tableName)
+		result, err := apiClient.GetTableDDL(dbCode, dbName, tableName)
 		if err != nil {
 			return shared.Fail(i18n.MsgDbDdlFailed, err)
 		}
@@ -254,12 +269,15 @@ var indexCmd = &cobra.Command{
 	Short: i18n.T(i18n.MsgDbIndexShort),
 	Long:  i18n.T(i18n.MsgDbIndexLong),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		dbId, _ := cmd.Flags().GetUint64("id")
+		dbCode, err := shared.GetCodeFromFlags(cmd, "db")
+		if err != nil {
+			return shared.Fail(i18n.MsgDbIndexFailed, err)
+		}
 		dbName, _ := cmd.Flags().GetString("db")
 		tableName, _ := cmd.Flags().GetString("table")
 
 		apiClient := shared.NewClient(cmd)
-		result, err := apiClient.GetTableIndex(dbId, dbName, tableName)
+		result, err := apiClient.GetTableIndex(dbCode, dbName, tableName)
 		if err != nil {
 			return shared.Fail(i18n.MsgDbIndexFailed, err)
 		}
@@ -279,10 +297,13 @@ var versionCmd = &cobra.Command{
 	Short: i18n.T(i18n.MsgDbVersionShort),
 	Long:  i18n.T(i18n.MsgDbVersionLong),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		dbId, _ := cmd.Flags().GetUint64("id")
+		dbCode, err := shared.GetCodeFromFlags(cmd, "db")
+		if err != nil {
+			return shared.Fail(i18n.MsgDbExecFailed, err)
+		}
 		dbName, _ := cmd.Flags().GetString("db")
 		apiClient := shared.NewClient(cmd)
-		result, err := apiClient.GetDbVersion(dbId, dbName)
+		result, err := apiClient.GetDbVersion(dbCode, dbName)
 		if err != nil {
 			return shared.Fail(i18n.MsgDbExecFailed, err)
 		}
@@ -292,7 +313,7 @@ var versionCmd = &cobra.Command{
 			return nil
 		}
 
-		fmt.Printf("\n  %s\n\n", i18n.T(i18n.MsgDbVersionResult, "id", dbId, "db", dbName, "version", result))
+		fmt.Printf("\n  %s\n\n", i18n.T(i18n.MsgDbVersionResult, "code", dbCode, "db", dbName, "version", result))
 		return nil
 	},
 }
@@ -302,14 +323,17 @@ var dumpCmd = &cobra.Command{
 	Short: i18n.T(i18n.MsgDbDumpShort),
 	Long:  i18n.T(i18n.MsgDbDumpLong),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		dbId, _ := cmd.Flags().GetUint64("id")
+		dbCode, err := shared.GetCodeFromFlags(cmd, "db")
+		if err != nil {
+			return shared.Fail(i18n.MsgDbDumpFailed, err)
+		}
 		dbName, _ := cmd.Flags().GetString("db")
 		dumpType, _ := cmd.Flags().GetString("type")
 		tables, _ := cmd.Flags().GetString("tables")
 		output, _ := cmd.Flags().GetString("output")
 
 		apiClient := shared.NewClient(cmd)
-		data, err := apiClient.DumpDb(dbId, dbName, dumpType, tables)
+		data, err := apiClient.DumpDb(dbCode, dbName, dumpType, tables)
 		if err != nil {
 			return shared.Fail(i18n.MsgDbDumpFailed, err)
 		}
@@ -348,81 +372,68 @@ func init() {
 	Cmd.AddCommand(dumpCmd)
 	Cmd.AddCommand(versionCmd)
 
+	addRequiredCodeFlag := func(c *cobra.Command, usage string) {
+		shared.AddResourceCodeFlags(c, "db", usage)
+		c.MarkFlagRequired(shared.FlagCode)
+	}
+
 	// db exec 标志
-	execCmd.Flags().Uint64("id", 0, i18n.T(i18n.MsgDbFlagExecId))
+	addRequiredCodeFlag(execCmd, i18n.T(i18n.MsgDbFlagExecId))
 	execCmd.Flags().String("db", "", i18n.T(i18n.MsgDbFlagExecDb))
 	execCmd.Flags().String("sql", "", i18n.T(i18n.MsgDbFlagExecSql))
 	execCmd.Flags().String("file", "", "SQL file to execute (alternative to --sql)")
-	execCmd.MarkFlagRequired("id")
 	execCmd.MarkFlagRequired("db")
 
 	// db version 标志
-	versionCmd.Flags().Uint64("id", 0, i18n.T(i18n.MsgDbFlagVersionId))
+	addRequiredCodeFlag(versionCmd, i18n.T(i18n.MsgDbFlagVersionId))
 	versionCmd.Flags().String("db", "", i18n.T(i18n.MsgDbFlagVersionDb))
-	versionCmd.MarkFlagRequired("id")
 	versionCmd.MarkFlagRequired("db")
 
-	// db sql 标志
-	sqlCmd.Flags().Uint64("id", 0, i18n.T(i18n.MsgDbFlagSqlId))
+	// db sql 标志（--code 可选：不传则进入交互模式）
+	shared.AddResourceCodeFlags(sqlCmd, "db", i18n.T(i18n.MsgDbFlagSqlId))
 	sqlCmd.Flags().String("db", "", i18n.T(i18n.MsgDbFlagSqlDb))
 	sqlCmd.Flags().String("sql", "", i18n.T(i18n.MsgDbFlagSqlSql))
 
 	// db tables 标志
-	tablesCmd.Flags().Uint64("id", 0, i18n.T(i18n.MsgDbFlagTablesId))
+	addRequiredCodeFlag(tablesCmd, i18n.T(i18n.MsgDbFlagTablesId))
 	tablesCmd.Flags().String("db", "", i18n.T(i18n.MsgDbFlagTablesDb))
-	tablesCmd.MarkFlagRequired("id")
 	tablesCmd.MarkFlagRequired("db")
 
 	// db desc 标志
-	descCmd.Flags().Uint64("id", 0, i18n.T(i18n.MsgDbFlagDescId))
+	addRequiredCodeFlag(descCmd, i18n.T(i18n.MsgDbFlagDescId))
 	descCmd.Flags().String("db", "", i18n.T(i18n.MsgDbFlagDescDb))
 	descCmd.Flags().String("table", "", i18n.T(i18n.MsgDbFlagDescTable))
 	descCmd.Flags().String("type", "mysql", i18n.T(i18n.MsgDbFlagDescType))
-	descCmd.MarkFlagRequired("id")
 	descCmd.MarkFlagRequired("db")
 	descCmd.MarkFlagRequired("table")
 
 	// db columns 标志
-	columnsCmd.Flags().Uint64("id", 0, i18n.T(i18n.MsgDbFlagColumnsId))
+	addRequiredCodeFlag(columnsCmd, i18n.T(i18n.MsgDbFlagColumnsId))
 	columnsCmd.Flags().String("db", "", i18n.T(i18n.MsgDbFlagColumnsDb))
 	columnsCmd.Flags().String("table", "", i18n.T(i18n.MsgDbFlagColumnsTable))
-	columnsCmd.MarkFlagRequired("id")
 	columnsCmd.MarkFlagRequired("db")
 	columnsCmd.MarkFlagRequired("table")
 
 	// db ddl 标志
-	ddlCmd.Flags().Uint64("id", 0, i18n.T(i18n.MsgDbFlagDdlId))
+	addRequiredCodeFlag(ddlCmd, i18n.T(i18n.MsgDbFlagDdlId))
 	ddlCmd.Flags().String("db", "", i18n.T(i18n.MsgDbFlagDdlDb))
 	ddlCmd.Flags().String("table", "", i18n.T(i18n.MsgDbFlagDdlTable))
-	ddlCmd.MarkFlagRequired("id")
 	ddlCmd.MarkFlagRequired("db")
 	ddlCmd.MarkFlagRequired("table")
 
 	// db index 标志
-	indexCmd.Flags().Uint64("id", 0, i18n.T(i18n.MsgDbFlagIndexId))
+	addRequiredCodeFlag(indexCmd, i18n.T(i18n.MsgDbFlagIndexId))
 	indexCmd.Flags().String("db", "", i18n.T(i18n.MsgDbFlagIndexDb))
 	indexCmd.Flags().String("table", "", i18n.T(i18n.MsgDbFlagIndexTable))
-	indexCmd.MarkFlagRequired("id")
 	indexCmd.MarkFlagRequired("db")
 	indexCmd.MarkFlagRequired("table")
 
 	// db dump 标志
-	dumpCmd.Flags().Uint64("id", 0, i18n.T(i18n.MsgDbFlagDumpId))
+	addRequiredCodeFlag(dumpCmd, i18n.T(i18n.MsgDbFlagDumpId))
 	dumpCmd.Flags().String("db", "", i18n.T(i18n.MsgDbFlagDumpDb))
 	dumpCmd.Flags().String("type", "3", i18n.T(i18n.MsgDbFlagDumpType))
 	dumpCmd.Flags().String("tables", "", i18n.T(i18n.MsgDbFlagDumpTables))
 	dumpCmd.Flags().StringP("output", "o", "", i18n.T(i18n.MsgDbFlagDumpOutput))
-	dumpCmd.MarkFlagRequired("id")
 	dumpCmd.MarkFlagRequired("db")
 	dumpCmd.MarkFlagRequired("type")
-
-	// 动态补全
-	shared.RegisterIdCompletion(execCmd, "db")
-	shared.RegisterIdCompletion(versionCmd, "db")
-	shared.RegisterIdCompletion(tablesCmd, "db")
-	shared.RegisterIdCompletion(descCmd, "db")
-	shared.RegisterIdCompletion(columnsCmd, "db")
-	shared.RegisterIdCompletion(ddlCmd, "db")
-	shared.RegisterIdCompletion(indexCmd, "db")
-	shared.RegisterIdCompletion(dumpCmd, "db")
 }

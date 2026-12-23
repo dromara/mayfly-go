@@ -124,13 +124,13 @@ func (app *DbTransferAppImpl) Verify(ctx context.Context, taskId uint64) (uint64
 func (app *DbTransferAppImpl) buildVerifyReport(ctx context.Context, logId uint64, task *entity.DbTransferTask) *TransferVerifyReport {
 	report := &TransferVerifyReport{TaskId: task.Id}
 
-	srcConn, err := app.dbApp.GetDbConn(ctx, uint64(task.SrcDbId), task.SrcDbName)
+	srcConn, err := app.dbApp.GetDbConn(ctx, task.SrcDbCode, task.SrcDbName)
 	if err != nil {
 		app.Log(ctx, logId, "failed to obtain source db connection: "+err.Error())
 		report.Results = []TableVerifyResult{{Err: "failed to obtain source db connection: " + err.Error()}}
 		return report
 	}
-	targetConn, err := app.dbApp.GetDbConn(ctx, uint64(task.TargetDbId), task.TargetDbName)
+	targetConn, err := app.dbApp.GetDbConn(ctx, task.TargetDbCode, task.TargetDbName)
 	if err != nil {
 		app.Log(ctx, logId, "failed to obtain target db connection: "+err.Error())
 		report.Results = []TableVerifyResult{{Err: "failed to obtain target db connection: " + err.Error()}}

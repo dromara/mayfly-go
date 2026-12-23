@@ -254,7 +254,7 @@ func oracleNextIdentityStart(ctx context.Context, conn *sql.Conn, quote func(str
 	if maxValue <= 0 {
 		return 1, nil
 	}
-	if maxValue >= math.MaxInt64 {
+	if maxValue == math.MaxInt64 {
 		return math.MaxInt64, nil
 	}
 	return maxValue + 1, nil
@@ -511,7 +511,7 @@ func rewriteOracleIndexDDL(stmt, newIndexName, newTableName string) (string, err
 	if indexKeyword < 0 {
 		return "", fmt.Errorf("%w: oracle index DDL has no INDEX keyword", dbi.ErrUnsupportedSQL)
 	}
-	indexNameToken, afterName, ok := nextOracleDDLName(tokens, indexKeyword+1)
+	indexNameToken, afterName, ok := tokenizer.NextNameToken(tokens, indexKeyword+1)
 	if !ok {
 		return "", fmt.Errorf("%w: oracle index DDL has no index name", dbi.ErrUnsupportedSQL)
 	}
@@ -519,14 +519,14 @@ func rewriteOracleIndexDDL(stmt, newIndexName, newTableName string) (string, err
 	if onKeyword < 0 {
 		return "", fmt.Errorf("%w: oracle index DDL has no ON clause", dbi.ErrUnsupportedSQL)
 	}
-	tableToken, _, ok := nextOracleDDLName(tokens, onKeyword+1)
+	tableToken, _, ok := tokenizer.NextNameToken(tokens, onKeyword+1)
 	if !ok {
 		return "", fmt.Errorf("%w: oracle index DDL has no target table", dbi.ErrUnsupportedSQL)
 	}
 	quote := oracleQuoter.QuoteIdent
 	// 先替换靠后的表名，再替换靠前的索引名：前一次替换不改变更早 token 的偏移
-	result := spliceOracleToken(stmt, tableToken, quote(newTableName))
-	result = spliceOracleToken(result, indexNameToken, quote(newIndexName))
+	result := tokenizer.SpliceToken(stmt, tableToken, quote(newTableName))
+	result = tokenizer.SpliceToken(result, indexNameToken, quote(newIndexName))
 	return result, nil
 }
 
@@ -538,7 +538,7 @@ func rewriteOracleForeignKeyDDL(stmt, newConstraintName, newTableName string, se
 	if tableKeyword < 0 {
 		return "", fmt.Errorf("%w: oracle foreign key DDL has no TABLE keyword", dbi.ErrUnsupportedSQL)
 	}
-	tableToken, afterTable, ok := nextOracleDDLName(tokens, tableKeyword+1)
+	tableToken, afterTable, ok := tokenizer.NextNameToken(tokens, tableKeyword+1)
 	if !ok {
 		return "", fmt.Errorf("%w: oracle foreign key DDL has no target table", dbi.ErrUnsupportedSQL)
 	}
@@ -546,7 +546,7 @@ func rewriteOracleForeignKeyDDL(stmt, newConstraintName, newTableName string, se
 	if constraintKeyword < 0 {
 		return "", fmt.Errorf("%w: oracle foreign key DDL has no CONSTRAINT keyword", dbi.ErrUnsupportedSQL)
 	}
-	constraintToken, afterConstraint, ok := nextOracleDDLName(tokens, constraintKeyword+1)
+	constraintToken, afterConstraint, ok := tokenizer.NextNameToken(tokens, constraintKeyword+1)
 	if !ok {
 		return "", fmt.Errorf("%w: oracle foreign key DDL has no constraint name", dbi.ErrUnsupportedSQL)
 	}
@@ -557,15 +557,15 @@ func rewriteOracleForeignKeyDDL(stmt, newConstraintName, newTableName string, se
 		if referencesKeyword < 0 {
 			return "", fmt.Errorf("%w: oracle self-referencing foreign key DDL has no REFERENCES clause", dbi.ErrUnsupportedSQL)
 		}
-		referencedToken, _, ok := nextOracleDDLName(tokens, referencesKeyword+1)
+		referencedToken, _, ok := tokenizer.NextNameToken(tokens, referencesKeyword+1)
 		if !ok {
 			return "", fmt.Errorf("%w: oracle foreign key DDL has no referenced table", dbi.ErrUnsupportedSQL)
 		}
-		result = spliceOracleToken(result, referencedToken, quote(newTableName))
+		result = tokenizer.SpliceToken(result, referencedToken, quote(newTableName))
 	}
 	// 按位置从后往前替换，先前的替换不影响更早 token 的偏移
-	result = spliceOracleToken(result, constraintToken, quote(newConstraintName))
-	result = spliceOracleToken(result, tableToken, quote(newTableName))
+	result = tokenizer.SpliceToken(result, constraintToken, quote(newConstraintName))
+	result = tokenizer.SpliceToken(result, tableToken, quote(newTableName))
 	return result, nil
 }
 
@@ -580,32 +580,4 @@ func findOracleDDLKeyword(tokens []tokenizer.Token, start int, keyword string) i
 		}
 	}
 	return -1
-}
-
-// nextOracleDDLName 从 start 起取名称 token（跳过 IF/NOT/EXISTS 修饰），
-// 对 schema.name 限定形态返回点号后的末段名称 token 及其后位置。
-func nextOracleDDLName(tokens []tokenizer.Token, start int) (tokenizer.Token, int, bool) {
-	i := start
-	for i < len(tokens) && (tokens[i].IsKeyword("IF") || tokens[i].IsKeyword("NOT") || tokens[i].IsKeyword("EXISTS")) {
-		i++
-	}
-	if i >= len(tokens) || !isOracleDDLNameToken(tokens[i]) {
-		return tokenizer.Token{}, i, false
-	}
-	for i+2 < len(tokens) && tokens[i+1].Value == "." && isOracleDDLNameToken(tokens[i+2]) {
-		i += 2
-	}
-	return tokens[i], i + 1, true
-}
-
-func isOracleDDLNameToken(tok tokenizer.Token) bool {
-	return tok.Type == tokenizer.TokenIdentifier || tok.Type == tokenizer.TokenKeyword
-}
-
-// spliceOracleToken 用 replacement 替换 stmt 中 tok 对应的原文区间。
-func spliceOracleToken(stmt string, tok tokenizer.Token, replacement string) string {
-	if tok.Pos < 0 || tok.Pos > tok.End || tok.End > len(stmt) {
-		return stmt
-	}
-	return stmt[:tok.Pos] + replacement + stmt[tok.End:]
 }

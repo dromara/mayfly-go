@@ -3,7 +3,7 @@
         <data-table
             ref="dataTableRef"
             :page-api="cronJobApi.list"
-            :query="searchItems"
+            :search-items="searchItems"
             v-model:query-form="params"
             :show-selection="true"
             v-model:selection-data="state.selectionData"
@@ -29,7 +29,7 @@
         </data-table>
 
         <CronJobEdit v-model:visible="cronJobEdit.visible" v-model:data="cronJobEdit.data" :title="cronJobEdit.title" @submit-success="search" />
-        <CronJobExecList v-model:visible="execDialog.visible" :data="execDialog.data" />
+        <CronJobExecList v-model:visible="execDialog.visible" :data="execDialog.data" :title="$t('machine.cronjobExecRecord')" />
     </div>
 </template>
 
@@ -38,8 +38,8 @@ import { TableColumn } from '@/components/data-table';
 import DataTable from '@/components/data-table/DataTable.vue';
 import { SearchItem } from '@/components/data-table/SearchForm';
 import { Msg, useI18nCreateTitle, useI18nDeleteConfirm, useI18nEditTitle } from '@/hooks/useI18n';
-import { defineAsyncComponent, onMounted, reactive, ref, toRefs, useTemplateRef } from 'vue';
-import TagCodePath from '../../component/TagCodePath.vue';
+import { defineAsyncComponent, reactive, ref, toRefs, useTemplateRef } from 'vue';
+import { TagCodePath } from '@/views/ops/component/ui';
 import { cronJobApi } from '../api';
 import { CronJobSaveExecResTypeEnum, CronJobStatusEnum } from '../enums';
 import type { MachineCronJob } from '../types';
@@ -88,13 +88,11 @@ const state = reactive({
     params: {
         pageNum: 1,
         pageSize: 0,
-        ip: null,
         name: null,
     },
-    selectionData: [],
+    selectionData: [] as MachineCronJob[],
     execDialog: {
         visible: false,
-        total: 0,
         data: null as MachineCronJob | null,
     },
     cronJobEdit: {
@@ -106,9 +104,7 @@ const state = reactive({
 
 const { selectionData, params, execDialog, cronJobEdit } = toRefs(state);
 
-onMounted(async () => {});
-
-const openFormDialog = async (data: MachineCronJob | false) => {
+const openFormDialog = (data: MachineCronJob | false) => {
     let dialogTitle;
     if (data) {
         state.cronJobEdit.data = data;
@@ -123,8 +119,12 @@ const openFormDialog = async (data: MachineCronJob | false) => {
 };
 
 const runCronJob = async (data: MachineCronJob) => {
-    await cronJobApi.run.request({ key: data.key });
-    Msg.success('machine.runSuccess');
+    try {
+        await cronJobApi.run.request({ key: data.key });
+        Msg.success('machine.runSuccess');
+    } catch {
+        // 请求层已提示失败
+    }
 };
 
 const deleteCronJob = async () => {
@@ -135,20 +135,20 @@ const deleteCronJob = async () => {
         await cronJobApi.delete.request({ id: state.selectionData.map((x: MachineCronJob) => x.id).join(',') });
         Msg.deleteSuccess();
         search();
-    } catch (err) {
-        //
+    } catch {
+        // 请求层已提示失败，保留当前列表
     }
 };
 
 /**
  * 显示计划任务执行记录
  */
-const showExec = async (data: MachineCronJob) => {
+const showExec = (data: MachineCronJob) => {
     state.execDialog.data = data;
     state.execDialog.visible = true;
 };
 
-const search = async () => {
-    dataTableRef.value?.search();
+const search = () => {
+    void dataTableRef.value?.search();
 };
 </script>

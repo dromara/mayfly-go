@@ -192,8 +192,8 @@ import type { DbDialect, IndexDefinition, ColumnDefinition, TableEditContext } f
 import { buildTableEditSql } from './tableChange';
 import SqlExecBox from '../sql-editor/SqlExecBox';
 import type { DbTableIndex, TableOpData } from '../types';
-import type { TableColumnDefinition, TableDefinition, TableIndexDefinition, SchemaSnapshot } from '../types/schema';
-import { validationService, schemaDiffService } from './services';
+import type { TableDefinition } from '../types/schema';
+import { applyTemplateToForm, buildDraftSchemaDiff, buildTableDefinition, toTableColumns, toTableIndexes, validateDraftTable } from './services/tableFormModel';
 import TemplateSelector from './TemplateSelector.vue';
 import ValidationResult from './ValidationResult.vue';
 import DdlPreviewPanel from './DdlPreviewPanel.vue';
@@ -208,8 +208,8 @@ const props = defineProps({
     data: {
         type: Object as () => TableOpData | null,
     },
-    dbId: {
-        type: Number,
+    dbCode: {
+        type: String,
     },
     db: {
         type: String,
@@ -438,9 +438,9 @@ watch(visible, async (val) => {
         return;
     }
 
-    // 优先使用预处理的 formData（由 onEditTable 在抽屉打开前构建，避免阻塞打开动画）
+    // 优先使用预处理的 formData（由 onEditTable 在抽屉打开前构建，避免阻塞打开动画）；深拷贝避免编辑回写父级状态
     if (props.data.formData) {
-        formData.value = props.data.formData;
+        formData.value = JSON.parse(JSON.stringify(props.data.formData)) as TableFormData;
     } else {
         // 回退：无预处理数据时，在此处转换（新建表等场景）
         const { row, indexes, columns } = props.data;
@@ -493,9 +493,7 @@ watch(visible, async (val) => {
 // 切换到索引tab时，刷新索引字段下拉选项
 watch(activeName, (newValue) => {
     if (newValue === '2') {
-        formData.value.indexes.columns = formData.value.fields.res.map((a: ColumnDefinition) => {
-            return { name: a.name, comment: a.comment };
-        });
+        formData.value.indexes.columns = formData.value.fields.res.map((a) => ({ name: a.name, comment: a.comment }));
     }
 });
 
@@ -554,14 +552,14 @@ const onPrimaryKeyChange = (row: ColumnDefinition) => {
 };
 
 const submit = async () => {
-    let sql = genSql();
+    const sql = genSql();
     if (!sql) {
         Msg.warning('db.noChange');
         return;
     }
     SqlExecBox({
         sql: sql,
-        dbId: props.dbId!,
+        dbCode: props.dbCode!,
         db: props.db!,
         formatDialect: dbDialect.value.getInfo().formatSqlDialect,
         runSuccessCallback: () => {
@@ -589,10 +587,10 @@ const indexChanges = (row: IndexDefinition) => {
         return;
     }
 
-    let suffix = row.unique ? 'udx' : 'idx';
-    let commentSuffix = row.unique ? t('db.uniqueIndex') : t('db.normalIndex');
+    const suffix = row.unique ? 'udx' : 'idx';
+    const commentSuffix = row.unique ? t('db.uniqueIndex') : t('db.normalIndex');
     row.indexName = `${formData.value.tableName}_${name}_${suffix}`.replaceAll(' ', '');
-    row.indexComment = `${formData.value.tableName} ${t('db.table')} (${name.replaceAll('_', ',')})${commentSuffix}`;
+    row.indexComment = `${formData.value.tableName} ${t('db.table')} (${row.columnNames.join(',')})${commentSuffix}`;
 };
 
 /**
@@ -616,134 +614,38 @@ const openTemplateSelector = () => {
     templateSelectorRef.value?.open();
 };
 
-const formColumns = computed<TableColumnDefinition[]>(() => {
-    return formData.value.fields.res.map((r) => ({
-        name: r.name,
-        type: r.type || 'varchar',
-        length: String(r.length ?? ''),
-        numScale: String(r.numScale ?? ''),
-        nullable: !!r.nullable,
-        isPrimaryKey: !!r.isPrimaryKey,
-        autoIncrement: !!r.autoIncrement,
-        value: r.value || '',
-        comment: r.comment || '',
-    }));
-});
+const formColumns = computed(() => toTableColumns(formData.value.fields.res));
 
-const formIndexes = computed(() => {
-    return formData.value.indexes.res.map((idx) => ({
-        name: idx.indexName,
-        columns: (Array.isArray(idx.columnNames) ? idx.columnNames : []).map((name: string) => ({ name })),
-        unique: !!idx.unique,
-        type: (idx.indexType || 'BTREE') as 'BTREE' | 'HASH' | 'FULLTEXT' | 'SPATIAL' | 'NORMAL',
-    }));
-});
+const formIndexes = computed(() => toTableIndexes(formData.value.indexes.res));
 
-const validationErrors = computed(() => {
-    const table = {
-        name: formData.value.tableName || 'temp',
-        columns: formColumns.value,
-        indexes: formIndexes.value,
-        constraints: [],
-    };
-    const result = validationService.validateTable(table);
-    return result.errors;
-});
+const validationResult = computed(() => validateDraftTable(formData.value.tableName || 'temp', formColumns.value, formIndexes.value));
 
-const validationWarnings = computed(() => {
-    const table = {
-        name: formData.value.tableName || 'temp',
-        columns: formColumns.value,
-        indexes: formIndexes.value,
-        constraints: [],
-    };
-    const result = validationService.validateTable(table);
-    return result.warnings;
-});
+const validationErrors = computed(() => validationResult.value.errors);
+
+const validationWarnings = computed(() => validationResult.value.warnings);
 
 const previewDdl = computed(() => {
     return genSql() || '';
 });
 
-/**
- * 方言层模型 → 表编辑子系统领域模型（供 SchemaDiffView 与 validationService 消费）。
- * 方言层 IndexDefinition 与领域层 TableIndexDefinition 是两套模型，此处显式转换并补全索引注释，
- * 保证 diff 两侧口径一致（注释取空串而非 undefined，避免恒不相等而误报变更）。
- *
- * @param fields 方言层列定义（表单实际编辑的数据）
- * @param dialectIndexes 方言层索引定义
- */
-function buildTableDefinition(fields: ColumnDefinition[], dialectIndexes: IndexDefinition[], tableName: string): TableDefinition {
-    const columns: TableColumnDefinition[] = fields.map((r) => ({
-        name: r.name,
-        type: r.type || 'varchar',
-        length: String(r.length ?? ''),
-        numScale: String(r.numScale ?? ''),
-        nullable: !!r.nullable,
-        isPrimaryKey: !!r.isPrimaryKey,
-        autoIncrement: !!r.autoIncrement,
-        value: r.value || '',
-        comment: r.comment || '',
-    }));
-
-    const indexes: TableIndexDefinition[] = dialectIndexes.map((idx) => ({
-        name: idx.indexName,
-        columns: (Array.isArray(idx.columnNames) ? idx.columnNames : []).map((name) => ({ name })),
-        unique: !!idx.unique,
-        type: (idx.indexType || 'BTREE') as TableIndexDefinition['type'],
-        // 注释统一取空串而非 undefined：before/after 两侧都经本函数构造，取值口径一致才不会误报变更
-        comment: idx.indexComment || '',
-    }));
-
-    return { name: tableName, columns, indexes, constraints: [] };
-}
-
 const schemaDiff = computed(() => {
     if (!props.data?.edit) return null;
     const data = formData.value as TableEditContext;
     const tableName = data.tableName || 'temp';
-
     const beforeTable = buildTableDefinition(data.fields.oldFields || [], data.indexes.oldIndexes || [], tableName);
     const afterTable = buildTableDefinition(data.fields.res, data.indexes.res, tableName);
-
-    const before: SchemaSnapshot = { database: props.db || '', tables: [beforeTable], timestamp: 0 };
-    const after: SchemaSnapshot = { database: props.db || '', tables: [afterTable], timestamp: Date.now() };
-
-    return schemaDiffService.diff(before, after);
+    return buildDraftSchemaDiff(props.db || '', beforeTable, afterTable);
 });
 
-/**
- * 应用模板：表编辑子系统领域模型 → 方言层模型，与 buildTableDefinition 方向相反。
- * 两侧索引类型现已异名（TableIndexDefinition / IndexDefinition），转换方向可直接从标注读出。
- */
+/** 应用模板：领域模型 → 方言层表单值；编辑已有表时保留原结构作为比对基线，模板变更才能生成 ALTER */
 const handleApplyTemplate = (table: TableDefinition) => {
-    const newFields: ColumnDefinition[] = table.columns.map((col) => ({
-        name: col.name,
-        oldName: col.name,
-        type: col.type,
-        value: col.value || '',
-        length: col.length ?? '',
-        numScale: col.numScale ?? '',
-        nullable: !!col.nullable,
-        isPrimaryKey: !!col.isPrimaryKey,
-        autoIncrement: !!col.autoIncrement,
-        comment: col.comment || '',
-    }));
-
-    const newIndexes: IndexDefinition[] = (table.indexes || []).map((idx) => ({
-        indexName: idx.name,
-        columnNames: (idx.columns || []).map((c) => c.name),
-        unique: !!idx.unique,
-        // 模板未指定索引类型时取本方言缺省值（mssql 为 NONCLUSTERED、oracle/dm 为 NORMAL）
-        indexType: idx.type || dialectCapabilities.value.defaultIndexType,
-        indexComment: '',
-    }));
-
-    formData.value.fields.res = newFields;
-    formData.value.fields.oldFields = newFields.map((f) => JSON.parse(JSON.stringify(f)));
-    formData.value.indexes.res = newIndexes;
-    formData.value.indexes.oldIndexes = newIndexes.map((i) => JSON.parse(JSON.stringify(i)));
-
+    const { fields, indexes } = applyTemplateToForm(table, dialectCapabilities.value.defaultIndexType);
+    formData.value.fields.res = fields;
+    formData.value.indexes.res = indexes;
+    if (!props.data?.edit) {
+        formData.value.fields.oldFields = structuredClone(fields);
+        formData.value.indexes.oldIndexes = structuredClone(indexes);
+    }
     Msg.success(t('db.teTemplateApplied'));
 };
 </script>

@@ -1,88 +1,49 @@
 import Api from '@/common/Api';
 import MonacoEditorBox from '@/components/monaco/MonacoEditorBox';
 import { i18n } from '@/i18n';
-import type { EsInstance, EsExportProgress, EsProxyRes, EsInstanceListParam } from './types';
-import type { PageResult } from '@/types/common';
+import type { EsExportProgress, EsProxyRes } from './types';
 
-/** 惰性初始化 API 实例，避免模块加载时的循环依赖问题 */
-let _instances: ReturnType<typeof Api.newGet<PageResult<EsInstance>, EsInstanceListParam>> | null = null;
-let _deleteInstance: ReturnType<typeof Api.newDelete<void>> | null = null;
-let _saveInstance: ReturnType<typeof Api.newPost<number>> | null = null;
-let _testConn: ReturnType<typeof Api.newPost<{ version?: { number?: string } }>> | null = null;
-let _exportData: ReturnType<typeof Api.newPost<string>> | null = null;
-let _exportProgress: ReturnType<typeof Api.newGet<EsExportProgress>> | null = null;
-
-function getInstances() {
-    if (!_instances) _instances = Api.newGet<PageResult<EsInstance>, EsInstanceListParam>('/es/instance');
-    return _instances;
-}
-function getDeleteInstance() {
-    if (!_deleteInstance) _deleteInstance = Api.newDelete<void>('/es/instance/{id}');
-    return _deleteInstance;
-}
-function getSaveInstance() {
-    if (!_saveInstance) _saveInstance = Api.newPost<number>('/es/instance');
-    return _saveInstance;
-}
-function getTestConn() {
-    if (!_testConn) _testConn = Api.newPost<{ version?: { number?: string } }>('/es/instance/test-conn');
-    return _testConn;
-}
-function getExportData() {
-    if (!_exportData) _exportData = Api.newPost<string>('/es/instance/export/{instanceId}');
-    return _exportData;
-}
-function getExportProgress() {
-    if (!_exportProgress) _exportProgress = Api.newGet<EsExportProgress>('/es/instance/export/progress/{exportId}');
-    return _exportProgress;
+/**
+ * 从 ES 代理回包中取错误信息：ES 业务错误在 error/failures 里，
+ * 网关/权限层错误在 msg 里；两处（proxyReq 与搜索直连）必须同一口径，
+ * 否则直连路径会把业务错误当成成功响应继续解包
+ */
+export function getEsProxyError(res: EsProxyRes | null | undefined): unknown {
+    if (!res) {
+        return '';
+    }
+    return res.error || (Array.isArray(res.failures) && res.failures.length > 0 && res.failures[0]) || res.msg || '';
 }
 
+/** ES 模块 API（统一资源模型：实例身份统一使用 code） */
 export const esApi = {
-    get instances() {
-        return getInstances();
-    },
-    get deleteInstance() {
-        return getDeleteInstance();
-    },
-    get saveInstance() {
-        return getSaveInstance();
-    },
-    get testConn() {
-        return getTestConn();
-    },
-    get exportData() {
-        return getExportData();
-    },
-    get exportProgress() {
-        return getExportProgress();
-    },
+    /** 导出索引数据（POST 二进制流，getUrl 供 fetch 直传） */
+    exportData: Api.newPost<string>('/es/instance/export/{code}'),
+    /** 导出进度 */
+    exportProgress: Api.newGet<EsExportProgress, { exportId: string }>('/es/instance/export/progress/{exportId}'),
 
-    // proxyGet: Api.newGet('/es/instance/proxy/{id}/{path}'),
-    // proxyPost: Api.newPost('/es/instance/proxy/{id}/{path}'),
-    // proxyPut: Api.newPut('/es/instance/proxy/{id}/{path}'),
-    // proxyDelete: Api.newDelete('/es/instance/proxy/{id}/{path}'),
-
-    proxyReq: async function <T = EsProxyRes>(method: string, id: number, path: string, param?: Record<string, unknown>): Promise<T> {
+    proxyReq: async function <T = EsProxyRes>(method: string, code: string, path: string, param?: Record<string, unknown>): Promise<T> {
         if (path.startsWith('/')) {
             path = path.substring(1);
         }
         let res: EsProxyRes = {};
         const t = i18n.global.t;
-        switch (method) {
+        // 统一小写：调用方传 GET/POST 等大写时同样命中分支（曾因 'POST' 未命中导致请求未发出）
+        switch (method.toLowerCase()) {
             case 'get':
-                res = await Api.newGet<EsProxyRes>(`/es/instance/proxy/${id}/${path}`).request(param, { esProxyReq: true });
+                res = await Api.newGet<EsProxyRes>(`/es/instance/proxy/${code}/${path}`).request(param, { esProxyReq: true });
                 break;
             case 'post':
-                res = await Api.newPost<EsProxyRes>(`/es/instance/proxy/${id}/${path}`).request(param, { esProxyReq: true });
+                res = await Api.newPost<EsProxyRes>(`/es/instance/proxy/${code}/${path}`).request(param, { esProxyReq: true });
                 break;
             case 'put':
-                res = await Api.newPut<EsProxyRes>(`/es/instance/proxy/${id}/${path}`).request(param, { esProxyReq: true });
+                res = await Api.newPut<EsProxyRes>(`/es/instance/proxy/${code}/${path}`).request(param, { esProxyReq: true });
                 break;
             case 'delete':
-                res = await Api.newDelete<EsProxyRes>(`/es/instance/proxy/${id}/${path}`).request(param, { esProxyReq: true });
+                res = await Api.newDelete<EsProxyRes>(`/es/instance/proxy/${code}/${path}`).request(param, { esProxyReq: true });
                 break;
         }
-        let error = res.error || (Array.isArray(res.failures) && res.failures.length > 0 && res.failures[0]) || res.msg;
+        const error = getEsProxyError(res);
         if (error) {
             return await esApi.alertError(error, t('es.execError'));
         }
@@ -90,8 +51,10 @@ export const esApi = {
     },
 
     alertError: async (errData: unknown, title: string) => {
+        // 裸字符串 stringify 后会过不了 JSON 对象校验，点「确定」被误判为非法 JSON 关不掉，故包成对象展示
+        const payload = typeof errData === 'string' ? { error: errData } : errData;
         MonacoEditorBox({
-            content: JSON.stringify(errData, null, 2),
+            content: JSON.stringify(payload, null, 2),
             title,
             language: 'json',
             width: '600px',

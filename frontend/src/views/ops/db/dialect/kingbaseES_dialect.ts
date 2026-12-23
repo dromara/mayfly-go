@@ -17,10 +17,7 @@ class KingbaseEsDialect extends PostgresqlDialect {
             return kbpgDialectInfo;
         }
 
-        kbpgDialectInfo = {} as DialectInfo;
-        Object.assign(kbpgDialectInfo, super.getInfo());
-        kbpgDialectInfo.name = 'KingbaseES';
-        kbpgDialectInfo.icon = 'icon db/kingbase';
+        kbpgDialectInfo = { ...super.getInfo(), name: 'KingbaseES', icon: 'icon db/kingbase' };
         return kbpgDialectInfo;
     }
 }

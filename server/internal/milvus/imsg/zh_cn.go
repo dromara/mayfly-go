@@ -11,4 +11,6 @@ var Zh_CN = map[i18n.MsgId]string{
 	LogInsertDocs: "Milvus-插入文档",
 
 	ErrInfoExist: "该信息已存在（host + ssh + username）",
+
+	ErrClientCreateFailed: "创建 Milvus 客户端失败：{{.err}}",
 }

@@ -67,7 +67,16 @@ onMounted(() => {
     });
 });
 
-// 监听 themeConfig isWartermark配置文件的变化
+// 刷新水印时间。定时器的 pause/resume 必须在下方 immediate watch 之前就绪：
+// watch immediate 会同步执行回调，变量声明在后会直接 TDZ 报错（Cannot access 'pause' before initialization）
+const { pause, resume } = useIntervalFn(() => {
+    if (!themeConfig.value.isWatermark) {
+        pause();
+    }
+    refreshWatermarkTime();
+}, 60000);
+
+// 监听 themeConfig isWatermark 配置变化（immediate：缓存里已开启水印时挂载即同步，不等 60s 轮询）
 watch(
     () => themeConfig.value.isWatermark,
     (val) => {
@@ -80,7 +89,8 @@ watch(
         } else {
             pause();
         }
-    }
+    },
+    { immediate: true }
 );
 
 watch(
@@ -107,14 +117,6 @@ const getGlobalComponentSize = computed(() => {
 const getGlobalI18n = computed(() => {
     return EnumValue.getEnumByValue(I18nEnum, locale.value)?.extra.el;
 });
-
-// 刷新水印时间
-const { pause, resume } = useIntervalFn(() => {
-    if (!themeConfig.value.isWatermark) {
-        pause();
-    }
-    refreshWatermarkTime();
-}, 60000);
 
 const setWatermarkContent = () => {
     themeConfigStores.setWatermarkUser();

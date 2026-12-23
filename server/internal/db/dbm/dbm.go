@@ -50,9 +50,17 @@ var (
 	poolGroup = pool.NewPoolGroup[*dbi.DbConn]()
 )
 
-// GetDbConn 从连接池中获取连接信息
-func GetDbConn(ctx context.Context, dbId uint64, database string, getDbInfo func() (*dbi.DbInfo, error)) (*dbi.DbConn, error) {
-	connId := dbi.GetDbConnId(dbId, database)
+// GetDbConn 从连接池中获取连接信息（dbCode 为 t_db 资源 code，fingerprint 为连接配置指纹）
+func GetDbConn(ctx context.Context, dbCode, fingerprint, database string, getDbInfo func() (*dbi.DbInfo, error)) (*dbi.DbConn, error) {
+	connId := dbi.GetDbConnId(dbCode, fingerprint, database)
+	if connId == "" {
+		// 未落库 / 无稳定身份：不入池，直接建连（调用方负责 Close）
+		dbInfo, err := getDbInfo()
+		if err != nil {
+			return nil, err
+		}
+		return Conn(ctx, dbInfo)
+	}
 
 	pool, err := poolGroup.GetCachePool(connId, func(ctx context.Context) (*dbi.DbConn, error) {
 		// 若缓存中不存在，则从回调函数中获取DbInfo
@@ -78,24 +86,24 @@ func Conn(ctx context.Context, di *dbi.DbInfo) (*dbi.DbConn, error) {
 	if err != nil {
 		return nil, err
 	}
-	// 注册实例ID到连接ID的反向索引
+	// 注册实例 code 到连接 ID 的反向索引
 	//
-	// 索引是关池时唯一的键清单来源（见 CloseDb/CloseInstanceConns）：InstanceId 缺失会让
+	// 索引是关池时唯一的键清单来源（见 CloseDb/CloseInstanceConns）：InstanceCode 缺失会让
 	// 这条连接永远进不了索引，之后删库配置、删实例都关不到它，只能留到进程退出，
 	// 所以必须留痕而不是静默忽略。
 	//
 	// 连接键为空说明它根本不会被连接池接管（未落库实例的临时直连，调用方负责 Close），
 	// 那种形态无池可回收，不能报成缺口
-	if di.InstanceId == 0 && dc.Id != "" {
-		logx.Warnf("dbm - connection %s was created without an instance id and cannot be reclaimed by CloseDb/CloseInstanceConns", dc.Id)
+	if di.InstanceCode == "" && dc.Id != "" {
+		logx.Warnf("dbm - connection %s was created without an instance code and cannot be reclaimed by CloseDb/CloseInstanceConns", dc.Id)
 	}
-	dbi.RegisterInstanceConn(di.InstanceId, dc.Id)
+	dbi.RegisterInstanceConn(di.InstanceCode, dc.Id)
 	return dc, nil
 }
 
-// 根据实例id获取连接（使用反向索引 O(1) 查找，避免线性遍历所有连接池）
-func GetDbConnByInstanceId(ctx context.Context, instanceId uint64) *dbi.DbConn {
-	connIds := dbi.GetConnIdsByInstance(instanceId)
+// 根据实例 code 获取连接（使用反向索引 O(1) 查找，避免线性遍历所有连接池）
+func GetDbConnByInstanceCode(ctx context.Context, instanceCode string) *dbi.DbConn {
+	connIds := dbi.GetConnIdsByInstance(instanceCode)
 	for _, connId := range connIds {
 		if p, ok := poolGroup.Get(connId); ok {
 			conn, err := p.Get(ctx)
@@ -108,15 +116,15 @@ func GetDbConnByInstanceId(ctx context.Context, instanceId uint64) *dbi.DbConn {
 	return nil
 }
 
-// CloseDb 关闭某个库配置（t_db 行）下的全部连接池。
+// CloseDb 关闭某个库资源（t_db 行）下的全部连接池。
 //
-// 清单只能取自实例反向索引：池键第二段是调用方实际打开的库位，而 t_db.Database 是授权
-// 允许列表（「全部库」模式下为空串），按它拼键会去关一个从不存在的 `db-<id>:`，
+// 清单只能取自实例反向索引：池键第四段是调用方实际打开的库位，而 t_db.Database 是授权
+// 允许列表（「全部库」模式下为空串），按它拼键会去关一个从不存在的库位，
 // 真实池原封不动地留下来，只能等对端空闲超时（与 CloseInstanceConns 同一条约束）。
 //
 // 摘除与关池都必须无条件执行：索引先摘干净再关，避免关失败时留下指不到实体的死 connId
-func CloseDb(dbId uint64) {
-	for _, connId := range dbi.ForgetDbConns(dbId) {
+func CloseDb(dbCode string) {
+	for _, connId := range dbi.ForgetDbConns(dbCode) {
 		if err := poolGroup.Close(connId); err != nil {
 			logx.Errorf("close db connection pool[%s] failed: %v", connId, err)
 		}
@@ -125,18 +133,18 @@ func CloseDb(dbId uint64) {
 
 // CloseInstanceConns 关闭某实例下的全部连接池。
 //
-// 用于连接级配置（TLS 证书/档位）变更后强制重建。不能按 (dbId, locator) 逐个 CloseDb：
+// 用于连接级配置（TLS 证书/档位）变更后强制重建。不能按 (dbCode, locator) 逐个 CloseDb：
 // 池键是调用方传入的原始 locator（`库` 或 `库/schema`），枚举不全必然残留按旧配置建立的连接；
 // 实例反向索引是唯一完整清单（GetConnIdsByInstance 返回副本，可安全启停）。
-func CloseInstanceConns(instanceId uint64) {
-	if instanceId == 0 {
+func CloseInstanceConns(instanceCode string) {
+	if instanceCode == "" {
 		return
 	}
 	// 注销索引与关池都必须无条件执行：
 	//   1. 不能为了注销先 poolGroup.Get——缓存为空时会按**旧配置**同步拨号一次
 	//      （正是要废弃的配置，可能把保存请求卡在拨号超时上）；
 	//   2. 拨号失败也必须注销，否则实例索引里留下死 connId，越改越脏。
-	connIds := dbi.ForgetInstanceConns(instanceId)
+	connIds := dbi.ForgetInstanceConns(instanceCode)
 	for _, connId := range connIds {
 		if err := poolGroup.Close(connId); err != nil {
 			logx.Errorf("close db instance connection pool[%s] failed: %v", connId, err)

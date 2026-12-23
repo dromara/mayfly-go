@@ -27,13 +27,12 @@ const (
 
 // aclScopeTtl 作用域还原结果的缓存时长。
 //
-// 每次语句执行都要把 dbId 还原成库编码与标签路径，直查会把往返放大到语句级；
+// 每次语句执行都要把 dbCode 还原成库编码与标签路径，直查会把往返放大到语句级；
 // 库编码与挂载路径是低频变更，10 秒延迟与旧的规则快照同口径。
 const aclScopeTtl = 10 * time.Second
 
 // dbCodeReader 库编码读取的窄接口（ISP：IOC 按方法集匹配，无需依赖整个 Db 仓储）
 type dbCodeReader interface {
-	GetById(id uint64, cols ...string) (*entity.Db, error)
 	GetByCode(code string) (*entity.Db, error)
 }
 
@@ -53,19 +52,19 @@ var _ PolicyColumnMasker = (*tableAclAppImpl)(nil)
 //
 // 两种引用都要带：配置面按库配的规则用编码精确命中；挂在标签/实例上的规则靠路径前缀
 // 覆盖到库下的表。只给编码会让父节点规则失效，只给路径会让「库移动到别处」后旧规则仍生效。
-func (a *tableAclAppImpl) policyScope(ctx context.Context, dbId uint64) (accessentity.Scope, error) {
+func (a *tableAclAppImpl) policyScope(ctx context.Context, dbCode string) (accessentity.Scope, error) {
 	if a.dbRepo == nil {
 		return accessentity.Scope{}, errorx.NewBiz("db repository is not available")
 	}
 	now := time.Now()
 	a.scopeMu.RLock()
-	cached, ok := a.scopeCache[dbId]
+	cached, ok := a.scopeCache[dbCode]
 	a.scopeMu.RUnlock()
 	if ok && now.Before(cached.expires) {
 		return cached.scope, nil
 	}
 
-	db, err := a.dbRepo.GetById(dbId, "code")
+	db, err := a.dbRepo.GetByCode(dbCode)
 	if err != nil {
 		return accessentity.Scope{}, err
 	}
@@ -79,9 +78,9 @@ func (a *tableAclAppImpl) policyScope(ctx context.Context, dbId uint64) (accesse
 
 	a.scopeMu.Lock()
 	if a.scopeCache == nil {
-		a.scopeCache = make(map[uint64]cachedPolicyScope)
+		a.scopeCache = make(map[string]cachedPolicyScope)
 	}
-	a.scopeCache[dbId] = cachedPolicyScope{scope: scope, expires: time.Now().Add(aclScopeTtl)}
+	a.scopeCache[dbCode] = cachedPolicyScope{scope: scope, expires: time.Now().Add(aclScopeTtl)}
 	a.scopeMu.Unlock()
 	return scope, nil
 }
@@ -90,14 +89,14 @@ func (a *tableAclAppImpl) policyScope(ctx context.Context, dbId uint64) (accesse
 //
 // 产物出口与解析盲区拿不到完整的表/列归属：此时按策略模式判定列名，
 // 带表前缀的规则按尾段参与匹配（宁过遮不漏）。
-func (a *tableAclAppImpl) DeniedPolicyColumns(ctx context.Context, dbId uint64, columns []string) (map[string]struct{}, error) {
-	if dbId == 0 || len(columns) == 0 {
+func (a *tableAclAppImpl) DeniedPolicyColumns(ctx context.Context, dbCode string, columns []string) (map[string]struct{}, error) {
+	if dbCode == "" || len(columns) == 0 {
 		return map[string]struct{}{}, nil
 	}
 	if a.accessApp == nil {
 		return nil, errAclNotReady()
 	}
-	scope, err := a.policyScope(ctx, dbId)
+	scope, err := a.policyScope(ctx, dbCode)
 	if err != nil {
 		return nil, err
 	}

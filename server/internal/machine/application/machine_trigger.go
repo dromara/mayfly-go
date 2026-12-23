@@ -18,7 +18,6 @@ import (
 	"mayfly-go/pkg/errorx"
 	"mayfly-go/pkg/ioc"
 	"mayfly-go/pkg/utils/collx"
-	"strconv"
 	"strings"
 )
 
@@ -123,8 +122,8 @@ func machineTriggerPresets() []trigger.PolicyPreset {
 
 func machineSimulateInputs() []trigger.SimulateInput {
 	return []trigger.SimulateInput{
-		// 目标机器用资源树选择：机器 id 是内部主键，命令黑名单按所选机器的标签取配置
-		{Key: "machineId", TitleKey: "flow.simulate.machineId", Type: trigger.TypeNumber, EditorKey: "machine-select", Required: true},
+		// 目标机器用资源树选择：统一资源以 code 为对外标识，命令黑名单按所选机器的标签取配置
+		{Key: "machineCode", TitleKey: "flow.simulate.machineCode", Type: trigger.TypeString, EditorKey: "machine-select", Required: true},
 		{Key: machineFieldCmdText, TitleKey: "flow.simulate.cmdText", Type: trigger.TypeString, PlaceholderKey: "flow.simulate.machineCmdPlaceholder", Required: true, Multiline: true},
 	}
 }
@@ -294,15 +293,15 @@ func firstMachineCmd(cmd string) string {
 	return names[0]
 }
 
-// machineCodePaths 按机器 id 取其标签路径，用于试算时按资源定位命令策略与流程定义。
+// machineCodePaths 按机器 code 取其标签路径，用于试算时按资源定位命令策略与流程定义。
 //
 // 试算按「整台机器」的口径：机器节点路径之外，把该节点下的后代路径（各凭证）一并纳入。
 // 真实执行按具体凭证判定（命令策略可以只挂某个账号），只拿机器节点路径会让
 // 「挂在凭证上的规则」在试算里恒不命中——试算说放行、执行被拦，比不给试算更糟。
-func machineCodePaths(ctx context.Context, machineId uint64) ([]string, error) {
-	machine, err := GetMachineApp().GetById(machineId)
+func machineCodePaths(ctx context.Context, machineCode string) ([]string, error) {
+	machine, err := GetMachineApp().GetLiveByCode(ctx, machineCode)
 	if err != nil {
-		return nil, errorx.NewBizI(ctx, imsg.ErrMachineNotFound)
+		return nil, err
 	}
 
 	tagTreeApp := ioc.Get[tagapp.TagTree]()
@@ -327,13 +326,13 @@ func machineCodePaths(ctx context.Context, machineId uint64) ([]string, error) {
 
 	// 试算必须与真实执行、Web 终端、AI Agent 用同一道资源鉴权：
 	// 试算会把这台机器的黑名单命中结果回显给调用方，漏掉这一步等于让无权限的人
-	// 拿着一台别人的机器 id 去试探它被治理成什么样
+	// 拿着一台别人的机器 code 去试探它被治理成什么样
 	if loginAccount := contextx.GetLoginAccount(ctx); loginAccount != nil {
 		if err := accessapp.GetAccess().CheckByPaths(ctx, loginAccount.Id, codePaths...); err != nil {
 			return nil, err
 		}
 	} else if len(codePaths) == 0 {
-		return nil, errorx.NewBizf("the target machine %d is not bound to any tag", machineId)
+		return nil, errorx.NewBizf("the target machine %s is not bound to any tag", machineCode)
 	}
 
 	return codePaths, nil
@@ -341,7 +340,7 @@ func machineCodePaths(ctx context.Context, machineId uint64) ([]string, error) {
 
 // simulateMachineTriggerInput 解析管理员粘贴的命令用于策略试算。
 //
-// 黑名单命中依赖具体机器的命令配置，因此试算必须指定机器 id：
+// 黑名单命中依赖具体机器的命令配置，因此试算必须指定机器 code：
 // 不指定就猜一份规则集，会让「试算说会拦、实际没拦」的判定漂移重新出现
 func simulateMachineTriggerInput(ctx context.Context, raw map[string]string) (*trigger.SimulatedFacts, error) {
 	cmdText := strings.TrimSpace(raw[machineFieldCmdText])
@@ -350,12 +349,12 @@ func simulateMachineTriggerInput(ctx context.Context, raw map[string]string) (*t
 	}
 	// 与真实执行路径用同一套归一：试算与执行对同一条命令必须给出同一结论
 	cmdText = mcm.NormalizeLogicalCommand(cmdText)
-	machineId, err := strconv.ParseUint(raw["machineId"], 10, 64)
-	if err != nil || machineId == 0 {
+	machineCode := strings.TrimSpace(raw["machineCode"])
+	if machineCode == "" {
 		return nil, errorx.NewBizf("a target machine is required to simulate the machine command trigger policy")
 	}
 
-	codePaths, err := machineCodePaths(ctx, machineId)
+	codePaths, err := machineCodePaths(ctx, machineCode)
 	if err != nil {
 		return nil, err
 	}

@@ -1,5 +1,5 @@
 <template>
-    <div class="system-info-container">
+    <div class="system-info-container" v-loading="loading">
         <!-- 核心指标卡片 -->
         <el-row :gutter="16" class="metrics-row">
             <el-col :xs="24" :sm="12" :md="8" :lg="6">
@@ -17,7 +17,7 @@
             </el-col>
             <el-col :xs="24" :sm="12" :md="8" :lg="6">
                 <el-card shadow="never" class="metric-card" :class="{ 'is-healthy': healthStatus, 'is-unhealthy': healthStatus === false }">
-                    <div class="metric-icon" :class="healthStatus ? 'healthy' : 'unhealthy'">
+                    <div class="metric-icon" :class="{ healthy: healthStatus === true, unhealthy: healthStatus === false }">
                         <SvgIcon name="FirstAidKit" :size="14" />
                     </div>
                     <div class="metric-content">
@@ -72,10 +72,10 @@
                     v-for="(item, index) in healthDetails"
                     :key="index"
                     :type="item.healthy ? 'success' : 'danger'"
-                    :icon="item.healthy ? 'Check' : 'Close'"
+                    :icon="item.healthy ? TimelineCheckIcon : TimelineCloseIcon"
                 >
                     <div class="health-item">
-                        <div class="health-item-name">{{ item.name || item }}</div>
+                        <div class="health-item-name">{{ item.name || '-' }}</div>
                         <div v-if="item.message" class="health-item-message">{{ item.message }}</div>
                     </div>
                 </el-timeline-item>
@@ -109,7 +109,7 @@
 
                     <el-descriptions :column="2" border size="small" label-width="100">
                         <el-descriptions-item :label="$t('milvus.capacity')">
-                            <el-progress :percentage="getCapacityPercentage(rg)" :color="getCapacityColor(rg)" :stroke-width="8" style="width: 150px" />
+                            <el-progress :percentage="getCapacityPercentage(rg)" :color="getCapacityColor(rg)" :stroke-width="8" class="w-[150px]" />
                             <span class="ml-2">{{ getCapacityPercentage(rg) }}%</span>
                         </el-descriptions-item>
                         <el-descriptions-item :label="$t('milvus.availableNodes')">
@@ -130,7 +130,7 @@
                     <!-- 节点详情 -->
                     <div v-if="((rg.Nodes ?? rg.nodes)?.length ?? 0) > 0" class="rg-section">
                         <div class="rg-section-title">{{ $t('milvus.nodeDetails') }}</div>
-                        <el-table :data="rg.Nodes ?? rg.nodes" size="small" border>
+                        <el-table :data="(rg.Nodes ?? rg.nodes) || []" size="small" border>
                             <el-table-column prop="NodeID" :label="$t('milvus.nodeId')" min-width="80" />
                             <el-table-column prop="Address" :label="$t('milvus.nodeAddress')" min-width="150" show-overflow-tooltip />
                             <el-table-column prop="HostName" :label="$t('milvus.nodeHostname')" min-width="120" show-overflow-tooltip />
@@ -161,7 +161,7 @@
             <template #header>
                 <div class="card-header">
                     <span>
-                        <el-icon class="mr-1"><Collection /></el-icon>
+                        <SvgIcon name="Collection" :size="14" class="mr-1" />
                         {{ $t('milvus.databaseManagement') }}
                     </span>
                     <el-tag size="small">{{ databases.length }} {{ $t('milvus.total') }}</el-tag>
@@ -191,10 +191,7 @@
             </template>
             <el-descriptions :column="2" border size="small">
                 <el-descriptions-item v-for="(config, index) in systemConfig" :key="index" :label="config.name" label-align="left" align="right">
-                    <el-tag v-if="isBoolean(config.value)" :type="config.value === 'true' ? 'success' : 'info'" size="small">
-                        {{ config.value }}
-                    </el-tag>
-                    <span v-else>{{ config.value }}</span>
+                    <span>{{ config.value }}</span>
                 </el-descriptions-item>
             </el-descriptions>
         </el-card>
@@ -202,9 +199,8 @@
 </template>
 
 <script setup lang="ts">
-import { Msg } from '@/hooks/useI18n';
 import SvgIcon from '@/components/svg-icon/index.vue';
-import { onMounted, ref, watch } from 'vue';
+import { computed, defineComponent, h, markRaw, onMounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { milvusApi } from '../api';
 import type { IDatabase, IResourceGroup, IMilvusHealthStatus, MilvusHealthDetail } from '../types';
@@ -213,181 +209,191 @@ import { useMilvusStore } from '@/views/ops/milvus/resource/store';
 const { t } = useI18n();
 
 const props = defineProps<{
-    milvusId: number;
+    milvusCode: string;
     tabKey?: string;
 }>();
 
 const milvusStore = useMilvusStore(props.tabKey || 'milvusStore');
 
+// 时间线节点图标以组件方式传入（传字符串需全局注册同名组件，未注册时不会渲染且控制台告警）
+const TimelineCheckIcon = markRaw(defineComponent({ name: 'MilvusHealthyIcon', render: () => h(SvgIcon, { name: 'Check', size: 14 }) }));
+const TimelineCloseIcon = markRaw(defineComponent({ name: 'MilvusUnhealthyIcon', render: () => h(SvgIcon, { name: 'Close', size: 14 }) }));
+
 const loading = ref(false);
-const versionLoading = ref(false);
-const healthLoading = ref(false);
 const version = ref('');
 const healthStatus = ref<boolean | null>(null);
 const healthDetails = ref<MilvusHealthDetail[]>([]);
 const databases = ref<IDatabase[]>([]);
 const resourceGroups = ref<IResourceGroup[]>([]);
 const activeResourceGroups = ref<string[]>([]);
-const systemConfig = ref<Record<string, unknown>[]>([]);
 const stats = ref({
     databaseCount: 0,
     collectionCount: 0,
-    userCount: 0,
-    roleCount: 0,
 });
 
-const loadVersion = async () => {
-    versionLoading.value = true;
+// 系统配置卡片只是已加载数据的派生展示，用 computed 避免手动同步时机遗漏
+const systemConfig = computed(() => {
+    const configs: { name: string; value: string }[] = [];
+    if (version.value) {
+        configs.push({ name: t('milvus.versionInfo'), value: version.value });
+    }
+    if (healthStatus.value !== null) {
+        configs.push({ name: t('milvus.healthStatus'), value: healthStatus.value ? t('milvus.healthy') : t('milvus.unhealthy') });
+    }
+    configs.push({ name: t('milvus.databaseCount'), value: String(stats.value.databaseCount) });
+    configs.push({ name: t('milvus.collectionCount'), value: String(stats.value.collectionCount) });
+    configs.push({ name: t('milvus.resourceGroup'), value: String(resourceGroups.value.length) });
+    return configs;
+});
+
+const fetchVersion = async (): Promise<string | undefined> => {
     try {
-        const res = await milvusApi.getVersion(props.milvusId);
-        version.value = res || t('milvus.unknown');
-    } catch (error: unknown) {
-        Msg.error(error instanceof Error ? error.message || 'milvus.getVersionFailed' : 'milvus.getVersionFailed');
-    } finally {
-        versionLoading.value = false;
+        const res = await milvusApi.getVersion(props.milvusCode);
+        return res || t('milvus.unknown');
+    } catch {
+        // 失败提示已由请求层统一 toast
+        return undefined;
     }
 };
 
-const checkHealth = async () => {
-    healthLoading.value = true;
-    try {
-        const res = await milvusApi.checkHealth(props.milvusId);
-        let data: IMilvusHealthStatus;
+const parseHealth = (res: unknown): IMilvusHealthStatus | null => {
+    if (typeof res === 'string') {
         try {
-            data = typeof res === 'string' ? JSON.parse(res) : res;
-        } catch (e) {
-            data = { IsHealthy: false, Reasons: [{ name: 'Parse Error', message: String(res) }] };
+            const parsed = JSON.parse(res);
+            return parsed && typeof parsed === 'object' ? (parsed as IMilvusHealthStatus) : null;
+        } catch {
+            return null;
         }
+    }
+    return res && typeof res === 'object' ? (res as IMilvusHealthStatus) : null;
+};
 
-        healthStatus.value = data.isHealthy ?? data.IsHealthy ?? false;
-
-        // 处理健康详情
+const fetchHealth = async (): Promise<{ healthy: boolean; details: MilvusHealthDetail[] }> => {
+    try {
+        const res = await milvusApi.checkHealth(props.milvusCode);
+        const data = parseHealth(res);
+        if (!data) {
+            return {
+                healthy: false,
+                details: [{ name: t('milvus.healthParseError'), message: String(res ?? ''), healthy: false }],
+            };
+        }
+        const healthy = data.isHealthy ?? data.IsHealthy ?? false;
         const reasons = data.reasons || data.Reasons || [];
-        if (Array.isArray(reasons)) {
-            healthDetails.value = reasons.map((reason) => {
-                if (typeof reason === 'string') {
-                    return { name: reason, healthy: false };
-                }
-                return {
-                    name: reason.name || reason.Name || String(reason),
-                    message: reason.message || reason.Message || '',
-                    healthy: reason.healthy !== undefined ? reason.healthy : !reason.message,
-                };
-            });
-        } else {
-            healthDetails.value = [];
-        }
+        const details: MilvusHealthDetail[] = Array.isArray(reasons)
+            ? reasons.map((reason) => {
+                  if (typeof reason === 'string') {
+                      return { name: reason, healthy: false };
+                  }
+                  return {
+                      name: reason.name || reason.Name || String(reason),
+                      message: reason.message || reason.Message || '',
+                      healthy: reason.healthy !== undefined ? reason.healthy : !reason.message,
+                  };
+              })
+            : [];
+        return { healthy, details };
     } catch (error: unknown) {
-        const errMsg = error instanceof Error ? error.message : 'checkHealthFailed';
-        healthStatus.value = false;
-        healthDetails.value = [{ name: 'Connection Error', message: errMsg, healthy: false }];
-        Msg.error(errMsg || 'milvus.checkHealthFailed');
-    } finally {
-        healthLoading.value = false;
+        // 失败提示已由请求层统一 toast；本地只把原因落到健康详情里展示
+        const errMsg = error instanceof Error ? error.message : t('milvus.checkHealthFailed');
+        return { healthy: false, details: [{ name: t('milvus.healthConnectionError'), message: errMsg, healthy: false }] };
     }
 };
 
-const loadDatabases = async () => {
+const fetchDatabases = async (): Promise<IDatabase[] | undefined> => {
     try {
-        const res = await milvusApi.listDatabases(props.milvusId);
-        databases.value = res || [];
-        stats.value.databaseCount = databases.value.length;
-    } catch (error: unknown) {
-        console.error('Failed to load databases:', error);
+        return (await milvusApi.listDatabases(props.milvusCode)) || [];
+    } catch {
+        // 失败提示已由请求层统一 toast
+        return undefined;
     }
 };
 
-const loadResourceGroups = async () => {
+const fetchResourceGroups = async (): Promise<IResourceGroup[] | undefined> => {
     try {
-        const res = await milvusApi.listResourceGroups(props.milvusId);
-        if (res && Array.isArray(res)) {
-            // 获取每个资源组的详细信息
-            const groups: IResourceGroup[] = [];
-            for (const name of res) {
+        const names = await milvusApi.listResourceGroups(props.milvusCode);
+        if (!Array.isArray(names)) return [];
+        return Promise.all(
+            names.map(async (name) => {
                 try {
-                    const detail = await milvusApi.describeResourceGroup(props.milvusId, name);
-                    groups.push({
-                        ...detail,
-                        name,
-                    });
-                } catch (e) {
-                    groups.push({ name });
+                    const detail = await milvusApi.describeResourceGroup(props.milvusCode, name);
+                    return { ...detail, name };
+                } catch {
+                    // 单个资源组详情失败时保留名称占位，请求层已提示错误
+                    return { name };
                 }
-            }
-            resourceGroups.value = groups;
-        }
-    } catch (error: unknown) {
-        console.error('Failed to load resource groups:', error);
+            })
+        );
+    } catch {
+        // 失败提示已由请求层统一 toast
+        return undefined;
     }
 };
 
-const loadCollections = async () => {
+// 统计所有数据库下的 Collection 总数（单库失败时跳过该库）
+const fetchCollectionCount = async (dbNames: string[]): Promise<number> => {
+    let total = 0;
+    await Promise.all(
+        dbNames.map(async (dbName) => {
+            try {
+                const res = await milvusApi.listCollections(props.milvusCode, dbName);
+                total += (res || []).length;
+            } catch {
+                // 失败提示已由请求层统一 toast
+            }
+        })
+    );
+    return total;
+};
+
+// 切换实例/凭证的代际：丢弃过期响应，避免旧实例数据覆盖新实例展示
+let loadSeq = 0;
+const loadAll = async () => {
+    const seq = ++loadSeq;
+    loading.value = true;
     try {
-        // 如果没有加载数据库列表，先加载
-        if (databases.value.length === 0) {
-            await loadDatabases();
-        }
-
-        // 遍历所有数据库统计 Collection 总数
-        let totalCount = 0;
-        const dbNames = databases.value.map((db: Record<string, unknown>) => (db.name as string) || (db.Name as string) || 'default');
-
-        // 添加默认数据库
+        // 版本、健康、库列表、资源组并行获取；库列表结果再用于统计 Collection 总数（不重复拉取库列表）
+        const [ver, health, dbs, groups] = await Promise.all([
+            fetchVersion(),
+            fetchHealth(),
+            fetchDatabases(),
+            fetchResourceGroups(),
+        ]);
+        const databasesList = dbs ?? [];
+        const dbNames = databasesList.map((db) => db.name || 'default');
         if (!dbNames.includes('default')) {
             dbNames.unshift('default');
         }
-
-        for (const dbName of dbNames) {
-            try {
-                const res = await milvusApi.listCollections(props.milvusId, dbName);
-                totalCount += (res || []).length;
-            } catch (e) {
-                console.error(`Failed to load collections from ${dbName}:`, e);
-            }
-        }
-
-        stats.value.collectionCount = totalCount;
-    } catch (error: unknown) {
-        console.error('Failed to load collections:', error);
-    }
-};
-
-const loadSystemConfig = async () => {
-    // 尝试从数据库属性或其他配置源获取系统配置
-    try {
-        const configs = [];
-        // 添加一些常见的 Milvus 配置项
-        if (version.value) {
-            configs.push({ name: 'Server Version', value: version.value });
-        }
-        if (healthStatus.value !== null) {
-            configs.push({ name: 'Health Status', value: healthStatus.value ? 'Healthy' : 'Unhealthy' });
-        }
-        configs.push({ name: 'Database Count', value: String(stats.value.databaseCount) });
-        configs.push({ name: 'Collection Count', value: String(stats.value.collectionCount) });
-        configs.push({ name: 'Resource Groups', value: String(resourceGroups.value.length) });
-        systemConfig.value = configs;
-    } catch (error: unknown) {
-        console.error('Failed to load system config:', error);
-    }
-};
-
-const loadAll = async () => {
-    loading.value = true;
-    try {
-        await Promise.all([loadVersion(), checkHealth(), loadDatabases(), loadResourceGroups(), loadCollections()]);
-        await loadSystemConfig();
+        const collectionCount = dbs === undefined ? 0 : await fetchCollectionCount(dbNames);
+        if (seq !== loadSeq) return;
+        if (ver !== undefined) version.value = ver;
+        healthStatus.value = health.healthy;
+        healthDetails.value = health.details;
+        databases.value = databasesList;
+        resourceGroups.value = groups ?? [];
+        stats.value = { databaseCount: databasesList.length, collectionCount };
     } finally {
-        loading.value = false;
+        if (seq === loadSeq) loading.value = false;
     }
+};
+
+const resetState = () => {
+    version.value = '';
+    healthStatus.value = null;
+    healthDetails.value = [];
+    databases.value = [];
+    resourceGroups.value = [];
+    activeResourceGroups.value = [];
+    stats.value = { databaseCount: 0, collectionCount: 0 };
 };
 
 const getCapacityPercentage = (row: IResourceGroup) => {
     // 适配 Go SDK 返回的大驼峰字段名
     const capacity = Number(row.Capacity ?? row.capacity ?? 0);
     const numAvailableNode = Number(row.NumAvailableNode ?? row.numAvailableNode ?? row.availableNodes ?? 0);
-    if (!capacity) return 0;
-    return Math.round(((capacity - numAvailableNode) / capacity) * 100);
+    if (!Number.isFinite(capacity) || capacity <= 0 || !Number.isFinite(numAvailableNode)) return 0;
+    const used = Math.round(((capacity - numAvailableNode) / capacity) * 100);
+    return Math.min(100, Math.max(0, used));
 };
 
 const getCapacityColor = (row: IResourceGroup) => {
@@ -402,16 +408,13 @@ const getLoadedReplicaCount = (rg: IResourceGroup) => {
     return Object.keys(replicas).length;
 };
 
-const isBoolean = (value: unknown) => {
-    return value === 'true' || value === 'true' || value === true || value === false;
-};
-
 onMounted(() => {
-    loadAll();
+    void loadAll();
 });
 
-watch([() => props.milvusId, () => milvusStore.authCertName], () => {
-    loadAll();
+watch([() => props.milvusCode, () => milvusStore.authCertName], () => {
+    resetState();
+    void loadAll();
 });
 </script>
 

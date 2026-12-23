@@ -12,7 +12,7 @@ package sqldraft
 //
 //	export MAYFLY_GOLDEN_API=http://127.0.0.1:18888
 //	export MAYFLY_GOLDEN_USER=admin MAYFLY_GOLDEN_PASS=admin123
-//	export MAYFLY_GOLDEN_DB_ID=1 MAYFLY_GOLDEN_DB=mayfly_go
+//	export MAYFLY_GOLDEN_DB_CODE=db_1 MAYFLY_GOLDEN_DB=mayfly_go
 //	export MAYFLY_GOLDEN_DSN='root:111049@tcp(127.0.0.1:3306)/mayfly_go?parseTime=true'
 //	go test -tags golden -count=1 -run TestGoldenLive -v ./internal/db/application/sqldraft/
 //
@@ -140,7 +140,7 @@ func loginToken(t *testing.T, api, username, password string) string {
 }
 
 // draftViaAPI 调真实接口生成一份草稿
-func draftViaAPI(t *testing.T, api, token string, dbId uint64, dbName string, one liveCase) *Draft {
+func draftViaAPI(t *testing.T, api, token string, dbCode string, dbName string, one liveCase) *Draft {
 	t.Helper()
 	payload, _ := json.Marshal(map[string]any{
 		"db":              dbName,
@@ -148,7 +148,7 @@ func draftViaAPI(t *testing.T, api, token string, dbId uint64, dbName string, on
 		"prompt":          one.Prompt,
 		"anchorStatement": one.Anchor,
 	})
-	req, err := http.NewRequest(http.MethodPost, fmt.Sprintf("%s/api/dbs/%d/sql-draft", api, dbId), bytes.NewReader(payload))
+	req, err := http.NewRequest(http.MethodPost, fmt.Sprintf("%s/api/dbs/%s/sql-draft", api, dbCode), bytes.NewReader(payload))
 	if err != nil {
 		t.Fatalf("build request: %v", err)
 	}
@@ -189,12 +189,7 @@ func TestGoldenLive(t *testing.T) {
 	password := envOr("MAYFLY_GOLDEN_PASS", "admin123")
 	dbName := envOr("MAYFLY_GOLDEN_DB", "mayfly_go")
 	dsn := envOr("MAYFLY_GOLDEN_DSN", "root:111049@tcp(127.0.0.1:3306)/mayfly_go?parseTime=true")
-	var dbId uint64 = 1
-	if value := os.Getenv("MAYFLY_GOLDEN_DB_ID"); value != "" {
-		if _, err := fmt.Sscan(value, &dbId); err != nil {
-			t.Fatalf("parse MAYFLY_GOLDEN_DB_ID: %v", err)
-		}
-	}
+	dbCode := envOr("MAYFLY_GOLDEN_DB_CODE", "db_1")
 
 	raw, err := os.ReadFile(filepath.Join("testdata", "golden_live_cases.json"))
 	if err != nil {
@@ -224,7 +219,7 @@ func TestGoldenLive(t *testing.T) {
 		one := one
 		t.Run(one.ID, func(t *testing.T) {
 			started := time.Now()
-			draft := draftViaAPI(t, api, token, dbId, dbName, one)
+			draft := draftViaAPI(t, api, token, dbCode, dbName, one)
 			elapsed := time.Since(started).Truncate(time.Millisecond)
 
 			if one.Expect.Verification != "" && draft.Verification != one.Expect.Verification {

@@ -116,6 +116,31 @@ export function reportMenuRouteProblems(problems: MenuRouteProblem[]): string[] 
 }
 
 /**
+ * 提取权限接口返回的菜单树中所有非空菜单 code（如 `/my-resource`）。
+ * 菜单授权与按钮权限码是两个集合（`permissions` 不含菜单 code），页面入口需要时可以据此补充判定。
+ */
+export function collectMenuCodes(menus: unknown): string[] {
+    const codes: string[] = [];
+    const walk = (nodes: unknown) => {
+        if (!Array.isArray(nodes)) {
+            return;
+        }
+        for (const node of nodes) {
+            if (!node || typeof node !== 'object') {
+                continue;
+            }
+            const { code, children } = node as { code?: unknown; children?: unknown };
+            if (typeof code === 'string' && code) {
+                codes.push(code);
+            }
+            walk(children);
+        }
+    };
+    walk(menus);
+    return codes;
+}
+
+/**
  * 分组的落地页：取第一个「能渲染且会在子菜单里显示」的后代。
  *
  * 隐藏菜单（详情页、占位页）不会出现在子菜单里，把它当落地页会让人从一个分组名点进一条详情页；

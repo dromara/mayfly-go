@@ -10,6 +10,8 @@ package application
 import (
 	"strings"
 
+	"mayfly-go/internal/mongo/application/mongodoc"
+
 	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
@@ -246,8 +248,7 @@ func hasScriptOperator(value any) bool {
 	switch typed := value.(type) {
 	case bson.D:
 		for _, element := range typed {
-			switch strings.ToLower(element.Key) {
-			case "$where", "$function", "$accumulator":
+			if mongodoc.IsScriptOperator(element.Key) {
 				return true
 			}
 			if hasScriptOperator(element.Value) {
@@ -267,8 +268,7 @@ func hasScriptOperator(value any) bool {
 			}
 		}
 	case bson.E:
-		switch strings.ToLower(typed.Key) {
-		case "$where", "$function", "$accumulator":
+		if mongodoc.IsScriptOperator(typed.Key) {
 			return true
 		}
 		return hasScriptOperator(typed.Value)
@@ -280,8 +280,7 @@ func hasScriptOperator(value any) bool {
 		}
 	case bson.M:
 		for key, item := range typed {
-			switch strings.ToLower(key) {
-			case "$where", "$function", "$accumulator":
+			if mongodoc.IsScriptOperator(key) {
 				return true
 			}
 			if hasScriptOperator(item) {

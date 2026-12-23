@@ -1,13 +1,14 @@
 package api
 
 import (
-	"github.com/spf13/cast"
 	"mayfly-go/internal/alert/application"
 	"mayfly-go/internal/alert/domain/entity"
 	"mayfly-go/internal/alert/imsg"
 	"mayfly-go/pkg/biz"
 	"mayfly-go/pkg/req"
 	"mayfly-go/pkg/utils/collx"
+
+	"github.com/spf13/cast"
 )
 
 type AlertSilence struct {
@@ -15,13 +16,14 @@ type AlertSilence struct {
 }
 
 func (a *AlertSilence) ReqConfs() *req.Confs {
+	// 静默策略决定哪些告警不发出，属配置写权限面：与已登记的 alert:silence* 权限点对齐
 	reqs := [...]*req.Conf{
-		req.NewGet("", a.List),
-		req.NewGet(":id", a.GetById),
-		req.NewPost("", a.Save).Log(req.NewLogSaveI(imsg.LogAlertSilenceSave)),
-		req.NewPut(":id", a.Update).Log(req.NewLogSaveI(imsg.LogAlertSilenceSave)),
-		req.NewPut(":id/:status", a.ChangeStatus).Log(req.NewLogSaveI(imsg.LogAlertSilenceChangeStatus)),
-		req.NewDelete(":id", a.Delete).Log(req.NewLogSaveI(imsg.LogAlertSilenceDelete)),
+		req.NewGet("", a.List).RequiredPermissionCode("alert:silence"),
+		req.NewGet(":id", a.GetById).RequiredPermissionCode("alert:silence"),
+		req.NewPost("", a.Save).Log(req.NewLogSaveI(imsg.LogAlertSilenceSave)).RequiredPermissionCode("alert:silence:save"),
+		req.NewPut(":id", a.Update).Log(req.NewLogSaveI(imsg.LogAlertSilenceSave)).RequiredPermissionCode("alert:silence:save"),
+		req.NewPut(":id/:status", a.ChangeStatus).Log(req.NewLogSaveI(imsg.LogAlertSilenceChangeStatus)).RequiredPermissionCode("alert:silence:save"),
+		req.NewDelete(":id", a.Delete).Log(req.NewLogSaveI(imsg.LogAlertSilenceDelete)).RequiredPermissionCode("alert:silence:del"),
 	}
 	return req.NewConfs("alert-silences", reqs[:]...)
 }

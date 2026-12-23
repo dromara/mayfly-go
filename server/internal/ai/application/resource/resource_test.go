@@ -24,15 +24,15 @@ func (p *fakeProvider) List(ctx context.Context, accountId uint64) ([]*Resource,
 	return p.list, nil
 }
 
-func newRes(typ, id, name, code, desc string) *Resource {
-	return &Resource{Type: typ, Id: id, Name: name, Code: code, Description: desc}
+func newRes(typ, name, code, desc string) *Resource {
+	return &Resource{Type: typ, Name: name, Code: code, Description: desc}
 }
 
 // TestApp_ListAll 空条件查询返回全部已注册类型的资源
 func TestApp_ListAll(t *testing.T) {
 	app := NewApp()
-	m := &fakeProvider{typ: TypeMachine, list: []*Resource{newRes(TypeMachine, "1", "aliyun", "ali", "1.1.1.1:22")}}
-	d := &fakeProvider{typ: TypeDb, list: []*Resource{newRes(TypeDb, "2", "本地库", "local", "local")}}
+	m := &fakeProvider{typ: TypeMachine, list: []*Resource{newRes(TypeMachine, "aliyun", "ali", "1.1.1.1:22")}}
+	d := &fakeProvider{typ: TypeDb, list: []*Resource{newRes(TypeDb, "本地库", "local", "local")}}
 	app.RegisterProvider(m)
 	app.RegisterProvider(d)
 
@@ -51,8 +51,8 @@ func TestApp_ListAll(t *testing.T) {
 // TestApp_TypesFilter 类型过滤：仅调用指定类型的 provider
 func TestApp_TypesFilter(t *testing.T) {
 	app := NewApp()
-	m := &fakeProvider{typ: TypeMachine, list: []*Resource{newRes(TypeMachine, "1", "aliyun", "ali", "")}}
-	d := &fakeProvider{typ: TypeDb, list: []*Resource{newRes(TypeDb, "2", "本地库", "local", "")}}
+	m := &fakeProvider{typ: TypeMachine, list: []*Resource{newRes(TypeMachine, "aliyun", "ali", "")}}
+	d := &fakeProvider{typ: TypeDb, list: []*Resource{newRes(TypeDb, "本地库", "local", "")}}
 	app.RegisterProvider(m)
 	app.RegisterProvider(d)
 
@@ -71,7 +71,7 @@ func TestApp_TypesFilter(t *testing.T) {
 // TestApp_UnknownTypeSkipped 未注册类型跳过且不报错
 func TestApp_UnknownTypeSkipped(t *testing.T) {
 	app := NewApp()
-	app.RegisterProvider(&fakeProvider{typ: TypeMachine, list: []*Resource{newRes(TypeMachine, "1", "m", "m", "")}})
+	app.RegisterProvider(&fakeProvider{typ: TypeMachine, list: []*Resource{newRes(TypeMachine, "m", "m", "")}})
 
 	res, err := app.List(context.Background(), 1, &Query{Types: []string{TypeMachine, "redis"}})
 	if err != nil {
@@ -86,39 +86,39 @@ func TestApp_UnknownTypeSkipped(t *testing.T) {
 func TestApp_KeywordFilter(t *testing.T) {
 	app := NewApp()
 	app.RegisterProvider(&fakeProvider{typ: TypeMachine, list: []*Resource{
-		newRes(TypeMachine, "1", "web-server", "web", "10.0.0.1:22"),
-		newRes(TypeMachine, "2", "db-server", "db", "10.0.0.2:22"),
+		newRes(TypeMachine, "web-server", "web", "10.0.0.1:22"),
+		newRes(TypeMachine, "db-server", "db", "10.0.0.2:22"),
 	}})
 	app.RegisterProvider(&fakeProvider{typ: TypeDb, list: []*Resource{
-		newRes(TypeDb, "3", "sampledb", "sampledb", "sampledb"),
+		newRes(TypeDb, "sampledb", "sampledb", "sampledb"),
 	}})
 
 	cases := []struct {
-		keyword string
-		wantIds []string
+		keyword  string
+		wantCode []string
 	}{
-		{"web", []string{"1"}},
-		{"WEB", []string{"1"}},
-		{"10.0.0.2", []string{"2"}}, // description（ip:port）命中
-		{"sampledb", []string{"3"}}, // 名称与编码同时命中不去重（同一条资源）
+		{"web", []string{"web"}},
+		{"WEB", []string{"web"}},
+		{"10.0.0.2", []string{"db"}},       // description（ip:port）命中
+		{"sampledb", []string{"sampledb"}}, // 名称与编码同时命中不去重（同一条资源）
 		{"不存在的关键词", []string{}},
-		{"  ", []string{"1", "2", "3"}}, // 空白关键词视为不过滤
+		{"  ", []string{"web", "db", "sampledb"}}, // 空白关键词视为不过滤
 	}
 	for _, c := range cases {
 		res, err := app.List(context.Background(), 1, &Query{Keyword: c.keyword})
 		if err != nil {
 			t.Fatalf("List(keyword=%q) failed: %v", c.keyword, err)
 		}
-		ids := make(map[string]struct{}, len(res))
+		codes := make(map[string]struct{}, len(res))
 		for _, r := range res {
-			ids[r.Id] = struct{}{}
+			codes[r.Code] = struct{}{}
 		}
-		if len(ids) != len(c.wantIds) {
-			t.Fatalf("keyword=%q expected ids %v, got %v", c.keyword, c.wantIds, ids)
+		if len(codes) != len(c.wantCode) {
+			t.Fatalf("keyword=%q expected codes %v, got %v", c.keyword, c.wantCode, codes)
 		}
-		for _, id := range c.wantIds {
-			if _, ok := ids[id]; !ok {
-				t.Fatalf("keyword=%q expected ids %v, got %v", c.keyword, c.wantIds, ids)
+		for _, code := range c.wantCode {
+			if _, ok := codes[code]; !ok {
+				t.Fatalf("keyword=%q expected codes %v, got %v", c.keyword, c.wantCode, codes)
 			}
 		}
 	}
@@ -127,8 +127,8 @@ func TestApp_KeywordFilter(t *testing.T) {
 // TestApp_RegisterProvider_Override 同类型后注册覆盖先注册
 func TestApp_RegisterProvider_Override(t *testing.T) {
 	app := NewApp()
-	first := &fakeProvider{typ: TypeMachine, list: []*Resource{newRes(TypeMachine, "1", "old", "old", "")}}
-	second := &fakeProvider{typ: TypeMachine, list: []*Resource{newRes(TypeMachine, "2", "new", "new", "")}}
+	first := &fakeProvider{typ: TypeMachine, list: []*Resource{newRes(TypeMachine, "old", "old", "")}}
+	second := &fakeProvider{typ: TypeMachine, list: []*Resource{newRes(TypeMachine, "new", "new", "")}}
 	app.RegisterProvider(first)
 	app.RegisterProvider(second)
 
@@ -136,7 +136,7 @@ func TestApp_RegisterProvider_Override(t *testing.T) {
 	if err != nil {
 		t.Fatalf("List failed: %v", err)
 	}
-	if len(res) != 1 || res[0].Id != "2" {
+	if len(res) != 1 || res[0].Code != "new" {
 		t.Fatalf("second provider should override first, got %v", res)
 	}
 	if first.listCalls != 0 {
@@ -157,7 +157,7 @@ func TestApp_RegisterProvider_Invalid(t *testing.T) {
 // TestApp_ProviderError_Propagate provider 失败时整体失败（保证结果完整性）
 func TestApp_ProviderError_Propagate(t *testing.T) {
 	app := NewApp()
-	app.RegisterProvider(&fakeProvider{typ: TypeMachine, list: []*Resource{newRes(TypeMachine, "1", "m", "m", "")}})
+	app.RegisterProvider(&fakeProvider{typ: TypeMachine, list: []*Resource{newRes(TypeMachine, "m", "m", "")}})
 	wantErr := errors.New("db query failed")
 	app.RegisterProvider(&fakeProvider{typ: TypeDb, err: wantErr})
 

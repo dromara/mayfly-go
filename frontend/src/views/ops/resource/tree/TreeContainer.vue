@@ -43,13 +43,14 @@
 import { computed, inject, nextTick, onBeforeUnmount, onMounted, provide, ref, useTemplateRef, watch } from 'vue';
 
 import { Contextmenu, ContextmenuItem } from '@/components/contextmenu';
-import { VirtualTree, type VirtualTreeHandle } from '@/components/virtual-tree';
+import { VirtualTree, fromTreeRow, toTreeRow, toTreeRows, type VirtualTreeHandle } from '@/components/virtual-tree';
 
-import { findTriggerCommand, resolveNodeActions, resolveNodeMenu } from './commands';
+import { findTriggerCommand, resolveNodeActions, resolveNodeMenu, runTreeCommand } from './commands';
 import { TreeApiKey, TreeFilterQueryKey } from './context';
 import { DEFAULT_TREE_SCOPE, treeEvents } from './events';
-import { collectMatchKeys, collectVisibleRowKeys, nextMatchIndex, nodeDisplayLabel, nodeMatchesQuery, type NodeVisibilityFilter } from './filter';
+import { collectMatchKeys, collectVisibleRowKeys, isNodeVisible, nextMatchIndex, nodeDisplayLabel, withPlaceholderFollow, type NodeVisibilityFilter } from './filter';
 import { getContributor, isNodeSelectable } from './registry';
+import type { LocateIdentity } from './types';
 import { type LocateOutcome, type LocateResolver, type TreeNode, type TreeNodeData, type TreeApi } from './types';
 import TreeRowContent from './TreeRowContent.vue';
 import { useLazyTree } from './useLazyTree';
@@ -116,14 +117,20 @@ const decorate = (nodes: TreeNodeData[]) => (props.transformNode ? nodes.map((n)
 
 const expandedKeysArray = computed(() => Array.from(expandedKeys.value));
 
-/** 水合层 TreeNode（无索引签名的 interface）→ VirtualTree 归一化数据契约的桥接 */
-const treeData = computed(() => data.value as unknown as Record<string, unknown>[]);
+/** 水合层 TreeNode → VirtualTree 行契约的桥接（身份不变，只补索引形状） */
+const treeData = computed(() => toTreeRows(data.value));
 
 /**
- * 引擎过滤谓词：文本命中（tree/filter 纯函数）AND 宿主注入的视图级判定。
- * 与下面 matchedKeys / visibleRowKeys 用的是同一个组合，三处不会分叉。
+ * 宿主视图级判定的统一入口：包一层「懒加载占位跟随父节点」规则（见 filter.withPlaceholderFollow）。
+ * 引擎过滤、命中计数、行序三处都用它，占位节点的可见性才不会三处各说各话。
  */
-const filterMethod = (query: string, node: Parameters<NodeVisibilityFilter>[0]) => nodeMatchesQuery(query, node) && (props.nodeFilter?.(node) ?? true);
+const viewFilter = computed(() => withPlaceholderFollow(props.nodeFilter, getNode));
+
+/**
+ * 引擎过滤谓词：文本命中 + 宿主注入的视图级判定（viewFilter），与 matchedKeys / visibleRowKeys
+ * 同一个组合（isNodeVisible），三处不会分叉。
+ */
+const filterMethod = (query: string, node: Parameters<NodeVisibilityFilter>[0]) => isNodeVisible(query, node, viewFilter.value);
 
 /**
  * 引擎真正生效的查询词（由 VirtualTree 防抖后上报）：高亮与计数都只认它，不认 props.filterText。
@@ -149,13 +156,13 @@ provide(
  * 口径是「业务展开链上可见的命中」：只有这些节点真的在引擎 flattenTree 里，
  * 计数与 Enter 可跳次数才能严格相等（收起分支的命中跳到时 indexOf 为 -1，会静默跳空并复位滚动）。
  */
-const matchedKeys = computed(() => collectMatchKeys(appliedQuery.value, data.value, expandedKeys.value, props.nodeFilter));
+const matchedKeys = computed(() => collectMatchKeys(appliedQuery.value, data.value, expandedKeys.value, viewFilter.value));
 
 /**
  * 引擎在该查询词下实际渲染的行序（与 flattenTree 等价，规则见 filter.collectVisibleRowKeys）。
  * 只在定位时读（computed 惰性求值）：跳转要把目标滚到视口中间，而偏移 = 行序 × 行高。
  */
-const visibleRowKeys = computed(() => collectVisibleRowKeys(appliedQuery.value, data.value, expandedKeys.value, props.nodeFilter));
+const visibleRowKeys = computed(() => collectVisibleRowKeys(appliedQuery.value, data.value, expandedKeys.value, viewFilter.value));
 
 /**
  * 过滤态下的两次「重跑引擎过滤」：el-tree-v2 只在 filter() 被调用时对全树求值，
@@ -210,7 +217,10 @@ onMounted(() => {
  * - identity：外部资源标识（如资产域 codePath），交由注入的 resolveLocate 解析为节点 key。
  * 目标层级尚未水合时挂起，根加载完成与水合后自动重试
  */
-let pendingLocate: { mode: 'key' | 'identity'; value: string } | null = null;
+/** 挂起的定位目标：key 为树内节点 key，identity 为外部资源标识（含可选子层） */
+type PendingLocate = { mode: 'key'; value: string } | { mode: 'identity'; value: LocateIdentity };
+
+let pendingLocate: PendingLocate | null = null;
 
 /** 定位进行中标志：解析会展开层级触发 hydrate → onAfterHydrate → tryLocate，需防重入 */
 let locating = false;
@@ -219,7 +229,7 @@ let locating = false;
 let rootLoaded = false;
 
 /** 解析待定位目标为节点 key（容器不认识具体标识协议，identity 模式委托注入的解析器） */
-async function resolvePendingLocate(pending: { mode: 'key' | 'identity'; value: string }): Promise<LocateOutcome> {
+async function resolvePendingLocate(pending: PendingLocate): Promise<LocateOutcome> {
     if (pending.mode === 'key') {
         if (getNode(pending.value)) {
             return { status: 'resolved', key: pending.value };
@@ -243,8 +253,10 @@ async function tryLocate() {
         if (outcome.status === 'pending') {
             return;
         }
-        // resolved 执行定位；missing 放弃并清除挂起（防止此后水合时误高亮）
-        pendingLocate = null;
+        // 定位期间若又来了新目标（pendingLocate 已被替换），不能把它清掉；交给 finally 里的重跑
+        if (pendingLocate === pending) {
+            pendingLocate = null;
+        }
         if (outcome.status === 'missing') {
             return;
         }
@@ -258,13 +270,21 @@ async function tryLocate() {
         } else if (import.meta.env.DEV) {
             console.warn(`[tree] 定位目标不在自算可见行序内，已跳过滚动：${outcome.key}（collectVisibleRowKeys 与引擎 flatten 分叉，需核规则）`);
         }
+    } catch (e) {
+        // 定位解析/展开异常不得抛穿为未处理 rejection（onAfterHydrate 与快捷键跳转均为无 await 调用）；
+        // 保留 pendingLocate，后续水合或再次定位仍可重试
+        console.error('[tree] locate failed:', e);
     } finally {
         locating = false;
+        // 定位期间被新目标覆盖：重跑一次，避免后到的定位被早到请求的收尾吞掉
+        if (pendingLocate && pendingLocate !== pending) {
+            void tryLocate();
+        }
     }
 }
 
 onAfterHydrate(() => {
-    tryLocate();
+    void tryLocate();
 });
 
 const treeApi: TreeApi = {
@@ -286,7 +306,7 @@ const treeApi: TreeApi = {
 };
 
 /** 按外部资源标识定位（快捷跳转/最近操作）：交由注入的 resolveLocate 解析为节点 key 后展开高亮 */
-const locateIdentity = async (identity: string) => {
+const locateIdentity = async (identity: LocateIdentity) => {
     if (!identity) {
         return;
     }
@@ -319,7 +339,7 @@ onBeforeUnmount(() => {
 let lastClick: { key: string; time: number } | null = null;
 
 const onNodeClick = (raw: Record<string, unknown>) => {
-    const node = raw as unknown as TreeNode;
+    const node = fromTreeRow<TreeNode>(raw);
     // 关闭可能存在的右键菜单
     contextmenuRef.value?.closeContextmenu();
     emit('node-click', node);
@@ -346,7 +366,7 @@ const onNodeClick = (raw: Record<string, unknown>) => {
 
     const cmd = findTriggerCommand(node, treeApi, 'click');
     if (cmd) {
-        cmd.handler({ node, tree: treeApi });
+        runTreeCommand(cmd, { node, tree: treeApi });
         // 挂了单击命令的实例行（打开操作面板）也要能就地展开：
         // 没有该命令的资源（DB/Redis 实例）点行本来就能展开，两类资源行为不一致会让人以为「点了没反应」。
         // 这里只展开不折叠——收起仍归箭头与双击管，避免连击把刚打开的子树又收掉。
@@ -376,7 +396,7 @@ const onNodeDblclick = (node: TreeNode) => {
     }
     const cmd = findTriggerCommand(node, treeApi, 'dblclick');
     if (cmd) {
-        cmd.handler({ node, tree: treeApi });
+        runTreeCommand(cmd, { node, tree: treeApi });
     }
 };
 
@@ -465,7 +485,7 @@ function confirmCurrent(): boolean {
     if (!node) {
         return false;
     }
-    onNodeClick(node as unknown as Record<string, unknown>);
+    onNodeClick(toTreeRow(node));
     return true;
 }
 
@@ -507,7 +527,10 @@ const nodeActions: NodeActionHost = {
         if (!node) {
             return;
         }
-        resolveNodeActions(node, treeApi).find((cmd) => cmd.id === commandId)?.handler({ node, tree: treeApi });
+        const cmd = resolveNodeActions(node, treeApi).find((entry) => entry.id === commandId);
+        if (cmd) {
+            runTreeCommand(cmd, { node, tree: treeApi });
+        }
     },
 };
 

@@ -48,7 +48,7 @@ describe('草稿取数的 loading 与竞态', () => {
     });
 
     it('取消：立即停止转圈并中断在途请求，迟到结果被丢弃且不报错误', async () => {
-        const { state, generate, cancel } = useSqlDraft(1, 'demo');
+        const { state, generate, cancel } = useSqlDraft('db_1', 'demo');
         const promise = generate({ db: 'demo', intent: 'draft', prompt: '统计' });
         await flush();
         expect(state.loading).toBe(true);
@@ -66,7 +66,7 @@ describe('草稿取数的 loading 与竞态', () => {
     });
 
     it('取消后接口抛 AbortError 时不当成失败展示', async () => {
-        const { state, generate, cancel } = useSqlDraft(1, 'demo');
+        const { state, generate, cancel } = useSqlDraft('db_1', 'demo');
         const promise = generate({ db: 'demo', intent: 'draft', prompt: '统计' });
         await flush();
         cancel();
@@ -77,7 +77,7 @@ describe('草稿取数的 loading 与竞态', () => {
     });
 
     it('新一轮生成会中断上一轮在途请求（同时只留一个）', async () => {
-        const { generate } = useSqlDraft(1, 'demo');
+        const { generate } = useSqlDraft('db_1', 'demo');
         const first = generate({ db: 'demo', intent: 'draft', prompt: '第一次' });
         await flush();
         const second = generate({ db: 'demo', intent: 'draft', prompt: '第二次' });
@@ -91,7 +91,7 @@ describe('草稿取数的 loading 与竞态', () => {
     });
 
     it('迟到的旧响应不覆盖新结果', async () => {
-        const { state, generate } = useSqlDraft(1, 'demo');
+        const { state, generate } = useSqlDraft('db_1', 'demo');
         const first = generate({ db: 'demo', intent: 'draft', prompt: '第一次' });
         await flush();
         const second = generate({ db: 'demo', intent: 'draft', prompt: '第二次' });
@@ -110,7 +110,7 @@ describe('草稿取数的 loading 与竞态', () => {
     });
 
     it('请求失败时回填错误并清 loading', async () => {
-        const { state, generate } = useSqlDraft(1, 'demo');
+        const { state, generate } = useSqlDraft('db_1', 'demo');
         const promise = generate({ db: 'demo', intent: 'draft', prompt: '统计' });
         await flush();
         pendingCalls[0].reject(new Error('boom'));
@@ -120,7 +120,7 @@ describe('草稿取数的 loading 与竞态', () => {
     });
 
     it('signal 必须真的传给请求层，否则取消只是界面骗自己', async () => {
-        const { generate } = useSqlDraft(1, 'demo');
+        const { generate } = useSqlDraft('db_1', 'demo');
         const promise = generate({ db: 'demo', intent: 'draft', prompt: '统计' });
         await flush();
         expect(pendingCalls[0].signal).toBeInstanceOf(AbortSignal);

@@ -36,7 +36,7 @@ const VirtualTableStub = defineComponent({
 
 function mountTable(loading: boolean, abortFn?: () => void, emptyText?: string) {
     return mount(DbTableData, {
-        props: { dbId: 1, db: 'db1', data: [], columns: [], loading, abortFn, emptyText },
+        props: { dbCode: 'db_1', db: 'db1', data: [], columns: [], loading, abortFn, emptyText },
         global: {
             plugins: [i18n, ElementPlus],
             stubs: {

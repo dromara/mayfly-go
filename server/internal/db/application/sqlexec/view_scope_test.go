@@ -105,7 +105,7 @@ type viewScopeGateStub struct {
 	statementErr    error
 }
 
-func (g *viewScopeGateStub) HasRules(context.Context, uint64) (bool, error) {
+func (g *viewScopeGateStub) HasRules(context.Context, string) (bool, error) {
 	return g.hasRules, nil
 }
 
@@ -114,20 +114,20 @@ func (g *viewScopeGateStub) ExpandViewScope(_ context.Context, _ *dbi.DbConn, _ 
 	return g.viewScope, nil
 }
 
-func (g *viewScopeGateStub) AssertViewScopeAllowed(context.Context, uint64, []string) error {
+func (g *viewScopeGateStub) AssertViewScopeAllowed(context.Context, string, []string) error {
 	g.viewAssertCalls++
 	return g.viewErr
 }
 
-func (g *viewScopeGateStub) AssertStatementAllowed(context.Context, uint64, []string, bool, []ColumnRef) error {
+func (g *viewScopeGateStub) AssertStatementAllowed(context.Context, string, []string, bool, []ColumnRef) error {
 	return g.statementErr
 }
 
-func (g *viewScopeGateStub) RowFilters(context.Context, uint64, []string) (map[string][]string, error) {
+func (g *viewScopeGateStub) RowFilters(context.Context, string, []string) (map[string][]string, error) {
 	return nil, nil
 }
 
-func (g *viewScopeGateStub) HasRowRules(context.Context, uint64) (bool, error) {
+func (g *viewScopeGateStub) HasRowRules(context.Context, string) (bool, error) {
 	return false, nil
 }
 
@@ -186,7 +186,7 @@ type viewScopeFallbackGate struct {
 	wholeErr   error
 }
 
-func (g *viewScopeFallbackGate) AssertWholeTableAllowed(context.Context, uint64, []string) error {
+func (g *viewScopeFallbackGate) AssertWholeTableAllowed(context.Context, string, []string) error {
 	g.wholeCalls++
 	return g.wholeErr
 }
@@ -195,15 +195,15 @@ func TestAssertViewScopeRulesAllowedFallbacksToWholeTable(t *testing.T) {
 	ctx := context.Background()
 	gate := &viewScopeFallbackGate{wholeErr: errorx.NewBiz("whole denied")}
 
-	require.NoError(t, AssertViewScopeRulesAllowed(ctx, gate, 1, ViewScope{Tables: []string{"orders"}, Resolvable: true}),
+	require.NoError(t, AssertViewScopeRulesAllowed(ctx, gate, "db_1", ViewScope{Tables: []string{"orders"}, Resolvable: true}),
 		"作用域内没有视图时不触发视图规则判定")
 	require.Equal(t, 0, gate.wholeCalls)
 
-	require.Error(t, AssertViewScopeRulesAllowed(ctx, gate, 1, ViewScope{Tables: []string{"v"}, Resolvable: false, HasView: true}),
+	require.Error(t, AssertViewScopeRulesAllowed(ctx, gate, "db_1", ViewScope{Tables: []string{"v"}, Resolvable: false, HasView: true}),
 		"视图展开不可解析必须拒绝")
 	require.Equal(t, 0, gate.wholeCalls)
 
-	err := AssertViewScopeRulesAllowed(ctx, gate, 1, ViewScope{Tables: []string{"v", "orders"}, Resolvable: true, HasView: true})
+	err := AssertViewScopeRulesAllowed(ctx, gate, "db_1", ViewScope{Tables: []string{"v", "orders"}, Resolvable: true, HasView: true})
 	require.Error(t, err)
 	require.Equal(t, 1, gate.wholeCalls)
 }

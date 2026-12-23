@@ -71,10 +71,10 @@ func setupTriggerSvc(t *testing.T) (*triggerServiceAppImpl, *agentTaskAppImpl, *
 }
 
 // alertEvent 构造一个告警来源的中立事件
-func alertEvent(sourceRef, resType, severity string, resId uint64, occurredAt int64) *event.OpsTriggerEvent {
+func alertEvent(sourceRef, resType, severity string, resourceCode string, occurredAt int64) *event.OpsTriggerEvent {
 	return &event.OpsTriggerEvent{
 		Source: trigger.SourceTypeAlert, SourceRef: sourceRef,
-		ResourceType: resType, ResourceId: resId, ResourceName: "res-" + sourceRef,
+		ResourceType: resType, ResourceCode: resourceCode, ResourceName: "res-" + sourceRef,
 		Severity: severity, Metric: "cpu", Value: 99, OccurredAt: occurredAt,
 	}
 }
@@ -170,7 +170,7 @@ func TestDispatchMatchesAndEnqueues(t *testing.T) {
 	}
 	require.NoError(t, svc.SaveTrigger(ctx, tr))
 
-	evt := alertEvent("100", "machine", "P0", 3, 1700000000)
+	evt := alertEvent("100", "machine", "P0", "res-3", 1700000000)
 	require.NoError(t, svc.Dispatch(ctx, evt))
 
 	var run entity.Run
@@ -201,7 +201,7 @@ func TestDispatchNoMatchOrDisabledSkips(t *testing.T) {
 	require.NoError(t, svc.SaveTrigger(ctx, &entity.Trigger{Name: "disabled", SourceType: trigger.SourceTypeAlert, OwnerAccountId: 7, Instruction: "x", Enabled: entity.TriggerDisabled}))
 
 	// machine 事件不命中 db 触发器；禁用触发器不参与匹配
-	require.NoError(t, svc.Dispatch(ctx, alertEvent("1", "machine", "P0", 3, 1000)))
+	require.NoError(t, svc.Dispatch(ctx, alertEvent("1", "machine", "P0", "res-3", 1000)))
 	cnt, err := runSvc.CountByCond(&entity.Run{})
 	require.NoError(t, err)
 	require.Equal(t, int64(0), cnt, "不匹配/禁用的触发器不得入队")
@@ -222,8 +222,8 @@ func TestDispatchUnusableMatchConditionFailsClosed(t *testing.T) {
 	}
 	require.NoError(t, svc.Repo.Insert(ctx, dirty))
 
-	require.NoError(t, svc.Dispatch(ctx, alertEvent("1", "machine", "P0", 3, 1000)))
-	require.NoError(t, svc.Dispatch(ctx, alertEvent("2", "db", "P2", 4, 1001)))
+	require.NoError(t, svc.Dispatch(ctx, alertEvent("1", "machine", "P0", "res-3", 1000)))
+	require.NoError(t, svc.Dispatch(ctx, alertEvent("2", "db", "P2", "res-4", 1001)))
 
 	cnt, err := runSvc.CountByCond(&entity.Run{})
 	require.NoError(t, err)
@@ -238,7 +238,7 @@ func TestDispatchIdempotency(t *testing.T) {
 
 	require.NoError(t, svc.SaveTrigger(ctx, &entity.Trigger{Name: "t", SourceType: trigger.SourceTypeAlert, OwnerAccountId: 7, Instruction: "x", Enabled: entity.TriggerEnabled}))
 
-	evt := alertEvent("55", "machine", "P0", 3, 1700000000)
+	evt := alertEvent("55", "machine", "P0", "res-3", 1700000000)
 	require.NoError(t, svc.Dispatch(ctx, evt))
 	require.NoError(t, svc.Dispatch(ctx, evt), "重复投递不得报错")
 
@@ -255,8 +255,8 @@ func TestDispatchCooldown(t *testing.T) {
 
 	require.NoError(t, svc.SaveTrigger(ctx, &entity.Trigger{Name: "t", SourceType: trigger.SourceTypeAlert, OwnerAccountId: 7, Instruction: "x", Enabled: entity.TriggerEnabled, CooldownSeconds: 3600}))
 
-	require.NoError(t, svc.Dispatch(ctx, alertEvent("1", "machine", "P0", 3, 1000)))
-	require.NoError(t, svc.Dispatch(ctx, alertEvent("2", "machine", "P0", 3, 2000)), "不同事件（不同 dedupKey）")
+	require.NoError(t, svc.Dispatch(ctx, alertEvent("1", "machine", "P0", "res-3", 1000)))
+	require.NoError(t, svc.Dispatch(ctx, alertEvent("2", "machine", "P0", "res-3", 2000)), "不同事件（不同 dedupKey）")
 
 	cnt, err := runSvc.CountByCond(&entity.Run{})
 	require.NoError(t, err)
@@ -272,7 +272,7 @@ func TestDispatchMultipleTriggersEachFire(t *testing.T) {
 	require.NoError(t, svc.SaveTrigger(ctx, &entity.Trigger{Name: "broad", SourceType: trigger.SourceTypeAlert, OwnerAccountId: 7, Instruction: "a", Enabled: entity.TriggerEnabled, MatchCond: `{"severities":["P0"]}`}))
 	require.NoError(t, svc.SaveTrigger(ctx, &entity.Trigger{Name: "machine", SourceType: trigger.SourceTypeAlert, OwnerAccountId: 7, Instruction: "b", Enabled: entity.TriggerEnabled, MatchCond: `{"resourceType":"machine"}`}))
 
-	require.NoError(t, svc.Dispatch(ctx, alertEvent("9", "machine", "P0", 3, 1000)))
+	require.NoError(t, svc.Dispatch(ctx, alertEvent("9", "machine", "P0", "res-3", 1000)))
 
 	cnt, err := runSvc.CountByCond(model.NewCond().EqStrict("triggerRef", "9"))
 	require.NoError(t, err)
@@ -297,7 +297,7 @@ func TestDispatchBoundTaskReusesConfig(t *testing.T) {
 	tr := &entity.Trigger{Name: "db告警→巡检", SourceType: trigger.SourceTypeAlert, TaskId: tk.Id, Enabled: entity.TriggerEnabled, MatchCond: `{"resourceType":"db"}`}
 	require.NoError(t, svc.SaveTrigger(ctx, tr))
 
-	require.NoError(t, svc.Dispatch(ctx, alertEvent("77", "db", "P1", 1, 1000)))
+	require.NoError(t, svc.Dispatch(ctx, alertEvent("77", "db", "P1", "res-1", 1000)))
 
 	var run entity.Run
 	require.NoError(t, runSvc.GetByCond(model.NewCond().EqStrict("triggerRef", "77").Dest(&run)))
@@ -333,7 +333,7 @@ func TestDispatchWebhook(t *testing.T) {
 
 	// 合法推送：归一化原始 JSON → 入队 event Run
 	run, err := svc.DispatchWebhook(ctx, token, map[string]any{
-		"resourceType": "db", "resourceId": float64(5), "severity": "P1", "sourceRef": "ext-1",
+		"resourceType": "db", "resourceCode": "res-5", "severity": "P1", "sourceRef": "ext-1",
 	})
 	require.NoError(t, err)
 	require.NotNil(t, run)
@@ -450,7 +450,7 @@ func TestTriggerHelpers(t *testing.T) {
 	require.Equal(t, "machine", cond.ResourceType)
 	require.Equal(t, []string{"P0"}, cond.Severities)
 
-	evt := alertEvent("1", "machine", "P0", 3, 1000)
+	evt := alertEvent("1", "machine", "P0", "res-3", 1000)
 	in := buildEventInput(evt)
 	require.Contains(t, in, "res-1", "事件快照须并入运行输入，诊断才有依据")
 	require.Contains(t, in, "只读根因诊断")

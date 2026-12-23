@@ -36,6 +36,7 @@
 <script lang="ts" setup>
 import { computed, ref, watch, type PropType } from 'vue';
 import { configApi, accountApi } from '../api';
+import type { Account } from '../types';
 import { AutoFormDrawer, AutoFormSchemaEdit, defineFormItems } from '@/components/auto-form';
 import { isJsonFormSchema, type AutoFormJsonSchema } from '@/components/auto-form/json';
 import { useAutoFormModel } from '@/hooks/useAutoFormModel';
@@ -80,7 +81,7 @@ const items = defineFormItems<ConfigForm>([
 /** 配置项表单定义（v1 JSON Schema，与表单字段并行维护，提交时序列化进 form.params） */
 const params = ref<AutoFormJsonSchema>({ version: 1, fields: [] });
 
-const accounts = ref<import('@/views/system/types').Account[]>([]);
+const accounts = ref<Account[]>([]);
 /** 权限账号（与 form.permission 字符串互转的编辑态） */
 const permissionAccount = ref<string[]>([]);
 
@@ -119,18 +120,29 @@ watch(visible, () => {
 
     const permission = form?.permission ?? '';
     if (permission != 'all') {
-        const accountArr = permission.split(',');
-        permissionAccount.value = accountArr.slice(0, accountArr.length - 1);
+        permissionAccount.value = permission.split(',').filter(Boolean);
     } else {
         permissionAccount.value = [];
     }
 });
 
-const getAccount = (username: string) => {
-    if (username) {
-        accountApi.list.request({ username }).then((res) => {
-            accounts.value = res.list;
-        });
+let accountReqSeq = 0;
+const getAccount = async (username: string) => {
+    const seq = ++accountReqSeq;
+    if (!username) {
+        accounts.value = [];
+        return;
+    }
+    try {
+        const res = await accountApi.list.request({ username });
+        if (seq !== accountReqSeq) {
+            return;
+        }
+        accounts.value = res?.list ?? [];
+    } catch {
+        if (seq === accountReqSeq) {
+            accounts.value = [];
+        }
     }
 };
 
@@ -150,6 +162,3 @@ const onConfirm = async () => {
     emit('val-change', form);
 };
 </script>
-<style>
-
-</style>

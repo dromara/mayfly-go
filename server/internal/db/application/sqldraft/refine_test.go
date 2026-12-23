@@ -23,7 +23,7 @@ func TestRefineMaterialCountsTowardRecallAndGate(t *testing.T) {
 	}
 
 	app := &DraftAppImpl{}
-	oversized := &Req{DbId: 1, Db: "demo", Intent: "draft", Prompt: "统计用户", RefineOf: strings.Repeat("x", maxMaterialRunes+1)}
+	oversized := &Req{DbCode: "db_1", Db: "demo", Intent: "draft", Prompt: "统计用户", RefineOf: strings.Repeat("x", maxMaterialRunes+1)}
 	if _, err := app.Draft(context.Background(), oversized); err == nil {
 		t.Fatal("an oversized previous draft must be rejected by the material gate")
 	}
@@ -114,6 +114,9 @@ func TestRerollTriggersOnlyOnUnverifiedResultAndPicksTheBetterOne(t *testing.T) 
 	run := newTestRun(t, []string{bad, good}, nil)
 	run.spec.MaxRepairs = -1
 	statements, checks, _, err = run.generateAndCheck(ctx, "sys", "task")
+	if err != nil {
+		t.Fatalf("generate: %v", err)
+	}
 	if verificationOf(checks) != verificationInvalid {
 		t.Fatalf("fixture must produce an invalid first round, got %s", verificationOf(checks))
 	}

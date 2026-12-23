@@ -37,6 +37,7 @@
 <script lang="ts" setup>
 import { computed, ref, watchEffect, useTemplateRef } from 'vue';
 import { useI18n } from 'vue-i18n';
+import { i18n } from '@/i18n';
 import { AForm, ATabs, ATabPane, type FormInstance, type FormItemRule } from './ui/adapter';
 import { Rules } from '@/common/rule';
 import SvgIcon from '@/components/svg-icon/index.vue';
@@ -141,7 +142,16 @@ const formRules = computed(() => {
         }
         // 动态 required：根据表单值实时计算（如条件必填字段，与 FieldCol 星号显示共用同一判定）
         if (isItemRequired(item, model.value)) {
-            itemRules.push(isSelectPromptItem(item) ? Rules.requiredSelect(item.label) : Rules.requiredInput(item.label));
+            if (item.rawLabel) {
+                // 自定义属性名是用户原文，不能当 i18n key 传入提示模板
+                const label = item.label ?? '';
+                const message = isSelectPromptItem(item)
+                    ? i18n.global.t('common.pleaseSelect', { label })
+                    : i18n.global.t('common.pleaseInput', { label });
+                itemRules.push({ required: true, message, trigger: ['change', 'blur'] });
+            } else {
+                itemRules.push(isSelectPromptItem(item) ? Rules.requiredSelect(item.label) : Rules.requiredInput(item.label));
+            }
         }
         if (item.rules) {
             itemRules.push(...(Array.isArray(item.rules) ? item.rules : [item.rules]));

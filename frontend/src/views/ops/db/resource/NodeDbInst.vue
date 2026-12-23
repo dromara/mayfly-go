@@ -27,11 +27,11 @@
 </template>
 
 <script lang="ts" setup>
-import { ref } from 'vue';
+import { reactive } from 'vue';
 
 import SvgIcon from '@/components/svg-icon/index.vue';
-import TreeNodeRow from '@/views/ops/resource/tree/TreeNodeRow.vue';
-import type { TreeNode } from '@/views/ops/resource/tree/types';
+import { TreeNodeRow } from '@/views/ops/resource/ui';
+import type { TreeNode } from '@/views/ops/resource';
 import { dbApi } from '../api';
 import { getDbDialect } from '../dialect/index';
 
@@ -40,8 +40,8 @@ defineProps<{
     showActions?: boolean;
 }>();
 
-const serverInfoReqParam = ref({
-    instanceId: 0,
+const serverInfoReqParam = reactive({
+    instanceCode: '',
 });
 
 const { execute: getDbServerInfo, isFetching: loadingServerInfo, data: dbServerInfo } = dbApi.getInstanceServerInfo.useApi(serverInfoReqParam);
@@ -50,11 +50,11 @@ const showDbInfo = async (db: Record<string, unknown>) => {
     if (dbServerInfo.value) {
         dbServerInfo.value.version = '';
     }
-    serverInfoReqParam.value.instanceId = db.id as number;
-    await getDbServerInfo();
+    serverInfoReqParam.instanceCode = (db.instCode ?? db.code ?? '') as string;
+    try {
+        await getDbServerInfo();
+    } catch {
+        // 取不到实例信息时版本回落为占位，不影响悬浮卡其余字段
+    }
 };
 </script>
-
-<style>
-
-</style>

@@ -104,6 +104,12 @@ export interface JsonField {
     /** 标签文本（i18n key 或原文） */
     label?: string;
 
+    /** 标签按原文展示，不走 i18n（用户自定义属性名） */
+    rawLabel?: boolean;
+
+    /** 共享特殊控件名（前端控件注册表映射，如 tlsMaterial / machineSelector） */
+    control?: string;
+
     /** 控件类型，默认 'input'（JSON 下发场景不支持 'custom' 插槽） */
     type?: AutoFormItemType;
 

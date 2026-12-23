@@ -2,6 +2,7 @@ package mongodoc
 
 import (
 	"errors"
+	"strings"
 
 	"go.mongodb.org/mongo-driver/v2/bson"
 )
@@ -198,6 +199,14 @@ var commandLevels = map[string]Level{
 //
 // 它们能把只读命令变成写入通道：`$where` 与 `$function`/`$accumulator` 的 JS 环境里能拿到 db 句柄，
 // 从而改动其他集合。因此必须递归识别，不能只看命令名。
+// IsScriptOperator 键名是否为服务端脚本操作符（$where/$function/$accumulator）。
+//
+// 判定必须只认 scriptOperators 这一张表：命令分级、集合授权与行级过滤都要对「含脚本」
+// 给出同一答案，各写一份名单时新增操作符漏改一处就是一条静默的绕过通道。
+func IsScriptOperator(key string) bool {
+	return scriptOperators[strings.ToLower(key)]
+}
+
 var scriptOperators = map[string]bool{
 	"$where":       true,
 	"$function":    true,

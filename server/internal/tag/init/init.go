@@ -8,6 +8,7 @@ import (
 	"mayfly-go/internal/tag/infra/persistence"
 	"mayfly-go/pkg/eventbus"
 	"mayfly-go/pkg/global"
+	"mayfly-go/pkg/logx"
 	"mayfly-go/pkg/starter"
 )
 
@@ -22,8 +23,10 @@ func init() {
 }
 
 func Init() {
-	global.EventBus.SubscribeAsync(event.EventTopicResourceOp, "ResourceOpLogApp", func(ctx context.Context, event *eventbus.Event[any]) error {
+	if err := global.EventBus.SubscribeAsync(event.EventTopicResourceOp, "ResourceOpLogApp", func(ctx context.Context, event *eventbus.Event[any]) error {
 		codePath := event.Val.(string)
 		return application.GetResourceOpLogApp().AddResourceOpLog(ctx, codePath)
-	}, false)
+	}, false); err != nil {
+		logx.Errorf("subscribe resource op event failed: %v", err)
+	}
 }

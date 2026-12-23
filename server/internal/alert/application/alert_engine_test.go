@@ -27,10 +27,10 @@ func newMockBreachTracker() *mockBreachTracker {
 	return &mockBreachTracker{records: make(map[string]time.Time)}
 }
 
-func (m *mockBreachTracker) GetFirstBreach(ruleId, resourceId uint64) time.Time {
+func (m *mockBreachTracker) GetFirstBreach(ruleId uint64, resourceCode string) time.Time {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	key := "breach:" + breachCounterKey(ruleId, resourceId)
+	key := "breach:" + breachCounterKey(ruleId, resourceCode)
 	t, ok := m.records[key]
 	if !ok {
 		return time.Time{}
@@ -38,17 +38,17 @@ func (m *mockBreachTracker) GetFirstBreach(ruleId, resourceId uint64) time.Time 
 	return t
 }
 
-func (m *mockBreachTracker) SetFirstBreach(ruleId, resourceId uint64, t time.Time) {
+func (m *mockBreachTracker) SetFirstBreach(ruleId uint64, resourceCode string, t time.Time) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	key := "breach:" + breachCounterKey(ruleId, resourceId)
+	key := "breach:" + breachCounterKey(ruleId, resourceCode)
 	m.records[key] = t
 }
 
-func (m *mockBreachTracker) DelFirstBreach(ruleId, resourceId uint64) {
+func (m *mockBreachTracker) DelFirstBreach(ruleId uint64, resourceCode string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	key := "breach:" + breachCounterKey(ruleId, resourceId)
+	key := "breach:" + breachCounterKey(ruleId, resourceCode)
 	delete(m.records, key)
 }
 
@@ -97,18 +97,18 @@ func newMockEventApp() *mockEventApp {
 	return &mockEventApp{activeEvents: make(map[string]*entity.AlertEvent)}
 }
 
-func eventKey(ruleId, resourceId uint64) string {
-	return fmt.Sprintf("%d:%d", ruleId, resourceId)
+func eventKey(ruleId uint64, resourceCode string) string {
+	return fmt.Sprintf("%d:%s", ruleId, resourceCode)
 }
 
 func (m *mockEventApp) GetAlertEventList(condition *entity.AlertEventQuery, orderBy ...string) (*model.PageResult[*entity.AlertEvent], error) {
 	return nil, nil
 }
 
-func (m *mockEventApp) FindActive(ctx context.Context, ruleId, resourceId uint64) (*entity.AlertEvent, error) {
+func (m *mockEventApp) FindActive(ctx context.Context, ruleId uint64, resourceCode string) (*entity.AlertEvent, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	key := eventKey(ruleId, resourceId)
+	key := eventKey(ruleId, resourceCode)
 	e, ok := m.activeEvents[key]
 	if !ok {
 		return nil, nil
@@ -116,13 +116,13 @@ func (m *mockEventApp) FindActive(ctx context.Context, ruleId, resourceId uint64
 	return e, nil
 }
 
-func (m *mockEventApp) CreateFiringEvent(ctx context.Context, rule *entity.AlertRule, resourceId uint64, resourceName, metric string, currentValue float64, threshold string) (*entity.AlertEvent, bool, error) {
+func (m *mockEventApp) CreateFiringEvent(ctx context.Context, rule *entity.AlertRule, resourceCode string, resourceName, metric string, currentValue float64, threshold string) (*entity.AlertEvent, bool, error) {
 	if m.createErr != nil {
 		return nil, false, m.createErr
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	key := eventKey(rule.Id, resourceId)
+	key := eventKey(rule.Id, resourceCode)
 	if e, ok := m.activeEvents[key]; ok {
 		return e, true, nil
 	}
@@ -132,7 +132,7 @@ func (m *mockEventApp) CreateFiringEvent(ctx context.Context, rule *entity.Alert
 		RuleName:         rule.Name,
 		Priority:         rule.Priority,
 		ResourceType:     rule.ResourceType,
-		ResourceId:       resourceId,
+		ResourceCode:     resourceCode,
 		ResourceName:     resourceName,
 		Status:           entity.AlertEventStatusFiring,
 		Metric:           metric,
@@ -165,7 +165,7 @@ func (m *mockEventApp) Recover(ctx context.Context, event *entity.AlertEvent) er
 	event.Status = entity.AlertEventStatusRecovered
 	event.RecoverTime = &now
 	m.recoveredEvts = append(m.recoveredEvts, event)
-	key := eventKey(event.RuleId, event.ResourceId)
+	key := eventKey(event.RuleId, event.ResourceCode)
 	delete(m.activeEvents, key)
 	return nil
 }
@@ -277,26 +277,15 @@ func (m *mockEvaluator) Evaluate(ctx context.Context, param *service.EvalParam) 
 	return nil, nil
 }
 
-func (m *mockEvaluator) ResourceName(resourceId uint64) string { return "test-machine" }
+func (m *mockEvaluator) ResourceName(resourceCode string) string { return "test-machine" }
 
-func (m *mockEvaluator) ResourceExists(resourceId uint64) bool { return resourceId == 1 }
-
-func (m *mockEvaluator) ResourceIdsByCodes(codes []string) []uint64 {
-	// 测试用：返回 code 对应的 ID（简单映射）
-	ids := make([]uint64, 0, len(codes))
-	for _, code := range codes {
-		if code == "test-code" {
-			ids = append(ids, 1)
-		}
-	}
-	return ids
-}
+func (m *mockEvaluator) ResourceExists(resourceCode string) bool { return resourceCode != "" }
 
 var testEvaluator service.AlertEvaluator = &mockEvaluator{}
 
 // handleResult 以测试用评估器驱动状态机，避免每个用例重复传参
-func handleResult(engine *alertEngineAppImpl, rule *entity.AlertRule, resourceId uint64, result *service.EvalResult) {
-	engine.handleEvalResult(context.Background(), rule, resourceId, testEvaluator, result)
+func handleResult(engine *alertEngineAppImpl, rule *entity.AlertRule, resourceCode string, result *service.EvalResult) {
+	engine.handleEvalResult(context.Background(), rule, resourceCode, testEvaluator, result)
 }
 
 // ==================== 辅助函数 ====================
@@ -392,7 +381,7 @@ func Test1_BreachCreatesEvent(t *testing.T) {
 	engine, _, _, eventApp, _ := newTestEngine()
 	rule := makeRule(1, 1, 1, 0)
 
-	handleResult(engine, rule, 100, breachedResult())
+	handleResult(engine, rule, "res-100", breachedResult())
 
 	if len(eventApp.createdEvents) != 1 {
 		t.Fatalf("expected 1 created event, got %d", len(eventApp.createdEvents))
@@ -413,17 +402,17 @@ func Test2_TriggerCountDebounce(t *testing.T) {
 	engine, _, _, eventApp, _ := newTestEngine()
 	rule := makeRule(1, 3, 1, 0)
 
-	handleResult(engine, rule, 100, breachedResult())
+	handleResult(engine, rule, "res-100", breachedResult())
 	if len(eventApp.createdEvents) != 0 {
 		t.Fatalf("1st breach: expected 0 events, got %d", len(eventApp.createdEvents))
 	}
 
-	handleResult(engine, rule, 100, breachedResult())
+	handleResult(engine, rule, "res-100", breachedResult())
 	if len(eventApp.createdEvents) != 0 {
 		t.Fatalf("2nd breach: expected 0 events, got %d", len(eventApp.createdEvents))
 	}
 
-	handleResult(engine, rule, 100, breachedResult())
+	handleResult(engine, rule, "res-100", breachedResult())
 	if len(eventApp.createdEvents) != 1 {
 		t.Fatalf("3rd breach: expected 1 event, got %d", len(eventApp.createdEvents))
 	}
@@ -433,14 +422,14 @@ func Test3_DurationDebounce(t *testing.T) {
 	engine, tracker, _, eventApp, _ := newTestEngine()
 	rule := makeRule(1, 1, 1, 300)
 
-	tracker.SetFirstBreach(1, 100, time.Now())
-	handleResult(engine, rule, 100, breachedResult())
+	tracker.SetFirstBreach(1, "res-100", time.Now())
+	handleResult(engine, rule, "res-100", breachedResult())
 	if len(eventApp.createdEvents) != 0 {
 		t.Fatalf("duration not met: expected 0 events, got %d", len(eventApp.createdEvents))
 	}
 
-	tracker.SetFirstBreach(1, 100, time.Now().Add(-301*time.Second))
-	handleResult(engine, rule, 100, breachedResult())
+	tracker.SetFirstBreach(1, "res-100", time.Now().Add(-301*time.Second))
+	handleResult(engine, rule, "res-100", breachedResult())
 	if len(eventApp.createdEvents) != 1 {
 		t.Fatalf("duration met: expected 1 event, got %d", len(eventApp.createdEvents))
 	}
@@ -450,12 +439,12 @@ func Test4_ActiveEventTouch(t *testing.T) {
 	engine, _, _, eventApp, _ := newTestEngine()
 	rule := makeRule(1, 1, 1, 0)
 
-	handleResult(engine, rule, 100, breachedResult())
+	handleResult(engine, rule, "res-100", breachedResult())
 	if len(eventApp.createdEvents) != 1 {
 		t.Fatalf("expected 1 created event, got %d", len(eventApp.createdEvents))
 	}
 
-	handleResult(engine, rule, 100, breachedResult())
+	handleResult(engine, rule, "res-100", breachedResult())
 	if len(eventApp.createdEvents) != 1 {
 		t.Fatalf("expected still 1 created event, got %d", len(eventApp.createdEvents))
 	}
@@ -471,22 +460,22 @@ func Test5_RecoveryCountDebounce(t *testing.T) {
 	engine, _, _, eventApp, _ := newTestEngine()
 	rule := makeRule(1, 1, 3, 0)
 
-	handleResult(engine, rule, 100, breachedResult())
+	handleResult(engine, rule, "res-100", breachedResult())
 	if len(eventApp.createdEvents) != 1 {
 		t.Fatalf("expected 1 created event, got %d", len(eventApp.createdEvents))
 	}
 
-	handleResult(engine, rule, 100, normalResult())
+	handleResult(engine, rule, "res-100", normalResult())
 	if len(eventApp.recoveredEvts) != 0 {
 		t.Fatalf("1st recover: expected 0 recovered, got %d", len(eventApp.recoveredEvts))
 	}
 
-	handleResult(engine, rule, 100, normalResult())
+	handleResult(engine, rule, "res-100", normalResult())
 	if len(eventApp.recoveredEvts) != 0 {
 		t.Fatalf("2nd recover: expected 0 recovered, got %d", len(eventApp.recoveredEvts))
 	}
 
-	handleResult(engine, rule, 100, normalResult())
+	handleResult(engine, rule, "res-100", normalResult())
 	if len(eventApp.recoveredEvts) != 1 {
 		t.Fatalf("3rd recover: expected 1 recovered, got %d", len(eventApp.recoveredEvts))
 	}
@@ -499,8 +488,8 @@ func Test6_RecoveryNotify(t *testing.T) {
 	engine, _, _, _, notifier := newTestEngine()
 	rule := makeRule(1, 1, 1, 0)
 
-	handleResult(engine, rule, 100, breachedResult())
-	handleResult(engine, rule, 100, normalResult())
+	handleResult(engine, rule, "res-100", breachedResult())
+	handleResult(engine, rule, "res-100", normalResult())
 
 	if notifier.recoverCalls != 1 {
 		t.Errorf("expected 1 recover notify, got %d", notifier.recoverCalls)
@@ -511,18 +500,18 @@ func Test7_BreachResetsRecoverCounter(t *testing.T) {
 	engine, _, counter, eventApp, _ := newTestEngine()
 	rule := makeRule(1, 1, 3, 0)
 
-	handleResult(engine, rule, 100, breachedResult())
-	handleResult(engine, rule, 100, normalResult())
-	handleResult(engine, rule, 100, normalResult())
+	handleResult(engine, rule, "res-100", breachedResult())
+	handleResult(engine, rule, "res-100", normalResult())
+	handleResult(engine, rule, "res-100", normalResult())
 
-	handleResult(engine, rule, 100, breachedResult())
+	handleResult(engine, rule, "res-100", breachedResult())
 
-	recoverKey := recoverCounterKey(1, 100)
+	recoverKey := recoverCounterKey(1, "res-100")
 	if counter.Get(recoverKey) != 0 {
 		t.Errorf("expected recover counter reset to 0, got %d", counter.Get(recoverKey))
 	}
 
-	handleResult(engine, rule, 100, normalResult())
+	handleResult(engine, rule, "res-100", normalResult())
 	if len(eventApp.recoveredEvts) != 0 {
 		t.Fatalf("expected 0 recovered after reset, got %d", len(eventApp.recoveredEvts))
 	}
@@ -532,7 +521,7 @@ func Test8_NotBreachedNoActiveEvent(t *testing.T) {
 	engine, _, _, eventApp, notifier := newTestEngine()
 	rule := makeRule(1, 1, 1, 0)
 
-	handleResult(engine, rule, 100, normalResult())
+	handleResult(engine, rule, "res-100", normalResult())
 
 	if len(eventApp.createdEvents) != 0 {
 		t.Error("expected no events created")
@@ -634,11 +623,11 @@ func Test13_GetTriggeredInfoNoSatisfied(t *testing.T) {
 func Test14_AddToGroup(t *testing.T) {
 	engine, _, _, _, _ := newTestEngine()
 	rule := makeRule(1, 1, 1, 0)
-	event := &entity.AlertEvent{Id: 10, ResourceId: 100, Status: entity.AlertEventStatusFiring}
+	event := &entity.AlertEvent{Id: 10, ResourceCode: "res-100", Status: entity.AlertEventStatusFiring}
 
 	engine.addToGroup(rule, event)
 
-	key := groupKey{RuleId: 1, ResourceId: 100}
+	key := groupKey{RuleId: 1, ResourceCode: "res-100"}
 	group, ok := engine.pendingGroups[key]
 	if !ok {
 		t.Fatal("expected group to exist")
@@ -653,11 +642,11 @@ func Test15_FlushGroupsGroupWait(t *testing.T) {
 	rule := makeRule(1, 1, 1, 0)
 	rule.NotifyConfig = &entity.AlertNotifyConfig{GroupWait: 1} // 1秒等待
 
-	event := &entity.AlertEvent{Id: 10, ResourceId: 100, Status: entity.AlertEventStatusFiring}
+	event := &entity.AlertEvent{Id: 10, ResourceCode: "res-100", Status: entity.AlertEventStatusFiring}
 	engine.addToGroup(rule, event)
 
 	// FirstFire 设为2秒前，满足 GroupWait=1 的条件
-	key := groupKey{RuleId: 1, ResourceId: 100}
+	key := groupKey{RuleId: 1, ResourceCode: "res-100"}
 	engine.pendingGroups[key].FirstFire = time.Now().Add(-2 * time.Second)
 
 	engine.flushGroups()
@@ -672,7 +661,7 @@ func Test16_FlushGroupsGroupWaitNotMet(t *testing.T) {
 	rule := makeRule(1, 1, 1, 0)
 	rule.NotifyConfig = &entity.AlertNotifyConfig{GroupWait: 60}
 
-	event := &entity.AlertEvent{Id: 10, ResourceId: 100, Status: entity.AlertEventStatusFiring}
+	event := &entity.AlertEvent{Id: 10, ResourceCode: "res-100", Status: entity.AlertEventStatusFiring}
 	engine.addToGroup(rule, event)
 
 	engine.flushGroups()
@@ -687,12 +676,12 @@ func Test17_FlushGroupsCleanup(t *testing.T) {
 	rule := makeRule(1, 1, 1, 0)
 	rule.NotifyConfig = &entity.AlertNotifyConfig{GroupWait: 0}
 
-	event := &entity.AlertEvent{Id: 10, ResourceId: 100, Status: entity.AlertEventStatusRecovered}
+	event := &entity.AlertEvent{Id: 10, ResourceCode: "res-100", Status: entity.AlertEventStatusRecovered}
 	engine.addToGroup(rule, event)
 
 	engine.flushGroups()
 
-	key := groupKey{RuleId: 1, ResourceId: 100}
+	key := groupKey{RuleId: 1, ResourceCode: "res-100"}
 	if _, ok := engine.pendingGroups[key]; ok {
 		t.Error("expected group to be cleaned up after all events recovered")
 	}
@@ -706,7 +695,7 @@ func Test18_RepeatIntervalThrottle(t *testing.T) {
 	now := time.Now()
 	event := &entity.AlertEvent{
 		Id:             10,
-		ResourceId:     100,
+		ResourceCode:   "res-100",
 		Status:         entity.AlertEventStatusFiring,
 		NotifyCount:    1,
 		LastNotifyTime: &now,
@@ -782,14 +771,14 @@ func Test23_DurationFirstBreachRealPath(t *testing.T) {
 	engine, _, _, eventApp, _ := newTestEngine()
 	rule := makeRule(1, 1, 1, 300)
 
-	handleResult(engine, rule, 100, breachedResult())
+	handleResult(engine, rule, "res-100", breachedResult())
 	if len(eventApp.createdEvents) != 0 {
 		t.Fatalf("首次越界且 Duration=300s 时不得立即产生事件，实际 %d 条", len(eventApp.createdEvents))
 	}
 
 	// 持续越界超过 Duration 后才允许触发
-	engine.breachTracker.SetFirstBreach(1, 100, time.Now().Add(-301*time.Second))
-	handleResult(engine, rule, 100, breachedResult())
+	engine.breachTracker.SetFirstBreach(1, "res-100", time.Now().Add(-301*time.Second))
+	handleResult(engine, rule, "res-100", breachedResult())
 	if len(eventApp.createdEvents) != 1 {
 		t.Fatalf("越界时长已达 Duration 时应产生 1 条事件，实际 %d 条", len(eventApp.createdEvents))
 	}
@@ -801,15 +790,15 @@ func Test24_FirstBreachStableAcrossCycles(t *testing.T) {
 	engine, tracker, _, _, _ := newTestEngine()
 	rule := makeRule(1, 1, 1, 300)
 
-	handleResult(engine, rule, 100, breachedResult())
-	first := tracker.GetFirstBreach(1, 100)
+	handleResult(engine, rule, "res-100", breachedResult())
+	first := tracker.GetFirstBreach(1, "res-100")
 	if first.IsZero() {
 		t.Fatal("越界后必须记录首次越界时间")
 	}
 
-	handleResult(engine, rule, 100, breachedResult())
-	handleResult(engine, rule, 100, breachedResult())
-	if got := tracker.GetFirstBreach(1, 100); !got.Equal(first) {
+	handleResult(engine, rule, "res-100", breachedResult())
+	handleResult(engine, rule, "res-100", breachedResult())
+	if got := tracker.GetFirstBreach(1, "res-100"); !got.Equal(first) {
 		t.Errorf("首次越界时间应保持稳定，got %v want %v", got, first)
 	}
 }
@@ -819,12 +808,12 @@ func Test25_RecoveryClearsFirstBreach(t *testing.T) {
 	engine, tracker, _, _, _ := newTestEngine()
 	rule := makeRule(1, 1, 1, 0)
 
-	handleResult(engine, rule, 100, breachedResult())
-	if tracker.GetFirstBreach(1, 100).IsZero() {
+	handleResult(engine, rule, "res-100", breachedResult())
+	if tracker.GetFirstBreach(1, "res-100").IsZero() {
 		t.Fatal("expected first breach recorded")
 	}
-	handleResult(engine, rule, 100, normalResult())
-	if !tracker.GetFirstBreach(1, 100).IsZero() {
+	handleResult(engine, rule, "res-100", normalResult())
+	if !tracker.GetFirstBreach(1, "res-100").IsZero() {
 		t.Error("恢复后首次越界时间应被清除")
 	}
 }
@@ -834,7 +823,7 @@ func Test26_EventCarriesResourceName(t *testing.T) {
 	engine, _, _, eventApp, _ := newTestEngine()
 	rule := makeRule(1, 1, 1, 0)
 
-	handleResult(engine, rule, 100, breachedResult())
+	handleResult(engine, rule, "res-100", breachedResult())
 	if len(eventApp.createdEvents) != 1 {
 		t.Fatalf("expected 1 created event, got %d", len(eventApp.createdEvents))
 	}
@@ -848,11 +837,11 @@ func Test27_TouchBackfillsResourceName(t *testing.T) {
 	engine, _, _, eventApp, _ := newTestEngine()
 	rule := makeRule(1, 1, 1, 0)
 
-	handleResult(engine, rule, 100, breachedResult())
+	handleResult(engine, rule, "res-100", breachedResult())
 	active := eventApp.createdEvents[0]
 	active.ResourceName = ""
 
-	handleResult(engine, rule, 100, breachedResult())
+	handleResult(engine, rule, "res-100", breachedResult())
 	if active.ResourceName != "test-machine" {
 		t.Errorf("expected resourceName backfilled, got %q", active.ResourceName)
 	}
@@ -865,7 +854,7 @@ func Test28_NoChannelKeepsNotifyCount(t *testing.T) {
 	notifier.sentChannels = 0
 
 	rule := makeRule(1, 1, 1, 0)
-	event := &entity.AlertEvent{Id: 10, ResourceId: 100, Status: entity.AlertEventStatusFiring}
+	event := &entity.AlertEvent{Id: 10, ResourceCode: "res-100", Status: entity.AlertEventStatusFiring}
 	engine.sendGroupNotification(&pendingGroup{
 		Events:    []*entity.AlertEvent{event},
 		Rule:      rule,
@@ -886,7 +875,7 @@ func Test29_NotifyErrorKeepsNotifyCount(t *testing.T) {
 	notifier.notifyErr = fmt.Errorf("channel unavailable")
 
 	rule := makeRule(1, 1, 1, 0)
-	event := &entity.AlertEvent{Id: 10, ResourceId: 100, Status: entity.AlertEventStatusFiring}
+	event := &entity.AlertEvent{Id: 10, ResourceCode: "res-100", Status: entity.AlertEventStatusFiring}
 	engine.sendGroupNotification(&pendingGroup{
 		Events:    []*entity.AlertEvent{event},
 		Rule:      rule,
@@ -939,7 +928,7 @@ func Test31_StaleAlertNoRepeatNotify(t *testing.T) {
 	notifyTime := time.Now().Add(-120 * time.Second) // 距上次通知已超 RepeatInterval
 	event := &entity.AlertEvent{
 		Id:              10,
-		ResourceId:      100,
+		ResourceCode:    "res-100",
 		Status:          entity.AlertEventStatusFiring,
 		NotifyCount:     1,
 		LastNotifyTime:  &notifyTime,
@@ -967,7 +956,7 @@ func Test32_FreshAlertRepeatNotifyStillSent(t *testing.T) {
 	notifyTime := time.Now().Add(-120 * time.Second)
 	event := &entity.AlertEvent{
 		Id:              10,
-		ResourceId:      100,
+		ResourceCode:    "res-100",
 		Status:          entity.AlertEventStatusFiring,
 		NotifyCount:     1,
 		LastNotifyTime:  &notifyTime,
@@ -1000,13 +989,13 @@ func Test33_AddToGroupResumesAfterRestart(t *testing.T) {
 
 	notifyTime := time.Now().Add(-40 * time.Second)
 	resumed := &entity.AlertEvent{
-		Id: 10, ResourceId: 100, Status: entity.AlertEventStatusFiring,
+		Id: 10, ResourceCode: "res-100", Status: entity.AlertEventStatusFiring,
 		NotifyCount: 1, LastNotifyTime: &notifyTime,
 		FirstTriggerTime: notifyTime.Add(-time.Hour), LastTriggerTime: time.Now(),
 	}
 	engine.addToGroup(rule, resumed)
 
-	group, ok := engine.pendingGroups[groupKey{RuleId: 1, ResourceId: 100}]
+	group, ok := engine.pendingGroups[groupKey{RuleId: 1, ResourceCode: "res-100"}]
 	if !ok {
 		t.Fatal("已通知过的活跃事件必须能重新入组，否则重启后重复通知永久停摆")
 	}
@@ -1022,11 +1011,11 @@ func Test33_AddToGroupResumesAfterRestart(t *testing.T) {
 
 	// 从未通知过的事件：保持「首次通知」语义，不得凭空造出 LastNotify
 	fresh := &entity.AlertEvent{
-		Id: 11, ResourceId: 200, Status: entity.AlertEventStatusFiring,
+		Id: 11, ResourceCode: "res-200", Status: entity.AlertEventStatusFiring,
 		FirstTriggerTime: time.Now().Add(-time.Minute), LastTriggerTime: time.Now(),
 	}
 	engine.addToGroup(rule, fresh)
-	freshGroup, ok := engine.pendingGroups[groupKey{RuleId: 1, ResourceId: 200}]
+	freshGroup, ok := engine.pendingGroups[groupKey{RuleId: 1, ResourceCode: "res-200"}]
 	if !ok {
 		t.Fatal("未通知过的事件仍须入组等待首次通知")
 	}

@@ -19,7 +19,7 @@ describe('buildColumnSuggestion', () => {
         const item = buildColumnSuggestion({ columnName: 'create_time', columnType: 'datetime', dataType: 'datetime', columnComment: '创建时间' }, 2, range);
         expect(item.label).toEqual({ label: 'create_time', description: 'datetime · 创建时间' });
         expect(item.insertText).toBe('create_time');
-        expect(item.sortText).toBe('102');
+        expect(item.sortText).toBe('000102');
         expect(item.range).toBe(range);
     });
 
@@ -45,7 +45,7 @@ describe('buildTableSuggestion', () => {
         const item = buildTableSuggestion({ tableName: 't_user', tableComment: '用户表' } as never, 3, range);
         expect(item.label).toEqual({ label: 't_user', description: '用户表' });
         expect(item.insertText).toBe('t_user');
-        expect(item.sortText).toBe('303');
+        expect(item.sortText).toBe('000303');
         expect(item.detail).toBe('用户表');
     });
 
@@ -54,5 +54,12 @@ describe('buildTableSuggestion', () => {
         expect(item.insertText).toBe('t_user');
         // 无注释时 description 为空
         expect((item.label as { description: string }).description).toBe('');
+    });
+
+    it('sortText 等宽补零：第 100 项不会按字典序排到第 11 项前面', () => {
+        const at100 = buildColumnSuggestion({ columnName: 'c100', dataType: '' }, 100, range);
+        const at11 = buildColumnSuggestion({ columnName: 'c11', dataType: '' }, 11, range);
+        expect(at100.sortText! < at11.sortText!).toBe(false);
+        expect(at11.sortText!).toBe('000111');
     });
 });

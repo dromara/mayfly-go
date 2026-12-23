@@ -24,7 +24,6 @@
  */
 import { computed, nextTick, onMounted } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { dbApi } from '@/views/ops/db/api';
 import { TagResourceTypeEnum } from '@/common/commonEnum';
 
 const props = defineProps({
@@ -48,13 +47,13 @@ const dumpTypeLabel = computed(() => {
 });
 
 /**
- * 按 dbId 反查资源编码并上报。
+ * 上报库资源编码（t_db.code）。
  *
- * 预填的场景没有“选库”动作，必须主动上报一次；反查失败不阻断（用户仍可重选库），
- * 只是这一次会在抽屉里看到“不存在审批节点”的提示
+ * 预填的场景没有“选库”动作，必须主动上报一次；缺失不阻断，只是这一次会在抽屉里看到
+ * “不存在审批节点”的提示
  */
-const announceResource = async () => {
-    const code = await resolveDbCode();
+const announceResource = () => {
+    const code = String(bizForm.value?.dbCode ?? '');
     if (!code) {
         return;
     }
@@ -62,30 +61,19 @@ const announceResource = async () => {
     nextTick(() => emit('changeResourceCode', TagResourceTypeEnum.Db.value, code));
 };
 
-async function resolveDbCode(): Promise<string> {
-    const dbId = Number(bizForm.value?.dbId ?? 0);
-    if (dbId <= 0) {
-        return '';
-    }
-    if (bizForm.value?.dbCode) {
-        return String(bizForm.value.dbCode);
-    }
-    try {
-        const res = await dbApi.dbs.request({ id: dbId });
-        return res.list?.[0]?.code ?? '';
-    } catch {
-        return '';
-    }
-}
-
 onMounted(announceResource);
 
 /**
  * 宿主（ProcInstEdit）在提交前会调用这个钩子；缺失时是 TypeError 被 catch 成
  * 「请正确填写信息」，表现为“字段都没问题但就是提交不了”。
- * 本表单没有可编辑字段（范围由入口确定），因此直接放行。
+ * 本表单没有可编辑字段（范围由入口确定），只需确认凭据所依赖的库编码在位——
+ * 缺了它后端在下载时会判工单无效，不如提交前就拦住。
  */
-const validateBizForm = async () => true;
+const validateBizForm = async () => {
+    if (!String(bizForm.value?.dbCode ?? '')) {
+        throw new Error('missing dbCode');
+    }
+};
 
 // 与其它业务表单保持同一暴露面：宿主重置时可能调用，缺失同样是 TypeError
 const resetBizForm = async () => true;

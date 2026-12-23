@@ -52,35 +52,33 @@ func (t *machineTriageAppImpl) TriageMachineHealth(ctx context.Context, rows []*
 		return err
 	}
 
-	rowById := make(map[uint64]*machineapp.MachineHealth, len(rows))
+	rowByCode := make(map[string]*machineapp.MachineHealth, len(rows))
 	for _, row := range rows {
-		rowById[row.MachineId] = row
+		rowByCode[row.MachineCode] = row
 	}
 
 	for _, rule := range rules {
 		if rule.ResourceType != pkgconsts.ResourceTypeMachine || rule.Condition == nil || len(rule.Condition.Items) == 0 {
 			continue
 		}
-		resourceIds := expandResourceScope(ctx, t.tagTreeRelateApp, t.tagTreeApp, rule.ResourceType, rule.Id, rule.ScopeType, rule.ScopeValue, func(codes []string) []uint64 {
-			return evaluator.ResourceIdsByCodes(codes)
-		})
-		for _, rid := range resourceIds {
+		resourceCodes := expandResourceScope(ctx, t.tagTreeRelateApp, t.tagTreeApp, rule.ResourceType, rule.Id, rule.ScopeType, rule.ScopeValue)
+		for _, code := range resourceCodes {
 			// 规则覆盖到的机器可能不在本次总览里（被权限过滤或非 SSH），跳过即可
-			row, covered := rowById[rid]
+			row, covered := rowByCode[code]
 			if !covered {
 				continue
 			}
-			evaluateRuleOn(ctx, rule, rid, evaluator, row)
+			evaluateRuleOn(ctx, rule, code, evaluator, row)
 		}
 	}
 	return nil
 }
 
-func evaluateRuleOn(ctx context.Context, rule *entity.AlertRule, resourceId uint64, evaluator service.AlertEvaluator, row *machineapp.MachineHealth) {
-	result, err := evaluator.Evaluate(ctx, &service.EvalParam{Rule: rule, ResourceId: resourceId})
+func evaluateRuleOn(ctx context.Context, rule *entity.AlertRule, resourceCode string, evaluator service.AlertEvaluator, row *machineapp.MachineHealth) {
+	result, err := evaluator.Evaluate(ctx, &service.EvalParam{Rule: rule, ResourceCode: resourceCode})
 	if err != nil {
 		// 单台评估失败只让该行变成「未判定」，不影响其他机器的视图
-		logx.Warnf("[alert] machine triage: evaluate rule[%d] machine[%d] error: %s", rule.Id, resourceId, err.Error())
+		logx.Warnf("[alert] machine triage: evaluate rule[%d] machine[%s] error: %s", rule.Id, resourceCode, err.Error())
 		row.Triaged = false
 		return
 	}

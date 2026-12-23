@@ -49,9 +49,23 @@
                      用户会拿一份缺尾巴的结果去做判断甚至导出去。颜色走 token 不写死色值 -->
                 <div v-if="dt.truncated" class="approval-tip text-[var(--el-color-warning)]">
                     <span>{{ $t('db.resultTruncated', { n: dt.rowLimit }) }}</span>
-                    <el-button v-if="dt.exportSql" link type="primary" :loading="exportingTab === dt.id" @click="exportFull(dt)">
-                        {{ $t('db.exportAll') }}
-                    </el-button>
+                    <el-dropdown
+                        v-if="dt.exportSql"
+                        trigger="click"
+                        :disabled="exportingTab !== null"
+                        @command="(format: string) => exportFull(dt, format)"
+                    >
+                        <el-button link type="primary" :loading="exportingTab === dt.id">
+                            {{ $t('db.exportAll') }}
+                        </el-button>
+                        <template #dropdown>
+                            <el-dropdown-menu>
+                                <el-dropdown-item v-for="item in QUERY_EXPORT_FORMATS" :key="item.format" :command="item.format">
+                                    {{ $t(item.labelKey) }}
+                                </el-dropdown-item>
+                            </el-dropdown-menu>
+                        </template>
+                    </el-dropdown>
                 </div>
 
                 <!-- 有结果行才能切图表：无数据时图表只会是一张空坐标系，切换本身也没意义 -->
@@ -84,7 +98,7 @@
                     v-else-if="!dt.errorMsg && !dt.notice && !dt.cancelled"
                     class="flex-1 min-h-0"
                     :ref="(el: unknown) => setDbTableRef(dt, el)"
-                    :db-id="dbId"
+                    :db-code="dbCode"
                     :db="db"
                     :data="dt.data"
                     :table="dt.table"
@@ -126,7 +140,7 @@
 import { defineAsyncComponent, reactive, ref } from 'vue';
 import SvgIcon from '@/components/svg-icon/index.vue';
 import DbTableData from '@/views/ops/db/data-grid/DbTableData.vue';
-import { exportQueryResult } from '../core/queryExport';
+import { QUERY_EXPORT_FORMATS, exportQueryResult } from '../core/queryExport';
 import type { ExecResTabLike, ExecResTabState, DbTableDataRef } from './composables/useSqlExec';
 
 // 图表按需异步加载：echarts 体积大，静态引入会把它拽进 SQL 编辑器的首屏 chunk
@@ -135,7 +149,7 @@ const SqlResultChart = defineAsyncComponent(() => import('./SqlResultChart.vue')
 const props = defineProps<{
     execResTabs: ExecResTabState[];
     activeTab: number;
-    dbId: number;
+    dbCode: string;
     db: string;
     tableDataEmptyText: string;
 }>();
@@ -150,8 +164,9 @@ const emit = defineEmits<{
     dataDelete: [deleteDatas: Record<string, unknown>[], dt: ExecResTabLike];
 }>();
 
-const onRemoveTab = (targetId: number) => {
-    emit('tabRemove', targetId);
+const onRemoveTab = (targetId: number | string) => {
+    // el-tabs 回调的 name 可能是字符串，统一转数字后再交给父级按 id 匹配
+    emit('tabRemove', Number(targetId));
 };
 
 // 把新激活页签的 name（即 tab id）带上：父级据此同步 state.activeTab，否则在当前页签执行会写错位置
@@ -165,13 +180,13 @@ const needApprovalOf = (dt: ExecResTabState) => dt.needApprovalSqls ?? [];
 // 正在导出的结果 tab id：导出是服务端重跑整条语句，可能比页面执行久得多，必须逐 tab 分别显态
 const exportingTab = ref<number | null>(null);
 
-const exportFull = async (dt: ExecResTabState) => {
-    if (!dt.exportSql || exportingTab.value !== null) {
+const exportFull = async (dt: ExecResTabState, format: string) => {
+    if (!dt.exportSql || exportingTab.value !== null || !format) {
         return;
     }
     exportingTab.value = dt.id;
     try {
-        await exportQueryResult({ dbId: props.dbId, db: props.db, sql: dt.exportSql, format: 'csv' });
+        await exportQueryResult({ dbCode: props.dbCode, db: props.db, sql: dt.exportSql, format });
     } finally {
         exportingTab.value = null;
     }

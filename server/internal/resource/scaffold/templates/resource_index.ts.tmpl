@@ -1,0 +1,19 @@
+import { ResourceTypeEnum } from '@/common/commonEnum';
+import { defineResourceConfig } from '@/views/ops/resource';
+import type { ResourceAction } from '@/views/ops/resource';
+
+/**
+ * {{.Name}} 资源模块声明（resourceType 必须与中心元数据 manifest 的 EnumName 一致）。
+ *
+ * 类型差异只通过 list 下的声明式扩展暴露，公共列表/编辑抽屉不写具体类型分支；
+ * 工作区类动作（打开页签）必须声明 scope: 'workspace'，多目标资源声明 needs 返回候选。
+ */
+export default defineResourceConfig({
+    order: {{.Order}},
+    resourceType: ResourceTypeEnum.{{.EnumName}}.value,
+    list: {
+        rowActions: [] as ResourceAction[],
+        liveColumns: [],
+        toolbarActions: [],
+    },
+});

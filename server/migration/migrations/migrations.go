@@ -21,6 +21,7 @@ import (
 	v110 "mayfly-go/migration/migrations/v1_10"
 	v111 "mayfly-go/migration/migrations/v1_11"
 	v112 "mayfly-go/migration/migrations/v1_12"
+	v113 "mayfly-go/migration/migrations/v1_13"
 	v19 "mayfly-go/migration/migrations/v1_9"
 
 	"github.com/go-gormigrate/gormigrate/v2"
@@ -40,5 +41,6 @@ func All() []Batch {
 		v110.Migrations,
 		v111.Migrations,
 		v112.Migrations,
+		v113.Migrations,
 	}
 }

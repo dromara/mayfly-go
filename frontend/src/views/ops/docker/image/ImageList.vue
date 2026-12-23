@@ -25,14 +25,14 @@
             <el-table-column prop="id" label="ID" :min-width="100" show-overflow-tooltip>
                 <template #default="{ row }">
                     <el-link type="primary" underline="never">
-                        {{ row.id.split(':')[1].substring(0, 12) }}
+                        {{ formatImageId(row.id) }}
                     </el-link>
                 </template>
             </el-table-column>
 
             <el-table-column prop="tags" :label="$t('docker.tag')" :min-width="250">
                 <template #default="{ row }">
-                    <el-tag v-for="tag in row.tags" :key="tag" type="primary">{{ tag || '-' }}</el-tag>
+                    <el-tag v-for="tag in row.tags ?? []" :key="tag" type="primary">{{ tag || '-' }}</el-tag>
                 </template>
             </el-table-column>
 
@@ -50,7 +50,8 @@
 
             <el-table-column prop="isUse" :label="$t('common.status')" :min-width="50">
                 <template #default="{ row }">
-                    <EnumTag :enums="ImageStateEnum" :value="row.isUse" />
+                    <!-- 后端 isUse 为 bool，EnumTag 枚举值为 0/1，显式映射避免布尔值无法命中 -->
+                    <EnumTag :enums="ImageStateEnum" :value="row.isUse ? ImageStateEnum.Used.value : ImageStateEnum.UnUsed.value" />
                 </template>
             </el-table-column>
 
@@ -60,7 +61,7 @@
 
                     <el-popconfirm :title="$t('docker.stopImageConfirm')" @confirm="imageRemove(row)" width="170">
                         <template #reference>
-                            <el-button :disabled="row.isUse == ImageStateEnum.Used.value" type="danger" link plain>
+                            <el-button :disabled="row.isUse" type="danger" link plain>
                                 {{ $t('common.delete') }}
                             </el-button>
                         </template>
@@ -69,20 +70,6 @@
             </el-table-column>
         </el-table>
     </div>
-
-    <el-dialog
-        v-if="terminalDialog.visible"
-        :title="terminalDialog.title"
-        v-model="terminalDialog.visible"
-        width="80%"
-        :close-on-click-modal="false"
-        :modal="false"
-        @close="closeTerminal"
-        draggable
-        append-to-body
-    >
-        <TerminalBody ref="terminal" :socket-url="getDockerExecSocketUrl(props.id, terminalDialog.containerId)" height="560px" />
-    </el-dialog>
 </template>
 
 <script lang="ts" setup>
@@ -94,41 +81,48 @@ import { getToken } from '@/common/utils/storage';
 import { fuzzyMatchField } from '@/common/utils/string';
 import EnumSelect from '@/components/enum-select/EnumSelect.vue';
 import EnumTag from '@/components/enum-tag/EnumTag.vue';
-import TerminalBody from '@/components/terminal/TerminalBody.vue';
 import { Msg } from '@/hooks/useI18n';
-import { computed, onMounted, reactive, toRefs } from 'vue';
-import { dockerApi, getDockerExecSocketUrl } from '../api';
+import { computed, onBeforeUnmount, onMounted, reactive, toRefs } from 'vue';
+import { dockerApi } from '../api';
 import { ImageStateEnum } from '../enums';
 import type { DockerImageItem } from '../types';
 
 const props = defineProps({
-    id: {
-        type: Number,
+    code: {
+        type: String,
         default: '',
     },
 });
 
 const state = reactive({
     params: {
-        id: 0,
+        code: '',
         name: '',
-        state: null,
+        state: null as number | null,
     },
     loadingImages: false,
     images: [] as DockerImageItem[],
-    terminalDialog: {
-        visible: false,
-        title: '',
-        containerId: '',
-    },
 });
 
-const { params, terminalDialog } = toRefs(state);
+const { params } = toRefs(state);
 
 const token = getToken();
+let refreshTimer: ReturnType<typeof setTimeout> | undefined;
+
+const formatImageId = (id: string) => {
+    const raw = id.includes(':') ? id.split(':')[1] : id;
+    return raw ? raw.slice(0, 12) : '-';
+};
 
 onMounted(() => {
-    getImages();
+    void getImages();
+});
+
+onBeforeUnmount(() => {
+    if (refreshTimer) {
+        clearTimeout(refreshTimer);
+        refreshTimer = undefined;
+    }
 });
 
 const filterTableDatas = computed(() => {
@@ -138,32 +132,45 @@ const filterTableDatas = computed(() => {
 
     if (stateSearch != null) {
         tables = tables.filter((table) => {
-            return table.isUse === stateSearch;
+            const used = table.isUse ? ImageStateEnum.Used.value : ImageStateEnum.UnUsed.value;
+            return used === stateSearch;
         });
     }
 
     if (nameSearch) {
-        tables = fuzzyMatchField(nameSearch, tables, (table) => table.tags[0]);
+        tables = fuzzyMatchField(nameSearch, tables, (table) => table.tags?.[0] ?? '');
     }
 
     return tables;
 });
 
+let imagesSeq = 0;
 const getImages = async () => {
-    if (!props.id) {
+    if (!props.code) {
         return;
     }
-    state.params.id = props.id;
+    const seq = ++imagesSeq;
+    state.params.code = props.code;
     state.loadingImages = true;
     try {
-        state.images = await dockerApi.images.request(state.params);
+        const res = await dockerApi.images.request(state.params);
+        if (seq !== imagesSeq) return;
+        state.images = res ?? [];
+    } catch {
+        // 失败提示已由请求层统一 toast
     } finally {
-        state.loadingImages = false;
+        if (seq === imagesSeq) {
+            state.loadingImages = false;
+        }
     }
 };
 
-const exportImage = async (row: DockerImageItem) => {
-    downloadFile(`${config.baseApiUrl}/docker/${props.id}/images/save?id=${props.id}&tag=${row.tags[0]}&${joinClientParams()}`);
+const exportImage = (row: DockerImageItem) => {
+    const tag = row.tags?.[0];
+    if (!tag) {
+        return;
+    }
+    downloadFile(`${config.baseApiUrl}/docker/${props.code}/images/save?tag=${encodeURIComponent(tag)}&${joinClientParams()}`);
 };
 
 const uploadImage = (content: { file: File }) => {
@@ -171,12 +178,16 @@ const uploadImage = (content: { file: File }) => {
     // 直接使用文件流作为 body，不包装为 FormData
     dockerApi.imageUpload.uploadRaw(
         file,
-        { id: String(props.id) },
+        { code: props.code },
         {
             onSuccess: () => {
                 Msg.success('docker.uploadSuccess');
-                setTimeout(() => {
-                    getImages();
+                if (refreshTimer) {
+                    clearTimeout(refreshTimer);
+                }
+                refreshTimer = setTimeout(() => {
+                    refreshTimer = undefined;
+                    void getImages();
                 }, 1000);
             },
             onError: (error) => {
@@ -189,18 +200,13 @@ const uploadImage = (content: { file: File }) => {
 };
 
 const imageRemove = async (row: DockerImageItem) => {
-    await dockerApi.imageRemove.request({ id: props.id, imageId: row.id });
-    getImages();
-};
-
-const openTerminal = (row: DockerImageItem) => {
-    state.terminalDialog.containerId = row.containerId ?? '';
-    state.terminalDialog.title = `Terminal - ${row.name}`;
-    state.terminalDialog.visible = true;
-};
-
-const closeTerminal = () => {
-    state.terminalDialog.visible = false;
+    try {
+        await dockerApi.imageRemove.request({ code: props.code, imageId: row.id });
+        Msg.deleteSuccess();
+        void getImages();
+    } catch {
+        // 失败提示已由请求层统一 toast
+    }
 };
 </script>
 

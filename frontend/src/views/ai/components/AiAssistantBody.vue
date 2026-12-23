@@ -120,9 +120,16 @@ const onChangeSession = (item: ConversationSidebarItem) => {
     if (conv) switchSession(conv);
 };
 
-const createNewSession = async () => {
-    const conv = await createConversation();
-    switchSession(conv);
+const createNewSession = async (): Promise<boolean> => {
+    try {
+        const conv = await createConversation();
+        switchSession(conv);
+        return true;
+    } catch (e) {
+        // 创建失败（请求层已 toast）：不让事件处理产生未处理拒绝
+        console.error('[ai] create conversation failed:', e);
+        return false;
+    }
 };
 
 const switchSession = (conv: Conversation) => {
@@ -136,13 +143,24 @@ const onConversationCreated = async () => {
 };
 
 const onRenameSession = async (item: ConversationSidebarItem, title: string) => {
-    await renameConversation(Number(item.key), title);
-    Msg.operateSuccess();
-    await loadSessions();
+    try {
+        await renameConversation(Number(item.key), title);
+        Msg.operateSuccess();
+        await loadSessions();
+    } catch (e) {
+        // 重命名失败（请求层已 toast）：保持原列表，避免事件处理产生未处理拒绝
+        console.error('[ai] rename conversation failed:', e);
+    }
 };
 
 const onDeleteSession = async (convId: number) => {
-    await deleteConversation(convId);
+    try {
+        await deleteConversation(convId);
+    } catch (e) {
+        // 删除失败（请求层已 toast）：当前会话与列表保持不变
+        console.error('[ai] delete conversation failed:', e);
+        return;
+    }
     if (currentConvId.value === convId) {
         currentConvId.value = 0;
         currentConversation.value = null;
@@ -169,8 +187,8 @@ const consumeForkDraft = async (): Promise<boolean> => {
     forkDraft.value = chatStore.consumeDraft();
     // 追问的对象是「那次运行」，一律开新会话：既不复用用户正在进行的其它会话（上下文串味），
     // 也不复用系统运行会话——它是审计产物，服务端已拒绝对其发起新对话
-    await createNewSession();
-    return true;
+    // 创建失败返回 false，调用方回退到常规列表加载（否则页面停在空会话态）
+    return createNewSession();
 };
 
 onMounted(async () => {

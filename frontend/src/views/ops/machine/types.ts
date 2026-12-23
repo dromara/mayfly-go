@@ -6,19 +6,20 @@ import type { AuthCertInfo, AuthCerts, PageParam, RelateTags } from '@/types/com
 
 // ==================== Entity ====================
 
-/** 机器实体 (对应 entity.Machine) */
+/** 机器实体（统一资源模型投影） */
 export interface Machine {
-    id: number;
     code: string;
     name: string;
-    protocol: number;
-    ip: string;
+    variant: string;
+    host: string;
+    /** 展示兼容别名（= host） */
+    ip?: string;
     port: number;
     status: number;
     remark: string;
-    sshTunnelMachineId: number;
+    sshTunnelMachineCode?: string;
     enableRecorder: number;
-    /** 后端 model.ExtraData 透传的自由 map；机器侧携带 ciphers/keyExchanges 与代理配置（proxyType/proxyAddr/proxyUsername，proxyPassword 仅存密文且不回显） */
+    /** 后端 ExtraData 透传的自由 map；机器侧携带 ciphers/keyExchanges 与代理配置（proxyType/proxyAddr/proxyUsername，proxyPassword 仅存密文且不回显） */
     extra?: Record<string, string>;
     createTime: string;
     creator: string;
@@ -28,7 +29,7 @@ export interface Machine {
 export interface MachineScript {
     id: number;
     name: string;
-    machineId: number;
+    machineCode: string;
     type: number;
     category: string;
     description: string;
@@ -72,7 +73,7 @@ export interface MachineCronJobExec {
 export interface MachineFile {
     id: number;
     name: string;
-    machineId: number;
+    machineCode: string;
     type: number;
     path: string;
     createTime: string;
@@ -82,7 +83,7 @@ export interface MachineFile {
 /** 机器终端操作记录 (对应 entity.MachineTermOp) */
 export interface MachineTermOp {
     id: number;
-    machineId: number;
+    machineCode: string;
     username: string;
     fileKey: string;
     execCmds: string;
@@ -115,7 +116,7 @@ export interface MachineServiceInfo {
 
 export interface MachineProbe {
     id: number;
-    machineId: number;
+    machineCode: string;
     name: string;
     type: number;
     target: string;
@@ -142,7 +143,7 @@ export interface MachineProbeCheck {
 
 export interface MachineProbeForm {
     id?: number;
-    machineId: number;
+    machineCode: string;
     name: string;
     type: number;
     target: string;
@@ -160,7 +161,7 @@ export interface MachineProbeType {
 
 export interface MachineExecTask {
     id: number;
-    machineId: number;
+    machineCode: string;
     authCertName: string;
     name: string;
     cmd: string;
@@ -176,7 +177,7 @@ export interface MachineExecTask {
 }
 
 export interface MachineExecTaskForm {
-    machineId: number;
+    machineCode: string;
     authCertName: string;
     name: string;
     cmd: string;
@@ -189,7 +190,7 @@ export interface MachineExecTaskForm {
 
 /** 机器列表查询参数 */
 export interface MachineListParam extends PageParam {
-    protocol?: number;
+    variant?: string;
     tagPath?: string;
     code?: string;
 }
@@ -199,14 +200,14 @@ export interface MachineForm {
     id?: number | null;
     code?: string;
     tagPath?: string;
-    protocol: number;
+    variant: string;
     name?: string | null;
     ip?: string | null;
     port: number;
     tagCodePaths: string[];
     authCerts: MachineAuthCert[];
     remark?: string;
-    sshTunnelMachineId?: number | null;
+    sshTunnelMachineCode?: string | null;
     enableRecorder?: number;
     extra: Record<string, string>;
 }
@@ -223,7 +224,7 @@ export interface MachineAuthCert {
 
 /** 机器运行命令表单 (对应 form.MachineRunForm) */
 export interface MachineRunForm {
-    machineId: number;
+    machineCode: string;
     cmd: string;
 }
 
@@ -231,7 +232,7 @@ export interface MachineRunForm {
 export interface MachineScriptForm {
     id?: number | null;
     name: string;
-    machineId: number;
+    machineCode: string;
     type?: number | null;
     category?: string;
     description: string;
@@ -258,16 +259,17 @@ export interface MachineCronJobForm {
 
 // ==================== VO ====================
 
-/** 机器视图对象 (对应 vo.MachineVO) */
+/** 机器视图对象（统一资源模型：以 code 为唯一标识，host/variant 为连接字段） */
 export interface MachineVO extends AuthCerts {
-    id: number;
     code: string;
     name: string;
-    protocol: number;
-    ip: string;
+    variant: string;
+    host: string;
+    /** 展示兼容别名（= host） */
+    ip?: string;
     port: number;
     status?: number;
-    sshTunnelMachineId: number;
+    sshTunnelMachineCode?: string;
     createTime?: string;
     creator?: string;
     creatorId?: number;
@@ -275,20 +277,22 @@ export interface MachineVO extends AuthCerts {
     modifier?: string;
     modifierId?: number;
     remark?: string;
-    enableRecorder: number;
+    enableRecorder?: number;
     stat?: MachineListStat;
     selectAuthCert?: MachineAuthCert;
-    /** 后端 model.ExtraData 透传的自由 map；机器侧携带 ciphers/keyExchanges 与代理配置（proxyType/proxyAddr/proxyUsername，proxyPassword 仅存密文且不回显） */
-    extra?: Record<string, string>;
+    /** 后端 ExtraData 透传的自由 map；机器侧携带 ciphers/keyExchanges 与代理配置（proxyType/proxyAddr/proxyUsername，proxyPassword 仅存密文且不回显） */
+    extra?: Record<string, any>;
 }
 
 /** 简单机器视图 (对应 vo.SimpleMachineVO) */
 export interface SimpleMachineVO {
-    id: number;
     code: string;
     name: string;
-    ip: string;
+    host: string;
+    /** 展示兼容别名（= host） */
+    ip?: string;
     port: number;
+    variant?: string;
     remark?: string;
 }
 
@@ -301,7 +305,7 @@ export interface MachineScriptVO {
     category: string;
     description?: string;
     params?: string;
-    machineId?: number;
+    machineCode?: string;
 }
 
 /** 机器定时任务视图 (对应 vo.MachineCronJobVO) */
@@ -323,7 +327,7 @@ export interface MachineFileVO {
     name: string;
     path: string;
     type: number;
-    machineId: number;
+    machineCode: string;
 }
 
 /** 机器文件信息 (对应 vo.MachineFileInfo，只描述后端返回的事实) */
@@ -386,7 +390,7 @@ export interface MachineHostKeyVO {
 
 /** 单台机器的批量命令执行结果（单台失败/超时不影响他台） */
 export interface BatchCmdResult {
-    machineId: number;
+    machineCode: string;
     name: string;
     ip: string;
     port: number;
@@ -404,7 +408,7 @@ export interface BatchCmdResult {
 
 /** 单台机器的批量文件分发结果 (对应 application.BatchFileResult) */
 export interface BatchFileResult {
-    machineId: number;
+    machineCode: string;
     name: string;
     ip: string;
     port: number;
@@ -419,7 +423,7 @@ export interface BatchFileResult {
 /** 机器指标历史采样点 (对应 entity.MachineMetric) */
 export interface MachineMetric {
     id: number;
-    machineId: number;
+    machineCode: string;
     /** 采集时间（后端 time.Time 序列化为 RFC3339 字符串） */
     collectTime: string;
     cpuUsage: number;
@@ -452,11 +456,10 @@ export interface MachineHealthHit {
 
 /** 全机器健康总览单项 (对应 application.MachineHealth) */
 export interface MachineHealth {
-    machineId: number;
+    machineCode: string;
     name: string;
     ip: string;
     port: number;
-    code: string;
     /** 1在线 0离线 */
     status: number;
     cpuUsage: number;

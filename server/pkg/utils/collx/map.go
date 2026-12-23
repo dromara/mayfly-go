@@ -1,10 +1,12 @@
 package collx
 
 import (
+	"cmp"
 	"database/sql/driver"
 	"encoding/json"
 	"fmt"
 	"mayfly-go/pkg/utils/anyx"
+	"slices"
 	"sync"
 
 	"github.com/spf13/cast"
@@ -165,9 +167,17 @@ func (sm *SM[K, V]) Values() []V {
 }
 
 /******************* M db driver *******************/
+// Scan 实现 sql.Scanner：兼容驱动以 []byte（MySQL 等）或 string（SQLite 等 TEXT 列）返回的 JSON。
 func (j *M) Scan(value any) error {
-	if v, ok := value.([]byte); ok && len(v) > 0 {
-		return json.Unmarshal(v, j)
+	switch v := value.(type) {
+	case []byte:
+		if len(v) > 0 {
+			return json.Unmarshal(v, j)
+		}
+	case string:
+		if v != "" {
+			return json.Unmarshal([]byte(v), j)
+		}
 	}
 	return nil
 }
@@ -177,6 +187,25 @@ func (m M) Value() (driver.Value, error) {
 		return nil, nil
 	}
 	return json.Marshal(m)
+}
+
+// Clone 深拷贝 map（经 JSON 往返，嵌套对象/数组不与原值共享引用）；nil/空 map 返回空 M。
+//
+// 用于「先改副本再写回」的场景（如 JSON merge-patch、按定义变更清理属性值），
+// 避免原地修改影响入参或被调用方持有的旧值。
+func (m M) Clone() M {
+	if len(m) == 0 {
+		return M{}
+	}
+	b, err := json.Marshal(m)
+	if err != nil {
+		return M{}
+	}
+	var out M
+	if err := json.Unmarshal(b, &out); err != nil || out == nil {
+		return M{}
+	}
+	return out
 }
 
 /******************* map utils *******************/
@@ -199,7 +228,7 @@ func Kvs(elements ...any) M {
 	return myMap
 }
 
-// Keys returns the keys of the map m.
+// MapKeys returns the keys of the map m.
 // The keys will be in an indeterminate order.
 func MapKeys[M ~map[K]V, K comparable, V any](m M) []K {
 	r := make([]K, 0, len(m))
@@ -207,6 +236,23 @@ func MapKeys[M ~map[K]V, K comparable, V any](m M) []K {
 		r = append(r, k)
 	}
 	return r
+}
+
+// SortedKeys 返回 map 键的升序切片；传入多个 map 时取并集去重。
+// 用于需要稳定输出顺序的场景（审计、对比、日志），避免 map 迭代的随机序造成结果不可复现。
+func SortedKeys[M ~map[K]V, K cmp.Ordered, V any](maps ...M) []K {
+	seen := make(map[K]struct{})
+	out := make([]K, 0)
+	for _, m := range maps {
+		for k := range m {
+			if _, ok := seen[k]; !ok {
+				seen[k] = struct{}{}
+				out = append(out, k)
+			}
+		}
+	}
+	slices.Sort(out)
+	return out
 }
 
 // Values returns the values of the map m.

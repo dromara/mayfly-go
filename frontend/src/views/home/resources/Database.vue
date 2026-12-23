@@ -1,34 +1,18 @@
 <template>
-    <Base
-        :resource-label="$t('home.myDatabases')"
-        :resource-icon="ResourceTypeEnum.Db.extra.icon"
-        :resource-color="ResourceTypeEnum.Db.extra.iconColor"
-        :api-method="dbApi.dbs"
-    >
-        <!-- 自定义列表项 -->
-        <template #item="{ resource }">
-            <div
-                class="resource-item-card"
-            >
-                <div class="flex items-center justify-between gap-2">
-                    <div class="flex items-center gap-1.5 font-medium text-sm text-[var(--el-text-color-primary)] flex-1 min-w-0">
-                        <SvgIcon :name="getDbDialect(resource.type || '').getInfo().icon" :size="16" />
-                        <span class="overflow-hidden text-ellipsis whitespace-nowrap">{{ resource.name || resource.code }}</span>
-                    </div>
-                </div>
-                <div class="flex flex-col gap-1.5 text-xs text-[var(--el-text-color-secondary)]">
-                    <div class="font-['Courier_New',monospace]">{{ resource.host || '-' }}:{{ resource.port || '-' }}</div>
-                    <div v-if="resource.remark" class="overflow-hidden text-ellipsis whitespace-nowrap text-xs">{{ resource.remark }}</div>
-                </div>
-            </div>
-        </template>
-    </Base>
+    <Base :resource-type="resourceType" :refresh-nonce="refreshNonce" :icon-of="dbIconOf" />
 </template>
 
 <script lang="ts" setup>
-import { ResourceTypeEnum } from '@/common/commonEnum';
-import SvgIcon from '@/components/svg-icon/index.vue';
-import { dbApi } from '@/views/ops/db/api';
 import { getDbDialect } from '@/views/ops/db/dialect';
 import Base from './Base.vue';
+import type { ResourceVO } from '@/views/ops/resource';
+
+/**
+ * 数据库增强卡：列表项走 Base 通用渲染，仅把资源图标指向方言注册表（与列表地址列同源）。
+ * db 模块入口在首页是按需加载的，Base 的子类型图标解析器此时可能尚未登记，
+ * 故由增强卡显式提供图标来源，保证首屏即显示对应方言图标。
+ */
+defineProps<{ resourceType: number; refreshNonce?: number }>();
+
+const dbIconOf = (resource: ResourceVO) => getDbDialect(resource.variant || '').getInfo().icon;
 </script>

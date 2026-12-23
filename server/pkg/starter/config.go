@@ -97,18 +97,19 @@ func (s *ServerConf) GetPort() string {
 type DbDialect string
 
 const (
-	DialectMySQL  DbDialect = "mysql"
-	DialectSQLite DbDialect = "sqlite"
+	DialectMySQL    DbDialect = "mysql"
+	DialectSQLite   DbDialect = "sqlite"
+	DialectPostgres DbDialect = "postgres"
 )
 
 // DBConf 配置
 type DBConf struct {
-	Dialect      DbDialect `yaml:"dialect" default:"sqlite" options:"mysql,sqlite"` // 数据库类型
-	Address      string    `yaml:"address" default:"mayfly-go.db"`                  // 地址
-	Name         string    `yaml:"name"`                                            // 数据库名
+	Dialect      DbDialect `yaml:"dialect" default:"sqlite" options:"mysql,sqlite,postgres"` // 数据库类型
+	Address      string    `yaml:"address" default:"mayfly-go.db"`                           // 地址
+	Name         string    `yaml:"name"`                                                     // 数据库名
 	Username     string    `yaml:"username"`
 	Password     string    `yaml:"password"`
-	Config       string    `yaml:"config"` // 额外配置，如 charset=utf8&loc=Local&parseTime=true
+	Config       string    `yaml:"config"` // 额外连接参数：mysql 如 charset=utf8&loc=Local&parseTime=true；postgres 如 sslmode=disable&TimeZone=Asia/Shanghai（key=value&key=value）
 	MaxIdleConns int       `yaml:"max-idle-conns" default:"5"`
 	MaxOpenConns int       `yaml:"max-open-conns" default:"50"` // 0 在 database/sql 语义里是「不限连接」，长事务场景会放大成连接风暴，因此必须给出上限
 }

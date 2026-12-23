@@ -166,13 +166,23 @@ describe('样式源码不变量', () => {
         expect(theme, '裸 ease 关键字绕过缓动单源').not.toMatch(/\d(?:m?s)\s+ease\b/);
     });
 
-    it('首页悬浮资源卡 chrome 单源在 Base.vue components 层，8 个消费者不得重复类串', () => {
+    it('首页悬浮资源卡 chrome 单源在 Base.vue components 层，所有卡片不得重复类串', () => {
         const base = read('views/home/resources/Base.vue');
         expect(base).toMatch(/@layer components \{[\s\S]*\.resource-item-card/);
-        for (const f of ['Database', 'Redis', 'Mongo', 'Milvus', 'Machine', 'Kafka', 'ES', 'Docker']) {
-            const src = read(`views/home/resources/${f}.vue`);
-            expect(src, `${f} 须消费单源类`).toContain('class="resource-item-card"');
-            expect(src, `${f} 不得内联 chrome 类串`).not.toContain('hover:shadow-[0_2px_8px');
+        // 卡片清单按目录取（通用默认项在 Base，类型专属增强卡同目录共存）：手写名单会在增删卡片时静默失真
+        const cards = readdirSync(join(SRC, 'views/home/resources'))
+            .filter((name) => name.endsWith('.vue'))
+            .map((name) => name.replace(/\.vue$/, ''));
+        expect(cards.length, '未扫到任何首页卡片，扫描目录或后缀可能已失配（判据空转）').toBeGreaterThan(0);
+        for (const name of cards) {
+            const src = read(`views/home/resources/${name}.vue`);
+            expect(src, `${name} 不得内联 chrome 类串`).not.toContain('hover:shadow-[0_2px_8px');
+            if (!src.includes('class="resource-item-card"')) {
+                // 不自定义悬浮项的增强卡（如 Database 只换图标）委托 Base 默认渲染，chrome 单源仍只在 Base；
+                // 若绕开单源类又自带 #item 模板，说明又造了一份卡片 chrome
+                expect(src, `${name} 未消费单源类时必须委托 Base 默认渲染`).toMatch(/<Base\b/);
+                expect(src, `${name} 不得绕过单源类自定义 #item`).not.toContain('<template #item');
+            }
         }
     });
 
@@ -287,7 +297,6 @@ describe('样式源码不变量', () => {
             ['views/ops/machine/RdpTerminalPage.vue', ['terminal-wrapper h-full min-h-0']],
             ['components/auto-form/AutoFormDrawer.vue', ['auto-form-drawer__form w-full', 'flex justify-end gap-[10px]']],
             ['components/monaco/MonacoEditorDialog.vue', ['text-xs font-semibold', 'flex justify-end gap-[10px] py-[10px]']],
-            ['components/terminal/TerminalDialog.vue', ['terminal-title-wrapper flex justify-between text-lg', 'absolute bottom-4 right-4 z-10 flex flex-wrap-reverse justify-end']],
             ['views/agentops/RunDetailDrawer.vue', ['agentops-run-detail__transcript flex h-full min-h-0 flex-col', 'agentops-run-md block max-h-[320px] overflow-auto']],
             ['views/ops/es/component/EsDashboard.vue', ['es-dashboard-tabs h-full flex flex-col', 'es-dashboard-pane h-full min-h-0 overflow-auto']],
             ['views/ops/mq/kafka/resource/KafkaOp.vue', ['class="h-full flex flex-col"']],
@@ -437,7 +446,6 @@ describe('样式源码不变量', () => {
     it('填满型弹层必须压过 EP 未分层 body 的 overflow:auto', () => {
         for (const file of [
             'components/monaco/MonacoEditorDialog.vue',
-            'components/terminal/TerminalDialog.vue',
             'views/agentops/RunDetailDrawer.vue',
             'views/ops/docker/container/ContainerLog.vue',
         ]) {
@@ -567,7 +575,7 @@ describe('第三轮治理守卫：作用域 / 单源 / 字号 token / 弹层覆�
         expect(read('theme/tailwind.css')).toContain('--text-2xs: var(--font-size-2xs);');
         expect(read('views/ops/resource/tree/TreeNodeRow.vue').match(/text-2xs text-gray-400/g)).toHaveLength(2);
         expect(read('views/ops/resource/tree/TreeFindBar.vue').match(/font-size: var\(--font-size-2xs\)/g)).toHaveLength(2);
-        expect(read('views/ops/resource/TreeTypeFilter.vue')).toContain('text-2xs ml-0.5');
+        expect(read('views/ops/resource/op/TreeTypeFilter.vue')).toContain('text-2xs ml-0.5');
         // 上传通知卡片的辅助指标同属微型标注：xs 档与文件名同为正文档，三项并排会被挤成「总大/小」断字换行
         const fileUploadNotice = read('components/system-message/machine/MachineFileUploadProgress.vue');
         expect(fileUploadNotice, '上传通知辅助指标须留 2xs 微型档（勿上提 xs）').toContain('gap-x-3 gap-y-1 text-2xs');

@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"mayfly-go/internal/db/api/form"
-	"mayfly-go/internal/db/application"
 	"mayfly-go/internal/db/application/dto"
 	"mayfly-go/internal/db/application/sqlexec"
 	"mayfly-go/internal/db/domain/entity"
@@ -32,7 +31,6 @@ type DbSQLExec struct {
 	dbSQLExecApp sqlexec.DbSQLExec `inject:"T"`
 	// 执行记录含 SQL 原文与行级旧/新值，读取面必须按账号可达的库收敛
 	tagApp tagapp.TagTreeReader `inject:"T"`
-	dbApp  application.Db       `inject:"T"`
 }
 
 func (d *DbSQLExec) ReqConfs() *req.Confs {
@@ -48,7 +46,7 @@ func (d *DbSQLExec) ReqConfs() *req.Confs {
 		// 全量导出一次查询的结果集（不受结果集行数上限约束）。
 		// 权限取「能执行SQL脚本」这一档：导出会重跑这条语句，不能宽于执行入口；
 		// 产物是数据本身，得留痕「这次被拉走了多少行」——语句与行数写入日志字段，不落文件
-		req.NewPost(":dbId/export-query", d.ExportQuery).Log(req.NewLogSaveI(imsg.LogDbExportQuery)).RequiredPermissionCode("db:sqlscript:run").NoRes(),
+		req.NewPost(":dbCode/export-query", d.ExportQuery).Log(req.NewLogSaveI(imsg.LogDbExportQuery)).RequiredPermissionCode("db:sqlscript:run").NoRes(),
 	}
 
 	return req.NewConfs("/dbs", reqs[:]...)
@@ -66,8 +64,8 @@ func (d *DbSQLExec) RollbackSQL(rc *req.Ctx) {
 
 // ExportQuery 全量导出查询结果集：直接写响应体，不走统一结果封装
 func (d *DbSQLExec) ExportQuery(rc *req.Ctx) {
-	dbId := cast.ToUint64(rc.PathParam("dbId"))
-	biz.IsTrue(dbId > 0, "dbId error")
+	dbCode := rc.PathParam("dbCode")
+	biz.NotEmpty(dbCode, "dbCode error")
 
 	reqForm := rc.BindJson[form.QueryExportForm]()
 	// 格式留空走 csv：前端不必为了「默认值」再了解一次后端约定
@@ -76,7 +74,7 @@ func (d *DbSQLExec) ExportQuery(rc *req.Ctx) {
 	}
 	// 先记下「对哪个库做了什么」：导出中途失败时后面那次赋值跑不到，而审计恰恰需要在这时候
 	// 看得到语句本体（操作日志在响应处理完之后才落，拿的就是这里的值）
-	rc.ReqParam = collx.Kvs("dbId", dbId, "db", reqForm.Db, "format", reqForm.Format, "sql", reqForm.SQL)
+	rc.ReqParam = collx.Kvs("dbCode", dbCode, "db", reqForm.Db, "format", reqForm.Format, "sql", reqForm.SQL)
 
 	// 末次进度上报的累计行数，收尾时写进操作日志
 	var exportRows int64
@@ -95,12 +93,12 @@ func (d *DbSQLExec) ExportQuery(rc *req.Ctx) {
 		}
 		// 尾块写入失败会让整份文件解压报错，而界面已经告知过「导出成功」：必须留得下日志行
 		if closeErr := gzipWriter.Close(); closeErr != nil {
-			logx.ErrorfContext(rc.MetaCtx, "close query export gzip writer failed, dbId=%d, traceId=%s: %v", dbId, contextx.GetTraceId(rc.MetaCtx), closeErr)
+			logx.ErrorfContext(rc.MetaCtx, "close query export gzip writer failed, dbCode=%s, traceId=%s: %v", dbCode, contextx.GetTraceId(rc.MetaCtx), closeErr)
 		}
 	}()
 
 	biz.ErrIsNil(d.dbSQLExecApp.ExportQuery(rc.MetaCtx, &dto.QueryExportReq{
-		DbId:   dbId,
+		DbCode: dbCode,
 		Db:     reqForm.Db,
 		SQL:    reqForm.SQL,
 		Format: reqForm.Format,
@@ -118,7 +116,7 @@ func (d *DbSQLExec) ExportQuery(rc *req.Ctx) {
 
 	// 全量导出有意不受结果集行数上限约束，「被拉走了多少行」就必须能在审计里回答出来
 	// （与 dump 入口的 exportRows 同一口径）：取末次上报而非累加，进度回调每批报的都是累计值
-	rc.ReqParam = collx.Kvs("dbId", dbId, "db", reqForm.Db, "format", reqForm.Format, "sql", reqForm.SQL, "exportRows", exportRows)
+	rc.ReqParam = collx.Kvs("dbCode", dbCode, "db", reqForm.Db, "format", reqForm.Format, "sql", reqForm.SQL, "exportRows", exportRows)
 }
 
 // hiddenAuditSnapshot 审计快照的隐藏标记（与缺失快照同形）：读不出或无权展示时整份遮盖。
@@ -190,21 +188,18 @@ func (d *DbSQLExec) DbSQLExecs(rc *req.Ctx) {
 		})
 	}
 
-	// 资源范围收敛：先按账号可达的库解析出 dbId 集合，再交给仓储层过滤。
-	// 此前本接口只校验「已登录」，任何人传个 dbId（甚至不传）就能分页拉全平台的
-	// SQL 原文与行级旧值/新值——这是本模块最直接的数据外泄面。
+	// 资源范围收敛：按账号可达的库 code 交给仓储层过滤（只校「已登录」不够：SQL 原文与
+	// 行级旧值/新值都是数据外泄面，任何人传个 dbCode 甚至不传就能分页拉全平台）
 	codes := d.tagApp.GetAccountResourceCodes(rc.GetLoginAccount().Id, "", tagentity.TagTypeDb)
 	if len(codes) == 0 {
 		rc.ResData = model.NewEmptyPageResult[*entity.DbSQLExec]()
 		return
 	}
-	dbs, err := d.dbApp.ListByCond(model.NewCond().In("code", codes), "id")
-	biz.ErrIsNil(err)
-	queryCond.ScopeDbIds = collx.ArrayMap(dbs, func(db *entity.Db) uint64 { return db.Id })
+	queryCond.ScopeDbCodes = codes
 
 	// 表级 ACL 必须在分页前生效：先取审计涉及的表清单，按当前账号可见性计算拒绝集合，
 	// 再让仓储把拒绝表从 COUNT/OFFSET 中排除。否则当前页过滤后改写 Total 会让后续记录不可达。
-	auditTables, err := d.dbSQLExecApp.ListAuditTables(rc.MetaCtx, queryCond.ScopeDbIds)
+	auditTables, err := d.dbSQLExecApp.ListAuditTables(rc.MetaCtx, queryCond.ScopeDbCodes)
 	biz.ErrIsNil(err)
 	acl := sqlexec.GetTableAclGate()
 	queryCond.DeniedTables, err = auditDeniedTables(rc.MetaCtx, acl, auditTables)
@@ -231,7 +226,7 @@ func filterAuditRecords(ctx context.Context, acl sqlexec.TableAclGate, records [
 			continue
 		}
 		if acl != nil {
-			if err := acl.AssertTablesAllowed(ctx, record.DbId, []string{record.Table}); err != nil {
+			if err := acl.AssertTablesAllowed(ctx, record.DbCode, []string{record.Table}); err != nil {
 				continue
 			}
 		}
@@ -241,7 +236,7 @@ func filterAuditRecords(ctx context.Context, acl sqlexec.TableAclGate, records [
 			oldNames, oldErr := auditSnapshotColumnNames(record.OldValue)
 			newNames, newErr := auditSnapshotColumnNames(record.NewValue)
 			if oldErr != nil || newErr != nil {
-				hasRules, rulesErr := acl.HasRules(ctx, record.DbId)
+				hasRules, rulesErr := acl.HasRules(ctx, record.DbCode)
 				if rulesErr != nil {
 					return nil, rulesErr
 				}
@@ -252,7 +247,7 @@ func filterAuditRecords(ctx context.Context, acl sqlexec.TableAclGate, records [
 				continue
 			}
 			var deniedErr error
-			denied, deniedErr = acl.DeniedColumnNames(ctx, record.DbId, []string{record.Table}, append(oldNames, newNames...))
+			denied, deniedErr = acl.DeniedColumnNames(ctx, record.DbCode, []string{record.Table}, append(oldNames, newNames...))
 			if deniedErr != nil {
 				return nil, deniedErr
 			}
@@ -274,35 +269,35 @@ func filterAuditRecords(ctx context.Context, acl sqlexec.TableAclGate, records [
 
 // auditDeniedTables 按当前账号的表级可见性计算拒绝表集合；只处理审计真实出现的表，
 // 避免为每个可达库全量拉取元数据。返回表名统一小写，与仓储 LOWER(table) 判定一致。
-func auditDeniedTables(ctx context.Context, acl sqlexec.TableAclGate, rows []*entity.DbSQLExec) (map[uint64][]string, error) {
+func auditDeniedTables(ctx context.Context, acl sqlexec.TableAclGate, rows []*entity.DbSQLExec) (map[string][]string, error) {
 	if acl == nil || len(rows) == 0 {
 		return nil, nil
 	}
-	candidates := make(map[uint64]map[string]string)
+	candidates := make(map[string]map[string]string)
 	for _, row := range rows {
-		if row == nil || row.DbId == 0 || strings.TrimSpace(row.Table) == "" || row.Table == "-" {
+		if row == nil || row.DbCode == "" || strings.TrimSpace(row.Table) == "" || row.Table == "-" {
 			continue
 		}
-		if candidates[row.DbId] == nil {
-			candidates[row.DbId] = make(map[string]string)
+		if candidates[row.DbCode] == nil {
+			candidates[row.DbCode] = make(map[string]string)
 		}
 		key := strings.ToLower(row.Table)
-		candidates[row.DbId][key] = row.Table
+		candidates[row.DbCode][key] = row.Table
 	}
-	denied := make(map[uint64][]string)
-	dbIds := make([]uint64, 0, len(candidates))
-	for id := range candidates {
-		dbIds = append(dbIds, id)
+	denied := make(map[string][]string)
+	dbCodes := make([]string, 0, len(candidates))
+	for code := range candidates {
+		dbCodes = append(dbCodes, code)
 	}
-	sort.Slice(dbIds, func(i, j int) bool { return dbIds[i] < dbIds[j] })
-	for _, dbId := range dbIds {
-		byKey := candidates[dbId]
+	sort.Strings(dbCodes)
+	for _, dbCode := range dbCodes {
+		byKey := candidates[dbCode]
 		names := make([]string, 0, len(byKey))
 		for _, name := range byKey {
 			names = append(names, name)
 		}
 		sort.Strings(names)
-		visible, err := acl.VisibleTables(ctx, dbId, names)
+		visible, err := acl.VisibleTables(ctx, dbCode, names)
 		if err != nil {
 			return nil, err
 		}
@@ -312,10 +307,10 @@ func auditDeniedTables(ctx context.Context, acl sqlexec.TableAclGate, rows []*en
 		}
 		for key, name := range byKey {
 			if !visibleKeys[key] {
-				denied[dbId] = append(denied[dbId], strings.ToLower(name))
+				denied[dbCode] = append(denied[dbCode], strings.ToLower(name))
 			}
 		}
-		sort.Strings(denied[dbId])
+		sort.Strings(denied[dbCode])
 	}
 	return denied, nil
 }

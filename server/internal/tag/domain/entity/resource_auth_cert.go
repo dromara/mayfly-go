@@ -8,6 +8,8 @@ import (
 
 const (
 	ExtraKeyPassphrase = "passphrase"
+	// ExtraKeyRedisNodePassword redis 哨兵节点口令（凭证扩展敏感字段，落库前加密、读取时解密）
+	ExtraKeyRedisNodePassword = "redisNodePassword"
 )
 
 // 资源授权凭证
@@ -17,69 +19,66 @@ type ResourceAuthCert struct {
 
 	Name string `json:"name" gorm:"size:50;comment:账号名称"` // 名称（全局唯一）
 
-	ResourceCode   string                 `json:"resourceCode" gorm:"size:36;comment:资源编码"`                         // 资源编号
-	ResourceType   int8                   `json:"resourceType" gorm:"not null;comment:资源类型"`                        // 资源类型
-	Type           AuthCertType           `json:"type" gorm:"comment:凭证类型"`                                         // 凭证类型
-	Username       string                 `json:"username" gorm:"size:100;comment:用户名"`                             // 用户名
-	Ciphertext     string                 `json:"ciphertext" gorm:"size:5000;comment:密文内容"`                         // 密文
-	CiphertextType AuthCertCiphertextType `json:"ciphertextType" gorm:"not null;comment:密文类型（-1.公共授权凭证 1.密码 2.秘钥）"` // 密文类型
-	Remark         string                 `json:"remark" gorm:"size:255;comment:备注"`                                // 备注
+	ResourceCode   string                 `json:"resourceCode" gorm:"size:36;index:idx_auth_cert_resource,priority:1;comment:资源编码"`  // 资源编号
+	ResourceType   int8                   `json:"resourceType" gorm:"not null;index:idx_auth_cert_resource,priority:2;comment:资源类型"` // 资源类型
+	Type           AuthCertType           `json:"type" gorm:"comment:凭证类型"`                                                          // 凭证类型
+	Username       string                 `json:"username" gorm:"size:100;comment:用户名"`                                              // 用户名
+	Ciphertext     string                 `json:"ciphertext" gorm:"size:5000;comment:密文内容"`                                          // 密文
+	CiphertextType AuthCertCiphertextType `json:"ciphertextType" gorm:"not null;comment:密文类型（-1.公共授权凭证 1.密码 2.秘钥）"`                  // 密文类型
+	Remark         string                 `json:"remark" gorm:"size:255;comment:备注"`                                                 // 备注
 }
 
 // CiphertextEncrypt 密文加密
 func (m *ResourceAuthCert) CiphertextEncrypt() error {
-	// 密码替换为加密后的密码
-	password, err := utils.PwdAesEncrypt(m.Ciphertext)
-	if err != nil {
-		return errors.New("加密密文失败")
-	}
-	m.Ciphertext = password
-
-	// 加密秘钥口令
-	if m.CiphertextType == AuthCertCiphertextTypePrivateKey {
-		passphrase := m.GetExtraString(ExtraKeyPassphrase)
-		if passphrase != "" {
-			passphrase, err := utils.PwdAesEncrypt(passphrase)
-			if err != nil {
-				return errors.New("加密秘钥口令失败")
-			}
-			m.SetExtraValue(ExtraKeyPassphrase, passphrase)
-		}
-	}
-
-	return nil
+	return m.applyCiphertext(utils.PwdAesEncrypt, "加密")
 }
 
 // CiphertextDecrypt 密文解密
 func (m *ResourceAuthCert) CiphertextDecrypt() error {
-	// 密码替换为解密后的密码
-	password, err := utils.PwdAesDecrypt(m.Ciphertext)
+	return m.applyCiphertext(utils.PwdAesDecrypt, "解密")
+}
+
+// applyCiphertext 对密文与扩展敏感字段（私钥口令、redis 哨兵节点口令）执行同口径加/解密处理。
+// verb 为错误文案前缀（"加密"/"解密"），用于区分失败方向。
+func (m *ResourceAuthCert) applyCiphertext(transform func(string) (string, error), verb string) error {
+	// 密码替换为加/解密后的密码
+	password, err := transform(m.Ciphertext)
 	if err != nil {
-		return errors.New("解密密文失败")
+		return errors.New(verb + "密文失败")
 	}
 	m.Ciphertext = password
 
-	// 加密秘钥口令
+	// 处理秘钥口令（仅私钥类型）
 	if m.CiphertextType == AuthCertCiphertextTypePrivateKey {
-		passphrase := m.GetExtraString(ExtraKeyPassphrase)
-		if passphrase != "" {
-			passphrase, err := utils.PwdAesDecrypt(passphrase)
+		if passphrase := m.GetExtraString(ExtraKeyPassphrase); passphrase != "" {
+			passphrase, err := transform(passphrase)
 			if err != nil {
-				return errors.New("解密秘钥口令失败")
+				return errors.New(verb + "秘钥口令失败")
 			}
 			m.SetExtraValue(ExtraKeyPassphrase, passphrase)
 		}
 	}
+
+	// 处理 redis 哨兵节点口令（扩展敏感字段与密文同口径处理，避免明文落库）
+	if nodePwd := m.GetExtraString(ExtraKeyRedisNodePassword); nodePwd != "" {
+		enc, err := transform(nodePwd)
+		if err != nil {
+			return errors.New(verb + "redis节点口令失败")
+		}
+		m.SetExtraValue(ExtraKeyRedisNodePassword, enc)
+	}
 	return nil
 }
 
-// CiphertextClear 密文清楚
+// CiphertextClear 密文清除（列表等对外接口返回前的脱敏动作）
 func (m *ResourceAuthCert) CiphertextClear() {
 	// 如果密文类型非公共授权凭证，则清空
 	if m.CiphertextType != AuthCertCiphertextTypePublic {
 		m.Ciphertext = ""
 	}
 	m.SetExtraValue(ExtraKeyPassphrase, "")
+	// 哨兵节点口令同为敏感扩展字段，必须一并从 extra 中删除，否则密文随列表接口外泄
+	m.SetExtraValue(ExtraKeyRedisNodePassword, "")
 }
 
 // 密文类型

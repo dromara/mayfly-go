@@ -75,7 +75,7 @@ describe('SQL 文件上传的上传阶段失败', () => {
         const onSuccess = vi.fn();
         const onError = vi.fn();
 
-        const { uploadId } = uploadSqlFile(new File(['select 1'], 'a.sql'), { dbId: 6, dbName: 'test' }, { onSuccess, onError });
+        const { uploadId } = uploadSqlFile(new File(['select 1'], 'a.sql'), { dbCode: 'db_6', dbName: 'test' }, { onSuccess, onError });
         expect(mocks.createSqlExecNotification).toHaveBeenCalledTimes(1);
         expect(mocks.registerSqlExecAborter).toHaveBeenCalledWith(uploadId, expect.any(Function));
 
@@ -92,7 +92,7 @@ describe('SQL 文件上传的上传阶段失败', () => {
         const onSuccess = vi.fn();
         const onError = vi.fn();
 
-        const { uploadId } = uploadSqlFile(new File(['select 1'], 'a.sql'), { dbId: 6, dbName: 'test' }, { onSuccess, onError });
+        const { uploadId } = uploadSqlFile(new File(['select 1'], 'a.sql'), { dbCode: 'db_6', dbName: 'test' }, { onSuccess, onError });
         lastXhr().respond(200, JSON.stringify({ code: 200, msg: 'ok' }));
         await Promise.resolve();
 
@@ -105,7 +105,7 @@ describe('SQL 文件上传的上传阶段失败', () => {
         const onError = vi.fn();
         const onSuccess = vi.fn();
 
-        const { abort } = uploadSqlFile(new File(['select 1'], 'a.sql'), { dbId: 6, dbName: 'test' }, { onSuccess, onError });
+        const { abort } = uploadSqlFile(new File(['select 1'], 'a.sql'), { dbCode: 'db_6', dbName: 'test' }, { onSuccess, onError });
         abort();
         await Promise.resolve();
 

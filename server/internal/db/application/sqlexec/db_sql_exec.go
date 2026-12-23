@@ -128,13 +128,11 @@ type DbSQLExec interface {
 	GetPageList(condition *entity.DbSQLExecQuery, orderBy ...string) (*model.PageResult[*entity.DbSQLExec], error)
 
 	// ListAuditTables 取审计记录涉及的表清单，供 API 在分页前计算表级 ACL。
-	ListAuditTables(ctx context.Context, dbIds []uint64) ([]*entity.DbSQLExec, error)
+	ListAuditTables(ctx context.Context, dbCodes []string) ([]*entity.DbSQLExec, error)
 
 	// TimerDeleteExpired 按保留期清理执行记录（未配置保留期则永久保留）
 	TimerDeleteExpired()
 }
-
-var _ (DbSQLExec) = (*DbSQLExecAppImpl)(nil)
 
 type DbSQLExecAppImpl struct {
 	dbApp         DbConnReader         `inject:"T"`
@@ -147,17 +145,17 @@ type DbSQLExecAppImpl struct {
 
 // viewCacheInvalidator 视图清单缓存失效能力（由 TableAcl 数据面实现，见 view_scope.go）。
 type viewCacheInvalidator interface {
-	invalidateViewCache(dbId uint64)
+	invalidateViewCache(dbCode string)
 }
 
 // invalidateViewCache 转发 DDL 执行后的视图缓存失效：视图清单/依赖缓存住在数据面，
 // 执行器只负责在结构变更成功后通知它，避免缓存分散在多处、失效口径各走各的。
-func (d *DbSQLExecAppImpl) invalidateViewCache(dbId uint64) {
+func (d *DbSQLExecAppImpl) invalidateViewCache(dbCode string) {
 	if d.tableAcl == nil {
 		return
 	}
 	if invalidator, ok := d.tableAcl.(viewCacheInvalidator); ok {
-		invalidator.invalidateViewCache(dbId)
+		invalidator.invalidateViewCache(dbCode)
 	}
 }
 
@@ -190,7 +188,7 @@ func truncateForAudit(text string, maxBytes int) string {
 
 func createSQLExecRecord(ctx context.Context, execSQLReq *dto.DbSQLExecReq, sql string) *entity.DbSQLExec {
 	dbSQLExecRecord := new(entity.DbSQLExec)
-	dbSQLExecRecord.DbId = execSQLReq.DbId
+	dbSQLExecRecord.DbCode = execSQLReq.DbCode
 	dbSQLExecRecord.Db = execSQLReq.Db
 	// 截断放在记录构造点：执行、回滚生成、工单回放读到的都是同一份「已落库文本」
 	dbSQLExecRecord.SQL = truncateForAudit(sql, maxAuditSQLBytes)
@@ -326,7 +324,7 @@ func (d *DbSQLExecAppImpl) exec(ctx context.Context, execSQLReq *dto.DbSQLExecRe
 			}
 		} else {
 			if plan.class == sqlstmt.StmtTypeDDL {
-				d.invalidateViewCache(dbConn.Info.Id)
+				d.invalidateViewCache(dbConn.Info.DbCode)
 			}
 			if execSQLReq.Atomic {
 				pendingExecLogs = append(pendingExecLogs, pendingExecLog{record: dbSQLExecRecord, res: execRes.Res})
@@ -431,7 +429,7 @@ func (d *DbSQLExecAppImpl) ExecReader(ctx context.Context, execReader *dto.SQLRe
 	dbInfo := dbConn.Info
 	msgEvent := &msgdto.MsgTmplSendEvent{
 		TmplChannel: msgdto.MsgTmplSQLScriptRunSuccess,
-		Params:      collx.M{"filename": filename, "dbId": dbInfo.Id, "dbName": dbInfo.Name},
+		Params:      collx.M{"filename": filename, "dbCode": dbInfo.DbCode, "dbName": dbInfo.Name},
 	}
 
 	progressMsgEvent := &msgdto.MsgTmplSendEvent{
@@ -558,7 +556,7 @@ func (d *DbSQLExecAppImpl) ExecReader(ctx context.Context, execReader *dto.SQLRe
 }
 
 type FlowDbExecSQLBizForm struct {
-	DbId   uint64 `json:"dbId"`   //  库id
+	DbCode string `json:"dbCode"` // 库 code（t_db.code）
 	DbName string `json:"dbName"` // 库名
 	SQL    string `json:"sql"`    // sql
 	Atomic bool   `json:"atomic"` // 审批时必须保留原子批次语义
@@ -583,14 +581,14 @@ func (d *DbSQLExecAppImpl) FlowBizHandle(ctx context.Context, bizHandleParam *fl
 	// 与 Redis 回放同一套身份处理：取连接（含资源鉴权）与执行都用发起人身份
 	ctx = flowapp.BizOperatorContext(ctx, bizHandleParam)
 
-	dbConn, err := d.dbApp.GetDbConn(ctx, execSQLBizForm.DbId, execSQLBizForm.DbName)
+	dbConn, err := d.dbApp.GetDbConn(ctx, execSQLBizForm.DbCode, execSQLBizForm.DbName)
 	if err != nil {
 		return nil, err
 	}
 
 	// 审批通过后按原样回放，不再查策略：再查一次会命中「需审批」，工单就卡在自己身上
 	execRes, err := d.ExecApproved(ctx, &dto.DbSQLExecReq{
-		DbId:   execSQLBizForm.DbId,
+		DbCode: execSQLBizForm.DbCode,
 		Db:     execSQLBizForm.DbName,
 		SQL:    execSQLBizForm.SQL,
 		Atomic: execSQLBizForm.Atomic,
@@ -627,8 +625,8 @@ func (d *DbSQLExecAppImpl) GetPageList(condition *entity.DbSQLExecQuery, orderBy
 	return d.dbSQLExecRepo.GetPageList(condition, orderBy...)
 }
 
-func (d *DbSQLExecAppImpl) ListAuditTables(ctx context.Context, dbIds []uint64) ([]*entity.DbSQLExec, error) {
-	return d.dbSQLExecRepo.ListAuditTables(ctx, dbIds)
+func (d *DbSQLExecAppImpl) ListAuditTables(ctx context.Context, dbCodes []string) ([]*entity.DbSQLExec, error) {
+	return d.dbSQLExecRepo.ListAuditTables(ctx, dbCodes)
 }
 
 // TimerDeleteExpired 注册执行记录的保留期清理任务。
@@ -830,18 +828,7 @@ func (d *DbSQLExecAppImpl) doUpdate(ctx context.Context, sqlExecParam *sqlExecPa
 	// WalkQuery 查出最多 sqlExecAuditRows 条数据；到上限以 StopWalkQueryError 提前终止扫描并保留已采部分
 	// （与 doDelete 同策）。曾在此处「超限即报错」使整批旧值归零：一条影响 201 行的 UPDATE
 	// 就让回滚能力整体失效。截断导致的缺失改由回滚生成侧的说明如实告知，见 rollbackTruncationNote
-	maxRec := sqlExecAuditRows
-	res := make([]map[string]any, 0, maxRec)
-	if _, err := dbConn.WalkQueryRowsInTx(ctx, sqlExecParam.tx, selectSQL, func(row map[string]any, _ []*dbi.QueryColumn) error {
-		res = append(res, row)
-		if len(res) >= maxRec {
-			return dbi.NewStopWalkQueryError("reached the maximum number of audit rows")
-		}
-		return nil
-	}); err != nil {
-		logx.ErrorfContext(ctx, "update SQL - failed to get the updated old value: %s", err.Error())
-		res = nil
-	}
+	res, _ := collectAuditRows(ctx, dbConn, sqlExecParam.tx, selectSQL, "update SQL")
 	if len(res) > 0 {
 		execRecord.OldValue = jsonx.ToStr(res)
 	}
@@ -914,7 +901,6 @@ func (d *DbSQLExecAppImpl) doDelete(ctx context.Context, sqlExecParam *sqlExecPa
 	// 与 doUpdate 的旧值采集保持一致的跨方言做法；达到上限以 StopWalkQueryError 提前终止扫描。
 	// 表名按目录真名引用：书写形态在折叠大小写的方言上会引用出不存在的对象（见 db_sql_ident.go），
 	// 元数据取不到则退回裸名，与逐字回放的 WHERE 同规则折叠
-	const maxAuditRows = sqlExecAuditRows // 与回滚生成侧的截断判定同源，见 sqlExecAuditRows
 	ident := newIdentQuoter(dbConn)
 	catalogTable := ""
 	if tables, err := dbConn.Metadata().GetTables(tableName); err == nil && len(tables) > 0 {
@@ -925,17 +911,9 @@ func (d *DbSQLExecAppImpl) doDelete(ctx context.Context, sqlExecParam *sqlExecPa
 		fromClause += " " + ident.aliasIdent(tableAlias)
 	}
 	selectSQL := fmt.Sprintf("SELECT * FROM %s WHERE %s", fromClause, whereStr)
-	auditRes := make([]map[string]any, 0, maxAuditRows)
-	if _, err := dbConn.WalkQueryRowsInTx(ctx, sqlExecParam.tx, selectSQL, func(row map[string]any, _ []*dbi.QueryColumn) error {
-		auditRes = append(auditRes, row)
-		if len(auditRes) >= maxAuditRows {
-			return dbi.NewStopWalkQueryError("reached the maximum number of audit rows")
-		}
-		return nil
-	}); err != nil {
-		logx.ErrorfContext(ctx, "delete SQL - failed to query old values for audit: %s", err.Error())
-	} else {
-		execRecord.OldValue = jsonx.ToStr(auditRes)
+	auditRows, ok := collectAuditRows(ctx, dbConn, sqlExecParam.tx, selectSQL, "delete SQL")
+	if ok {
+		execRecord.OldValue = jsonx.ToStr(auditRows)
 	}
 
 	return d.doExec(ctx, sqlExecParam)

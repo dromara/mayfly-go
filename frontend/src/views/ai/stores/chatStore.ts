@@ -29,6 +29,7 @@ import { forEachInterruptHandler } from '../registries/interruptRegistry';
 import { ToolCallStatus } from '../registries/statuses';
 import { resolveNoticeTextKey, TURN_NOTICE_TEXT_KEY } from '../registries/noticeKinds';
 import { i18n } from '@/i18n';
+import { formatDate } from '@/common/utils/format';
 // 芯片文本形态单一真源：段→文本一律走 segmentsToText（store 内不再自写一份映射）
 import { segmentsToText } from '../input/chipRegistry';
 // 副作用导入：注册 skill/resource 芯片类型（不注册则 toText 查不到，历史文本会退化成裸标签）
@@ -37,19 +38,14 @@ import '../input/chipTypes';
 // 会话切片缓存上限（导出供单测与文档同源，不在测试里重抄一个 8）
 export const MAX_CACHED_CONVS = 8;
 
-/** 格式化时间为 HH:mm */
-function formatTime(date: Date): string {
-    return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
-}
-
-/** item 创建时间（TurnItemVO.createTime ISO 字符串）→ 展示时间；
+/** item 创建时间（TurnItemVO.createTime ISO 字符串）→ 展示时间（HH:mm）；
  *  实时流式路径无落库时间，回退当前时间（即真实创建时刻） */
 function formatItemTime(createTime?: string): string {
     if (createTime) {
         const d = new Date(createTime);
-        if (!Number.isNaN(d.getTime())) return formatTime(d);
+        if (!Number.isNaN(d.getTime())) return formatDate(d, 'HH:mm');
     }
-    return formatTime(new Date());
+    return formatDate(new Date(), 'HH:mm');
 }
 
 /** 每个会话的隔离状态 */
@@ -179,7 +175,7 @@ export const useChatStore = defineStore('ai-chat', () => {
 
     function addMessage(convId: number, msg: ChatMessage): string {
         const slice = getOrCreateSlice(convId);
-        if (!msg.time) msg.time = formatTime(new Date());
+        if (!msg.time) msg.time = formatDate(new Date(), 'HH:mm');
         slice.messages.push(msg);
         return msg.id;
     }
@@ -486,7 +482,7 @@ export const useChatStore = defineStore('ai-chat', () => {
             content: '',
             parts: [],
             turnId,
-            time: formatTime(new Date()),
+            time: formatDate(new Date(), 'HH:mm'),
         };
         slice.messages.push(msg);
         slice.currentAssistantMsgId = msg.id;
@@ -512,7 +508,7 @@ export const useChatStore = defineStore('ai-chat', () => {
                 role: 'assistant',
                 content: '',
                 parts: [],
-                time: formatTime(new Date()),
+                time: formatDate(new Date(), 'HH:mm'),
             };
             slice.messages.push(msg);
         }

@@ -19,7 +19,7 @@ jwt:
   expire-time: 720
   # refreshToken过期时间单位分钟
   refresh-token-expire-time: 4320
-# 数据库配置，dialect支持mysql、sqlite
+# 数据库配置，dialect支持mysql、sqlite、postgres
 db:
   dialect: mysql
   address: mysql:3306
@@ -34,6 +34,16 @@ db:
 #   dialect: sqlite
 #   address: ./mayfly-go.db
 #   max-idle-conns: 5
+# db:
+#   dialect: postgres
+#   address: postgres:5432
+#   name: mayfly-go
+#   username: postgres
+#   password:
+#   # sslmode 默认 disable，TimeZone 默认跟随本机时区，可按需覆盖
+#   config: sslmode=disable
+#   max-idle-conns: 5
+#   max-open-conns: 50
 # 若同时部署多台机器，则需要配置redis信息用于缓存权限码、验证码、公私钥等
 # redis:
 #   host: localhost

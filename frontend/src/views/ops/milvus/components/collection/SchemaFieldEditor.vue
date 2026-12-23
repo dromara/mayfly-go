@@ -40,13 +40,13 @@
                             <div class="category-list-header">{{ $t('milvus.fieldCategory') }}</div>
                             <div class="category-list-body">
                                 <div
-                                    v-for="(types, category) in fieldTypeGroups"
+                                    v-for="category in fieldTypeCategories"
                                     :key="category"
                                     class="category-item"
                                     :class="{ active: ctx.selectedCategory.value === category }"
                                     @mouseenter="ctx.selectedCategory.value = category"
                                 >
-                                    {{ category }}
+                                    {{ $t(`milvus.fieldTypeCategory.${category}`) }}
                                 </div>
                             </div>
                         </div>
@@ -55,7 +55,7 @@
                             <div class="type-list-header">{{ $t('milvus.fieldType') }}</div>
                             <div class="type-list-body">
                                 <div
-                                    v-for="type in fieldTypeGroups[ctx.selectedCategory.value]"
+                                    v-for="type in fieldTypeGroups[ctx.selectedCategory.value] || []"
                                     :key="type.value"
                                     class="type-item"
                                     @click="ctx.handleSelectFieldType(type.value)"
@@ -160,7 +160,7 @@
 
 <script lang="ts" setup>
 import SvgIcon from '@/components/svg-icon/index.vue';
-import { fieldTypeGroups } from './constants';
+import { fieldTypeCategories, fieldTypeGroups } from './constants';
 import { useCollectionFormInject } from '../composables/useCollectionForm';
 
 const ctx = useCollectionFormInject();

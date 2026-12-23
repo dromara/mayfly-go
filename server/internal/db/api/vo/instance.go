@@ -10,7 +10,6 @@ type InstanceListVO struct {
 	model.ExtraData
 	tagentity.AuthCerts // 授权凭证信息
 
-	Id         *int64     `json:"id"`
 	Code       string     `json:"code"`
 	Name       *string    `json:"name"`
 	Host       *string    `json:"host"`
@@ -26,7 +25,7 @@ type InstanceListVO struct {
 	Modifier   *string    `json:"modifier"`
 	ModifierId *int64     `json:"modifierId"`
 
-	SshTunnelMachineId int `json:"sshTunnelMachineId"`
+	SshTunnelMachineCode string `json:"sshTunnelMachineCode"`
 }
 
 func (i *InstanceListVO) GetCode() string {

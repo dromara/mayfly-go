@@ -48,7 +48,7 @@ func TestITSecondaryIncrementalField(t *testing.T) {
 	mustExec(t, src, fmt.Sprintf("INSERT INTO %s VALUES (1,'a',10,10),(2,'b',20,20)", srcTable))
 	task := &entity.DataSyncTask{
 		Id: 9904, TaskName: "it-sync-secondary-field", SyncMode: entity.DataSyncModeIncrementalMerge,
-		SrcDbId: 1, TargetDbId: 2, TargetTableName: tgtTable, PageSize: 100,
+		SrcDbCode: "db_1", TargetDbCode: "db_2", TargetTableName: tgtTable, PageSize: 100,
 		FieldMap:          `[{"src":"id","target":"id"},{"src":"name","target":"name"},{"src":"ctime","target":"ctime"},{"src":"utime","target":"utime"}]`,
 		UpdField:          "ctime",
 		UpdFieldSecondary: "utime",
@@ -93,7 +93,7 @@ func TestITUpdFieldSrcAliasedWatermark(t *testing.T) {
 	mustExec(t, src, fmt.Sprintf("INSERT INTO %s VALUES (1,'alice','2026-01-01 10:00:00'),(2,'bob','2026-01-02 10:00:00')", srcTable))
 	task := &entity.DataSyncTask{
 		Id: 9905, TaskName: "it-sync-upd-field-src", SyncMode: entity.DataSyncModeIncrementalMerge,
-		SrcDbId: 1, TargetDbId: 2, TargetTableName: tgtTable, PageSize: 100,
+		SrcDbCode: "db_1", TargetDbCode: "db_2", TargetTableName: tgtTable, PageSize: 100,
 		FieldMap:    `[{"src":"id","target":"id"},{"src":"name","target":"name"},{"src":"changed_at","target":"upd_time"}]`,
 		UpdField:    "upd_time",
 		UpdFieldSrc: "changed_at",
@@ -136,7 +136,7 @@ func TestITIgnoreStrategyWriteMetrics(t *testing.T) {
 	mustExec(t, src, "INSERT INTO "+srcTable+" VALUES (1,'alice'),(2,'bob'),(3,'carl')")
 	task := &entity.DataSyncTask{
 		Id: 9906, TaskName: "it-sync-ignore", SyncMode: entity.DataSyncModeIncrementalAppend,
-		SrcDbId: 1, TargetDbId: 2, TargetTableName: tgtTable, PageSize: 100,
+		SrcDbCode: "db_1", TargetDbCode: "db_2", TargetTableName: tgtTable, PageSize: 100,
 		FieldMap:          `[{"src":"id","target":"id"},{"src":"name","target":"name"}]`,
 		DuplicateStrategy: dbi.DuplicateStrategyIgnore,
 		UpdField:          "id",

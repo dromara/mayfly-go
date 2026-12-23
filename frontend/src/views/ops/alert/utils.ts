@@ -2,10 +2,50 @@ import { ref } from 'vue';
 import { i18n } from '@/i18n';
 import { AlertPriorityEnum, AlertEventStatusEnum, AlertMetricMetaEnum } from './enums';
 import { alertRuleApi } from './api';
-import type { MetricDefinition, ResourceMetrics } from './types';
+import type { AlertOverviewData, MetricDefinition, ResourceMetrics } from './types';
 import { ResourceTypeEnum } from '@/common/commonEnum';
 
 const t = i18n.global.t;
+
+/** 告警概览默认空数据：接口返回前先以零值渲染，避免模板到处判空 */
+export function createEmptyAlertOverview(): AlertOverviewData {
+    return {
+        firingCount: 0,
+        acknowledgedCount: 0,
+        recoveredCount: 0,
+        closedCount: 0,
+        avgRecoveryTime: 0,
+        todayNotifyCount: 0,
+        ruleStats: { total: 0, enabled: 0, disabled: 0, byPriority: {}, byResourceType: {} },
+        notifyStats: {
+            todaySent: 0,
+            successRate: 0,
+            policyMatched: 0,
+            totalEvents: 0,
+            unmatchedCount: 0,
+            channelDistribution: {},
+            todaySuccess: 0,
+            todayFailed: 0,
+            byChannel: {},
+        },
+        silenceStats: { total: 0, active: 0, silencedCount: 0 },
+        inhibitionStats: { total: 0, active: 0, inhibitedCount: 0 },
+        escalationStats: { total: 0, active: 0, escalatedCount: 0, maxLevelReached: 0 },
+        topFrequent: [],
+        topLongest: [],
+        topNotified: [],
+        recentEvents: { total: 0, list: [] },
+        notifyTrend: [],
+        qualityReport: {
+            avgSendDelay: 0,
+            maxSendDelay: 0,
+            queueLength: 0,
+            weeklySuccess: 0,
+            monthlySuccess: 0,
+            topFailReasons: [],
+        },
+    };
+}
 
 /** 获取优先级展示文本 */
 export function getPriorityLabel(priority: number): string {
@@ -96,12 +136,15 @@ export function parseLabelJson(text: string): Record<string, string> | null {
         if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
             return null;
         }
-        // 值必须是标量：后端以 map[string]string 解析，嵌套对象会导致解析失败
-        const hasInvalidValue = Object.values(parsed).some((v) => typeof v !== 'string' && typeof v !== 'number');
-        if (hasInvalidValue) {
-            return null;
+        // 值必须是标量：后端以 map[string]string 解析，嵌套对象会导致解析失败；数值统一转成字符串
+        const normalized: Record<string, string> = {};
+        for (const [key, value] of Object.entries(parsed)) {
+            if (typeof value !== 'string' && typeof value !== 'number') {
+                return null;
+            }
+            normalized[key] = String(value);
         }
-        return parsed as Record<string, string>;
+        return normalized;
     } catch {
         return null;
     }
@@ -208,7 +251,11 @@ export function formatThreshold(threshold: string): string {
     const operatorSymbol = compareOperatorMap[operator] || operator;
 
     // 格式化数值（去掉不必要的小数位）
-    const formattedValue = formatNumber(Number(value));
+    const numericValue = Number(value);
+    if (Number.isNaN(numericValue)) {
+        return threshold;
+    }
+    const formattedValue = formatNumber(numericValue);
 
     // 获取单位
     const meta = AlertMetricMetaEnum[metric];

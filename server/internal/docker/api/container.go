@@ -15,9 +15,6 @@ import (
 	"mayfly-go/pkg/utils/anyx"
 	"mayfly-go/pkg/utils/collx"
 	"mayfly-go/pkg/ws"
-	"net/http"
-	"net/http/httputil"
-	"net/url"
 	"sort"
 	"strconv"
 	"strings"
@@ -25,7 +22,6 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/docker/docker/api/types"
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/mount"
 	"github.com/docker/docker/api/types/network"
@@ -42,16 +38,18 @@ func (d *Container) ReqConfs() *req.Confs {
 	reqs := [...]*req.Conf{
 		req.NewGet("", d.GetContainers),
 		req.NewGet("/stats", d.GetContainersStats),
-		req.NewPost("/stop", d.ContainerStop).Log(req.NewLogSaveI(imsg.LogDockerContainerStop)),
-		req.NewPost("/remove", d.ContainerRemove).Log(req.NewLogSaveI(imsg.LogDockerContainerRemove)),
-		req.NewPost("/restart", d.ContainerRestart).Log(req.NewLogSaveI(imsg.LogDockerContainerStop)),
-		req.NewPost("/create", d.ContainerCreate).Log(req.NewLogSaveI(imsg.LogDockerContainerCreate)),
+		// 容器写操作统一要求 container：这是界面（docker/resource/index.ts 的行内动作 perm）
+		// 已经在用的同一个码，后端不校验就等于「能进容器页就能停删重建容器」
+		req.NewPost("/stop", d.ContainerStop).Log(req.NewLogSaveI(imsg.LogDockerContainerStop)).RequiredPermissionCode("container"),
+		req.NewPost("/remove", d.ContainerRemove).Log(req.NewLogSaveI(imsg.LogDockerContainerRemove)).RequiredPermissionCode("container"),
+		req.NewPost("/restart", d.ContainerRestart).Log(req.NewLogSaveI(imsg.LogDockerContainerStop)).RequiredPermissionCode("container"),
+		req.NewPost("/create", d.ContainerCreate).Log(req.NewLogSaveI(imsg.LogDockerContainerCreate)).RequiredPermissionCode("container"),
 
 		req.NewGet("/exec", d.ContainerExecAttach).NoRes(),
 		req.NewGet("/logs", d.ContainerLogs).NoRes(),
 	}
 
-	return req.NewConfs("docker/:id/containers", reqs[:]...)
+	return req.NewConfs("docker/:code/containers", reqs[:]...)
 }
 
 func (d *Container) GetContainers(rc *req.Ctx) {
@@ -284,74 +282,6 @@ func (d *Container) ContainerExecAttach(rc *req.Ctx) {
 	}
 }
 
-func (d *Container) ContainerProxy(rc *req.Ctx) {
-	// 获取 containerId 和剩余路径
-	pathParts := strings.Split(rc.GetRequest().URL.Path, "/")
-	if len(pathParts) < 4 {
-		http.Error(rc.GetWriter(), "Invalid path", http.StatusBadRequest)
-		return
-	}
-
-	containerID := pathParts[2]
-	remainingPath := strings.Join(pathParts[3:], "/")
-
-	cli := GetCli(rc)
-	ctx := rc.MetaCtx
-	containerJSON, err := cli.DockerClient.ContainerInspect(ctx, containerID)
-	biz.ErrIsNil(err)
-
-	// 获取容器的网络信息
-	networkSettings := containerJSON.NetworkSettings
-	if networkSettings == nil || len(networkSettings.Networks) == 0 {
-		panic(errorx.NewBiz("container network settings not found"))
-	}
-
-	// 假设我们使用第一个网络的IP地址
-	var containerIP string
-	for _, network := range networkSettings.Networks {
-		containerIP = network.IPAddress
-		break
-	}
-
-	// 获取容器的端口映射
-	var containerPort string
-	portBindings := containerJSON.HostConfig.PortBindings
-	if len(portBindings) > 0 {
-		for _, bindings := range portBindings {
-			if len(bindings) > 0 {
-				containerPort = bindings[0].HostPort
-				break
-			}
-		}
-	}
-
-	if containerIP == "" || containerPort == "" {
-		panic(errorx.NewBiz("container IP or port not found"))
-	}
-
-	// 构建目标URL
-	targetURL, err := url.Parse(fmt.Sprintf("http://%s:%s", containerIP, containerPort))
-	biz.ErrIsNil(err)
-
-	// 创建反向代理
-	proxy := httputil.NewSingleHostReverseProxy(targetURL)
-
-	// 修改请求头中的主机地址和路径
-	proxy.Director = func(req *http.Request) {
-		req.Header.Set("X-Real-IP", req.RemoteAddr)
-		req.Header.Set("X-Forwarded-For", req.RemoteAddr)
-		req.Header.Set("X-Forwarded-Proto", "http")
-		req.Host = targetURL.Host
-
-		// 重写请求路径
-		req.URL.Path = "/" + remainingPath
-		req.URL.RawPath = "/" + remainingPath
-	}
-
-	// 处理请求
-	proxy.ServeHTTP(rc.GetWriter(), rc.GetRequest())
-}
-
 func calculateCPUPercentUnix(stats container.StatsResponse) float64 {
 	cpuPercent := 0.0
 	cpuDelta := float64(stats.CPUStats.CPUUsage.TotalUsage) - float64(stats.PreCPUStats.CPUUsage.TotalUsage)
@@ -503,7 +433,7 @@ func checkPortStats(ports []form.ExposedPort) (nat.PortMap, error) {
 	return portMap, nil
 }
 
-func loadConfigInfo(isCreate bool, req *form.ContainerCreate, oldContainer *types.ContainerJSON) (*container.Config, *container.HostConfig, *network.NetworkingConfig, error) {
+func loadConfigInfo(isCreate bool, req *form.ContainerCreate, oldContainer *container.InspectResponse) (*container.Config, *container.HostConfig, *network.NetworkingConfig, error) {
 	var config container.Config
 	var hostConf container.HostConfig
 	if !isCreate {

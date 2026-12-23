@@ -48,22 +48,26 @@ interface PickerType {
     desc: string;
 }
 
-const types = ref<PickerType[]>([]);
+const rawTypes = ref<PluginTypeInfo[]>([]);
+
+// 展示字段在 computed 中映射：运行时切换语言时 name/desc 随 t 重新翻译（不能只在 onMounted 拍一次 string）
+const types = computed<PickerType[]>(() =>
+    rawTypes.value.map((it) => {
+        const meta = pluginTypeMeta(it.code);
+        return {
+            type: it.code,
+            icon: pluginTypeIcon(it.code),
+            color: meta.accentColor,
+            // 未登记类型直接显示后端 code 且副标题为空，不伪装成已知类型的文案
+            name: meta.labelKey ? t(meta.labelKey) : it.code,
+            desc: meta.descKey ? t(meta.descKey) : '',
+        };
+    })
+);
 
 onMounted(async () => {
     try {
-        const list: PluginTypeInfo[] = (await pluginApi.listTypes.request()) || [];
-        types.value = list.map((it) => {
-            const meta = pluginTypeMeta(it.code);
-            return {
-                type: it.code,
-                icon: pluginTypeIcon(it.code),
-                color: meta.accentColor,
-                // 未登记类型直接显示后端 code 且副标题为空，不伪装成已知类型的文案
-                name: meta.labelKey ? t(meta.labelKey) : it.code,
-                desc: meta.descKey ? t(meta.descKey) : '',
-            };
-        });
+        rawTypes.value = (await pluginApi.listTypes.request()) || [];
     } catch {
         // 拉取失败（请求层已 toast），选择器为空
     }

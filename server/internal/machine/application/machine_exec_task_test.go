@@ -110,17 +110,17 @@ type execTaskMachineStub struct {
 	err  error
 }
 
-func (s *execTaskMachineStub) ToMachineInfoByAc(_ string) (*mcm.MachineInfo, error) {
+func (s *execTaskMachineStub) ToMachineInfoByAc(_ context.Context, _ string) (*mcm.MachineInfo, error) {
 	return s.info, s.err
 }
 
 func TestTaskCodePathsPropagatesLookupError(t *testing.T) {
 	app := &machineExecTaskAppImpl{machineApp: &execTaskMachineStub{err: errors.New("db down")}}
-	_, err := taskCodePaths(app, &entity.MachineExecTask{AuthCertName: "ac"})
+	_, err := taskCodePaths(context.Background(), app, &entity.MachineExecTask{AuthCertName: "ac"})
 	require.Error(t, err, "机器信息取不到必须上抛，不得当成无标签放行命令管控")
 
 	app.machineApp = &execTaskMachineStub{info: &mcm.MachineInfo{CodePath: []string{"team/host"}}}
-	paths, err := taskCodePaths(app, &entity.MachineExecTask{AuthCertName: "ac"})
+	paths, err := taskCodePaths(context.Background(), app, &entity.MachineExecTask{AuthCertName: "ac"})
 	require.NoError(t, err)
 	require.Equal(t, []string{"team/host"}, paths)
 }

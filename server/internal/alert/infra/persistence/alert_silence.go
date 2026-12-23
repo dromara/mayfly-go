@@ -1,6 +1,7 @@
 package persistence
 
 import (
+	"context"
 	"mayfly-go/internal/alert/domain/entity"
 	"mayfly-go/internal/alert/domain/repository"
 	"mayfly-go/pkg/base"
@@ -18,16 +19,18 @@ func newAlertSilenceRepo() repository.AlertSilence {
 	return &alertSilenceRepoImpl{}
 }
 
-func (r *alertSilenceRepoImpl) GetAlertSilenceList(condition *entity.AlertSilenceQuery, orderBy ...string) (*model.PageResult[*entity.AlertSilence], error) {
-	qd := model.NewCond().
-		Like("name", condition.Name).
-		Eq("status", condition.Status)
+// alertSilenceColumns 整表单覆盖式更新的列清单（MatchLabels 为 gorm:"-" 瞬态字段不在其中）
+var alertSilenceColumns = []string{
+	"name", "status", "start_time", "end_time", "remark",
+	"update_time", "modifier_id", "modifier",
+}
 
-	keyword := condition.Keyword
-	if keyword != "" {
-		keyword = "%" + keyword + "%"
-		qd.And("name like ? or remark like ?", keyword, keyword)
-	}
+func (r *alertSilenceRepoImpl) UpdateAllColumns(ctx context.Context, silence *entity.AlertSilence) error {
+	return r.UpdateById(ctx, silence, alertSilenceColumns...)
+}
+
+func (r *alertSilenceRepoImpl) GetAlertSilenceList(condition *entity.AlertSilenceQuery, orderBy ...string) (*model.PageResult[*entity.AlertSilence], error) {
+	qd := alertListCond(condition.Name, condition.Status, condition.Keyword)
 	return r.PageByCond(qd, condition.PageParam)
 }
 

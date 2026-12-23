@@ -12,10 +12,10 @@
 
 import type { Component } from 'vue';
 import { computed, markRaw } from 'vue';
-import { i18n } from '@/i18n';
+import { useI18n } from 'vue-i18n';
 import type { DecisionInterpretation, InterruptHandler, InterruptState } from '../registries/interruptRegistry';
 import type { TurnItem } from '../protocol/types';
-import { interpretActionStatus, normalizeResumeStatus, InterruptResumeStatus, RESUME_STATUS_BADGES, FALLBACK_RESUME_BADGE, isInterruptDecided } from '../registries/statuses';
+import { interpretActionStatus, normalizeResumeStatus, InterruptResumeStatus, resumeStatusBadge, isInterruptDecided } from '../registries/statuses';
 
 /**
  * 中断卡片头部徽章的三态判定（待决策 / 已决策含具体决议 / 只读但无状态）。
@@ -29,10 +29,12 @@ import { interpretActionStatus, normalizeResumeStatus, InterruptResumeStatus, RE
  * 避免工具行与卡片对同一个 status 给出不同粒度
  */
 export function useInterruptBadge(status: () => string | undefined) {
+    const { t } = useI18n();
     const decided = computed(() => isInterruptDecided(status() ?? ''));
     const badge = computed(() => {
-        const config = RESUME_STATUS_BADGES[status() ?? ''] ?? FALLBACK_RESUME_BADGE;
-        return { class: config.class, label: i18n.global.t(config.labelKey) };
+        const config = resumeStatusBadge(status() ?? '');
+        // 用组件上下文 t：computed 追踪 locale，运行时切换语言徽章会同步重译
+        return { class: config.class, label: t(config.labelKey) };
     });
     return { decided, badge };
 }

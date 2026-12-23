@@ -147,7 +147,8 @@ func (app *DataSyncAppImpl) getRunningSyncLog(logId uint64) *entity.DataSyncLog 
 
 // setRunningSyncLog 缓存运行中同步任务的日志（每次 appendRunLog 时更新）
 func (app *DataSyncAppImpl) setRunningSyncLog(logId uint64, log *entity.DataSyncLog) {
-	cache.Set(getRunningSyncLogKey(logId), log, runningSyncLogTTL)
+	// 运行中日志缓存为加速读取的副本，写入失败不影响日志落库，明确忽略
+	_ = cache.Set(getRunningSyncLogKey(logId), log, runningSyncLogTTL)
 }
 
 // delRunningSyncLog 删除运行中同步任务的缓存日志

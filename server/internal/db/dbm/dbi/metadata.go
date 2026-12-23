@@ -361,27 +361,6 @@ func EscapeLikeWildcards(s string) string {
 	return s
 }
 
-// filterTablesByLike 不区分大小写的表名子串过滤（like 为空则不过滤）；先跳过 offset 条命中，再按 limit>0 截断。
-// MetadataReader.SearchTables 的无下推回退路径复用；空 like + limit 即「限量探测」。
-func filterTablesByLike(tables []Table, like string, limit int, offset int) []Table {
-	pattern := strings.ToLower(like)
-	out := make([]Table, 0, 16)
-	skipped := 0
-	for _, t := range tables {
-		if pattern == "" || strings.Contains(strings.ToLower(t.TableName), pattern) {
-			if skipped < offset {
-				skipped++
-				continue
-			}
-			out = append(out, t)
-			if limit > 0 && len(out) >= limit {
-				break
-			}
-		}
-	}
-	return out
-}
-
 // ========== 扩展元数据对象模型：表/列/索引之外的对象（视图/序列/外键等）==========
 //
 // 与上方「核心访问」的分工：MetadataProvider / Metadata 是各方言**必须**实现的表/列/索引内省；
@@ -690,6 +669,9 @@ func PortableIndexColumnNames(index Index) ([]string, error) {
 }
 
 // ------------------------- 元数据查询辅助函数 -------------------------
+
+// QueryDbServer 执行方言的版本查询，并解析主/次版本号。
+// 各方言只需提供版本 SQL 与结果列名，空结果统一报错，避免返回空壳版本。
 
 // GroupIndexColumns 将平铺的索引记录按索引名分组，同索引的多个列名以逗号连接。
 // 数据库索引查询结果通常每个列一行，本函数将其合并为每个索引一条记录。

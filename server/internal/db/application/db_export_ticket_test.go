@@ -36,7 +36,7 @@ func approvedExportTicket(endTime time.Time) *flowentity.Procinst {
 	return &flowentity.Procinst{
 		BizType:   DbExportFlowBizType,
 		Status:    flowentity.ProcinstStatusCompleted,
-		BizForm:   `{"dbId":1,"dbName":"mayfly_go","tables":["t_a"],"dumpType":"3","reason":"排查"}`,
+		BizForm:   `{"dbCode":"db_1","dbName":"mayfly_go","tables":["t_a"],"dumpType":"3","reason":"排查"}`,
 		EndTime:   &endTime,
 		CreatorId: 7,
 	}
@@ -89,7 +89,7 @@ func TestValidateExportTicket(t *testing.T) {
 
 	// 工单没写清范围（表清单为空）不构成授权
 	empty := approvedExportTicket(now)
-	empty.BizForm = `{"dbId":1,"dbName":"mayfly_go","tables":[],"dumpType":"3"}`
+	empty.BizForm = `{"dbCode":"db_1","dbName":"mayfly_go","tables":[],"dumpType":"3"}`
 	if _, err := exportTicketAppWith(empty).ValidateForDownload(ctx, 1); err == nil || !contains(err.Error(), "导出范围") {
 		t.Fatalf("an empty scope must be rejected, got %v", err)
 	}

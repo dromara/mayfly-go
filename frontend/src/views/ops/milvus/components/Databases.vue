@@ -2,7 +2,7 @@
     <div class="component-container gap-[8px]">
         <data-table :data="dbs" :pageable="false" :columns="columns" :card="false">
             <template #tableHeader>
-                <el-button size="small" type="primary" @click="handleCreate" icon="plus">{{ $t('milvus.createDatabase') }}</el-button>
+                <el-button v-auth="perms.dataSave" size="small" type="primary" @click="handleCreate" icon="plus">{{ $t('milvus.createDatabase') }}</el-button>
                 <el-button size="small" text icon="refresh" @click="loadList" :loading="loading" />
             </template>
             <template #name="{ data }">
@@ -11,19 +11,19 @@
         </data-table>
     </div>
 
-    <el-dialog v-model="createDialog.visible" :title="$t('milvus.createDatabase')" width="500px">
+    <el-dialog v-model="createDialog.visible" :title="$t('milvus.createDatabase')" width="500px" :close-on-click-modal="false">
         <auto-form ref="createFormRef" v-model="createForm" :items="createItems" label-width="auto" />
         <template #footer>
-            <el-button @click="createDialog.visible = false">{{ $t('common.cancel') }}</el-button>
+            <el-button :disabled="createLoading" @click="createDialog.visible = false">{{ $t('common.cancel') }}</el-button>
             <el-button type="primary" @click="submitCreate" :loading="createLoading">{{ $t('common.confirm') }}</el-button>
         </template>
     </el-dialog>
 
-    <el-dialog v-model="configDialog.visible" :title="$t('milvus.databaseProperties')" width="500px">
+    <el-dialog v-model="configDialog.visible" :title="$t('milvus.databaseProperties')" width="500px" :close-on-click-modal="false">
         <auto-form ref="configFormRef" v-model="configForm" :items="configItems" label-width="auto" />
         <template #footer>
-            <el-button @click="configDialog.visible = false">{{ $t('common.cancel') }}</el-button>
-            <el-button type="primary" @click="submitConfig" :loading="configLoading">{{ $t('common.confirm') }}</el-button>
+            <el-button :disabled="configLoading" @click="configDialog.visible = false">{{ $t('common.cancel') }}</el-button>
+            <el-button type="primary" v-auth="perms.dataSave" @click="submitConfig" :loading="configLoading">{{ $t('common.confirm') }}</el-button>
         </template>
     </el-dialog>
 </template>
@@ -36,11 +36,12 @@ import { TableColumn } from '@/components/data-table';
 import { useMilvusStore } from '@/views/ops/milvus/resource/store';
 import { storeToRefs } from 'pinia';
 import { onMounted, ref, useTemplateRef, watch } from 'vue';
-import { milvusApi, timezones } from '../api';
+import { milvusApi, perms, timezones } from '../api';
 import type { IDatabase } from '../types';
+import { useMilvusCreateDialog } from './composables/useMilvusCreateDialog';
 
 const props = defineProps<{
-    milvusId: number;
+    milvusCode: string;
     tabKey?: string;
 }>();
 
@@ -54,8 +55,9 @@ const columns = [
     TableColumn.new('name', 'milvus.dbName').isSlot('name').setSortable(),
     TableColumn.new('create_time', 'common.createTime').setSortable(),
     TableColumn.new('action', 'common.operation').setActions<IDatabase>([
-        { key: 'config', label: 'milvus.config', type: 'warning', onClick: (row) => handleConfig(row) },
+        { key: 'config', label: 'milvus.config', type: 'warning', perm: perms.dataSave, onClick: (row) => handleConfig(row) },
         {
+            perm: perms.dataDel,
             key: 'delete',
             label: 'common.delete',
             type: 'danger',
@@ -65,16 +67,7 @@ const columns = [
     ], { size: 'small' }),
 ];
 
-const createDialog = ref({
-    visible: false,
-});
-const createFormRef = useTemplateRef<{ validate: (...args: unknown[]) => unknown }>('createFormRef');
 const loading = ref(false);
-const createLoading = ref(false);
-const createForm = ref({
-    name: '',
-    timezone: '',
-});
 
 /** 建库表单声明 */
 const createItems: AutoFormItem[] = [
@@ -113,60 +106,72 @@ const configItems: AutoFormItem[] = [
     },
 ];
 
+let loadSeq = 0;
 const loadList = async () => {
+    if (!props.milvusCode) return;
+    const seq = ++loadSeq;
     loading.value = true;
     try {
-        if (props.milvusId == 0) {
-            return;
-        }
-        await milvusStore.refreshDbs(props.milvusId);
+        await milvusStore.refreshDbs(props.milvusCode);
+    } catch {
+        // 失败提示已由请求层统一 toast；吞掉拒绝避免挂载/监听调用产生未处理 Promise 拒绝，列表保持空态
     } finally {
-        loading.value = false;
+        if (seq === loadSeq) loading.value = false;
     }
 };
 
-const handleCreate = () => {
-    createForm.value = { name: '', timezone: 'Asia/Shanghai' };
-    createDialog.value.visible = true;
-};
-
-const submitCreate = async () => {
-    if (!createFormRef.value) return;
-
-    await createFormRef.value?.validate();
-
-    createLoading.value = true;
-    try {
-        // 构建 properties 对象
+const { createDialog, createFormRef, createLoading, createForm, handleCreate, submitCreate } = useMilvusCreateDialog({
+    initialForm: () => ({ name: '', timezone: 'Asia/Shanghai' }),
+    submit: (form) => {
+        // 构建 properties 对象：必须取创建表单自己的 timezone，不能误用数据库属性弹窗的 configForm 状态
         const properties: Record<string, string> = {};
-        if (configForm.value.timezone) {
-            properties.timezone = configForm.value.timezone;
+        if (form.timezone) {
+            properties.timezone = form.timezone;
         }
-        await milvusApi.createDatabase(props.milvusId, { ...createForm.value, properties });
-        Msg.success('milvus.createdSuccess');
-        createDialog.value.visible = false;
-        await loadList();
-    } finally {
-        createLoading.value = false;
-    }
-};
+        return milvusApi.createDatabase(props.milvusCode, { ...form, properties });
+    },
+    reload: () => loadList(),
+});
 
 const dropDatabase = async (row: IDatabase) => {
-    await milvusApi.dropDatabase(props.milvusId, row.name);
-    Msg.success('milvus.deletedSuccess');
-    await loadList();
+    if (deletingDbs.has(row.name)) return;
+    deletingDbs.add(row.name);
+    try {
+        await milvusApi.dropDatabase(props.milvusCode, row.name);
+        Msg.success('milvus.deletedSuccess');
+        await loadList();
+    } catch {
+        // 失败提示已由请求层统一 toast
+    } finally {
+        deletingDbs.delete(row.name);
+    }
 };
 
+const deletingDbs = new Set<string>();
+let configOpening = false;
+
 const handleConfig = async (row: IDatabase) => {
-    configDialog.value.currentDb = row.name;
-    // 获取当前数据库的配置
-    const res = await milvusApi.describeDatabase(props.milvusId, row.name);
-    // 解析 properties，获取 timezone
-    configForm.value.timezone = res?.Properties?.timezone || '';
-    configDialog.value.visible = true;
+    if (configOpening) return;
+    configOpening = true;
+    try {
+        const res = await milvusApi.describeDatabase(props.milvusCode, row.name);
+        configDialog.value.currentDb = row.name;
+        // 解析 properties，获取 timezone
+        configForm.value.timezone = res?.Properties?.timezone || '';
+        configDialog.value.visible = true;
+    } catch {
+        // 失败提示已由请求层统一 toast
+    } finally {
+        configOpening = false;
+    }
 };
 
 const submitConfig = async () => {
+    if (configLoading.value || !configFormRef.value) return;
+    const valid = await Promise.resolve(configFormRef.value.validate())
+        .then(() => true)
+        .catch(() => false);
+    if (!valid) return;
     configLoading.value = true;
     try {
         // 构建 properties 对象
@@ -174,26 +179,31 @@ const submitConfig = async () => {
         if (configForm.value.timezone) {
             properties.timezone = configForm.value.timezone;
         }
-        await milvusApi.alterDatabase(props.milvusId, configDialog.value.currentDb, { properties, name: configDialog.value.currentDb });
+        await milvusApi.alterDatabase(props.milvusCode, configDialog.value.currentDb, { properties, name: configDialog.value.currentDb });
         Msg.success('milvus.savedSuccess');
         configDialog.value.visible = false;
         await loadList();
+    } catch {
+        // 失败提示已由请求层统一 toast
     } finally {
         configLoading.value = false;
     }
 };
 
-const handleUse = async (row: IDatabase) => {
+const handleUse = (row: IDatabase) => {
+    // setSelectedDb 在切库时会清空旧库的集合与选中集合；同库点击保持现有选择
     milvusStore.setSelectedDb(row.name);
+    milvusApi.useDatabase(props.milvusCode, row.name);
     emits('use', row.name);
-    milvusApi.useDatabase(props.milvusId, row.name);
 };
 
-watch([() => props.milvusId, () => milvusStore.authCertName], () => {
-    milvusStore.setDbs([]);
-    loadList();
+watch([() => props.milvusCode, () => milvusStore.authCertName], () => {
+    // 先清空旧实例/旧凭证的数据，再按新值加载（原顺序会先发请求再清空，且清空会重置选中库）
     milvusStore.clear();
+    void loadList();
 });
-onMounted(loadList);
+onMounted(() => {
+    void loadList();
+});
 </script>
 

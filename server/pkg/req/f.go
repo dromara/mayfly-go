@@ -3,6 +3,7 @@ package req
 import (
 	"io"
 	"mayfly-go/pkg/biz"
+	"mayfly-go/pkg/logx"
 	"mayfly-go/pkg/model"
 	"mime/multipart"
 	"net/http"
@@ -101,7 +102,9 @@ func (wf *wrapperF) PathParamInt(pm string) int {
 func (wf *wrapperF) Download(reader io.Reader, filename string) {
 	wf.Header("Content-Type", "application/octet-stream")
 	wf.Header("Content-Disposition", "attachment; filename="+filename)
-	io.Copy(wf.GetWriter(), reader)
+	if _, err := io.Copy(wf.GetWriter(), reader); err != nil {
+		logx.Errorf("download response write failed: %v", err)
+	}
 }
 
 /************************************/

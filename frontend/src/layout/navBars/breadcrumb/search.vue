@@ -5,7 +5,6 @@
                 v-model="state.menuQuery"
                 :fetch-suggestions="menuSearch"
                 :placeholder="$t('layout.user.searchPlaceholder')"
-                prefix-icon="el-icon-search"
                 ref="layoutMenuAutocompleteRef"
                 @select="onHandleSelect"
                 @blur="onSearchBlur"
@@ -54,24 +53,25 @@ const closeSearch = () => {
     state.isShowSearch = false;
 };
 
-// 菜单搜索数据过滤
+// 菜单搜索数据过滤（直接用用户输入匹配，不能把用户输入当 i18n key 翻译）
 const menuSearch = (queryString: string, cb: (results: RouteItem[]) => void) => {
-    let results = queryString ? state.tagsViewList.filter(createFilter(t(queryString))) : state.tagsViewList;
+    const keyword = queryString.trim();
+    const results = keyword ? state.tagsViewList.filter(createFilter(keyword)) : state.tagsViewList;
     cb(results);
 };
-// 菜单搜索过滤
+// 菜单搜索过滤：路径与当前语言标题都参与匹配
 const createFilter = (queryString: string) => {
-    return (restaurant: RouteItem) => {
-        return (
-            t(restaurant.path).toLowerCase().indexOf(queryString.toLowerCase()) > -1 ||
-            t(restaurant.meta.title).toLowerCase().indexOf(queryString.toLowerCase()) > -1
-        );
+    const keyword = queryString.toLowerCase();
+    return (item: RouteItem) => {
+        const path = item.path.toLowerCase();
+        const title = t(item.meta.title).toLowerCase();
+        return path.includes(keyword) || title.includes(keyword);
     };
 };
-// 初始化菜单数据
+// 初始化菜单数据：每次打开重建，避免菜单/权限变更后沿用旧快照
 const initTageView = () => {
-    if (state.tagsViewList.length > 0) return false;
-    getRoutes(useRoutesList().routesList).map((v: RouteItem) => {
+    state.tagsViewList = [];
+    getRoutes(useRoutesList().routesList).forEach((v: RouteItem) => {
         if (!v.meta.isHide) {
             state.tagsViewList.push({ ...v });
         }
@@ -96,7 +96,7 @@ const getRoutes = (routes: RouteItem[]): RouteItem[] => {
 // 当前菜单选中时
 const onHandleSelect = (item: RouteItem) => {
     let { path, redirect } = item;
-    if (item.meta.link && item.meta.linkType == 2) window.open(item.meta.link);
+    if (item.meta.link && item.meta.linkType == 2) window.open(item.meta.link, '_blank', 'noopener,noreferrer');
     else if (redirect) router.push(redirect);
     else router.push(path);
     closeSearch();

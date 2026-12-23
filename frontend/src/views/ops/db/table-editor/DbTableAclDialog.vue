@@ -2,10 +2,10 @@
     <el-dialog v-model="visible" :title="$t('db.tableAcl.title')" width="780px" append-to-body destroy-on-close>
         <el-tabs v-model="activeTab">
             <el-tab-pane :label="$t('db.tableAcl.tabTable')" name="table">
-                <DbTableAclPanel :db-id="dbId" :db-name="dbName" />
+                <DbTableAclPanel :db-code="dbCode" :db-name="dbName" />
             </el-tab-pane>
             <el-tab-pane :label="$t('db.tableAcl.tabColumn')" name="column">
-                <DbColumnAclPanel :db-id="dbId" :db-name="dbName" />
+                <DbColumnAclPanel :db-code="dbCode" :db-name="dbName" />
             </el-tab-pane>
         </el-tabs>
         <template #footer>
@@ -15,11 +15,11 @@
 </template>
 
 <script lang="ts" setup>
-import { defineAsyncComponent, ref } from 'vue';
+import { defineAsyncComponent, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { Msg } from '@/hooks/useI18n';
 
-defineProps<{ dbId: number; dbName: string }>();
+defineProps<{ dbCode: string; dbName: string }>();
 const visible = defineModel<boolean>('visible', { default: false });
 const router = useRouter();
 
@@ -36,4 +36,7 @@ const DbColumnAclPanel = defineAsyncComponent(() => import('./DbColumnAclPanel.v
 
 // 打开时停在表保护页签：先去配表、再配列是绝大多数人的顺序
 const activeTab = ref('table');
+watch(visible, (opened) => {
+    if (opened) activeTab.value = 'table';
+});
 </script>

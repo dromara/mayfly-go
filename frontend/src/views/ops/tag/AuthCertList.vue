@@ -27,7 +27,7 @@
             v-model:visible="editor.visible"
             :auth-cert="editor.authcert"
             @confirm="onConfirmSave"
-            @cancel="editor.authcert = {} as ResourceAuthCert"
+            @cancel="editor.authcert = null"
             :disable-type="state.disableAuthCertType"
             :disable-ciphertext-type="state.disableAuthCertCiphertextType"
             :resource-edit="false"
@@ -42,8 +42,8 @@ import { TableColumn } from '@/components/data-table';
 import DataTable from '@/components/data-table/DataTable.vue';
 import { SearchItem } from '@/components/data-table/SearchForm';
 import { Msg, useI18nCreateTitle, useI18nDeleteConfirm, useI18nEditTitle } from '@/hooks/useI18n';
-import { onMounted, reactive, ref, toRefs, useTemplateRef } from 'vue';
-import ResourceAuthCertEdit from '../component/ResourceAuthCertEdit.vue';
+import { reactive, toRefs, useTemplateRef } from 'vue';
+import { ResourceAuthCertEdit } from '@/views/ops/component/ui';
 import { resourceAuthCertApi } from './api';
 import { AuthCertCiphertextTypeEnum, AuthCertTypeEnum } from './enums';
 import type { ResourceAuthCert } from '@/types/common';
@@ -53,7 +53,11 @@ const state = reactive({
     query: {
         pageNum: 1,
         pageSize: 0,
+        resourceCode: null,
         name: null,
+        resourceType: null,
+        type: null,
+        ciphertextType: null,
     },
     searchItems: [
         SearchItem.input('resourceCode', 'ac.resourceCode'),
@@ -81,16 +85,10 @@ const state = reactive({
             ])
             .alignCenter(),
     ],
-    paramsDialog: {
-        visible: false,
-        config: null as ResourceAuthCert | null,
-        params: {} as Record<string, unknown>,
-        paramsFormItem: [] as Record<string, unknown>[],
-    },
     editor: {
         title: '',
         visible: false,
-        authcert: {} as ResourceAuthCert,
+        authcert: null as Partial<ResourceAuthCert> | null,
     },
     disableAuthCertType: [] as number[],
     disableAuthCertCiphertextType: [] as number[],
@@ -98,10 +96,8 @@ const state = reactive({
 
 const { query, editor } = toRefs(state);
 
-onMounted(() => {});
-
-const search = async () => {
-    dataTableRef.value?.search();
+const search = () => {
+    void dataTableRef.value?.search();
 };
 
 const onEdit = (data: ResourceAuthCert | false) => {
@@ -124,32 +120,33 @@ const onEdit = (data: ResourceAuthCert | false) => {
             type: AuthCertTypeEnum.Public.value,
             ciphertextType: AuthCertCiphertextTypeEnum.Password.value,
             extra: {},
-        } as ResourceAuthCert;
+        };
     }
 
     state.editor.visible = true;
 };
 
 const onConfirmSave = async (authCert: ResourceAuthCert) => {
-    await resourceAuthCertApi.save.request(authCert);
-    Msg.saveSuccess();
-    state.editor.visible = false;
-    search();
+    try {
+        await resourceAuthCertApi.save.request(authCert);
+        Msg.saveSuccess();
+        state.editor.visible = false;
+        search();
+    } catch {
+        // 失败提示由请求层统一弹出：保留弹窗让用户修正后重试，不让拒绝冒泡成未处理异常
+    }
 };
 
 const onDeleteAc = async (data: ResourceAuthCert) => {
+    if (!(await useI18nDeleteConfirm(data.name))) {
+        return;
+    }
     try {
-        if (!(await useI18nDeleteConfirm(data.name))) {
-            return;
-        }
         await resourceAuthCertApi.delete.request({ id: data.id });
         Msg.deleteSuccess();
         search();
-    } catch (err) {
-        //
+    } catch {
+        // 失败提示由请求层统一弹出
     }
 };
 </script>
-<style>
-
-</style>

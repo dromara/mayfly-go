@@ -39,7 +39,7 @@ func interactiveRedisMenu(cmd *cobra.Command, redisList []map[string]interface{}
 
 		redis := redisList[idx-1]
 		name := redis["name"]
-		mode := redis["mode"]
+		mode := redis["variant"]
 
 		fmt.Printf("\n%s%s%s\n", terminal.Green, i18n.T(i18n.MsgRedisSelected, "name", name, "mode", mode), terminal.Reset)
 		showRedisOperationMenu(cmd, redis, reader)
@@ -89,7 +89,7 @@ func showRedisOperationMenu(cmd *cobra.Command, redis map[string]interface{}, re
 }
 
 func executeRedisCommand(cmd *cobra.Command, redis map[string]interface{}, reader *bufio.Reader) {
-	redisId := cast.ToUint64(redis["id"])
+	redisCode := cast.ToString(redis["code"])
 	apiClient := shared.NewClient(cmd)
 
 	if !shared.Quiet {
@@ -129,7 +129,7 @@ func executeRedisCommand(cmd *cobra.Command, redis map[string]interface{}, reade
 
 		command := parts[1]
 
-		result, err := apiClient.ExecRedisCmd(redisId, dbNum, command)
+		result, err := apiClient.ExecRedisCmd(redisCode, dbNum, command)
 		if err != nil {
 			fmt.Printf("%s%s%s\n", terminal.Red, i18n.T(i18n.MsgRedisExecFail, "err", err.Error()), terminal.Reset)
 			continue
@@ -141,14 +141,14 @@ func executeRedisCommand(cmd *cobra.Command, redis map[string]interface{}, reade
 }
 
 func showRedisInfo(cmd *cobra.Command, redis map[string]interface{}) {
-	redisId := cast.ToUint64(redis["id"])
+	redisCode := cast.ToString(redis["code"])
 	apiClient := shared.NewClient(cmd)
 
 	fmt.Printf("\n%s╔════════════════════════════════════════╗%s\n", terminal.Cyan, terminal.Reset)
 	fmt.Printf("%s║  📊  %s Server Info                ║%s\n", terminal.Cyan, redis["name"], terminal.Reset)
 	fmt.Printf("%s╚════════════════════════════════════════╝%s\n\n", terminal.Cyan, terminal.Reset)
 
-	result, err := apiClient.ExecRedisCmd(redisId, 0, "INFO server")
+	result, err := apiClient.ExecRedisCmd(redisCode, 0, "INFO server")
 	if err != nil {
 		fmt.Printf("%s%s%s\n", terminal.Red, i18n.T(i18n.MsgRedisInfoQueryFail, "err", err.Error()), terminal.Reset)
 		return
@@ -159,14 +159,14 @@ func showRedisInfo(cmd *cobra.Command, redis map[string]interface{}) {
 }
 
 func showRedisMemory(cmd *cobra.Command, redis map[string]interface{}) {
-	redisId := cast.ToUint64(redis["id"])
+	redisCode := cast.ToString(redis["code"])
 	apiClient := shared.NewClient(cmd)
 
 	fmt.Printf("\n%s╔════════════════════════════════════════╗%s\n", terminal.Cyan, terminal.Reset)
 	fmt.Printf("%s║  💾  %s Memory Usage              ║%s\n", terminal.Cyan, redis["name"], terminal.Reset)
 	fmt.Printf("%s╚════════════════════════════════════════╝%s\n\n", terminal.Cyan, terminal.Reset)
 
-	result, err := apiClient.ExecRedisCmd(redisId, 0, "INFO memory")
+	result, err := apiClient.ExecRedisCmd(redisCode, 0, "INFO memory")
 	if err != nil {
 		fmt.Printf("%s%s%s\n", terminal.Red, i18n.T(i18n.MsgRedisMemQueryFail, "err", err.Error()), terminal.Reset)
 		return
@@ -177,14 +177,14 @@ func showRedisMemory(cmd *cobra.Command, redis map[string]interface{}) {
 }
 
 func showRedisKeyspace(cmd *cobra.Command, redis map[string]interface{}) {
-	redisId := cast.ToUint64(redis["id"])
+	redisCode := cast.ToString(redis["code"])
 	apiClient := shared.NewClient(cmd)
 
 	fmt.Printf("\n%s╔════════════════════════════════════════╗%s\n", terminal.Cyan, terminal.Reset)
 	fmt.Printf("%s║  🔑  %s Keyspace Stats              ║%s\n", terminal.Cyan, redis["name"], terminal.Reset)
 	fmt.Printf("%s╚════════════════════════════════════════╝%s\n\n", terminal.Cyan, terminal.Reset)
 
-	result, err := apiClient.ExecRedisCmd(redisId, 0, "INFO keyspace")
+	result, err := apiClient.ExecRedisCmd(redisCode, 0, "INFO keyspace")
 	if err != nil {
 		fmt.Printf("%s%s%s\n", terminal.Red, i18n.T(i18n.MsgRedisKeyspaceQueryFail, "err", err.Error()), terminal.Reset)
 		return

@@ -22,12 +22,12 @@ type servicePermissionAppStub struct {
 	actionCalls int
 }
 
-func (s *servicePermissionAppStub) List(context.Context, uint64) ([]*application.MachineServiceInfo, error) {
+func (s *servicePermissionAppStub) List(context.Context, string) ([]*application.MachineServiceInfo, error) {
 	s.listCalls++
 	return []*application.MachineServiceInfo{}, nil
 }
 
-func (s *servicePermissionAppStub) Action(_ context.Context, _ uint64, serviceName, _ string) (*application.MachineServiceInfo, error) {
+func (s *servicePermissionAppStub) Action(_ context.Context, _ string, serviceName, _ string) (*application.MachineServiceInfo, error) {
 	s.actionCalls++
 	return &application.MachineServiceInfo{Name: serviceName}, nil
 }
@@ -50,7 +50,7 @@ func TestMachineServiceViewPermissionDoesNotAllowActions(t *testing.T) {
 	router := gin.New()
 	req.BatchSetGroup(router.Group("/api/machines"), (&MachineService{machineServiceApp: app}).ReqConfs().Confs)
 
-	request := httptest.NewRequest(http.MethodGet, "/api/machines/1/services", nil)
+	request := httptest.NewRequest(http.MethodGet, "/api/machines/machine_1/services", nil)
 	request.Header.Set("Authorization", token)
 	recorder := httptest.NewRecorder()
 	router.ServeHTTP(recorder, request)
@@ -62,7 +62,7 @@ func TestMachineServiceViewPermissionDoesNotAllowActions(t *testing.T) {
 		t.Fatalf("查看权限应允许服务列表, code=%d msg=%q calls=%d", result.Code, result.Msg, app.listCalls)
 	}
 
-	request = httptest.NewRequest(http.MethodPost, "/api/machines/1/services/sshd.service/restart", bytes.NewBufferString("{}"))
+	request = httptest.NewRequest(http.MethodPost, "/api/machines/machine_1/services/sshd.service/restart", bytes.NewBufferString("{}"))
 	request.Header.Set("Authorization", token)
 	recorder = httptest.NewRecorder()
 	router.ServeHTTP(recorder, request)
@@ -74,7 +74,7 @@ func TestMachineServiceViewPermissionDoesNotAllowActions(t *testing.T) {
 	}
 
 	registry.SaveCodes(userId, []string{"machine:service:manage"})
-	request = httptest.NewRequest(http.MethodPost, "/api/machines/1/services/sshd.service/restart", bytes.NewBufferString("{}"))
+	request = httptest.NewRequest(http.MethodPost, "/api/machines/machine_1/services/sshd.service/restart", bytes.NewBufferString("{}"))
 	request.Header.Set("Authorization", token)
 	recorder = httptest.NewRecorder()
 	router.ServeHTTP(recorder, request)
@@ -118,34 +118,34 @@ func TestMachineOperationRoutesRequireExplicitPermissions(t *testing.T) {
 		method string
 		path   string
 	}{
-		{http.MethodGet, "/api/machines/1/stats"},
-		{http.MethodGet, "/api/machines/1/process"},
-		{http.MethodGet, "/api/machines/1/users"},
-		{http.MethodGet, "/api/machines/1/groups"},
-		{http.MethodGet, "/api/machines/1/scripts"},
-		{http.MethodGet, "/api/machines/1/metrics"},
+		{http.MethodGet, "/api/machines/machine_1/stats"},
+		{http.MethodGet, "/api/machines/machine_1/process"},
+		{http.MethodGet, "/api/machines/machine_1/users"},
+		{http.MethodGet, "/api/machines/machine_1/groups"},
+		{http.MethodGet, "/api/machines/machine_1/scripts"},
+		{http.MethodGet, "/api/machines/machine_1/metrics"},
 		{http.MethodGet, "/api/machines/terminal/root"},
 		{http.MethodGet, "/api/machines/rdp/root"},
-		{http.MethodPost, "/api/machines/1/root/run-cmd"},
-		{http.MethodGet, "/api/machines/1/files/1/read"},
-		{http.MethodGet, "/api/machines/1/files/1/download"},
-		{http.MethodGet, "/api/machines/1/files/1/read-dir"},
-		{http.MethodGet, "/api/machines/1/files/1/dir-size"},
-		{http.MethodGet, "/api/machines/1/files/1/file-stat"},
-		{http.MethodGet, "/api/machines/1/services"},
-		{http.MethodPost, "/api/machines/1/services/sshd.service/restart"},
+		{http.MethodPost, "/api/machines/machine_1/root/run-cmd"},
+		{http.MethodGet, "/api/machines/machine_1/files/1/read"},
+		{http.MethodGet, "/api/machines/machine_1/files/1/download"},
+		{http.MethodGet, "/api/machines/machine_1/files/1/read-dir"},
+		{http.MethodGet, "/api/machines/machine_1/files/1/dir-size"},
+		{http.MethodGet, "/api/machines/machine_1/files/1/file-stat"},
+		{http.MethodGet, "/api/machines/machine_1/services"},
+		{http.MethodPost, "/api/machines/machine_1/services/sshd.service/restart"},
 		{http.MethodGet, "/api/machine-cronjobs"},
 		{http.MethodPost, "/api/machine-cronjobs"},
 		{http.MethodDelete, "/api/machine-cronjobs/1"},
 		{http.MethodPost, "/api/machine-cronjobs/run/key"},
 		{http.MethodGet, "/api/machine-cronjobs/execs?cronJobId=1"},
-		{http.MethodGet, "/api/machine-probes?machineId=1"},
+		{http.MethodGet, "/api/machine-probes?machineCode=machine_1"},
 		{http.MethodGet, "/api/machine-probes/types"},
 		{http.MethodPost, "/api/machine-probes"},
 		{http.MethodDelete, "/api/machine-probes/1"},
 		{http.MethodPost, "/api/machine-probes/1/run"},
 		{http.MethodGet, "/api/machine-probes/1/checks"},
-		{http.MethodGet, "/api/machine-exec-tasks?machineId=1"},
+		{http.MethodGet, "/api/machine-exec-tasks?machineCode=machine_1"},
 		{http.MethodGet, "/api/machine-exec-tasks/1"},
 		{http.MethodPost, "/api/machine-exec-tasks"},
 		{http.MethodDelete, "/api/machine-exec-tasks/1"},

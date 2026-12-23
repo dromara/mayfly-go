@@ -1,6 +1,5 @@
 export default {
     flow: {
-        bindProcdefPlaceholder: 'Bind a process to enable its approval flow',
         control: {
             zoomOut: 'Zoom out',
             zoomIn: 'Zoom in',
@@ -51,6 +50,8 @@ export default {
         addCandidate: 'Add candidate',
         removeCandidate: 'Remove candidate',
         taskCandidate: 'Task Assignees',
+        taskCandidateInvalid: 'Each task assignee must be a valid account or role',
+        taskCandidateDuplicate: 'Task assignees must not be duplicated',
         mustOneStartNode: 'There must be one start node in the flow',
         mustOneEndNode: 'There must be one end node in the flow',
         mustOneOutEdgeForStartNode: 'The start node must have at least one outgoing edge',
@@ -446,13 +447,13 @@ export default {
             delete: 'policy removed',
         },
         simulate: {
-            dbId: 'Target database (required, the statement type is parsed with its dialect)',
+            dbCode: 'Target database (required, the statement type is parsed with its dialect)',
             db: 'Database name (filled in on selection; empty uses the connection default)',
             sql: 'SQL',
             sqlPlaceholder: 'Paste one SQL to verify, e.g. UPDATE orders SET status = 2',
             cmdText: 'Command',
             cmdTextPlaceholder: 'Paste one command to verify, e.g. DEL user:1; multiple commands are judged by the first one',
-            machineId: "Target machine (required, the command blacklist is read from that machine's tags)",
+            machineCode: "Target machine (required, the command blacklist is read from that machine's tags)",
             machineCmdPlaceholder: 'Paste a command to verify, e.g. cat /etc/passwd | grep root; each command segment is judged',
         },
 

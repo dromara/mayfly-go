@@ -10,7 +10,7 @@
                 {{ $t('milvus.reset') }}
             </el-button>
 
-            <el-tooltip content="collection" placement="top" :teleported="false">
+            <el-tooltip :content="$t('milvus.collectionScope')" placement="top" :teleported="false">
                 <el-select size="small" v-model="selectedCollection" style="min-width: 200px" filterable clearable :teleported="false">
                     <el-option v-for="item in collections" :key="item" :label="item" :value="item" />
                 </el-select>
@@ -83,25 +83,25 @@
 
         <!-- 操作工具栏 -->
         <el-space style="padding: 5px 0">
-            <el-button text size="small" icon="upload" @click="handleImportFile">
+            <el-button v-auth="perms.dataSave" text size="small" icon="upload" @click="handleImportFile">
                 {{ $t('milvus.importFile') }}
             </el-button>
-            <el-button text size="small" icon="plus" @click="handleInsertSample">
+            <el-button v-auth="perms.dataSave" text size="small" icon="plus" @click="handleInsertSample">
                 {{ $t('milvus.insertSampleData') }}
             </el-button>
-            <el-button text size="small" icon="delete" @click="handleClearData" :disabled="queryResults.length === 0">
+            <el-button v-auth="perms.dataDel" text size="small" icon="delete" @click="handleClearData" :disabled="queryResults.length === 0">
                 {{ $t('milvus.clearData') }}
             </el-button>
             <el-button text size="small" icon="edit" @click="handleEditData" :disabled="selectedRows.length === 0">
                 {{ $t('common.edit') }}
             </el-button>
-            <el-button text size="small" icon="download" :disabled="queryResults.length === 0">
+            <el-button text size="small" icon="download" :disabled="queryResults.length === 0" @click="handleExportSelected">
                 {{ $t('milvus.export') }} ({{ selectedRows.length }})
             </el-button>
             <el-button text size="small" icon="document-copy" :disabled="selectedRows.length === 0" @click="handleCopySelected">
                 {{ $t('common.copy') }} JSON
             </el-button>
-            <el-button text size="small" icon="delete" :disabled="selectedRows.length === 0" @click="handleDeleteSelected">
+            <el-button v-auth="perms.dataDel" text size="small" icon="delete" :disabled="selectedRows.length === 0" @click="handleDeleteSelected">
                 {{ $t('common.delete') }}
             </el-button>
         </el-space>
@@ -113,7 +113,6 @@
             @selection-change="handleSelectionChange"
             border
             stripe
-            :loading="queryLoading"
             :height="tableHeight"
         >
             <el-table-column type="selection" width="55" />
@@ -121,9 +120,9 @@
             <el-table-column v-for="field in displayFields" :key="field" :label="field" :min-width="getMinWidth(field)">
                 <template #header>
                     <span class="field-label">
-                        <SvgIcon v-if="isPrimaryKey(field)" name="Key" :size="14" title="Primary Key" />
-                        <SvgIcon v-else-if="isVectorField(field)" name="DataAnalysis" :size="14" title="Vector Field" />
-                        <SvgIcon v-else-if="isDynamicField(field)" name="InfoFilled" :size="14" title="Dynamic Fields" />
+                        <SvgIcon v-if="isPrimaryKey(field)" name="Key" :size="14" :title="$t('milvus.primaryKey')" />
+                        <SvgIcon v-else-if="isVectorField(field)" name="DataAnalysis" :size="14" :title="$t('milvus.vectorField')" />
+                        <SvgIcon v-else-if="isDynamicField(field)" name="InfoFilled" :size="14" :title="$t('milvus.dynamicField')" />
                         <SvgIcon v-else name="Grid" :size="14" />
                         {{ getDisplayLabel(field) }}
                     </span>
@@ -134,12 +133,12 @@
                             class="cell-value"
                             :class="{ 'url-link': isUrl(row[field]), 'vector-cell': isVectorField(field) }"
                             :title="formatCellValue(row[field], field)"
-                            @click="handleCellClick(row[field], field)"
+                            @click="handleCellClick(row[field])"
                         >
                             {{ formatCellValue(row[field], field) }}
                         </div>
                         <div class="cell-actions">
-                            <SvgIcon name="DocumentCopy" :size="14" class="copy-icon" @click.stop="copyToClipboard(row[field], field)" />
+                            <SvgIcon name="DocumentCopy" :size="14" class="copy-icon" @click.stop="onCopyCell(row[field])" />
                         </div>
                     </div>
                 </template>
@@ -248,48 +247,24 @@
 <script setup lang="ts">
 import MonacoEditorBox from '@/components/monaco/MonacoEditorBox';
 import { Msg, useI18nConfirm } from '@/hooks/useI18n';
+import { downloadBlob } from '@/common/utils/file';
+import { copyToClipboard } from '@/common/utils/string';
 import { useMilvusStore } from '@/views/ops/milvus/resource/store';
 import SvgIcon from '@/components/svg-icon/index.vue';
-import { useClipboard, useResizeObserver } from '@vueuse/core';
 import { storeToRefs } from 'pinia';
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { milvusApi } from '../api';
+import { milvusApi, perms } from '../api';
 import { useDocDisplay } from './composables/docDisplay';
+import { useTableHeight } from './composables/useTableHeight';
 
 // 表格动态高度（仅 body 滚动，表头固定）
-const tableContainerRef = ref<HTMLElement>();
-const tableHeight = ref(300);
-let resizeObserver: ReturnType<typeof useResizeObserver> | undefined;
-
-const calcTableHeight = () => {
-    if (!tableContainerRef.value) return;
-    const table = tableContainerRef.value?.querySelector('.el-table');
-    if (!table) return;
-    const containerRect = tableContainerRef.value?.getBoundingClientRect();
-    const tableRect = table.getBoundingClientRect();
-    const offset = tableRect.top - containerRect.top;
-    const paginationEl = tableContainerRef.value?.querySelector('.pagination-container') as HTMLElement;
-    const paginationH = paginationEl ? paginationEl.offsetHeight + 15 : 0;
-    const newHeight = containerRect.height - offset - paginationH;
-    if (newHeight > 100) tableHeight.value = newHeight;
-};
-
-onMounted(() => {
-    resizeObserver = useResizeObserver(tableContainerRef, () => {
-        nextTick(calcTableHeight);
-    });
-});
-
-onBeforeUnmount(() => {
-    resizeObserver?.stop();
-});
+const { containerRef: tableContainerRef, tableHeight } = useTableHeight();
 
 const { t } = useI18n();
-const { copy } = useClipboard();
 
 const props = defineProps<{
-    milvusId: number;
+    milvusCode: string;
     tabKey?: string;
 }>();
 
@@ -330,11 +305,22 @@ const displayFields = computed(() => {
     return collectionFields.value.filter((field) => fields.includes(field));
 });
 
+// 加载集合列表（挂载与切换授权凭证时共用）
+const loadCollections = async () => {
+    if (!props.milvusCode) return;
+    try {
+        const res = await milvusApi.listCollections(props.milvusCode);
+        milvusStore.setCollections(res.map((a) => a.name));
+    } catch {
+        // 失败提示已由请求层统一 toast；面板保持空态
+    }
+};
+
 // 加载集合详情
 const loadCollectionDetail = async (collectionName: string) => {
     if (!collectionName) return;
 
-    const res = await milvusApi.describeCollection(props.milvusId, collectionName);
+    const res = await milvusApi.describeCollection(props.milvusCode, collectionName);
 
     // 提取字段信息
     if (res.Schema && res.Schema.Fields) {
@@ -360,7 +346,7 @@ const loadCollectionDetail = async (collectionName: string) => {
         selectedFields.value = [...fields];
     }
 
-    const pts = await milvusApi.listPartitions(props.milvusId, collectionName);
+    const pts = await milvusApi.listPartitions(props.milvusCode, collectionName);
 
     // 加载分区信息
     if (pts) {
@@ -419,7 +405,7 @@ const handleQuery = async (page?: number) => {
         // outputFields 必填，默认使用所有字段
         params.outputFields = selectedFields.value.length > 0 ? selectedFields.value : collectionFields.value;
 
-        const res = await milvusApi.query(props.milvusId, selectedCollection.value, params);
+        const res = await milvusApi.query(props.milvusCode, selectedCollection.value, params);
         // 后端返回的是 { count, fields, data, page, pageSize, total } 结构
         if (res && res.data) {
             queryResults.value = res.data || [];
@@ -434,13 +420,30 @@ const handleQuery = async (page?: number) => {
             totalRecords.value = 0;
             Msg.info('milvus.noData');
         }
-    } catch (error: unknown) {
+    } catch {
+        // 失败提示已由请求层统一 toast
         queryResults.value = [];
         totalRecords.value = 0;
     } finally {
         queryLoading.value = false;
     }
 };
+
+let refreshTimer: ReturnType<typeof setTimeout> | null = null;
+const scheduleQuery = () => {
+    if (refreshTimer) clearTimeout(refreshTimer);
+    refreshTimer = setTimeout(() => {
+        refreshTimer = null;
+        void handleQuery();
+    }, 500);
+};
+
+onBeforeUnmount(() => {
+    if (refreshTimer) {
+        clearTimeout(refreshTimer);
+        refreshTimer = null;
+    }
+});
 
 // 计算总页数
 const totalPages = computed(() => {
@@ -497,51 +500,59 @@ const handleSelectionChange = (selection: Record<string, unknown>[]) => {
     selectedRows.value = selection;
 };
 
-// 复制单个数据
-const copyToClipboard = async (value: unknown, field: string) => {
-    await copy(JSON.stringify(value));
-    Msg.success('common.copySuccess');
+// 复制单个数据（提示与 HTTP 降级由公共 copyToClipboard 统一负责）
+const onCopyCell = async (value: unknown) => {
+    await copyToClipboard(JSON.stringify(value) ?? '');
 };
 
 // 复制选中行
 const handleCopySelected = async () => {
-    await copy(JSON.stringify(selectedRows.value, null, 2));
-    Msg.success('common.copySuccess');
+    await copyToClipboard(JSON.stringify(selectedRows.value, null, 2));
 };
 
 // 删除选中行
 const handleDeleteSelected = async () => {
     if (!selectedCollection.value || selectedRows.value.length === 0) return;
 
-    if (!(await useI18nConfirm('common.confirmDelete', { count: selectedRows.value.length }))) {
+    if (!(await useI18nConfirm('common.deleteConfirm'))) {
         return;
     }
 
-    const ids = selectedRows.value.map((row) => row[primaryKey.value]).filter((id): id is string => id != null && id !== undefined);
+    const ids = selectedRows.value
+        .map((row) => row[primaryKey.value])
+        .filter((id): id is string | number => typeof id === 'string' || typeof id === 'number');
     if (ids.length === 0) {
         Msg.warning('milvus.noPrimaryKey');
         return;
     }
 
     const expr = `${primaryKey.value} in [${ids.join(',')}]`;
-    await milvusApi.deleteData(props.milvusId, selectedCollection.value, { expr });
-
-    Msg.success('common.deleteSuccess');
-    selectedRows.value = [];
-    setTimeout(handleQuery, 500);
+    try {
+        await milvusApi.deleteData(props.milvusCode, selectedCollection.value, { expr });
+        Msg.success('common.deleteSuccess');
+        selectedRows.value = [];
+        scheduleQuery();
+    } catch {
+        // 失败提示已由请求层统一 toast
+    }
 };
 
+// 导出当前选中行（未选中时导出当前页）
+const handleExportSelected = () => {
+    const rows = selectedRows.value.length > 0 ? selectedRows.value : queryResults.value;
+    if (rows.length === 0) return;
+    downloadBlob(new Blob([JSON.stringify(rows, null, 2)], { type: 'application/json;charset=utf-8;' }), `${selectedCollection.value}.json`);
+};
 
 // 样本数据导入配置对话框
 const importDialogVisible = ref(false);
 const sampleSize = ref<number>(10);
 const selectedPartitionForImport = ref('');
-const generatedSampleData = ref<Record<string, unknown>[]>([]);
 const downloadingCSV = ref(false);
 const downloadingJSON = ref(false);
 
 // 插入样本数据 - 打开配置对话框
-const handleInsertSample = async () => {
+const handleInsertSample = () => {
     if (!selectedCollection.value) {
         Msg.warning('milvus.selectCollectionHint');
         return;
@@ -555,35 +566,34 @@ const handleInsertSample = async () => {
     importDialogVisible.value = true;
 };
 
-// 生成样本数据（调用后端 Mock API）
-const generateSampleData = async () => {
-    if (sampleSize.value < 1 || sampleSize.value > 10000) {
-        Msg.error('样本数据大小必须在 1-10000 之间');
-        return;
-    }
+/** 样本数据 → CSV 文本（对象按 JSON 序列化；含逗号/引号时按 CSV 规则加引号转义） */
+function buildSampleCsv(data: Record<string, unknown>[]): string {
+    const headers = Object.keys(data[0] || {});
+    const csvRows = [
+        headers.join(','),
+        ...data.map((row) =>
+            headers
+                .map((header) => {
+                    const value = row[header];
+                    const stringValue = typeof value === 'object' ? JSON.stringify(value) : String(value);
+                    return stringValue.includes(',') || stringValue.includes('"') ? `"${stringValue.replace(/"/g, '""')}"` : stringValue;
+                })
+                .join(',')
+        ),
+    ];
+    return csvRows.join('\n');
+}
 
-    try {
-        loading.value = true;
-
-        // 调用后端 Mock API 生成样本数据
-        const response = await milvusApi.generateMockData(props.milvusId, selectedCollection.value, {
-            count: sampleSize.value,
-            partitionName: selectedPartitionForImport.value,
-        });
-        generatedSampleData.value = response.data;
-
-        Msg.success(`已生成 ${sampleSize.value} 条样本数据`);
-    } catch (error: unknown) {
-        Msg.error(error instanceof Error ? error.message || '生成样本数据失败' : '生成样本数据失败');
-    } finally {
-        loading.value = false;
-    }
-};
+/** 把样本内容落地成 `${collection}.sample.${size}.${ext}` 文件 */
+function downloadSample(content: string, ext: 'csv' | 'json') {
+    const mime = ext === 'csv' ? 'text/csv;charset=utf-8;' : 'application/json;charset=utf-8;';
+    downloadBlob(new Blob([content], { type: mime }), `${selectedCollection.value}.sample.${sampleSize.value}.${ext}`);
+}
 
 // 处理 CSV 下载（预加载：调用接口生成数据并直接下载）
 const handleDownloadCSV = async () => {
     if (sampleSize.value < 1 || sampleSize.value > 10000) {
-        Msg.error('样本数据大小必须在 1-10000 之间');
+        Msg.error('milvus.sampleSizeInvalid');
         return;
     }
 
@@ -591,39 +601,15 @@ const handleDownloadCSV = async () => {
         downloadingCSV.value = true;
 
         // 调用后端 Mock API 生成样本数据
-        const response = await milvusApi.generateMockData(props.milvusId, selectedCollection.value, {
+        const response = await milvusApi.generateMockData(props.milvusCode, selectedCollection.value, {
             count: sampleSize.value,
             partitionName: selectedPartitionForImport.value,
         });
-        const data = response.data;
+        downloadSample(buildSampleCsv(response.data), 'csv');
 
-        // 直接下载 CSV
-        const headers = Object.keys(data[0] || {});
-        const csvRows = [
-            headers.join(','),
-            ...data.map((row: Record<string, unknown>) =>
-                headers
-                    .map((header) => {
-                        const value = row[header];
-                        const stringValue = typeof value === 'object' ? JSON.stringify(value) : String(value);
-                        // 如果包含逗号或引号，需要用引号包裹
-                        return stringValue.includes(',') || stringValue.includes('"') ? `"${stringValue.replace(/"/g, '""')}"` : stringValue;
-                    })
-                    .join(',')
-            ),
-        ];
-
-        const csvContent = csvRows.join('\n');
-        const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-        const link = document.createElement('a');
-        link.href = URL.createObjectURL(blob);
-        link.download = `${selectedCollection.value}.sample.${sampleSize.value}.csv`;
-        link.click();
-        URL.revokeObjectURL(link.href);
-
-        Msg.success(`CSV 文件下载成功`);
-    } catch (error: unknown) {
-        Msg.error(error instanceof Error ? error.message || '下载 CSV 失败' : '下载 CSV 失败');
+        Msg.success('milvus.csvDownloadSuccess');
+    } catch {
+        // 失败提示已由请求层统一 toast
     } finally {
         downloadingCSV.value = false;
     }
@@ -632,7 +618,7 @@ const handleDownloadCSV = async () => {
 // 处理 JSON 下载（预加载：调用接口生成数据并直接下载）
 const handleDownloadJSON = async () => {
     if (sampleSize.value < 1 || sampleSize.value > 10000) {
-        Msg.error('样本数据大小必须在 1-10000 之间');
+        Msg.error('milvus.sampleSizeInvalid');
         return;
     }
 
@@ -640,98 +626,42 @@ const handleDownloadJSON = async () => {
         downloadingJSON.value = true;
 
         // 调用后端 Mock API 生成样本数据
-        const response = await milvusApi.generateMockData(props.milvusId, selectedCollection.value, {
+        const response = await milvusApi.generateMockData(props.milvusCode, selectedCollection.value, {
             count: sampleSize.value,
             partitionName: selectedPartitionForImport.value,
         });
-        const data = response.data;
+        downloadSample(JSON.stringify(response.data, null, 2), 'json');
 
-        // 直接下载 JSON
-        const jsonContent = JSON.stringify(data, null, 2);
-        const blob = new Blob([jsonContent], { type: 'application/json;charset=utf-8;' });
-        const link = document.createElement('a');
-        link.href = URL.createObjectURL(blob);
-        link.download = `${selectedCollection.value}.sample.${sampleSize.value}.json`;
-        link.click();
-        URL.revokeObjectURL(link.href);
-
-        Msg.success(`JSON 文件下载成功`);
-    } catch (error: unknown) {
-        Msg.error(error instanceof Error ? error.message || '下载 JSON 失败' : '下载 JSON 失败');
+        Msg.success('milvus.jsonDownloadSuccess');
+    } catch {
+        // 失败提示已由请求层统一 toast
     } finally {
         downloadingJSON.value = false;
     }
 };
 
-// 下载 CSV 文件（已生成数据时使用）
-const downloadCSV = () => {
-    if (generatedSampleData.value.length === 0) {
-        Msg.warning('请先生成样本数据');
-        return;
-    }
-
-    const headers = Object.keys(generatedSampleData.value[0]);
-    const csvRows = [
-        headers.join(','),
-        ...generatedSampleData.value.map((row) =>
-            headers
-                .map((header) => {
-                    const value = row[header];
-                    const stringValue = typeof value === 'object' ? JSON.stringify(value) : String(value);
-                    // 如果包含逗号或引号，需要用引号包裹
-                    return stringValue.includes(',') || stringValue.includes('"') ? `"${stringValue.replace(/"/g, '""')}"` : stringValue;
-                })
-                .join(',')
-        ),
-    ];
-
-    const csvContent = csvRows.join('\n');
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-    const link = document.createElement('a');
-    link.href = URL.createObjectURL(blob);
-    link.download = `${selectedCollection.value}.sample.${sampleSize.value}.csv`;
-    link.click();
-    URL.revokeObjectURL(link.href);
-};
-
-// 下载 JSON 文件（已生成数据时使用）
-const downloadJSON = () => {
-    if (generatedSampleData.value.length === 0) {
-        Msg.warning('请先生成样本数据');
-        return;
-    }
-
-    const jsonContent = JSON.stringify(generatedSampleData.value, null, 2);
-    const blob = new Blob([jsonContent], { type: 'application/json;charset=utf-8;' });
-    const link = document.createElement('a');
-    link.href = URL.createObjectURL(blob);
-    link.download = `${selectedCollection.value}.sample.${sampleSize.value}.json`;
-    link.click();
-    URL.revokeObjectURL(link.href);
-};
-
 // 执行导入（后端直接 mock 数据并入库）
 const executeImport = async () => {
     if (sampleSize.value < 1 || sampleSize.value > 10000) {
-        Msg.error('样本数据大小必须在 1-10000 之间');
+        Msg.error('milvus.sampleSizeInvalid');
         return;
     }
 
     try {
         loading.value = true;
 
-        const response = await milvusApi.insertSampleData(props.milvusId, selectedCollection.value, {
+        const response = await milvusApi.insertSampleData(props.milvusCode, selectedCollection.value, {
             count: sampleSize.value,
             partitionName: selectedPartitionForImport.value,
         });
 
-        Msg.success(`成功导入 ${response.insertCount} 条数据`);
+        Msg.success('milvus.sampleImportSuccess', { count: response.insertCount });
         importDialogVisible.value = false;
 
         // 刷新数据
         await handleQuery();
-    } catch (error: unknown) {
-        Msg.error(error instanceof Error ? error.message || '导入失败' : '导入失败');
+    } catch {
+        // 失败提示已由请求层统一 toast
     } finally {
         loading.value = false;
     }
@@ -755,7 +685,7 @@ const handleImportFile = () => {
 
         // 检查文件类型
         if (!file.name.endsWith('.json') && !file.name.endsWith('.csv')) {
-            Msg.error('仅支持 CSV 和 JSON 格式的文件');
+            Msg.error('milvus.unsupportedFileType');
             return;
         }
 
@@ -768,10 +698,12 @@ const handleImportFile = () => {
             formData.append('partitionName', selectedPartition.value);
 
             // 调用后端接口导入文件
-            const response = await milvusApi.importFile(props.milvusId, selectedCollection.value, formData);
+            const response = await milvusApi.importFile(props.milvusCode, selectedCollection.value, formData);
 
-            Msg.success(`成功导入 ${response.insertCount} 条数据`);
-            setTimeout(handleQuery, 500);
+            Msg.success('milvus.sampleImportSuccess', { count: response.insertCount });
+            scheduleQuery();
+        } catch {
+            // 失败提示已由请求层统一 toast
         } finally {
             loading.value = false;
         }
@@ -795,10 +727,13 @@ const handleClearData = async () => {
 
     // 清空所有数据
     const expr = `${primaryKey.value} > 0 || ${primaryKey.value} < 0`;
-    await milvusApi.deleteData(props.milvusId, selectedCollection.value, { expr });
-
-    Msg.success('common.deleteSuccess');
-    await handleQuery();
+    try {
+        await milvusApi.deleteData(props.milvusCode, selectedCollection.value, { expr });
+        Msg.success('common.deleteSuccess');
+        await handleQuery();
+    } catch {
+        // 失败提示已由请求层统一 toast
+    }
 };
 
 const handleEditData = () => {
@@ -815,8 +750,8 @@ const handleEditData = () => {
     });
 };
 
-// 监听 milvusId 或授权凭证变化
-watch([() => props.milvusId, () => milvusStore.authCertName], async () => {
+// 监听 milvusCode 或授权凭证变化
+watch([() => props.milvusCode, () => milvusStore.authCertName], () => {
     // 重置状态
     collectionFields.value = [];
     partitions.value = [];
@@ -825,14 +760,11 @@ watch([() => props.milvusId, () => milvusStore.authCertName], async () => {
     hasQueried.value = false;
     selectedRows.value = [];
     resetQueryState();
+    void loadCollections();
 });
 
-onMounted(async () => {
-    // 加载 collections 列表
-    if (props.milvusId > 0) {
-        const res = await milvusApi.listCollections(props.milvusId);
-        milvusStore.setCollections(res.map((a) => a.name));
-    }
+onMounted(() => {
+    void loadCollections();
 });
 
 // 监听 selectedCollection 变化，加载字段详情
@@ -852,9 +784,13 @@ watch(
         }
 
         if (newVal !== oldVal) {
-            await loadCollectionDetail(newVal);
-            // 自动查询
-            await handleQuery();
+            try {
+                await loadCollectionDetail(newVal);
+                // 自动查询
+                await handleQuery();
+            } catch {
+                // 失败提示已由请求层统一 toast；集合详情拉取失败时保持未选集合的状态
+            }
         }
 
         return;

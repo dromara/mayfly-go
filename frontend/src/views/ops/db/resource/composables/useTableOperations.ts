@@ -15,14 +15,13 @@ import { dbApi } from '../../api';
 import { DbInst } from '../../db';
 import { buildColumnDefinitions } from '../../core/columnDefinition';
 import { extractSchema, getDbDialect, type ColumnDefinition, type IndexDefinition, type TableInfoEditContext } from '../../dialect/index';
-import type { TreeNodeCallbackData, TableOpData, DbTableKey } from '../../types';
+import type { TreeNodeCallbackData, TableOpData, DbTableKey, DbTableIndex } from '../../types';
 
 /** 表创建/编辑弹框状态 */
 export interface TableCreateDialogState {
     visible: boolean;
     title: string;
-    activeName: string;
-    dbId: number;
+    dbCode: string;
     version: string;
     db: string;
     dbType: string;
@@ -41,7 +40,7 @@ export interface PropsDialogState {
     visible: boolean;
     name: string;
     attrs: Record<string, unknown>;
-    args: null | { id: number; db: string; type: string; schema?: string; kind: string; name: string };
+    args: null | { dbCode: string; db: string; type: string; schema?: string; kind: string; name: string };
 }
 
 export interface UseTableOperationsParams {
@@ -59,16 +58,16 @@ export function useTableOperations(params: UseTableOperationsParams) {
 
     /** 编辑表：加载列/索引元数据并打开编辑抽屉 */
     const onEditTable = async (data: TreeNodeCallbackData) => {
-        let { db, id, tableName, tableComment, type, parentKey, key, version } = data.params;
+        const { db, dbCode, tableName, tableComment, type, parentKey, key, version } = data.params;
         if (tableName) {
             tableCreateDialog.value.title = useI18nEditTitle('db.table');
             // 主键约束名单独取：pg/mssql 撤销主键要 DROP CONSTRAINT <名字>，索引列表里没有主键索引；
             // 取不到（老后端/无权限）不阻断编辑，方言会退回默认命名
-            let [indexes, columns, keys] = await Promise.all([
-                dbApi.tableIndex.request({ id, db, tableName }),
-                dbApi.columnMetadata.request({ id, db, tableName }),
+            const [indexes, columns, keys] = await Promise.all([
+                dbApi.tableIndex.request({ dbCode, db, tableName }),
+                dbApi.columnMetadata.request({ dbCode, db, tableName }),
                 // pg 的 db 形如 "库/schema"，主键约束按 schema 定位，显式带上避免依赖连接默认 search_path
-                dbApi.tableKeys.request({ id, db, tableName, schema: extractSchema(db) }).catch(() => [] as DbTableKey[]),
+                dbApi.tableKeys.request({ dbCode, db, tableName, schema: extractSchema(db) }).catch(() => [] as DbTableKey[]),
             ]);
             const primaryKeyName = (keys ?? []).find((key) => key.type === 'primary')?.name;
 
@@ -80,11 +79,11 @@ export function useTableOperations(params: UseTableOperationsParams) {
             const indexesOld: IndexDefinition[] = [];
 
             if (indexes && Array.isArray(indexes) && indexes.length > 0) {
-                indexes
-                    .filter((a) => (a as any).indexName !== 'PRIMARY')
-                    .forEach((a) => {
-                        const idx = a as any;
-                        let index: IndexDefinition = {
+                // t-index 返回扁平结构，接口按动态字段声明；在单点按 DbTableIndex 契约收窄后构造索引定义
+                (indexes as DbTableIndex[])
+                    .filter((a) => a.indexName !== 'PRIMARY')
+                    .forEach((idx) => {
+                        const index: IndexDefinition = {
                             indexName: idx.indexName,
                             columnNames: idx.columnName?.split(',') ?? [],
                             unique: idx.isUnique || false,
@@ -120,8 +119,7 @@ export function useTableOperations(params: UseTableOperationsParams) {
             tableCreateDialog.value.parentKey = key ?? '';
         }
 
-        tableCreateDialog.value.activeName = '1';
-        tableCreateDialog.value.dbId = id;
+        tableCreateDialog.value.dbCode = dbCode;
         tableCreateDialog.value.version = version ?? '';
         tableCreateDialog.value.db = db;
         tableCreateDialog.value.dbType = type;
@@ -130,49 +128,53 @@ export function useTableOperations(params: UseTableOperationsParams) {
 
     /** 删除表 */
     const onDeleteTable = async (data: TreeNodeCallbackData) => {
-        let { db, id, tableName, parentKey, type } = data.params;
+        let { db, dbCode, tableName, parentKey, type } = data.params;
         if (!(await useI18nDeleteConfirm(tableName))) {
             return;
         }
 
         const sql = getDbDialect(type).getDropTableSql(db, tableName ?? '');
 
-        dbApi.sqlExec.request({ id, db, sql }).then((res) => {
-            let success = true;
-            for (let re of res) {
-                if (re.errorMsg) {
-                    success = false;
-                    Msg.error(`${re.sql} -> ${re.errorMsg}`);
+        dbApi.sqlExec
+            .request({ dbCode, db, sql })
+            .then((res) => {
+                let success = true;
+                for (let re of res) {
+                    if (re.errorMsg) {
+                        success = false;
+                        Msg.error(`${re.sql} -> ${re.errorMsg}`);
+                    }
                 }
-            }
-            if (success) {
-                Msg.deleteSuccess();
-                setTimeout(() => {
-                    parentKey && reloadNode(parentKey);
-                }, 1000);
-            }
-        });
+                if (success) {
+                    Msg.deleteSuccess();
+                    setTimeout(() => {
+                        parentKey && reloadNode(parentKey);
+                    }, 1000);
+                }
+            })
+            // 请求失败由请求层 toast；吞掉拒绝避免未处理的 Promise rejection
+            .catch(() => undefined);
     };
 
     /** 生成表 DDL 并展示 */
     const onGenDdl = async (data: TreeNodeCallbackData) => {
-        let { db, id, tableName, type } = data.params;
+        let { db, dbCode, tableName, type } = data.params;
         chooseTableName.value = tableName ?? '';
-        let res = await dbApi.tableDdl.request({ id, db, tableName });
+        let res = await dbApi.tableDdl.request({ dbCode: dbCode ?? '', db: db ?? '', tableName: tableName ?? '' });
         ddlDialog.value.ddl = await formatSql(res, getDbDialect(type).getInfo().formatSqlDialect);
         ddlDialog.value.visible = true;
     };
 
     /** 查看扩展对象（视图/序列等）DDL */
-    const onGenObjectDdl = async (args: { id: number; db: string; type: string; schema?: string; kind: string; name: string }) => {
-        const ddl = await dbApi.metaObjectDdl.request({ id: args.id, db: args.db, kind: args.kind, schema: args.schema, name: args.name });
+    const onGenObjectDdl = async (args: { dbCode: string; db: string; type: string; schema?: string; kind: string; name: string }) => {
+        const ddl = await dbApi.metaObjectDdl.request({ dbCode: args.dbCode, db: args.db, kind: args.kind, schema: args.schema, name: args.name });
         chooseTableName.value = args.name ?? '';
         ddlDialog.value.ddl = await formatSql(ddl, getDbDialect(args.type).getInfo().formatSqlDialect);
         ddlDialog.value.visible = true;
     };
 
     /** 展示序列等对象属性面板 */
-    const onShowObjectProps = (args: { id: number; db: string; type: string; schema?: string; kind: string; name: string; attrs: Record<string, unknown> }) => {
+    const onShowObjectProps = (args: { dbCode: string; db: string; type: string; schema?: string; kind: string; name: string; attrs: Record<string, unknown> }) => {
         propsDialog.value.name = args.name;
         propsDialog.value.attrs = args.attrs ?? {};
         propsDialog.value.args = args;
@@ -186,12 +188,13 @@ export function useTableOperations(params: UseTableOperationsParams) {
             return;
         }
         propsDialog.value.visible = false;
-        void onGenObjectDdl({ ...a });
+        // 模板按钮直接调用，失败由请求层 toast；吞掉拒绝避免未处理的 Promise rejection
+        void onGenObjectDdl({ ...a }).catch(() => undefined);
     };
 
     /** 重命名表 */
     const onRenameTable = async (data: TreeNodeCallbackData) => {
-        let { db, id, tableName, tableComment, parentKey } = data.params;
+        let { db, dbCode, tableName, tableComment, parentKey } = data.params;
         let tableData: TableInfoEditContext = {
             db,
             oldTableName: tableName ?? '',
@@ -201,11 +204,17 @@ export function useTableOperations(params: UseTableOperationsParams) {
         };
 
         let value = ref(tableName ?? '');
-        const promptValue = await ElMessageBox.prompt('', t('db.renamePrompt', { db, tableName }), {
-            inputValue: value.value,
-            confirmButtonText: t('common.confirm'),
-            cancelButtonText: t('common.cancel'),
-        });
+        let promptValue: { value: string };
+        try {
+            promptValue = await ElMessageBox.prompt('', t('db.renamePrompt', { db, tableName }), {
+                inputValue: value.value,
+                confirmButtonText: t('common.confirm'),
+                cancelButtonText: t('common.cancel'),
+            });
+        } catch {
+            // 用户取消：ElMessageBox 以 reject 表示取消，不接住会变成未处理的 Promise rejection
+            return;
+        }
 
         tableData.tableName = promptValue.value;
         let sql = nowDbInst.value.getDialect().getModifyTableInfoSql(tableData);
@@ -216,7 +225,7 @@ export function useTableOperations(params: UseTableOperationsParams) {
 
         SqlExecBox({
             sql: sql,
-            dbId: id,
+            dbCode: dbCode ?? '',
             db: db,
             formatDialect: nowDbInst.value.getDialect().getInfo().formatSqlDialect,
             runSuccessCallback: () => {
@@ -229,34 +238,41 @@ export function useTableOperations(params: UseTableOperationsParams) {
 
     /** 复制表 */
     const onCopyTable = async (data: TreeNodeCallbackData) => {
-        let { db, id, tableName, parentKey } = data.params;
+        let { db, dbCode, tableName, parentKey } = data.params;
 
         let checked = ref(false);
 
-        await ElMessageBox({
-            title: `${t('db.copyTable')}【${tableName}】`,
-            type: 'warning',
-            message: () =>
-                h(ElCheckbox, {
-                    label: t('db.isCopyTableData'),
-                    modelValue: checked.value,
-                    'onUpdate:modelValue': (val: boolean | string | number) => {
-                        if (typeof val === 'boolean') {
-                            checked.value = val;
-                        }
-                    },
-                }),
-            callback: (action: string) => {
-                if (action === 'confirm') {
-                    dbApi.copyTable.request({ id, db, tableName, copyData: checked.value }).then(() => {
-                        Msg.operateSuccess();
-                        setTimeout(() => {
-                            parentKey && reloadNode(parentKey);
-                        }, 1000);
-                    });
-                }
-            },
-        });
+        try {
+            await ElMessageBox({
+                title: `${t('db.copyTable')}【${tableName}】`,
+                type: 'warning',
+                message: () =>
+                    h(ElCheckbox, {
+                        label: t('db.isCopyTableData'),
+                        modelValue: checked.value,
+                        'onUpdate:modelValue': (val: boolean | string | number) => {
+                            if (typeof val === 'boolean') {
+                                checked.value = val;
+                            }
+                        },
+                    }),
+                callback: (action: string) => {
+                    if (action === 'confirm') {
+                        dbApi.copyTable
+                            .request({ dbCode: dbCode ?? '', db, tableName: tableName ?? '', copyData: checked.value })
+                            .then(() => {
+                                Msg.operateSuccess();
+                                setTimeout(() => {
+                                    parentKey && reloadNode(parentKey);
+                                }, 1000);
+                            })
+                            .catch(() => undefined);
+                    }
+                },
+            });
+        } catch {
+            // 用户取消：同上，不接住会变成未处理的 Promise rejection
+        }
     };
 
     /** 表编辑弹框提交回调 */

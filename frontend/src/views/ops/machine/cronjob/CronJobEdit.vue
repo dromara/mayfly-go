@@ -33,7 +33,7 @@ import { AutoFormDrawer, defineFormItems } from '@/components/auto-form';
 import CrontabInput from '@/components/crontab/CrontabInput.vue';
 import { computed, type PropType } from 'vue';
 import MsgTmplSelect from '@/views/msg/components/MsgTmplSelect.vue';
-import TagTreeCheck from '../../component/TagTreeCheck.vue';
+import { TagTreeCheck } from '@/views/ops/component/ui';
 import { cronJobApi } from '../api';
 import { CronJobNotifyTypeEnum, CronJobSaveExecResTypeEnum, CronJobStatusEnum } from '../enums';
 import type { MachineCronJob, MachineCronJobForm } from '../types';
@@ -88,17 +88,25 @@ const items = defineFormItems<MachineCronJobForm>([
  * 声明为宽松形：新建态仅预置 script/status，其余必填项由用户输入或字段 defaultValue 提供。
  */
 const editData = computed<Partial<MachineCronJobForm>>(() => {
-    if (props.data) {
-        return {
-            ...props.data,
-            codePaths: props.data.tags?.map((tag: ResourceTag) => tag.codePath),
-        };
+    const data = props.data;
+    if (!data) {
+        return { script: '', status: 1, timeoutSeconds: 0, retryTimes: 0, notifyType: 0 };
     }
-    return { script: '', status: 1, timeoutSeconds: 0, retryTimes: 0, notifyType: 0 };
+    return {
+        id: data.id,
+        name: data.name ?? '',
+        cron: data.cron ?? '',
+        script: data.script ?? '',
+        status: data.status ?? 1,
+        saveExecResType: data.saveExecResType,
+        timeoutSeconds: data.timeoutSeconds,
+        retryTimes: data.retryTimes,
+        notifyType: data.notifyType,
+        notifyTmplCode: data.notifyTmplCode ?? '',
+        remark: data.remark ?? '',
+        codePaths: (data.tags ?? []).map((tag: ResourceTag) => tag.codePath).filter(Boolean),
+    };
 });
 
 // 统一提交：confirmApi 由 AutoFormDrawer 内置逻辑驱动（校验 → 保存 → 成功提示 → submitted → 关闭抽屉，全程 loading 防重复提交）
 </script>
-<style>
-
-</style>

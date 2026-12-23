@@ -1,4 +1,5 @@
 import ExcelJS from 'exceljs';
+import { downloadBlob } from './file';
 
 /**
  * 导出CSV文件
@@ -6,38 +7,24 @@ import ExcelJS from 'exceljs';
  * @param columns 列信息
  * @param datas 数据
  */
-export function exportCsv(filename: string, columns: string[], datas: Record<string, unknown>[]) {
-    // 二维数组
-    const cvsData = [columns];
-    for (let data of datas) {
-        // 数据值组成的一维数组
-        let dataValueArr: string[] = [];
-        for (let column of columns) {
-            const rawVal: unknown = data[column];
-            let val: string;
-            if (rawVal == null) {
-                val = '';
-            } else if (typeof rawVal == 'string') {
-                // 替换换行符
-                val = rawVal.replace(/[\r\n]/g, '\\n');
-
-                // csv格式如果有逗号，整体用双引号括起来；如果里面还有双引号就替换成两个双引号，这样导出来的格式就不会有问题了
-                if (val.indexOf(',') != -1) {
-                    // 如果还有双引号，先将双引号转义，避免两边加了双引号后转义错误
-                    if (val.indexOf('"') != -1) {
-                        val = val.replace(/"/g, '""');
-                    }
-                    // 再将逗号转义
-                    val = `"${val}"`;
-                }
-            } else {
-                val = String(rawVal);
-            }
-            dataValueArr.push(val);
-        }
-        cvsData.push(dataValueArr);
+function escapeCsvCell(rawVal: unknown): string {
+    if (rawVal === null || rawVal === undefined) {
+        return '';
     }
-    const csvString = cvsData.map((e) => e.join(',')).join('\n');
+    let val = typeof rawVal === 'string' ? rawVal.replace(/[\r\n]/g, '\\n') : String(rawVal);
+    // 含逗号或双引号时整体加双引号，内部双引号翻倍转义（表头与数据同一口径）
+    if (val.includes(',') || val.includes('"')) {
+        val = `"${val.replace(/"/g, '""')}"`;
+    }
+    return val;
+}
+
+export function exportCsv(filename: string, columns: string[], datas: Record<string, unknown>[]) {
+    const csvData = [columns.map(escapeCsvCell)];
+    for (const data of datas) {
+        csvData.push(columns.map((column) => escapeCsvCell(data[column])));
+    }
+    const csvString = csvData.map((row) => row.join(',')).join('\n');
     exportFile(`${filename}.csv`, csvString);
 }
 
@@ -47,18 +34,11 @@ export function exportCsv(filename: string, columns: string[], datas: Record<str
  * @param content 文件内容
  */
 export function exportFile(filename: string, content: string) {
-    // 导出
-    let link = document.createElement('a');
-    let exportContent = '\uFEFF';
-    let blob = new Blob([exportContent + content], {
+    // 加 BOM 让 Excel 正确识别 UTF-8 中文；文件类型固定 text/plain 兼容各类表格软件
+    const blob = new Blob(['\uFEFF' + content], {
         type: 'text/plain;charset=utf-8',
     });
-    link.id = 'download-file';
-    link.setAttribute('href', URL.createObjectURL(blob));
-    link.setAttribute('download', `${filename}`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link); // 下载完成后移除元素
+    downloadBlob(blob, filename);
 }
 
 /**
@@ -120,10 +100,6 @@ export async function exportExcel(filename: string, sheets: { name: string; colu
     const blob = new Blob([buffer], {
         type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     });
-    const link = document.createElement('a');
-    link.setAttribute('href', URL.createObjectURL(blob));
-    link.setAttribute('download', `${filename}.xlsx`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+    // 复用统一下载入口：内部创建并 revoke object URL，避免每次导出残留一个 blob 地址
+    downloadBlob(blob, `${filename}.xlsx`);
 }

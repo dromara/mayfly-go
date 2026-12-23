@@ -8,8 +8,8 @@ import "time"
 // 因此新增 DB 告警不需要「先建一套时序采集」。没有采集能力就不谎报指标：
 // SessionsAvailable 与 PingErr 分开表达，正是为了区分「库连不上」「看不了会话」「会话为 0」三种事实
 type DbHealth struct {
-	// InstanceId 被采样的数据库实例
-	InstanceId uint64
+	// InstanceCode 被采样的数据库实例 code（t_resource.code）
+	InstanceCode string
 
 	// PingErr 建立/复用连接并 Ping 的失败原因；nil 表示可达
 	PingErr error

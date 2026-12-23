@@ -66,6 +66,10 @@ describe('projectionSummary', () => {
     it('包含与排除混用时退回原文（那种写法本身就有歧义）', () => {
         expect(projectionSummary('{"a":1,"b":0}')).toBe('{"a":1,"b":0}');
     });
+
+    it('非 0/1/true/false 的投影值退回原文而不是伪装成排除', () => {
+        expect(projectionSummary('{"a":2}')).toBe('{"a":2}');
+    });
 });
 
 describe('activeChips', () => {

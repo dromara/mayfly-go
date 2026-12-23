@@ -24,7 +24,7 @@
                 <el-link :disabled="state.search.from === 0" @click="emit('firstPage')" icon="DArrowLeft" underline="never" :title="t('es.page.home')" />
                 <el-link :disabled="state.search.from === 0" @click="emit('prevPage')" icon="ArrowLeft" underline="never" :title="t('es.page.prev')" />
                 <el-dropdown placement="bottom" size="small" :teleported="false" :title="t('es.page.changeSize')">
-                    <el-link underline="never" :style="{ fontSize: '12px' }">
+                    <el-link underline="never" class="text-xs">
                         {{ state.currentFrom + 1 }} - {{ Math.min(state.currentFrom + state.search.size, state.total) }}</el-link
                     >
                     <template #dropdown>
@@ -42,10 +42,10 @@
                     underline="never"
                     @click="emit('switchTrackTotal')"
                     :type="state.search.track_total_hits === true ? 'success' : 'info'"
-                    :style="{ fontSize: '12px' }"
+                    class="text-xs"
                     :title="t('es.page.total')"
                 >
-                    {{ state.searchRes.hits?.total?.value || 0 }}</el-link
+                    {{ state.total }}</el-link
                 >
                 <el-link
                     :disabled="state.search.from + state.search.size >= (state.total || 0)"
@@ -69,7 +69,10 @@
                         <el-dropdown-menu class="dropdown-menu">
                             <el-dropdown-item>
                                 <el-space>
-                                    <el-checkbox @change="emit('checkAllColumns')" v-model="state.checkAllColumns" />
+                                    <el-checkbox
+                                        :model-value="state.checkAllColumns"
+                                        @change="(val: string | number | boolean) => emit('checkAllColumns', val === true)"
+                                    />
                                     <el-input
                                         v-model="state.columnsFilterText"
                                         @input="emit('filterColumns')"
@@ -81,7 +84,10 @@
                             </el-dropdown-item>
                             <template v-for="column in state.columns" :key="column.key">
                                 <el-dropdown-item v-if="column._filterd" :command="column.key">
-                                    <el-checkbox v-model="column._show" @change="emit('checkColumnFilter', column)">
+                                    <el-checkbox
+                                        :model-value="Boolean(column._show)"
+                                        @change="(val: string | number | boolean) => emit('checkColumnFilter', column, val === true)"
+                                    >
                                         {{ column.title }}
                                     </el-checkbox>
                                 </el-dropdown-item>
@@ -102,7 +108,6 @@ import { useI18n } from 'vue-i18n';
 
 interface ToolbarState {
     search: { from: number; size: number; track_total_hits?: boolean; [key: string]: unknown };
-    searchRes: { hits?: { total?: { value?: number } } };
     total: number;
     currentFrom: number;
     columns: EsColumn[];
@@ -127,9 +132,9 @@ const emit = defineEmits<{
     nextPage: [];
     changePageSize: [size: number];
     switchTrackTotal: [];
-    checkAllColumns: [];
+    checkAllColumns: [checked: boolean];
     filterColumns: [];
-    checkColumnFilter: [column: EsColumn];
+    checkColumnFilter: [column: EsColumn, visible: boolean];
     openExportDialog: [];
 }>();
 

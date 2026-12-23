@@ -18,12 +18,12 @@ import { buildColumnSuggestion, buildTableSuggestion, buildViewSuggestion } from
 export async function tableSuggestions(dbInst: CompletionDbInst, dbName: string, range: IRange): Promise<languages.CompletionItem[]> {
     const [tables, views] = await Promise.all([dbInst.loadTables(dbName), dbInst.loadViews(dbName)]);
     const items = (tables ?? []).map((tableMeta, index) => buildTableSuggestion(tableMeta, index, range));
-    const viewItems = views.map((view, index) => buildViewSuggestion(view, index, range));
+    const viewItems = (views ?? []).map((view, index) => buildViewSuggestion(view, index, range));
     return [...items, ...viewItems];
 }
 
 /** 字段联想：数据取自按表结构化列元数据（c-metadata / loadColumns，按表缓存），insertText 为裸字段名 */
 export async function columnSuggestions(dbInst: CompletionDbInst, db: string, tableName: string, range: IRange): Promise<languages.CompletionItem[]> {
-    const columns = await dbInst.loadColumns(db, tableName);
+    const columns = (await dbInst.loadColumns(db, tableName)) ?? [];
     return columns.map((col, index) => buildColumnSuggestion(col, index, range));
 }

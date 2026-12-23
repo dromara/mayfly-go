@@ -30,7 +30,7 @@
                         @node-click="onTreeNodeClick"
                         :default-expanded-keys="defaultExpandedKeys"
                         :expand-on-click-node="false"
-                        draggable
+                        :draggable="canSort"
                         :allow-drop="allowDrop"
                         @node-drop="handleDrop"
                         :filter-node-method="filterNode"
@@ -106,7 +106,7 @@
 
                         <el-tab-pane :label="$t('system.menu.assignedRole')" :name="ResourceRoles">
                             <div class="min-h-0 flex-1">
-                                <el-table :loading="state.rolesLoading" :data="state.roles" height="100%">
+                                <el-table v-loading="state.rolesLoading" :data="state.roles" height="100%">
                                 <el-table-column prop="roleCode" :label="$t('system.role.roleCode')"></el-table-column>
                                 <el-table-column prop="roleName" :label="$t('system.role.roleName')"></el-table-column>
                                 <el-table-column prop="roleStatus" :label="$t('system.account.roleStatus')">
@@ -133,7 +133,6 @@
             v-model:visible="dialogForm.visible"
             v-model:data="dialogForm.data"
             :typeDisabled="dialogForm.typeDisabled"
-            :type="dialogForm.type"
             @val-change="onValChange"
         />
 
@@ -146,6 +145,7 @@ import { formatDate } from '@/common/utils/format';
 import { isPrefixSubsequence } from '@/common/utils/string';
 import { Contextmenu, ContextmenuItem } from '@/components/contextmenu';
 import EnumTag from '@/components/enum-tag/EnumTag.vue';
+import { hasPerm } from '@/components/auth/auth';
 import { Msg, useI18nDeleteConfirm } from '@/hooks/useI18n';
 import { defineAsyncComponent, computed, onMounted, reactive, ref, toRefs, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
@@ -174,8 +174,8 @@ const props = {
 };
 
 const contextmenuRef = ref();
-const filterResource = ref();
-const resourceTreeRef = ref();
+const filterResource = ref('');
+const resourceTreeRef = ref<{ filter: (value: string) => void } | null>(null);
 
 const ResourceDetail = 'resourceDetail';
 const ResourceRoles = 'resourceRoles';
@@ -192,13 +192,13 @@ const contextmenuEdit = new ContextmenuItem('edit', 'common.edit')
 
 const contextmenuEnable = new ContextmenuItem('enable', 'system.menu.enable')
     .withIcon('circle-check')
-    .withPermission(perms.updateResource)
+    .withPermission(perms.changeStatus)
     .withHideFunc((data: unknown) => (data as SysResource).status === 1)
     .withOnClick((data: unknown) => onChangeStatus(data as SysResource, 1));
 
 const contextmenuDisable = new ContextmenuItem('disable', 'system.menu.disable')
     .withIcon('circle-close')
-    .withPermission(perms.updateResource)
+    .withPermission(perms.changeStatus)
     .withHideFunc((data: unknown) => (data as SysResource).status === -1)
     .withOnClick((data: unknown) => onChangeStatus(data as SysResource, -1));
 
@@ -217,7 +217,6 @@ const state = reactive({
     },
     //弹出框对象
     dialogForm: {
-        type: null,
         title: '',
         visible: false,
         data: { pid: 0, type: 1 },
@@ -235,6 +234,9 @@ const state = reactive({
 
 const { currentResource, dialogForm, data, defaultExpandedKeys } = toRefs(state);
 
+// 拖拽排序接口 POST /sys/resources/sort 的权限码是单段 "resource"，无此码时禁用拖拽
+const canSort = computed(() => hasPerm('resource'));
+
 const emptyMeta: ResourceMeta = {
     routeName: '',
     icon: '',
@@ -251,20 +253,40 @@ const currentMeta = computed<ResourceMeta>(() => {
 });
 
 onMounted(() => {
-    search();
+    void search();
 });
 
 watch(filterResource, (val) => {
-    resourceTreeRef.value!.filter(val);
+    resourceTreeRef.value?.filter(val);
 });
 
 const filterNode = (value: string, data: SysResource) => {
     return !value || isPrefixSubsequence(value, t(data.name));
 };
 
+/** 解析资源 meta（空串视为无元数据；非法 JSON 不弹错，降级返回 null） */
+const parseResourceMeta = (meta: SysResource['meta']): ResourceMeta | null => {
+    if (typeof meta !== 'string') {
+        return meta;
+    }
+    if (!meta) {
+        return null;
+    }
+    try {
+        const parsed: unknown = JSON.parse(meta);
+        return typeof parsed === 'object' && parsed !== null ? (parsed as ResourceMeta) : null;
+    } catch {
+        return null;
+    }
+};
+
 const search = async () => {
-    let res = await resourceApi.list.request(null);
-    state.data = res;
+    try {
+        const res = await resourceApi.list.request(null);
+        state.data = res ?? [];
+    } catch {
+        // 失败提示已由请求层统一 toast
+    }
 };
 
 // 树节点右击事件
@@ -275,23 +297,32 @@ const nodeContextmenu = (event: MouseEvent, data: SysResource) => {
     contextmenuRef.value?.openContextmenu(data);
 };
 
+let detailReqSeq = 0;
 const onTreeNodeClick = async (data: SysResource) => {
     state.activeTabName = ResourceDetail;
     // 关闭可能存在的右击菜单
     contextmenuRef.value?.closeContextmenu();
 
-    const info = await resourceApi.detail.request({ id: data.id });
-    if (typeof info.meta === 'string') {
-        info.meta = info.meta === '' ? null : JSON.parse(info.meta);
+    const seq = ++detailReqSeq;
+    try {
+        const info = await resourceApi.detail.request({ id: data.id });
+        if (seq !== detailReqSeq) {
+            return;
+        }
+        info.meta = parseResourceMeta(info.meta);
+        state.currentResource = info;
+    } catch {
+        // 失败提示已由请求层统一 toast
     }
-    state.currentResource = info;
 };
 
 const onTabClick = async (activeTab: { paneName?: string | number }) => {
     if (activeTab.paneName === ResourceRoles && state.currentResource) {
         try {
             state.rolesLoading = true;
-            state.roles = await resourceApi.roles.request({ id: state.currentResource.id });
+            state.roles = (await resourceApi.roles.request({ id: state.currentResource.id })) ?? [];
+        } catch {
+            // 失败提示已由请求层统一 toast
         } finally {
             state.rolesLoading = false;
         }
@@ -302,12 +333,15 @@ const onDeleteMenu = async (data: SysResource) => {
     if (!(await useI18nDeleteConfirm(data.name))) {
         return;
     }
-    await resourceApi.del.request({
-        id: data.id,
-    });
-
-    Msg.deleteSuccess();
-    search();
+    try {
+        await resourceApi.del.request({
+            id: data.id,
+        });
+        Msg.deleteSuccess();
+        void search();
+    } catch {
+        // 失败提示已由请求层统一 toast
+    }
 };
 
 const onAddResource = (data: SysResource | false) => {
@@ -336,36 +370,42 @@ const onAddResource = (data: SysResource | false) => {
 };
 
 const onEditResource = async (data: SysResource) => {
-    const res = await resourceApi.detail.request({
-        id: data.id,
-    });
-    // meta 为 '' 表示无元数据（权限/按钮类资源），置为 null 让 ResourceEdit 走默认值回填
-    if (typeof res.meta === 'string') {
-        res.meta = res.meta === '' ? null : JSON.parse(res.meta);
-    }
+    try {
+        const res = await resourceApi.detail.request({
+            id: data.id,
+        });
+        // meta 为 '' 表示无元数据（权限/按钮类资源），置为 null 让 ResourceEdit 走默认值回填
+        res.meta = parseResourceMeta(res.meta);
 
-    state.dialogForm.data = res;
-    state.dialogForm.typeDisabled = true;
-    state.dialogForm.title = t('system.menu.updateMenu', { name: t(data.name) });
-    state.dialogForm.visible = true;
+        state.dialogForm.data = res;
+        state.dialogForm.typeDisabled = true;
+        state.dialogForm.title = t('system.menu.updateMenu', { name: t(data.name) });
+        state.dialogForm.visible = true;
+    } catch {
+        // 失败提示已由请求层统一 toast
+    }
 };
 
 const onValChange = () => {
-    search();
+    void search();
     state.dialogForm.visible = false;
 };
 
 const onChangeStatus = async (data: SysResource, status: number) => {
-    await resourceApi.changeStatus.request({
-        id: data.id,
-        status: status,
-    });
-    search();
-    Msg.success((status === 1 ? t('system.menu.enable') : t('system.menu.disable')) + ' ' + t('system.menu.success'));
+    try {
+        await resourceApi.changeStatus.request({
+            id: data.id,
+            status: status,
+        });
+        void search();
+        Msg.success((status === 1 ? t('system.menu.enable') : t('system.menu.disable')) + ' ' + t('system.menu.success'));
+    } catch {
+        // 失败提示已由请求层统一 toast
+    }
 };
 
 // 节点被展开时触发的事件
-const handleNodeExpand = (data: SysResource, node: { data: SysResource }) => {
+const handleNodeExpand = (_data: SysResource, node: { data: SysResource }) => {
     const id = node.data.id;
     if (!state.defaultExpandedKeys.includes(id)) {
         state.defaultExpandedKeys.push(id);
@@ -380,15 +420,15 @@ interface ResourceTreeNode {
 
 // 关闭节点
 const handleNodeCollapse = (data: SysResource, node: ResourceTreeNode) => {
-    removeDeafultExpandId(node.data.id);
+    removeDefaultExpandId(node.data.id);
 
     let childNodes = node.childNodes;
     for (let cn of childNodes) {
-        if (cn.data.type == 2) {
+        if (cn.data.type == permissionTypeValue) {
             return;
         }
         if (cn.expanded) {
-            removeDeafultExpandId(cn.data.id);
+            removeDefaultExpandId(cn.data.id);
         }
         // 递归删除展开的子节点节点id
         handleNodeCollapse(data, cn);
@@ -396,6 +436,9 @@ const handleNodeCollapse = (data: SysResource, node: ResourceTreeNode) => {
 };
 
 const allowDrop = (draggingNode: ResourceTreeNode, dropNode: ResourceTreeNode, type: string) => {
+    if (!canSort.value) {
+        return false;
+    }
     // 如果是插入至目标节点
     if (type === 'inner') {
         // 只有目标节点下没有子节点才允许移动
@@ -413,6 +456,9 @@ const allowDrop = (draggingNode: ResourceTreeNode, dropNode: ResourceTreeNode, t
 };
 
 const handleDrop = async (draggingNode: ResourceTreeNode, dropNode: ResourceTreeNode, dropType: string) => {
+    if (!canSort.value) {
+        return;
+    }
     const draggingData = draggingNode.data;
     const dropData = dropNode.data;
     if (draggingData.pid !== dropData.pid) {
@@ -429,17 +475,22 @@ const handleDrop = async (draggingNode: ResourceTreeNode, dropNode: ResourceTree
         draggingData.weight = dropData.weight + 1;
     }
 
-    await resourceApi.sort.request([
-        {
-            id: draggingData.id,
-            name: draggingData.name,
-            pid: draggingData.pid,
-            weight: draggingData.weight,
-        },
-    ]);
+    try {
+        await resourceApi.sort.request([
+            {
+                id: draggingData.id,
+                name: draggingData.name,
+                pid: draggingData.pid,
+                weight: draggingData.weight,
+            },
+        ]);
+    } catch {
+        // 排序失败：重新拉取树，避免本地拖拽结果与服务端不一致
+        void search();
+    }
 };
 
-const removeDeafultExpandId = (id: number) => {
+const removeDefaultExpandId = (id: number) => {
     let index = state.defaultExpandedKeys.indexOf(id);
     if (index > -1) {
         state.defaultExpandedKeys.splice(index, 1);

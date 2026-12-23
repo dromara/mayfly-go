@@ -26,7 +26,7 @@ func (c *Collection) DropDatabase(rc *req.Ctx) {
 	database := rc.PathParam("database")
 	err := client.DropDatabase(database)
 	biz.ErrIsNil(err)
-	mvm.CloseConn(client.Id, database, rc.Query("ac"))
+	mvm.CloseDatabaseConns(client.Code, database)
 }
 
 func (c *Collection) DescribeDatabase(rc *req.Ctx) {

@@ -91,8 +91,8 @@ func TestConnId_RebuildMatchesLocator(t *testing.T) {
 		db, schema := ParseLocator(testSchemaDt, locator)
 		// Conn() 路径：结构化字段重建
 		rebuilt := FormatLocator(db, schema)
-		assert.Equal(t, GetDbConnId(5, locator), GetDbConnId(5, rebuilt), "locator=%q", locator)
+		assert.Equal(t, GetDbConnId("dbname_5", "fp", locator), GetDbConnId("dbname_5", "fp", rebuilt), "locator=%q", locator)
 	}
 	// 同库不同 schema 必须是两个不同连接单例（schema_cache 不串味）
-	assert.NotEqual(t, GetDbConnId(5, "mydb/public"), GetDbConnId(5, "mydb/sales"))
+	assert.NotEqual(t, GetDbConnId("dbname_5", "fp", "mydb/public"), GetDbConnId("dbname_5", "fp", "mydb/sales"))
 }

@@ -48,7 +48,7 @@ func connRedis(redisConfig RedisConf) (*redis.Client, error) {
 		DB:       redisConfig.Db,       // use default DB
 	})
 	// 测试连接
-	_, e := rdb.Ping(context.TODO()).Result()
+	_, e := rdb.Ping(context.Background()).Result()
 	if e != nil {
 		logx.Errorf("redis connection failed! [%s:%d][%s]", redisConfig.Host, redisConfig.Port, e.Error())
 	}

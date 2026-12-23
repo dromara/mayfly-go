@@ -10,13 +10,12 @@
             @cancel="emit('cancel')"
             @opened="onOpened"
         >
-            <!-- 实例/库选择：与数据迁移一致，采用资源树选择（标签分组→实例→库），选中库后自动回填 instanceId 与 dbName -->
-            <template #instanceId="{ form }">
+            <!-- 实例/库选择：与数据迁移一致，采用资源树选择（标签分组→实例→库），选中库后自动回填 instanceCode/dbCode 与 dbName -->
+            <template #instanceCode="{ form }">
                 <db-select-tree
-                    v-model:db-id="selectState.dbId"
-                    v-model:code="selectState.code"
+                    v-model:db-code="selectState.dbCode"
                     v-model:inst-name="selectState.instName"
-                    v-model:instance-id="selectState.instanceId"
+                    v-model:instance-code="selectState.instanceCode"
                     v-model:db-name="selectState.dbName"
                     :node-key="selectState.nodeKey"
                     :node-label="selectState.nodeLabel"
@@ -75,7 +74,7 @@ const props = defineProps({
         default: null,
     },
     initialDb: {
-        type: Object as PropType<{ dbId?: number; code?: string; nodeKey?: string; instName?: string; instanceId?: number; dbName?: string } | null>,
+        type: Object as PropType<{ dbCode?: string; nodeKey?: string; instName?: string; instanceCode?: string; dbName?: string } | null>,
         default: null,
     },
     title: {
@@ -94,12 +93,11 @@ const dialogVisible = defineModel<boolean>('visible', { default: false });
 
 const rules = ref<DbMaskRule[]>([]);
 
-/** 资源树选择的临时状态：dbId/code/instName 仅用于选择器展示与回填，不随表单保存 */
+/** 资源树选择的临时状态：dbCode/instName 仅用于选择器展示与回填，不随表单保存 */
 const selectState = reactive({
-    dbId: undefined as number | undefined,
-    code: '',
+    dbCode: '',
     instName: '',
-    instanceId: undefined as number | undefined,
+    instanceCode: undefined as string | undefined,
     dbName: '',
     nodeKey: undefined as string | undefined,
     nodeLabel: '',
@@ -128,7 +126,7 @@ const algorithmOptions = [
 
 /** 表单声明（defineFormItems<DbMaskColumnSaveForm>），绑定规则/算法仅在动作=绑定时展示；库名由资源树选择带出，不再单独表单项 */
 const items = defineFormItems<DbMaskColumnSaveForm>([
-    { prop: 'instanceId', label: 'db.maskInstance', type: 'select', required: true },
+    { prop: 'instanceCode', label: 'db.maskInstance', type: 'select', required: true },
     {
         prop: 'tableName',
         label: 'db.tableName',
@@ -165,9 +163,9 @@ const items = defineFormItems<DbMaskColumnSaveForm>([
             if (rules.value.length === 0) {
                 try {
                     const res = await dbMaskApi.maskRules.request({ pageNum: 1, pageSize: 200 });
-                    rules.value = res.list;
-                } catch (e) {
-                    //
+                    rules.value = res.list ?? [];
+                } catch {
+                    /* 请求层已提示 */
                 }
             }
             return rules.value.map((r) => ({ label: r.name, value: r.id }));
@@ -194,9 +192,9 @@ const items = defineFormItems<DbMaskColumnSaveForm>([
     { prop: 'remark', label: 'common.remark', type: 'textarea' },
 ]);
 
-/** 新建态的字段默认值（instanceId 待用户选择，刻意不给值，故为 Partial） */
+/** 新建态的字段默认值（instanceCode 待用户选择，刻意不给值，故为 Partial） */
 const basicFormData: DbMaskColumnSaveForm = {
-    instanceId: undefined,
+    instanceCode: undefined,
     dbName: '',
     tableName: '',
     columnName: '',
@@ -217,17 +215,17 @@ const editData = computed<DbMaskColumnSaveForm | null>(() => {
 /** 加载当前库下表名选项 */
 const loadTableOptions = async (form: DbMaskColumnSaveForm, seq = editorSeq) => {
     const requestSeq = ++tableRequestSeq;
-    if (!selectState.dbId || !form.dbName) {
+    if (!selectState.dbCode || !form.dbName) {
         tableLoading.value = false;
         return;
     }
     tableLoading.value = true;
     try {
-        const res = await dbApi.tableInfos.request({ id: selectState.dbId, db: form.dbName });
+        const res = await dbApi.tableInfos.request({ dbCode: selectState.dbCode, db: form.dbName });
         if (seq !== editorSeq || requestSeq !== tableRequestSeq) return;
         tableOptions.value = res.map((x) => x.tableName);
-    } catch (e) {
-        //
+    } catch {
+        /* 请求层已提示 */
     } finally {
         if (requestSeq === tableRequestSeq) tableLoading.value = false;
     }
@@ -236,17 +234,17 @@ const loadTableOptions = async (form: DbMaskColumnSaveForm, seq = editorSeq) => 
 /** 加载当前表下列名选项 */
 const loadColumnOptions = async (form: DbMaskColumnSaveForm, seq = editorSeq) => {
     const requestSeq = ++columnRequestSeq;
-    if (!selectState.dbId || !form.dbName || !form.tableName) {
+    if (!selectState.dbCode || !form.dbName || !form.tableName) {
         columnLoading.value = false;
         return;
     }
     columnLoading.value = true;
     try {
-        const res = await dbApi.columnMetadata.request({ id: selectState.dbId, db: form.dbName, tableName: form.tableName });
+        const res = await dbApi.columnMetadata.request({ dbCode: selectState.dbCode, db: form.dbName, tableName: form.tableName });
         if (seq !== editorSeq || requestSeq !== columnRequestSeq) return;
         columnOptions.value = res.map((x) => x.columnName);
-    } catch (e) {
-        //
+    } catch {
+        /* 请求层已提示 */
     } finally {
         if (requestSeq === columnRequestSeq) columnLoading.value = false;
     }
@@ -256,7 +254,7 @@ const loadColumnOptions = async (form: DbMaskColumnSaveForm, seq = editorSeq) =>
 const onSelectDb = (params: DbNodeParams, form: DbMaskColumnSaveForm) => {
     editorSeq++;
     // 标签业务身份只由真实树节点写入，选择器的外部回填不能反向覆盖它。
-    form.instanceId = params.instanceId;
+    form.instanceCode = params.instCode;
     form.dbCode = params.dbCode ?? '';
     form.dbName = params.db;
     selectState.nodeKey = undefined;
@@ -282,10 +280,9 @@ const onOpened = openedWith(async (form) => {
     columnRequestSeq++;
     tableLoading.value = false;
     columnLoading.value = false;
-    selectState.dbId = undefined;
-    selectState.code = form.dbCode ?? '';
+    selectState.dbCode = '';
     selectState.instName = '';
-    selectState.instanceId = form.instanceId;
+    selectState.instanceCode = form.instanceCode;
     selectState.dbName = form.dbName ?? '';
     selectState.nodeKey = undefined;
     selectState.nodeLabel = '';
@@ -294,14 +291,13 @@ const onOpened = openedWith(async (form) => {
 
     // 新增态优先沿用列表页已选数据库，避免用户在同一棵树里重复选择。
     if (!props.data?.id) {
-        selectState.dbId = props.initialDb?.dbId;
-        selectState.code = props.initialDb?.code ?? form.dbCode ?? '';
+        selectState.dbCode = props.initialDb?.dbCode ?? '';
         selectState.instName = props.initialDb?.instName ?? '';
-        selectState.instanceId = props.initialDb?.instanceId;
+        selectState.instanceCode = props.initialDb?.instanceCode;
         selectState.dbName = props.initialDb?.dbName ?? form.dbName ?? '';
         selectState.nodeKey = props.initialDb?.nodeKey;
         selectState.nodeLabel = selectState.dbName;
-        form.dbCode = props.initialDb?.code ?? form.dbCode ?? '';
+        form.dbCode = props.initialDb?.dbCode ?? form.dbCode ?? '';
         if (form.dbName) {
             await loadTableOptions(form, seq);
         }
@@ -315,10 +311,9 @@ const onOpened = openedWith(async (form) => {
             if (seq !== editorSeq) return;
             const db = res.list?.[0];
             if (db) {
-                selectState.dbId = db.id;
-                selectState.code = db.code;
+                selectState.dbCode = db.code;
                 selectState.instName = db.name;
-                selectState.instanceId = db.instanceId;
+                selectState.instanceCode = db.instanceCode;
                 selectState.dbName = form.dbName ?? '';
                 if (db.instanceCode) {
                     selectState.nodeKey = form.dbName

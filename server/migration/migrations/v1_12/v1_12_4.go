@@ -1,7 +1,6 @@
 package v112
 
 import (
-	dbentity "mayfly-go/internal/db/domain/entity"
 	"mayfly-go/migration/migrations/migrationx"
 
 	"github.com/go-gormigrate/gormigrate/v2"
@@ -25,7 +24,7 @@ func v1124() []*gormigrate.Migration {
 			// AutoMigrate 对已有表按列比对补齐、对全新库直接建表，天然幂等。
 			ID: "v1.12.4-db-ai-term",
 			Migrate: func(tx *gorm.DB) error {
-				return tx.AutoMigrate(&dbentity.DbAiTerm{})
+				return tx.AutoMigrate(&migrationx.LegacyV112DbAiTerm{})
 			},
 			Rollback: migrationx.NoopRollback,
 		},

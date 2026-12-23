@@ -47,20 +47,20 @@ afterEach(() => vi.unstubAllGlobals());
 
 describe('导出工单详情', () => {
     it('未通过时不给下载按钮，只说明原因', () => {
-        const wrapper = mountDetail(ticket(1, '{"dbId":1,"dbName":"mayfly_go","tables":["t_a"],"dumpType":"3"}'));
+        const wrapper = mountDetail(ticket(1, '{"dbCode":"T6txf4tTxU","dbName":"mayfly_go","tables":["t_a"],"dumpType":"3"}'));
         expect(wrapper.findAll('button')).toHaveLength(0);
         expect(wrapper.text()).toContain('flow.exportNotApproved');
     });
 
     it('通过后按钮出现，下载地址带工单 id 与被批的库名', async () => {
-        const wrapper = mountDetail(ticket(2, '{"dbId":1,"dbName":"mayfly_go","tables":["t_a"],"dumpType":"3"}'));
+        const wrapper = mountDetail(ticket(2, '{"dbCode":"T6txf4tTxU","dbName":"mayfly_go","tables":["t_a"],"dumpType":"3"}'));
         const buttons = wrapper.findAll('button');
         expect(buttons).toHaveLength(1);
 
         await buttons[0].trigger('click');
         expect(openSpy).toHaveBeenCalledTimes(1);
         const url = openSpy.mock.calls[0][0] as string;
-        expect(url).toContain('/dbs/1/export-tickets/900001/download');
+        expect(url).toContain('/dbs/T6txf4tTxU/export-tickets/900001/download');
         expect(url).toContain('db=mayfly_go');
         // token 由查询参数携带：与即席导出同一套下载方式
         expect(url).toContain('token=t');

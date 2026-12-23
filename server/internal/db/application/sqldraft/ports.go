@@ -26,7 +26,7 @@ type metadataReader interface {
 
 // DbConnReader 取数据库连接（连接层统一做资源可达性鉴权）
 type DbConnReader interface {
-	GetDbConn(ctx context.Context, dbId uint64, dbName string) (*dbi.DbConn, error)
+	GetDbConn(ctx context.Context, dbCode string, dbName string) (*dbi.DbConn, error)
 }
 
 // SqlGate 执行闸门：只声明草稿展示真正用到的两个能力
@@ -41,10 +41,10 @@ type SqlGate interface {
 // ColumnValueSampler 列取值采样（由 db 应用层实现：它自身已过表级/列级权限断言，
 // 且限行走方言分页改写能力）。草稿侧只按上限取少量去重值用于消歧枚举语义。
 type ColumnValueSampler interface {
-	ColumnValues(ctx context.Context, dbId uint64, dbName, table, column string, limit int) ([]string, error)
+	ColumnValues(ctx context.Context, dbCode string, dbName, table, column string, limit int) ([]string, error)
 }
 
 // SavedSqlExamples 同库已保存脚本（作为写法示例的自有语料）
 type SavedSqlExamples interface {
-	Examples(ctx context.Context, dbId uint64, limit int) ([]string, error)
+	Examples(ctx context.Context, dbCode string, limit int) ([]string, error)
 }

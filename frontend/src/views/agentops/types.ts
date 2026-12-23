@@ -260,11 +260,10 @@ export interface GovernanceStats {
 
 /** 可引用资源（后端 vo.ChatResourceVO）：聊天 `@` 菜单与触发器匹配条件的资源白名单共用 */
 export interface ChatResource {
-    /** 资源 id（字符串统一承载，消费侧按数值用） */
-    id: string;
     /** 资源类型稳定键串（machine/db/redis/...） */
     resourceType: string;
     name: string;
+    /** 资源编码（统一身份，资源白名单落库值） */
     code: string;
     ip?: string;
     port?: number;

@@ -1,6 +1,6 @@
 import Api from '@/common/Api';
 import type { PageParam, PageResult } from '@/types/common';
-import type { TagTree, TagTreeNode, Team, TeamMember, ResourceOpLog, ResourceTagQueryParam, AuthCertQueryParam, ResourceTag } from './types';
+import type { TagTree, TagTreeNode, Team, TeamMember, ResourceOpLog, AuthCertQueryParam } from './types';
 import type { ResourceAuthCert } from '@/types/common';
 
 export const tagApi = {
@@ -8,11 +8,6 @@ export const tagApi = {
     getTagTrees: Api.newGet<TagTreeNode[]>('/tag-trees'),
     saveTagTree: Api.newPost<void>('/tag-trees'),
     delTagTree: Api.newDelete<void>('/tag-trees/{id}'),
-
-    listResourceTags: Api.newGet<ResourceTag[], ResourceTagQueryParam>('/tag-trees/resource-tags'),
-    getResourceTagPaths: Api.newGet<string[]>('/tag-trees/resources/tag-paths'),
-    countTagResource: Api.newGet<Record<string, number>>('/tag-trees/resources/count'),
-    getRelateTagIds: Api.newGet<number[]>('/tag-trees/relate/{relateType}/{relateId}'),
 
     getTeams: Api.newGet<PageResult<Team>, PageParam>('/teams'),
     saveTeam: Api.newPost<void>('/teams'),

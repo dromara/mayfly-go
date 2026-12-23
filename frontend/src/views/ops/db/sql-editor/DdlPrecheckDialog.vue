@@ -47,12 +47,13 @@
  */
 import { computed, reactive, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
+import { formatByteSize } from '@/common/utils/format';
 import { dbApi } from '../api';
 import type { DbDdlFinding, DbDdlPrecheckResult } from '../types';
 
 const props = defineProps<{
     modelValue: boolean;
-    dbId: number;
+    dbCode: string;
     dbName: string;
     sql: string;
 }>();
@@ -89,18 +90,9 @@ function findingText(finding: DbDdlFinding) {
     return t(key, finding.args ?? {});
 }
 
+/** 表数据大小：缺失/0 显示占位符，其余走全站统一字节格式 */
 function formatBytes(bytes: number) {
-    if (!bytes) {
-        return '-';
-    }
-    const units = ['B', 'KB', 'MB', 'GB', 'TB'];
-    let value = bytes;
-    let unit = 0;
-    while (value >= 1024 && unit < units.length - 1) {
-        value /= 1024;
-        unit++;
-    }
-    return `${value.toFixed(unit === 0 ? 0 : 1)} ${units[unit]}`;
+    return bytes ? formatByteSize(bytes) : '-';
 }
 
 async function load() {
@@ -112,7 +104,8 @@ async function load() {
     loading.value = true;
     state.error = '';
     try {
-        state.result = await dbApi.dbDdlPrecheck.request({ id: props.dbId, db: props.dbName, sql: props.sql });
+        // silentError：失败原因由本框内联展示，不再叠全局 toast
+        state.result = await dbApi.dbDdlPrecheck.request({ dbCode: props.dbCode, db: props.dbName, sql: props.sql }, { silentError: true });
     } catch (e: unknown) {
         state.result = null;
         state.error = e instanceof Error ? e.message : String(e);

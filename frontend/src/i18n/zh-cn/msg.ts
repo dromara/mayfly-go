@@ -19,5 +19,12 @@ export default {
         selectTmplPlaceholder: '请选择消息模板，可输入编码搜索',
         tmplNoReadPerm: '需消息模板查看权限',
         msgTmplTooltip: "消息模板支持变量替换，变量格式为{'{{.变量名}}'}，以下为通用内置变量 <br/>{'{{.receiver}}'}：用于{'@'}指定接收人",
+        selectReceiver: '请选择接收人',
+        invalidParamsJson: '模板参数必须是合法的 JSON',
+        tmplType: {
+            text: '文本',
+            markdown: 'Markdown',
+            html: 'HTML',
+        },
     },
 };

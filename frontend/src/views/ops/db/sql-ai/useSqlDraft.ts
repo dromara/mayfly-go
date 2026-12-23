@@ -22,7 +22,7 @@ export interface DraftState {
     timedOut: boolean;
 }
 
-export function useSqlDraft(dbId: number, dbName: string) {
+export function useSqlDraft(dbCode: string, dbName: string) {
     const state = reactive<DraftState>({
         loading: false,
         result: null,
@@ -55,14 +55,19 @@ export function useSqlDraft(dbId: number, dbName: string) {
                 sqlDraftApi.draft.request(
                     {
                         ...payload,
-                        dbId,
+                        dbCode,
                         db: payload.db || dbName,
                     },
-                    // RequestOptions 继承 RequestInit，signal 会透传到 fetch（不改公共接口）
-                    { signal: own.signal }
+                    // RequestOptions 继承 RequestInit，signal 会透传到 fetch（不改公共接口）；
+                    // 失败原因由 state.error 就地展示，silentError 避免再叠一条全局 toast
+                    { signal: own.signal, silentError: true }
                 ),
                 new Promise<null>((resolve) => {
-                    timeoutHandle = setTimeout(() => resolve(null), REQUEST_TIMEOUT_MS);
+                    timeoutHandle = setTimeout(() => {
+                        // 超时同样要中断在途请求：只 resolve(null) 会让连接留在后台继续占用
+                        own.abort();
+                        resolve(null);
+                    }, REQUEST_TIMEOUT_MS);
                 }),
             ]);
             if (mine !== seq) {

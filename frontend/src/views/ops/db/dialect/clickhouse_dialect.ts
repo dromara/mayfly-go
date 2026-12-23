@@ -9,7 +9,7 @@ import type {
     SqlColumnType,
     SqlSnippetTemplate,
 } from './types';
-import { appendLimitSql, escapeSqlStringLiteral, QuoteEscape } from './shared/utils';
+import { appendLimitSql, escapeSqlStringLiteral } from './shared/utils';
 import { backtickQuotePairs, clickhouseSplitOptions, defineCapabilities } from './shared/capabilities';
 import { limitCommaPageSnippet } from './shared/snippets';
 import { DbType } from './dbType';
@@ -108,7 +108,7 @@ class ClickHouseDialect implements DbDialect {
 
     quoteIdentifier(name: string): string {
         // ClickHouse uses backticks to quote identifiers
-        return `\`${name}\``;
+        return `\`${name.replace(/`/g, '``')}\``;
     }
 
     genColumnBasicSql(cl: ColumnDefinition): string {
@@ -125,7 +125,7 @@ class ClickHouseDialect implements DbDialect {
         const typeSql = cl.nullable ? `Nullable(${typeWithParams})` : typeWithParams;
         let colDef = `${this.quoteIdentifier(cl.name)} ${typeSql}`;
         if (cl.comment) {
-            colDef += ` COMMENT '${QuoteEscape(cl.comment)}'`;
+            colDef += ` COMMENT '${escapeSqlStringLiteral(cl.comment, { escapeBackslash: true })}'`;
         }
         return colDef;
     }
@@ -140,7 +140,7 @@ class ClickHouseDialect implements DbDialect {
         let sql = `CREATE TABLE ${this.quoteIdentifier(data.tableName)} (\n${columnDefs.join(',\n')}\n) ENGINE = MergeTree() ORDER BY (${orderClause})`;
 
         if (data.tableComment) {
-            sql += ` COMMENT '${QuoteEscape(data.tableComment)}'`;
+            sql += ` COMMENT '${escapeSqlStringLiteral(data.tableComment, { escapeBackslash: true })}'`;
         }
 
         return sql;
@@ -181,6 +181,13 @@ class ClickHouseDialect implements DbDialect {
 
         // Handle updated columns
         if (upd && upd.length > 0) {
+            // 改名必须先 RENAME，不能直接用新名 MODIFY（旧列会残留）
+            const renames = upd
+                .filter((col: ColumnDefinition) => !!col.oldName && col.oldName !== col.name)
+                .map((col: ColumnDefinition) => `ALTER TABLE ${this.quoteIdentifier(tableName)} RENAME COLUMN ${this.quoteIdentifier(col.oldName!)} TO ${this.quoteIdentifier(col.name)};`);
+            if (renames.length > 0) {
+                sql += renames.join('\n') + '\n\n';
+            }
             const modifyColumns = upd
                 .map((col: ColumnDefinition) => {
                     let colDef = `MODIFY COLUMN ${this.genColumnBasicSql(col)}`;
@@ -199,10 +206,17 @@ class ClickHouseDialect implements DbDialect {
     }
 
     getModifyTableInfoSql(data: TableInfoEditContext): string {
-        if (data.tableComment && data.tableComment !== data.oldTableComment) {
-            return `ALTER TABLE ${this.quoteIdentifier(data.tableName)} MODIFY COMMENT '${QuoteEscape(data.tableComment)}'`;
+        const statements: string[] = [];
+        if (data.oldTableName !== data.tableName) {
+            statements.push(`RENAME TABLE ${this.quoteIdentifier(data.oldTableName)} TO ${this.quoteIdentifier(data.tableName)}`);
         }
-        return '';
+        // 注释发生变化（含清空）都需下发 MODIFY COMMENT，不能只在有新注释时改
+        if (data.tableComment !== data.oldTableComment) {
+            statements.push(
+                `ALTER TABLE ${this.quoteIdentifier(data.tableName)} MODIFY COMMENT '${escapeSqlStringLiteral(data.tableComment, { escapeBackslash: true })}'`
+            );
+        }
+        return statements.join(';\n');
     }
 
     getDataType(columnType: string): DataType {
@@ -212,7 +226,7 @@ class ClickHouseDialect implements DbDialect {
             return DataType.Number;
         } else if (type.includes('float') || type.includes('decimal')) {
             return DataType.Number;
-        } else if (type.includes('date') || type.includes('datetime')) {
+        } else if (type.includes('date')) {
             return DataType.DateTime;
         } else if (type.includes('bool')) {
             return DataType.Number; // ClickHouse uses 0/1 for booleans
@@ -234,11 +248,11 @@ class ClickHouseDialect implements DbDialect {
         }
 
         // For date/time types, might need special handling
-        if (type.includes('date') || type.includes('datetime')) {
+        if (type.includes('date')) {
             if (value === null || value === undefined) {
                 return 'NULL';
             }
-            return `'${value}'`;
+            return `'${escapeSqlStringLiteral(value, { escapeBackslash: true })}'`;
         }
 
         // For other types, return as is

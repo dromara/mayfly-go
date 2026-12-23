@@ -18,31 +18,21 @@ type statusTestDbApp struct {
 	DbApp
 }
 
-func (statusTestDbApp) GetDbConn(context.Context, uint64, string) (*dbi.DbConn, error) {
+func (statusTestDbApp) GetDbConn(context.Context, string, string) (*dbi.DbConn, error) {
 	return nil, errors.New("database unavailable")
 }
 
 type saveTestDbApp struct {
 	DbApp
-	codes map[uint64]string
-	types map[uint64]dbi.DbType
+	codes map[string]bool
+	types map[string]dbi.DbType
 }
 
-func (f saveTestDbApp) GetDbCodesByDbIds(dbIds []uint64) (map[uint64]string, error) {
-	codes := make(map[uint64]string, len(dbIds))
-	for _, id := range dbIds {
-		if code, ok := f.codes[id]; ok {
-			codes[id] = code
-		}
-	}
-	return codes, nil
-}
-
-func (f saveTestDbApp) GetDbConn(_ context.Context, dbId uint64, _ string) (*dbi.DbConn, error) {
-	if _, ok := f.codes[dbId]; !ok {
+func (f saveTestDbApp) GetDbConn(_ context.Context, dbCode string, _ string) (*dbi.DbConn, error) {
+	if !f.codes[dbCode] {
 		return nil, errors.New("database not found")
 	}
-	return &dbi.DbConn{Info: &dbi.DbInfo{Type: f.types[dbId]}}, nil
+	return &dbi.DbConn{Info: &dbi.DbInfo{DbCode: dbCode, Type: f.types[dbCode]}}, nil
 }
 
 func TestResetStaleRunningTasksKeepsActiveRun(t *testing.T) {
@@ -86,8 +76,8 @@ func TestChangeStatusDoesNotProbeDatabase(t *testing.T) {
 
 	now := time.Now()
 	task := &entity.DbTransferTask{
-		TaskName: "broken", TaskKey: "broken-status-test", SrcDbId: 1, SrcDbName: "src",
-		TargetDbId: 2, TargetDbName: "dst", TargetDbType: "postgres", Status: entity.DbTransferTaskStatusEnable,
+		TaskName: "broken", TaskKey: "broken-status-test", SrcDbCode: "db_src", SrcDbName: "src",
+		TargetDbCode: "db_dst", TargetDbName: "dst", TargetDbType: "postgres", Status: entity.DbTransferTaskStatusEnable,
 		CreateTime: &now, UpdateTime: &now,
 	}
 	require.NoError(t, db.Create(task).Error)
@@ -103,14 +93,14 @@ func TestSaveDbTransferTaskDbModePersistsResourceCodes(t *testing.T) {
 	db := setupTransferLogDb(t)
 	app := newLogTestApp()
 	app.dbApp = saveTestDbApp{
-		codes: map[uint64]string{1: "src-real", 2: "target-real"},
-		types: map[uint64]dbi.DbType{1: "mysql", 2: "pgsql"},
+		codes: map[string]bool{"src-real": true, "target-real": true},
+		types: map[string]dbi.DbType{"src-real": "mysql", "target-real": "pgsql"},
 	}
 
 	task := &entity.DbTransferTask{
 		TaskName: "db-mode", Mode: entity.DbTransferTaskModeDb,
-		SrcDbId: 1, SrcDbCode: "forged-src", SrcDbName: "src",
-		TargetDbId: 2, TargetDbCode: "forged-target", TargetDbName: "dst", TargetDbType: "forged-type",
+		SrcDbCode: "src-real", SrcDbName: "src",
+		TargetDbCode: "target-real", TargetDbName: "dst", TargetDbType: "forged-type",
 		Status: entity.DbTransferTaskStatusDisable, CronEnabled: entity.DbTransferTaskCronDisabled,
 	}
 	require.NoError(t, app.Save(context.Background(), task))
@@ -126,12 +116,12 @@ func TestSaveDbTransferTaskDbModePersistsResourceCodes(t *testing.T) {
 func TestSaveDbTransferTaskFileModeClearsStaleTarget(t *testing.T) {
 	db := setupTransferLogDb(t)
 	app := newLogTestApp()
-	app.dbApp = saveTestDbApp{codes: map[uint64]string{1: "src-real", 2: "target-real"}}
+	app.dbApp = saveTestDbApp{codes: map[string]bool{"src-real": true, "target-real": true}}
 
 	task := &entity.DbTransferTask{
 		TaskName: "switch-to-file", TaskKey: "existing-key", Mode: entity.DbTransferTaskModeDb,
-		SrcDbId: 1, SrcDbCode: "old-src", SrcDbName: "src",
-		TargetDbId: 2, TargetDbCode: "old-target", TargetDbName: "dst", TargetDbType: "pgsql",
+		SrcDbCode: "src-real", SrcDbName: "src",
+		TargetDbCode: "target-real", TargetDbName: "dst", TargetDbType: "pgsql",
 		Status: entity.DbTransferTaskStatusDisable, CronEnabled: entity.DbTransferTaskCronDisabled,
 	}
 	now := time.Now()
@@ -142,13 +132,12 @@ func TestSaveDbTransferTaskFileModeClearsStaleTarget(t *testing.T) {
 
 	task.Mode = entity.DbTransferTaskModeFile
 	task.TargetFileDbType = "mysql"
-	task.SrcDbCode = "forged-src"
+	task.SrcDbCode = "src-real"
 	require.NoError(t, app.Save(context.Background(), task))
 
 	var persisted entity.DbTransferTask
 	require.NoError(t, db.First(&persisted, task.Id).Error)
 	require.Equal(t, "src-real", persisted.SrcDbCode)
-	require.Zero(t, persisted.TargetDbId)
 	require.Empty(t, persisted.TargetDbCode)
 	require.Empty(t, persisted.TargetDbName)
 	require.Empty(t, persisted.TargetDbType)
@@ -158,11 +147,11 @@ func TestSaveDbTransferTaskFileModeClearsStaleTarget(t *testing.T) {
 func TestSaveDbTransferTaskRejectsDbModeWithoutTarget(t *testing.T) {
 	db := setupTransferLogDb(t)
 	app := newLogTestApp()
-	app.dbApp = saveTestDbApp{codes: map[uint64]string{1: "src-real"}}
+	app.dbApp = saveTestDbApp{codes: map[string]bool{"src-real": true}}
 
 	task := &entity.DbTransferTask{
 		TaskName: "missing-target", Mode: entity.DbTransferTaskModeDb,
-		SrcDbId: 1, SrcDbName: "src", Status: entity.DbTransferTaskStatusDisable,
+		SrcDbCode: "src-real", SrcDbName: "src", Status: entity.DbTransferTaskStatusDisable,
 	}
 	err := app.Save(context.Background(), task)
 	require.ErrorContains(t, err, "target db is required")
@@ -175,12 +164,12 @@ func TestSaveDbTransferTaskRejectsDbModeWithoutTarget(t *testing.T) {
 func TestSaveDbTransferTaskRejectsMissingResourceCode(t *testing.T) {
 	setupTransferLogDb(t)
 	app := newLogTestApp()
-	app.dbApp = saveTestDbApp{codes: map[uint64]string{}}
+	app.dbApp = saveTestDbApp{codes: map[string]bool{}}
 
 	task := &entity.DbTransferTask{
 		TaskName: "missing-code", Mode: entity.DbTransferTaskModeFile, TargetFileDbType: "mysql",
-		SrcDbId: 1, SrcDbName: "src", Status: entity.DbTransferTaskStatusDisable,
+		SrcDbCode: "src-real", SrcDbName: "src", Status: entity.DbTransferTaskStatusDisable,
 	}
 	err := app.Save(context.Background(), task)
-	require.ErrorContains(t, err, "source db code not found")
+	require.ErrorContains(t, err, "failed to connect to the source database")
 }

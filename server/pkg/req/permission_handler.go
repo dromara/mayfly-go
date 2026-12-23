@@ -6,6 +6,7 @@ import (
 	"mayfly-go/pkg/cache"
 	"mayfly-go/pkg/contextx"
 	"mayfly-go/pkg/errorx"
+	"mayfly-go/pkg/logx"
 	"mayfly-go/pkg/model"
 	"mayfly-go/pkg/rediscli"
 	"mayfly-go/pkg/utils/anyx"
@@ -30,7 +31,10 @@ var (
 
 func PermissionHandler(rc *Ctx) error {
 	var permission *Permission
-	if rc.Conf != nil {
+	if rc.permission != nil {
+		// 请求级动态权限优先于路由级默认配置
+		permission = rc.permission
+	} else if rc.Conf != nil {
 		permission = rc.Conf.requiredPermission
 	}
 	// 如果需要的权限信息不为空，并且不需要token，则不返回错误，继续后续逻辑
@@ -196,7 +200,9 @@ type RedisPermissionCodeRegistry struct {
 }
 
 func (r *RedisPermissionCodeRegistry) SaveCodes(userId uint64, codes []string) {
-	rediscli.Set(fmt.Sprintf("mayfly:%v:codes", userId), anyx.ToString(codes), time.Minute*time.Duration(jwtConf.ExpireTime))
+	if err := rediscli.Set(fmt.Sprintf("mayfly:%v:codes", userId), anyx.ToString(codes), time.Minute*time.Duration(jwtConf.ExpireTime)); err != nil {
+		logx.Warnf("save permission codes to redis failed, userId=%d: %v", userId, err)
+	}
 }
 
 func (r *RedisPermissionCodeRegistry) HasCode(userId uint64, code string) bool {
@@ -219,5 +225,7 @@ func (r *RedisPermissionCodeRegistry) HasCode(userId uint64, code string) bool {
 }
 
 func (r *RedisPermissionCodeRegistry) Remove(userId uint64) {
-	rediscli.Del(fmt.Sprintf("mayfly:%v:codes", userId))
+	if _, err := rediscli.Del(fmt.Sprintf("mayfly:%v:codes", userId)); err != nil {
+		logx.Warnf("remove permission codes from redis failed, userId=%d: %v", userId, err)
+	}
 }

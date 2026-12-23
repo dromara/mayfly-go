@@ -148,16 +148,15 @@
  * 不碰编辑器：写回由父级执行并在写回前校验锚点（见 draftEditor.writeback）——把编辑器实例
  * 塞进对话框会让「异步返回时内容已变」这类判定分散到两处。
  */
-import { computed, onBeforeUnmount, ref, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { Msg } from '@/hooks/useI18n';
 import { listDraftIntents } from './draftIntents';
 import {
     MAX_PROMPT_LENGTH,
     buildDraftPayload,
-    canWriteback,
+    canAdoptDraft,
     hasAnyComment,
-    isEmptyDraft,
     joinList,
     joinStatements,
     severityTagType,
@@ -165,6 +164,7 @@ import {
     validateDraftInput,
     verificationTagType,
 } from './draftModel';
+import { useElapsedSeconds } from './useElapsedSeconds';
 import type { DraftIntentId } from './types';
 import type { DraftEditorContext } from './draftIntents';
 import type { DraftHandle } from './useSqlDraft';
@@ -198,32 +198,9 @@ const checkSummary = computed(() => summarizeChecks(state.result?.checks));
 // 参考表备注列：整列都空时不渲染——空列白占 160px，会把真正有信息量的「选用原因」挤到截断
 const hasContextComment = computed(() => hasAnyComment(state.result?.contextTables));
 
-// 等待秒数：只在 loading 期间计数，结束后清零（让"上次等了 20 秒"不会残留到下一次）
-const elapsed = ref(0);
-let elapsedTimer: ReturnType<typeof setInterval> | null = null;
-const stopElapsed = () => {
-    if (elapsedTimer) {
-        clearInterval(elapsedTimer);
-        elapsedTimer = null;
-    }
-};
-watch(
-    () => state.loading,
-    (loading) => {
-        stopElapsed();
-        if (!loading) {
-            elapsed.value = 0;
-            return;
-        }
-        const startedAt = Date.now();
-        elapsed.value = 0;
-        elapsedTimer = setInterval(() => {
-            elapsed.value = Math.floor((Date.now() - startedAt) / 1000);
-        }, 1000);
-    }
-);
-onBeforeUnmount(stopElapsed);
-const canApply = computed(() => !!state.result && canWriteback(state.result.verification) && !isEmptyDraft(state.result.statements));
+// 等待秒数：只在 loading 期间计时，结束后清零（让"上次等了 20 秒"不会残留到下一次）
+const elapsed = useElapsedSeconds(() => state.loading);
+const canApply = computed(() => canAdoptDraft(state.result));
 // 上一版草稿：细化轮的输入。散文产物（explain）没有可续写的语句，故不参与
 const previousDraft = computed(() => (canApply.value ? joinStatements(state.result?.statements) : ''));
 const canRefine = computed(() => previousDraft.value.length > 0);

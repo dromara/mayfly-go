@@ -80,7 +80,7 @@ export function useFileActions(deps: UseFileActionsDeps) {
             id: 'download',
             labelKey: 'machine.download',
             icon: 'Download',
-            permission: FILE_PERM.write,
+            permission: FILE_PERM.view,
             surfaces: ['row', 'menu'],
             // 目录没有可下载的内容，只有普通文件提供下载
             applicable: (rows) => rows.length === 1 && isFile(rows[0]),

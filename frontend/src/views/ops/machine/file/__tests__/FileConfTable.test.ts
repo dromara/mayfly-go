@@ -51,21 +51,21 @@ describe('FileConfTable 配置列表拉取', () => {
      * getFiles 一旦写成 const 箭头函数（声明在 watch 之后）会命中 TDZ，
      * 抛「Cannot access 'getFiles' before initialization」，整个文件管理 tab 直接白掉。
      */
-    it('带 machineId 挂载即拉取配置列表，不抛错', async () => {
+    it('带 machineCode 挂载即拉取配置列表，不抛错', async () => {
         filesRequest.mockResolvedValue({ list: [], total: 0 });
 
-        const wrapper = mount(FileConfTable, { props: { machineId: 7 }, global });
+        const wrapper = mount(FileConfTable, { props: { machineCode: 'machine_7' }, global });
         await wrapper.vm.$nextTick();
 
         expect(filesRequest).toHaveBeenCalledTimes(1);
         // 每页条数统一吃全局默认值（按屏高估算），不再硬编码 8
-        expect(filesRequest).toHaveBeenCalledWith({ id: 7, pageNum: 1, pageSize: resolveDefaultPageSize() });
+        expect(filesRequest).toHaveBeenCalledWith({ machineCode: 'machine_7', pageNum: 1, pageSize: resolveDefaultPageSize() });
 
         wrapper.unmount();
     });
 
     it('未选机器时不请求，且清空已有列表', async () => {
-        const wrapper = mount(FileConfTable, { props: { machineId: null }, global });
+        const wrapper = mount(FileConfTable, { props: { machineCode: null }, global });
         await wrapper.vm.$nextTick();
 
         expect(filesRequest).not.toHaveBeenCalled();
@@ -73,15 +73,15 @@ describe('FileConfTable 配置列表拉取', () => {
         wrapper.unmount();
     });
 
-    it('machineId 变化时重新拉取', async () => {
+    it('machineCode 变化时重新拉取', async () => {
         filesRequest.mockResolvedValue({ list: [], total: 0 });
 
-        const wrapper = mount(FileConfTable, { props: { machineId: 7 }, global });
-        await wrapper.setProps({ machineId: 8 });
+        const wrapper = mount(FileConfTable, { props: { machineCode: 'machine_7' }, global });
+        await wrapper.setProps({ machineCode: 'machine_8' });
         await wrapper.vm.$nextTick();
 
         expect(filesRequest).toHaveBeenCalledTimes(2);
-        expect(filesRequest).toHaveBeenLastCalledWith({ id: 8, pageNum: 1, pageSize: resolveDefaultPageSize() });
+        expect(filesRequest).toHaveBeenLastCalledWith({ machineCode: 'machine_8', pageNum: 1, pageSize: resolveDefaultPageSize() });
 
         wrapper.unmount();
     });

@@ -35,7 +35,7 @@ const exportBatchRows = 500
 
 // ExportQuery 全量导出一次查询的结果集，产物写入 writer。
 //
-// 只支持非脚本类格式（CSV/JSON）：SQL 脚本形态的产物属于「表导出」的语义（带 DDL、事务钩子、
+// 只支持非脚本类格式（CSV/JSON/Excel）：SQL 脚本形态的产物属于「表导出」的语义（带 DDL、事务钩子、
 // 目标方言的 INSERT），把一次任意查询的列拼成 INSERT 需要知道目标表，这里不做该猜测
 // openWriter 延迟创建产物写入器：校验（格式/语句类型/策略）全部通过后才第一次调用它。
 //
@@ -50,7 +50,7 @@ type OpenWriter func() (io.Writer, error)
 type ExportProgress func(rows int64)
 
 func (d *DbSQLExecAppImpl) ExportQuery(ctx context.Context, req *dto.QueryExportReq, openWriter OpenWriter, onProgress ...ExportProgress) error {
-	conn, err := d.dbApp.GetDbConn(ctx, req.DbId, req.Db)
+	conn, err := d.dbApp.GetDbConn(ctx, req.DbCode, req.Db)
 	if err != nil {
 		return err
 	}
@@ -81,6 +81,15 @@ func exportQuery(ctx context.Context, app *DbSQLExecAppImpl, conn *dbi.DbConn, r
 		return errorx.NewBizI(ctx, imsg.ErrQueryExportFormatUnsupported, "format", req.Format, "supported", strings.Join(readOnlyExportFormats(), ", "))
 	}
 	consumer := export.Get(req.Format)
+	// 持有外部资源的格式（如 Excel 的临时文件）在失败路径没有 Finish，必须靠 Abort 兜底释放
+	finished := false
+	if aborter, ok := consumer.(export.Aborter); ok {
+		defer func() {
+			if !finished {
+				aborter.Abort()
+			}
+		}()
+	}
 
 	parser, splitter := conn.GetDialect().GetSQLParser(), conn.GetDialect().GetSQLSplitter()
 	stmt, parseErr := parser.Parse(sql)
@@ -108,14 +117,14 @@ func exportQuery(ctx context.Context, app *DbSQLExecAppImpl, conn *dbi.DbConn, r
 			return err
 		}
 		cfg := conn.LexConfig()
-		if err := app.tableAcl.AssertStatementAllowed(ctx, conn.Info.Id, scope.Tables, scope.Resolvable, statementColumnRefs(stmt, cfg)); err != nil {
+		if err := app.tableAcl.AssertStatementAllowed(ctx, conn.Info.DbCode, scope.Tables, scope.Resolvable, statementColumnRefs(stmt, cfg)); err != nil {
 			return err
 		}
 		// 视图投影列与底层列的对应关系无法静态建立：产物出口同样按整表只读口径保守判定
-		if err := AssertViewScopeRulesAllowed(ctx, app.tableAcl, conn.Info.Id, scope); err != nil {
+		if err := AssertViewScopeRulesAllowed(ctx, app.tableAcl, conn.Info.DbCode, scope); err != nil {
 			return err
 		}
-		if err := app.tableAcl.AssertExportAllowed(ctx, conn.Info.Id, scope.Tables, stmt, cfg); err != nil {
+		if err := app.tableAcl.AssertExportAllowed(ctx, conn.Info.DbCode, scope.Tables, stmt, cfg); err != nil {
 			return err
 		}
 	}
@@ -230,7 +239,11 @@ func exportQuery(ctx context.Context, app *DbSQLExecAppImpl, conn *dbi.DbConn, r
 	if err := consumer.End(writer, tableName, settings); err != nil {
 		return err
 	}
-	return consumer.Finish(writer, settings)
+	if err := consumer.Finish(writer, settings); err != nil {
+		return err
+	}
+	finished = true
+	return nil
 }
 
 // isReadOnlyExportFormat 该格式能否用于「一次查询的结果集」导出。

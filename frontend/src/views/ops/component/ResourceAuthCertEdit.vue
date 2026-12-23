@@ -24,13 +24,13 @@
                             <SvgIcon v-if="form.id" v-auth="'authcert:showciphertext'" @click="getCiphertext" name="search" />
                         </template>
                     </el-input>
-                    <div v-else class="w-full!" style="position: relative">
+                    <div v-else class="relative w-full!">
                         <SvgIcon
                             v-if="form.id"
                             v-auth="'authcert:showciphertext'"
                             @click="getCiphertext"
                             name="search"
-                            style="position: absolute; top: 5px; right: 5px; cursor: pointer; z-index: 1"
+                            class="absolute right-[5px] top-[5px] z-[1] cursor-pointer"
                         />
                         <el-input type="textarea" :rows="5" v-model="form.ciphertext" :placeholder="$t('ac.privateKeyPlaceholder')"> </el-input>
                     </div>
@@ -62,14 +62,17 @@
 </template>
 
 <script lang="ts" setup>
-import { reactive, toRefs, computed, watch, useTemplateRef } from 'vue';
+import { reactive, toRefs, computed, watch, useTemplateRef, onMounted, onBeforeUnmount, type PropType } from 'vue';
 import { AuthCertTypeEnum, AuthCertCiphertextTypeEnum } from '../tag/enums';
 import { AutoForm, type AutoFormItem } from '@/components/auto-form';
 import EnumTag from '@/components/enum-tag/EnumTag.vue';
+import EnumValue from '@/common/Enum';
 import { resourceAuthCertApi } from '../tag/api';
 import { TagResourceTypeEnum } from '@/common/commonEnum';
 import { Rules } from '@/common/rule';
 import { useI18nFormValidate } from '@/hooks/useI18n';
+import { authCertFieldsOf } from '@/views/ops/resource';
+import { getCachedResourceTypes, loadResourceTypes } from '@/views/ops/resource';
 import type { ResourceAuthCert } from '@/types/common';
 
 /** 表单类型，extra 必填（初始化时保证存在） */
@@ -83,7 +86,7 @@ const props = defineProps({
         default: '',
     },
     authCert: {
-        type: Object as () => ResourceAuthCert | null,
+        type: Object as PropType<Partial<ResourceAuthCert> | null>,
     },
     disableCiphertextType: {
         type: Array,
@@ -95,6 +98,10 @@ const props = defineProps({
     resourceEdit: {
         type: Boolean,
         default: true,
+    },
+    // 所属资源类型（新增凭证尚未回填 form.resourceType 时用于判定类型专属字段，如 redis 哨兵节点口令）
+    resourceType: {
+        type: [Number, String],
     },
 });
 
@@ -111,7 +118,7 @@ const DefaultForm: AuthCertForm = {
     remark: '',
 };
 
-const emit = defineEmits(['confirm', 'cancel']);
+const emit = defineEmits<{ confirm: [form: AuthCertForm]; cancel: [] }>();
 
 const dialogVisible = defineModel<boolean>('visible', { default: false });
 
@@ -127,20 +134,96 @@ const showResourceEdit = computed(() => {
     return state.form.type != AuthCertTypeEnum.Public.value && !props.resourceEdit;
 });
 
+/**
+ * 当前凭证所属资源类型：资源编辑上下文传入的优先
+ * （新增凭证行尚未回填 form.resourceType，DefaultForm 兜底值不是真实类型）
+ */
+const currentResourceType = computed(() => props.resourceType ?? state.form.resourceType);
+
+/**
+ * 可绑定凭证的资源类型：由后端类型元数据的能力位（usesAuthCert）决定。
+ *
+ * 组件不写类型清单——新增资源类型只要在类型元数据里声明使用凭证即可绑定，
+ * 不必再改这个共享组件。
+ */
+const resourceTypeEnums = computed(() =>
+    getCachedResourceTypes()
+        .filter((t) => t.capabilities?.usesAuthCert)
+        .map((t) => EnumValue.of(t.type, t.label))
+);
+
+/**
+ * 资源模块自注册链（凭证扩展字段按类型登记在各资源模块的 resource/index.ts 里）。
+ * 本组件被独立凭证管理页等不经过资源树/编辑抽屉的入口复用，必须自带这条加载链，
+ * 否则模块登记的扩展字段不会生效（与 main.ts 的启动引导同一口径）。
+ *
+ * 这里用动态 import 而不是模块级副作用导入：本组件被 ops 公共组件 ui 入口聚合导出，
+ * 静态导入会让任何只用到 TagCodePath/TagTreeCheck 的页面在加载 ui 入口时就把整棵资源
+ * 模块树（含 router/dialect 等）一并拉起，既拖慢启动也会在 mock 环境下误触路由初始化。
+ * 登记完成后 authCertFieldsVersion 变化会驱动 items 重算。
+ */
+let resourceModulesTask: Promise<unknown> | null = null;
+const ensureResourceModules = () => {
+    if (!resourceModulesTask) {
+        // resource.ts 已改为按需加载引导层（不再 eager glob 全部模块）：显式触发全量加载
+        resourceModulesTask = import('@/views/ops/resource/resource')
+            .then((m) => m.ensureAllResourceModules())
+            .catch((e) => {
+                resourceModulesTask = null;
+                console.error('[resource] failed to load resource modules:', e);
+            });
+    }
+    return resourceModulesTask;
+};
+
+onMounted(() => {
+    // 类型元数据决定可绑定的资源类型与扩展字段：挂载即拉取（全局缓存，未加载才发请求）
+    void ensureResourceModules();
+    void loadResourceTypes().catch(() => undefined);
+});
+
+/** 关闭后的表单复位与 cancel 上抛（防抖窗口内重复关闭只执行一次） */
+let cancelTimer: ReturnType<typeof setTimeout> | null = null;
+const scheduleCancelCleanup = () => {
+    if (cancelTimer) {
+        return;
+    }
+    cancelTimer = setTimeout(() => {
+        cancelTimer = null;
+        state.form = { ...DefaultForm, extra: {} };
+        acFormRef.value?.resetFields();
+        emit('cancel');
+    }, 300);
+};
+
 watch(dialogVisible, (val: boolean) => {
     if (val) {
+        if (cancelTimer) {
+            clearTimeout(cancelTimer);
+            cancelTimer = null;
+        }
+        void ensureResourceModules();
+        void loadResourceTypes().catch(() => undefined);
         setForm(props.authCert ?? undefined);
     } else {
-        cancelEdit();
+        scheduleCancelCleanup();
     }
 });
 
-const setForm = (val: ResourceAuthCert | undefined) => {
-    // 以 DefaultForm 为底再覆盖凭证字段：extra 等表单必填字段在凭证记录里可缺省
-    const formData: AuthCertForm = { ...DefaultForm, ...val, extra: val?.extra || {} };
+onBeforeUnmount(() => {
+    if (cancelTimer) {
+        clearTimeout(cancelTimer);
+        cancelTimer = null;
+    }
+});
+
+const setForm = (val: Partial<ResourceAuthCert> | undefined) => {
+    // 以 DefaultForm 为底再覆盖凭证字段：extra 等表单必填字段在凭证记录里可缺省；
+    // extra 必须浅拷贝，避免编辑中的输入直接改到列表行对象（取消编辑也无法还原）
+    const formData: AuthCertForm = { ...DefaultForm, ...val, extra: val?.extra ? { ...val.extra } : {} };
     state.form = formData;
     if (state.form.ciphertextType == AuthCertCiphertextTypeEnum.Public.value) {
-        getPublicAuthCerts();
+        void getPublicAuthCerts();
     }
 };
 
@@ -155,12 +238,17 @@ const changeType = (val: number) => {
 
 const changeCiphertextType = (val: number) => {
     if (val == AuthCertCiphertextTypeEnum.Public.value) {
-        getPublicAuthCerts();
+        void getPublicAuthCerts();
     }
 };
 
-/** 表单声明（AutoFormItem[]，渲染 + 校验唯一数据源；下拉直接声明枚举，ciphertext/publicAuthCert 走插槽承载复杂控件） */
-const items: AutoFormItem[] = [
+/**
+ * 表单声明（AutoFormItem[]，渲染 + 校验唯一数据源；下拉直接声明枚举，ciphertext/publicAuthCert 走插槽承载复杂控件）
+ *
+ * 末尾按当前资源类型拼接模块登记的凭证扩展字段（见 model/authCert.ts），
+ * 组件本身不认识任何具体资源类型。
+ */
+const items = computed<AutoFormItem[]>(() => [
     {
         prop: 'type',
         label: 'ac.credentialType',
@@ -186,8 +274,8 @@ const items: AutoFormItem[] = [
         prop: 'resourceType',
         label: 'ac.resourceType',
         type: 'enum',
-        // 仅允许资源型枚举子集
-        enums: [TagResourceTypeEnum.Machine, TagResourceTypeEnum.DbInstance, TagResourceTypeEnum.Redis],
+        // 可绑定凭证的资源类型来自后端能力位（usesAuthCert），不再硬编码类型子集
+        enums: resourceTypeEnums.value,
         required: true,
         disabled: (f) => !!f.id,
         when: () => showResourceEdit.value,
@@ -215,7 +303,9 @@ const items: AutoFormItem[] = [
         when: (f) => f.ciphertextType == AuthCertCiphertextTypeEnum.Public.value,
     },
     { prop: 'remark', label: 'common.remark', type: 'textarea', rows: 2 },
-];
+    // 资源类型专属的凭证扩展字段（模块登记，如 redis 哨兵节点口令）
+    ...authCertFieldsOf(currentResourceType.value),
+]);
 
 const changePublicAuthCert = (val: string) => {
     // 使用公共授权凭证名称赋值username
@@ -223,35 +313,46 @@ const changePublicAuthCert = (val: string) => {
 };
 
 const getPublicAuthCerts = async () => {
-    const res = await resourceAuthCertApi.listByQuery.request({
-        type: AuthCertTypeEnum.Public.value,
-        pageNum: 1,
-        pageSize: 100,
-    });
-    state.publicAuthCerts = res.list;
+    try {
+        const res = await resourceAuthCertApi.listByQuery.request({
+            type: AuthCertTypeEnum.Public.value,
+            pageNum: 1,
+            pageSize: 100,
+        });
+        state.publicAuthCerts = res.list ?? [];
+    } catch {
+        // 失败由统一请求层 toast；公共凭证选项为空不阻塞其余字段
+    }
 };
 
 const getCiphertext = async () => {
-    const res = await resourceAuthCertApi.detail.request({ name: state.form.name });
-    state.form.ciphertext = res.ciphertext;
-    state.form.extra.passphrase = res.extra?.passphrase ?? '';
+    try {
+        const res = await resourceAuthCertApi.detail.request({ name: state.form.name });
+        state.form.ciphertext = res.ciphertext;
+        state.form.extra.passphrase = res.extra?.passphrase ?? '';
+        // 类型专属扩展字段同样回填明文（详情接口按需解密）：
+        // 不回填的话，「查看密文」后直接保存会把这几个字段当成未填写而清空
+        for (const field of authCertFieldsOf(currentResourceType.value)) {
+            const key = String(field.prop).slice('extra.'.length);
+            state.form.extra[key] = res.extra?.[key] ?? '';
+        }
+    } catch {
+        // 失败由统一请求层 toast；表单保持原值
+    }
 };
 
 const cancelEdit = () => {
     dialogVisible.value = false;
-
-    setTimeout(() => {
-        state.form = { ...DefaultForm };
-        acFormRef.value?.resetFields();
-        emit('cancel');
-    }, 300);
+    scheduleCancelCleanup();
 };
 
 const btnOk = async () => {
-    await useI18nFormValidate(acFormRef);
-    emit('confirm', { ...state.form });
+    try {
+        await useI18nFormValidate(acFormRef);
+    } catch {
+        // 校验失败：表单内已有内联错误，不继续上抛（避免事件处理器产生未处理 rejection）
+        return;
+    }
+    emit('confirm', { ...state.form, extra: { ...state.form.extra } });
 };
 </script>
-<style>
-
-</style>

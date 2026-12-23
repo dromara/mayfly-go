@@ -91,6 +91,23 @@ type Repo[T model.ModelI] interface {
 
 	// SelectByCondWithOffset 根据条件查询数据并支持 offset + limit 分页
 	SelectByCondWithOffset(cond any, limit int, offset int) ([]T, error)
+
+	// ---- ctx 读入口：事务内读取本事务刚写入的行必须用它们（非 ctx 版走连接池，读不到未提交数据）----
+
+	// GetByIdCtx 同 GetById，但使用 ctx 绑定的事务连接
+	GetByIdCtx(ctx context.Context, id uint64, cols ...string) (T, error)
+
+	// GetByCondCtx 同 GetByCond，但使用 ctx 绑定的事务连接
+	GetByCondCtx(ctx context.Context, cond any) error
+
+	// SelectByCondToAnyCtx 同 SelectByCondToAny，但使用 ctx 绑定的事务连接
+	SelectByCondToAnyCtx(ctx context.Context, cond any, res any) error
+
+	// SelectByCondCtx 同 SelectByCond，但使用 ctx 绑定的事务连接
+	SelectByCondCtx(ctx context.Context, cond any, cols ...string) ([]T, error)
+
+	// PageByCondCtx 同 PageByCond，但使用 ctx 绑定的事务连接
+	PageByCondCtx(ctx context.Context, cond any, pageParam model.PageParam, cols ...string) (*model.PageResult[T], error)
 }
 
 var _ (Repo[*model.Model]) = (*RepoImpl[*model.Model])(nil)
@@ -223,6 +240,29 @@ func (br *RepoImpl[T]) CountByCondCtx(ctx context.Context, cond any) (int64, err
 
 func (br *RepoImpl[T]) Exists(ctx context.Context, cond any) (bool, error) {
 	return gormx.Exists(ctx, br.GetModel(), toQueryCond(cond))
+}
+
+func (br *RepoImpl[T]) GetByIdCtx(ctx context.Context, id uint64, cols ...string) (T, error) {
+	e := br.NewModel()
+	return e, gormx.GetByIdCtx(ctx, e, id, withIdColumn(cols)...)
+}
+
+func (br *RepoImpl[T]) GetByCondCtx(ctx context.Context, cond any) error {
+	return gormx.GetByCondCtx(ctx, br.GetModel(), toQueryCond(cond))
+}
+
+func (br *RepoImpl[T]) SelectByCondToAnyCtx(ctx context.Context, cond any, res any) error {
+	return gormx.SelectByCondCtx(ctx, br.GetModel(), toQueryCond(cond).Dest(res))
+}
+
+func (br *RepoImpl[T]) SelectByCondCtx(ctx context.Context, cond any, cols ...string) ([]T, error) {
+	var models []T
+	return models, br.SelectByCondToAnyCtx(ctx, projectCond(toQueryCond(cond), cols), &models)
+}
+
+func (br *RepoImpl[T]) PageByCondCtx(ctx context.Context, cond any, pageParam model.PageParam, cols ...string) (*model.PageResult[T], error) {
+	var models []T
+	return gormx.PageByCondCtx(ctx, br.GetModel(), projectCond(toQueryCond(cond), cols), pageParam, models)
 }
 
 func (br *RepoImpl[T]) SelectByCondWithOffset(cond any, limit int, offset int) ([]T, error) {

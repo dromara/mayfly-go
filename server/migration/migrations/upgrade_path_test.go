@@ -1,20 +1,23 @@
 package migrations
 
 import (
+	dbentity "mayfly-go/internal/db/domain/entity"
 	"os"
 	"strings"
 	"testing"
 	"time"
 
-	dbentity "mayfly-go/internal/db/domain/entity"
 	fileentity "mayfly-go/internal/file/domain/entity"
 	flowentity "mayfly-go/internal/flow/domain/entity"
 	"mayfly-go/migration/migrations/initdb"
+	"mayfly-go/migration/migrations/migrationx"
 	"mayfly-go/migration/migrations/migtest"
-	"mayfly-go/migration/migrations/v1_10"
-	"mayfly-go/migration/migrations/v1_11"
-	"mayfly-go/migration/migrations/v1_12"
-	"mayfly-go/migration/migrations/v1_9"
+	v110 "mayfly-go/migration/migrations/v1_10"
+	v111 "mayfly-go/migration/migrations/v1_11"
+	v112 "mayfly-go/migration/migrations/v1_12"
+	v113 "mayfly-go/migration/migrations/v1_13"
+	v19 "mayfly-go/migration/migrations/v1_9"
+	"mayfly-go/pkg/gormx"
 	"mayfly-go/pkg/model"
 
 	"github.com/go-gormigrate/gormigrate/v2"
@@ -66,13 +69,13 @@ func (legacyDbSQLExec) TableName() string { return "t_db_sql_exec" }
 // seedLegacySqlExec 往旧结构里塞一行存量旧值：升级后必须原样读回来，
 // 否则说明驱动搬数据时把内容截断或丢了。
 //
-// table 与 sql 两列必须加反引号：它们在 MySQL 8.0 上是保留字，裸写直接报 1064
-// （真库实测）。GORM 生成 DDL 时会自己加，但手写 raw SQL 得自己负责
+// table 与 sql 两列在 MySQL 8.0 上是保留字，裸写直接报 1064（真库实测）；table 在
+// PostgreSQL 上也是保留字，按方言引用才能两边都写对。
 func seedLegacySqlExec(t *testing.T, db *gorm.DB, oldValue string) {
 	t.Helper()
 	now := time.Now()
 	require.NoError(t, db.Exec(
-		"INSERT INTO t_db_sql_exec (db_id, db, `table`, type, `sql`, old_value, status, create_time, creator, creator_id, update_time, modifier, modifier_id, is_deleted, flow_biz_key) "+
+		"INSERT INTO t_db_sql_exec (db_id, db, "+gormx.QuoteIdent(db, "table")+", type, "+gormx.QuoteIdent(db, "sql")+", old_value, status, create_time, creator, creator_id, update_time, modifier, modifier_id, is_deleted, flow_biz_key) "+
 			"VALUES (1, 'testdb', 't_demo', 1, 'update t_demo set a=1', ?, 2, ?, 'admin', 1, ?, 'admin', 1, 0, 'biz-key-1')",
 		oldValue, now, now,
 	).Error)
@@ -100,9 +103,17 @@ func columnTypes(t *testing.T, db *gorm.DB, table string) map[string]string {
 		Type string
 	}
 	var cols []col
-	require.NoError(t, db.Raw(
-		"SELECT column_name AS name, column_type AS type FROM information_schema.columns "+
-			"WHERE table_schema = DATABASE() AND table_name = ?", table).Scan(&cols).Error)
+	if db.Dialector.Name() == "postgres" {
+		// pg 的 information_schema 用 data_type（如 text / character varying），
+		// 与 mysql 的 column_type（含长度）不是同一列名
+		require.NoError(t, db.Raw(
+			"SELECT column_name AS name, data_type AS type FROM information_schema.columns "+
+				"WHERE table_schema = current_schema() AND table_name = ?", table).Scan(&cols).Error)
+	} else {
+		require.NoError(t, db.Raw(
+			"SELECT column_name AS name, column_type AS type FROM information_schema.columns "+
+				"WHERE table_schema = DATABASE() AND table_name = ?", table).Scan(&cols).Error)
+	}
 	for _, c := range cols {
 		res[c.Name] = c.Type
 	}
@@ -140,11 +151,18 @@ func requireSqlExecUpgraded(t *testing.T, db *gorm.DB, oldValue string) {
 	// 本来就没有长度上限，mediumtext 与 text 在它那里是同一种亲和性、无可观测差异
 	//（把实体 tag 改回 size:5000 后 SQLite 用例仍通过，那是等价变异而不是断言漏写）。
 	// SQLite 上真正会炸的是「改列类型 = 重建整张表」这件事本身，由下面的数据与索引断言守住
-	if db.Dialector.Name() == "mysql" {
+	if name := db.Dialector.Name(); name == "mysql" {
 		require.NotContains(t, strings.ToLower(cols["old_value"]), "varchar",
 			"old_value 必须已从 varchar 扩为大文本，实际类型：%s", cols["old_value"])
 		require.NotContains(t, strings.ToLower(cols["new_value"]), "varchar",
 			"new_value 必须是大文本类型，实际类型：%s", cols["new_value"])
+	} else if name == "postgres" {
+		// pg 的 information_schema.columns.data_type 对 varchar 报 character varying，
+		// 不能照搬 mysql 的 not contains varchar（那会永真），直接断言已落为 text
+		require.Equal(t, "text", strings.ToLower(cols["old_value"]),
+			"old_value 必须已扩为 text，实际类型：%s", cols["old_value"])
+		require.Equal(t, "text", strings.ToLower(cols["new_value"]),
+			"new_value 必须是 text，实际类型：%s", cols["new_value"])
 	}
 
 	// 数据必须原样搬过来：驱动重建表时漏搬或截断都会在这里现形
@@ -165,7 +183,7 @@ func requireOversizeSnapshotFits(t *testing.T, db *gorm.DB) {
 	t.Helper()
 	oversize := strings.Repeat("快照-", 30000) // 9 万字符，远超 varchar(5000) 的上限
 	row := &dbentity.DbSQLExec{
-		DbId: 1, Db: "testdb", Table: "t_demo", Type: dbentity.DbSQLExecTypeUpdate,
+		DbCode: "db_1", Db: "testdb", Table: "t_demo", Type: dbentity.DbSQLExecTypeUpdate,
 		SQL: "update t_demo set a=1", NewValue: oversize, FlowBizKey: "oversize-probe",
 		Status: dbentity.DbSQLExecStatusSuccess,
 	}
@@ -208,6 +226,16 @@ func unknownAccessModeCount(t *testing.T, db *gorm.DB) int {
 func upgradeFixture(t *testing.T, db *gorm.DB, longValue string) {
 	t.Helper()
 	require.NoError(t, migtest.NewChainMigrator(db, migtest.Concat(initdb.Migrations, v19.Migrations, v110.Migrations, v111.Migrations, v112.Migrations)).Migrate())
+
+	// 种子一条 t_db 资源行：v1.13 会把 t_db_sql_exec.db_id 回填为 db_code，缺少引用会 fail-closed
+	seedNow := time.Now()
+	require.NoError(t, db.Create(&migrationx.LegacyDb{
+		Model: model.Model{
+			CreateModel: model.CreateModel{CreateTime: &seedNow, CreatorId: 1, Creator: "admin"},
+			UpdateTime:  &seedNow, ModifierId: 1, Modifier: "admin",
+		},
+		Code: "db_1", Name: "testdb", GetDatabaseMode: -1, InstanceId: 0,
+	}).Error)
 
 	// 降级执行记录表：改列类型无法用 ALTER 表达（sqlite 根本没有 ALTER COLUMN），只能按旧实体重建
 	require.NoError(t, db.Exec("DROP TABLE IF EXISTS t_db_sql_exec").Error)
@@ -252,15 +280,18 @@ func TestUpgradeFromLegacySchemaOnSqlite(t *testing.T) {
 	longValue := legacyOldValue()
 	upgradeFixture(t, db, longValue)
 
-	// 走 gormigrate 正式入口：既验证迁移体能执行，也验证记账与二次启动跳过
+	// 历史结构上重跑 v1.12.1（方案 6.5 第 19 项：历史结构重跑 v1_12）
+	runV1121Migrations(t, db)
+
+	// 走 gormigrate 正式入口跑完整链（含 v1.13）：既验证迁移体能执行，也验证记账与二次启动跳过
 	require.NoError(t, migtest.NewChainMigrator(db, migtest.Concat(All()...)).Migrate())
 	requireSqlExecUpgraded(t, db, longValue)
 	requireOversizeSnapshotFits(t, db)
 	requireNoUnknownAccessMode(t, db)
 
-	// 迁移失败重试会再跑一次函数体（未记账的项），因此重复执行必须幂等；
-	// 这里也顺带覆盖「已升级库再启动一次」的正常场景
-	runV1121Migrations(t, db)
+	// 新结构上只重跑 v1.13：已发布批次按 v1.12 冻结结构建表，在新结构上重跑会把旧列加回来，
+	// 因此不在新结构上重跑 v1_12（方案 6.5 第 19 项的边界）
+	require.NoError(t, migtest.NewChainMigrator(db, migtest.Concat(v113.Migrations)).Migrate())
 	requireSqlExecUpgraded(t, db, longValue)
 	requireOversizeSnapshotFits(t, db)
 	requireNoUnknownAccessMode(t, db)
@@ -282,12 +313,42 @@ func TestUpgradeFromLegacySchemaOnMysql(t *testing.T) {
 	longValue := legacyOldValue()
 	upgradeFixture(t, db, longValue)
 
+	runV1121Migrations(t, db)
+
 	require.NoError(t, migtest.NewChainMigrator(db, migtest.Concat(All()...)).Migrate())
 	requireSqlExecUpgraded(t, db, longValue)
 	requireOversizeSnapshotFits(t, db)
 	requireNoUnknownAccessMode(t, db)
 
+	require.NoError(t, migtest.NewChainMigrator(db, migtest.Concat(v113.Migrations)).Migrate())
+	requireSqlExecUpgraded(t, db, longValue)
+	requireOversizeSnapshotFits(t, db)
+	requireNoUnknownAccessMode(t, db)
+}
+
+// TestUpgradeFromLegacySchemaOnPostgres 同一升级路径在真实 PostgreSQL 上复验。
+//
+//	运行：MAYFLY_IT_MIGRATION_POSTGRES_DSN='host=127.0.0.1 port=5432 user=postgres password=postgres dbname=postgres sslmode=disable' \
+//	      go test ./migration/migrations/ -run TestUpgradeFromLegacySchemaOnPostgres
+func TestUpgradeFromLegacySchemaOnPostgres(t *testing.T) {
+	adminDSN := os.Getenv(migtest.ItPostgresDSNEnv)
+	if adminDSN == "" {
+		t.Skipf("set %s to run the upgrade path against a real postgres", migtest.ItPostgresDSNEnv)
+	}
+	db, drop := migtest.OpenPostgresTempDB(t, adminDSN)
+	defer drop()
+
+	longValue := legacyOldValue()
+	upgradeFixture(t, db, longValue)
+
 	runV1121Migrations(t, db)
+
+	require.NoError(t, migtest.NewChainMigrator(db, migtest.Concat(All()...)).Migrate())
+	requireSqlExecUpgraded(t, db, longValue)
+	requireOversizeSnapshotFits(t, db)
+	requireNoUnknownAccessMode(t, db)
+
+	require.NoError(t, migtest.NewChainMigrator(db, migtest.Concat(v113.Migrations)).Migrate())
 	requireSqlExecUpgraded(t, db, longValue)
 	requireOversizeSnapshotFits(t, db)
 	requireNoUnknownAccessMode(t, db)

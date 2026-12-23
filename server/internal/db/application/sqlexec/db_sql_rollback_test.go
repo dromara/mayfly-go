@@ -171,7 +171,7 @@ func (r *stubRollbackRecordRepo) GetPageList(*entity.DbSQLExecQuery, ...string) 
 	return nil, nil
 }
 
-func (r *stubRollbackRecordRepo) ListAuditTables(context.Context, []uint64) ([]*entity.DbSQLExec, error) {
+func (r *stubRollbackRecordRepo) ListAuditTables(context.Context, []string) ([]*entity.DbSQLExec, error) {
 	return nil, nil
 }
 

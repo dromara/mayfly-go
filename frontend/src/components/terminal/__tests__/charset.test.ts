@@ -66,11 +66,12 @@ describe('终端文件路径契约', () => {
     });
 
     it('多文件选择必须逐个上传，下载权限与上传权限分离', () => {
-        const source = readFileSync(join(import.meta.dirname, '../TerminalBody.vue'), 'utf8');
-        expect(source).toContain('for (const file of Array.from(files))');
-        expect(source).not.toContain('const file = files[0]');
-        expect(source).toContain("new ContextmenuItem('download'");
-        expect(source).toContain(".withPermission('machine:file'),");
-        expect(source).toContain('buildFileDownloadUrl');
+        const body = readFileSync(join(import.meta.dirname, '../TerminalBody.vue'), 'utf8');
+        const transfer = readFileSync(join(import.meta.dirname, '../useTerminalFileTransfer.ts'), 'utf8');
+        expect(transfer).toContain('for (const file of Array.from(files))');
+        expect(transfer).not.toContain('const file = files[0]');
+        expect(body).toContain("new ContextmenuItem('download'");
+        expect(body).toContain(".withPermission('machine:file'),");
+        expect(transfer).toContain('buildFileDownloadUrl');
     });
 });

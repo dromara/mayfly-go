@@ -55,6 +55,7 @@
 
 <script lang="ts" setup>
 import EnumValue from '@/common/Enum';
+import { useI18n } from 'vue-i18n';
 import { hasPerms } from '@/components/auth/auth';
 import { TableColumn } from '@/components/data-table';
 import DataTable from '@/components/data-table/DataTable.vue';
@@ -67,6 +68,8 @@ import { ChannelTypeEnum, TmplStatusEnum, TmplTypeEnum } from '../enums';
 import TmplEdit from './TmplEdit.vue';
 import type { MsgChannel, MsgTemplate } from '@/views/system/msg/types';
 
+const { t } = useI18n();
+
 const perms = {
     saveTmpl: 'msg:tmpl:save',
     delTmpl: 'msg:tmpl:del',
@@ -74,7 +77,7 @@ const perms = {
 };
 
 const searchItems = [SearchItem.input('code', 'common.code')];
-const columns = [
+const columns = ref([
     TableColumn.new('code', 'common.code'),
     TableColumn.new('name', 'msg.name'),
     TableColumn.new('status', 'common.status').typeTag(TmplStatusEnum),
@@ -84,7 +87,7 @@ const columns = [
     TableColumn.new('remark', 'common.remark'),
     TableColumn.new('creator', 'common.creator'),
     TableColumn.new('createTime', 'common.createTime').isTime(),
-];
+]);
 
 // 该用户拥有的的操作列按钮权限
 const actionBtns = hasPerms([perms.saveTmpl, perms.delTmpl]);
@@ -113,7 +116,6 @@ const state = reactive({
         pageNum: 1,
         pageSize: 0,
     },
-    relateChannelsVisible: false,
     relateChannels: [] as MsgChannel[],
     editDialog: {
         title: '',
@@ -133,17 +135,26 @@ const { selectionData, query, editDialog, sendMsgDialog } = toRefs(state);
 
 onMounted(() => {
     if (Object.keys(actionBtns).length > 0) {
-        columns.push(actionColumn);
+        columns.value.push(actionColumn);
     }
 });
 
-const search = async () => {
-    dataTableRef.value?.search();
+const search = () => {
+    void dataTableRef.value?.search();
 };
 
+let relateChannelReqSeq = 0;
 const getRelateChannels = async (id: number) => {
+    const seq = ++relateChannelReqSeq;
     state.relateChannels = [];
-    state.relateChannels = await tmplApi.relateChannels.request({ id });
+    try {
+        const channels = await tmplApi.relateChannels.request({ id });
+        if (seq === relateChannelReqSeq) {
+            state.relateChannels = channels ?? [];
+        }
+    } catch {
+        // 失败提示已由请求层统一 toast
+    }
 };
 
 const editTmpl = (data: MsgTemplate | false) => {
@@ -161,9 +172,13 @@ const deleteTmpl = async () => {
     if (!(await useI18nDeleteConfirm(state.selectionData.map((x: MsgTemplate) => x.code).join('、')))) {
         return;
     }
-    await tmplApi.del.request({ id: state.selectionData.map((x: MsgTemplate) => x.id).join(',') });
-    Msg.deleteSuccess();
-    search();
+    try {
+        await tmplApi.del.request({ id: state.selectionData.map((x: MsgTemplate) => x.id).join(',') });
+        Msg.deleteSuccess();
+        search();
+    } catch {
+        // 失败提示已由请求层统一 toast
+    }
 };
 
 const showSendMsgDialog = (tmpl: MsgTemplate) => {
@@ -174,16 +189,33 @@ const showSendMsgDialog = (tmpl: MsgTemplate) => {
 };
 
 const sendMsg = async () => {
-    const tmpl = state.sendMsgDialog.tmpl as MsgTemplate;
-    await tmplApi.sendMsg.request({
-        code: tmpl.code,
-        params: state.sendMsgDialog.params,
-        receiverIds: state.sendMsgDialog.receiverIds,
-    });
-    Msg.operateSuccess();
-    state.sendMsgDialog.visible = false;
+    const tmpl = state.sendMsgDialog.tmpl;
+    if (!tmpl) {
+        return;
+    }
+    if (!state.sendMsgDialog.receiverIds.length) {
+        Msg.warning(t('msg.selectReceiver'));
+        return;
+    }
+    const params = state.sendMsgDialog.params?.trim() ?? '';
+    if (params) {
+        try {
+            JSON.parse(params);
+        } catch {
+            Msg.error(t('msg.invalidParamsJson'));
+            return;
+        }
+    }
+    try {
+        await tmplApi.sendMsg.request({
+            code: tmpl.code,
+            params: state.sendMsgDialog.params,
+            receiverIds: state.sendMsgDialog.receiverIds,
+        });
+        Msg.operateSuccess();
+        state.sendMsgDialog.visible = false;
+    } catch {
+        // 失败提示已由请求层统一 toast
+    }
 };
 </script>
-<style>
-
-</style>

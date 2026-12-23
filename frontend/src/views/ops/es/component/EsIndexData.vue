@@ -5,7 +5,7 @@
                 <template #label>
                     <SvgIcon name="Menu" />
                 </template>
-                <el-select v-model="currentIdxName" filterable :teleported="false" size="small" style="width: 200px" @change="onIndexChange">
+                <el-select v-model="currentIdxName" filterable :teleported="false" size="small" class="w-[200px]" @change="onIndexChange">
                     <el-option v-for="idx in indices" :key="idx.index" :value="idx.index" :label="idx.index" />
                 </el-select>
             </el-descriptions-item>
@@ -17,7 +17,7 @@
             </el-descriptions-item>
             <el-descriptions-item label-align="center">
                 <template #label>
-                    <el-space><SvgIcon name="refresh" @click="onRefreshStats" /> {{ t('es.docs') }}</el-space>
+                    <el-space><SvgIcon name="refresh" class="cursor-pointer" @click="onRefreshStats" /> {{ t('es.docs') }}</el-space>
                 </template>
                 {{ currentIdxInfo?.['docs.count'] }}
             </el-descriptions-item>
@@ -50,24 +50,27 @@
         />
 
         <div class="es-table-data flex-1 min-h-0">
-            <VirtualTable :data="state.datas" :columns="(state.columns as any)" :loading="state.loading" :row-height="state.rowHeight">
+            <VirtualTable
+                :data="state.datas"
+                :columns="state.columns"
+                :loading="state.loading"
+                :row-height="state.rowHeight"
+                :row-event-handlers="rowEventHandlers"
+            >
                 <!-- ES 特有的列头渲染 -->
                 <template #header="{ columns: headerColumns }">
                     <div
                         v-for="(column, i) in headerColumns"
                         :key="i"
-                        :style="{
-                            width: `${column.width}px`,
-                            textAlign: 'center',
-                            borderRight: 'var(--el-table-border)',
-                        }"
+                        class="es-col-header"
+                        :style="{ width: `${column.width}px` }"
                     >
                         <el-checkbox
-                            :style="{ height: '100%' }"
                             v-if="column.key === '_selected'"
-                            v-model="state.selectAll"
-                            @change="onSelectAll"
+                            class="h-full!"
+                            :model-value="state.selectAll"
                             :indeterminate="state.selectKeys.length > 0 && !state.selectAll"
+                            @change="(val: string | number | boolean) => onSelectAll(val === true)"
                         />
                         <b v-else> {{ column.title }} </b>
                     </div>
@@ -84,7 +87,10 @@
                     </div>
                     <div v-else-if="column.key === '_selected'" class="table-data-cell">
                         <span class="el-text el-text--small is-truncated">
-                            <el-checkbox v-model="rowData._selected" @change="onSelectRow(rowData as EsDoc)" />
+                            <el-checkbox
+                                :model-value="Boolean(rowData._selected)"
+                                @change="(val: string | number | boolean) => onSelectRow(rowData as EsDoc, val === true)"
+                            />
                         </span>
                     </div>
                     <div v-else @contextmenu="dataContextmenuClick($event, rowIndex, column as EsColumn, rowData as EsDoc)" class="table-data-cell">
@@ -107,14 +113,14 @@
                             <SvgIcon class="is-loading" name="loading" color="var(--el-color-primary)" :size="28" />
                             <el-text v-if="state.execTime" class="ml-1" tag="b">{{ t('db.execTime') }} - {{ state.execTime.toFixed(1) }}s</el-text>
                         </div>
-                        <div v-if="state.abortSearch" class="mt-2!">
+                        <div class="mt-2!">
                             <el-button @click="state.abortSearch()" type="info" size="small" plain>{{ t('common.cancel') }}</el-button>
                         </div>
                     </div>
                 </template>
             </VirtualTable>
         </div>
-        <es-search :instId="instId" :idxName="currentIdxName" :fields="state.fields" v-model:visible="state.searchDialogVisible" @search="onEsSearch" />
+        <es-search :instCode="instCode" :idxName="currentIdxName" v-model:visible="state.searchDialogVisible" @search="onEsSearch" />
 
         <Contextmenu :dropdown="contextmenu.dropdown" :items="contextmenu.items" ref="contextmenuRef" />
 
@@ -122,7 +128,7 @@
 
         <!-- Export Dialog -->
         <el-dialog v-model="exportDialog.visible" :title="t('es.export.title')" width="480px" :teleported="false">
-            <el-space direction="vertical" fill style="width: 100%">
+            <el-space direction="vertical" fill class="w-full">
                 <el-alert
                     v-if="state.selectKeys.length > 0"
                     :title="t('es.export.selectedCount', { count: state.selectKeys.length })"
@@ -215,7 +221,7 @@ const EsSearch = defineAsyncComponent(() => import('./EsSearch.vue'));
 const EsEditRow = defineAsyncComponent(() => import('../component/EsEditRow.vue'));
 
 const props = defineProps<{
-    instId: number;
+    instCode: string;
 }>();
 
 const i18n = useI18n();
@@ -252,7 +258,7 @@ const {
     onSelectRow,
     rowEventHandlers,
     selectIndex,
-} = useEsSearch({ instId: props.instId, i18n });
+} = useEsSearch({ instCode: props.instCode, i18n });
 
 const {
     docEditDialog,
@@ -269,7 +275,7 @@ const {
     onExportFieldsChange,
     onConfirmExport,
 } = useEsDocCrud({
-    instId: props.instId,
+    instCode: props.instCode,
     currentIdxName: () => currentIdxName.value,
     state,
     refreshIndex,
@@ -278,7 +284,7 @@ const {
 
 const contextmenu = reactive({ items: [] as ContextmenuItem[], dropdown: { x: 0, y: 0 } });
 
-const contextmenuRef = ref();
+const contextmenuRef = ref<{ openContextmenu: (node: unknown) => void } | null>(null);
 
 // ---- Context menu ----
 
@@ -299,13 +305,14 @@ const copySelectLineJson = new ContextmenuItem('copySelectLineJson', 'es.context
     .withIcon('CopyDocument')
     .withHideFunc(() => state.selectKeys?.length == 0)
     .withOnClick(async () => {
-        await copyToClipboard(
-            JSON.stringify(
-                state.selectKeys.map((a: EsDoc) => JSON.parse(String(a.src))),
-                null,
-                2
-            )
-        );
+        const rows = state.selectKeys.map((a: EsDoc) => {
+            try {
+                return JSON.parse(String(a.src ?? '{}'));
+            } catch {
+                return a;
+            }
+        });
+        await copyToClipboard(JSON.stringify(rows, null, 2));
     });
 
 const editLineJson = new ContextmenuItem('editLineJson', 'common.edit').withIcon('EditPen').withOnClick(async (data: Record<string, unknown>) => {
@@ -315,18 +322,18 @@ const editLineJson = new ContextmenuItem('editLineJson', 'common.edit').withIcon
 
 const deleteLine = new ContextmenuItem('deleteLine', 'common.delete').withIcon('Delete').withOnClick(async (data: Record<string, unknown>) => {
     const rowData = data.rowData as EsDoc;
-    let ids = [rowData._id];
+    const ids = [rowData._id];
     if (!(await useI18nDeleteConfirm(ids.join(', ')))) {
         return;
     }
     await doDeleteDoc(ids);
 });
 
-const deleteSelectLine = new ContextmenuItem('deleteLine', 'es.contextmenu.index.DeleteSelectLine')
+const deleteSelectLine = new ContextmenuItem('deleteSelectLine', 'es.contextmenu.index.DeleteSelectLine')
     .withIcon('Delete')
     .withHideFunc(() => state.selectKeys.length == 0)
     .withOnClick(async () => {
-        let ids = state.selectKeys.map((a: EsDoc) => a._id);
+        const ids = state.selectKeys.map((a: EsDoc) => a._id);
         if (!(await useI18nDeleteConfirm(ids.join(', ')))) {
             return;
         }
@@ -378,6 +385,13 @@ defineExpose({
 .es-table-data .es-table-column {
   padding: 0 2px;
   font-size: var(--font-size-xs);
+  border-right: var(--el-table-border);
+}
+.es-table-data .es-col-header {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
   border-right: var(--el-table-border);
 }
 .es-table-data .header-column-title {

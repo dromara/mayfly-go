@@ -105,8 +105,8 @@ func v1127() []*gormigrate.Migration {
 		{
 			// 授权策略配置页挂到「资源」顶层菜单：策略的作用域是资源树节点、对象种类来自各资源域，
 			// 同目录下还放着团队（策略主体之一）与授权凭证。菜单行不向任何角色授予（故不走
-			// InsertResourcesWithRole）：页面接口本身也仅超管可用（requireAdmin），给了 COMMON 角色
-			// 只会多出一个点了就被拒的入口。
+			// InsertResourcesWithRole）：页面由专用权限码控制、默认不授 COMMON 基线，管理员按需
+			// 在授权树显式分配给普通角色。
 			ID: "v1.12.7-access-policy-menu",
 			Migrate: func(tx *gorm.DB) error {
 				return migrationx.InsertResource(tx, migrationx.Resource(

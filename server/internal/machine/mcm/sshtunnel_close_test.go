@@ -241,10 +241,11 @@ func TestSshTunnelMachineCloseWithSilentPeer(t *testing.T) {
 	blackhole()
 	time.Sleep(50 * time.Millisecond)
 
-	stm := &SshTunnelMachine{machineId: 7, conns: []*sshConn{conn}, tunnels: map[string]*Tunnel{}}
+	stm := &SshTunnelMachine{machineCode: "machine_7", conns: []*sshConn{conn}, tunnels: map[string]*Tunnel{}}
 
 	// 关闭前先占一条隧道，验证隧道会被一并关掉
-	tunnel, err := stm.openTunnel("7/10.0.0.1:3306", "127.0.0.1:0", "10.0.0.1:3306")
+	tunnelKey := buildTunnelKey(stm.identity(), "10.0.0.1:3306")
+	tunnel, err := stm.openTunnel(tunnelKey, "127.0.0.1:0", "10.0.0.1:3306")
 	if err != nil {
 		t.Fatalf("建立隧道失败: %v", err)
 	}
@@ -273,7 +274,7 @@ func TestSshTunnelMachineCloseWithSilentPeer(t *testing.T) {
 		t.Fatal("关闭后 keepalive 必须报错而不是 panic")
 	}
 	// 关闭后释放隧道引用不能阻塞、不能 panic（tunnels 已被置空）
-	stm.closeTunnel("7/10.0.0.1:3306")
+	stm.closeTunnel(tunnelKey)
 
 	// 重复关闭幂等
 	if err := stm.Close(); err != nil {
@@ -284,20 +285,20 @@ func TestSshTunnelMachineCloseWithSilentPeer(t *testing.T) {
 // TestCloseMachineTunnelDoesNotCreateConn 关闭路径不得反向建连：
 // 缓存为空时如果允许新建，就会在关闭动作里重新拨号一条 ssh（上游往往正是要废弃的死链路）
 func TestCloseMachineTunnelDoesNotCreateConn(t *testing.T) {
-	const machineId = 4242
-	key := "machine-tunnel-4242"
+	const machineCode = "machine_4242"
+	key := TunnelPoolKey(machineCode, "fp-close")
 
 	var factoryCalls int32
 	if _, err := tunnelPoolGroup.GetCachePool(key, func(context.Context) (*SshTunnelMachine, error) {
 		factoryCalls++
-		return &SshTunnelMachine{machineId: machineId, tunnels: map[string]*Tunnel{}}, nil
+		return &SshTunnelMachine{machineCode: machineCode, tunnels: map[string]*Tunnel{}}, nil
 	}); err != nil {
 		t.Fatalf("注册隧道池失败: %v", err)
 	}
 	defer func() { _ = tunnelPoolGroup.Close(key) }()
 
 	// 缓存为空（上面只建了池，没有取连接）
-	closeMachineTunnel(machineId, "4242/10.0.0.1:3306")
+	CloseSshTunnelMachineByCode(machineCode)
 
 	if factoryCalls != 0 {
 		t.Fatalf("关闭路径不得触发建连，实际调用工厂 %d 次", factoryCalls)
@@ -305,22 +306,23 @@ func TestCloseMachineTunnelDoesNotCreateConn(t *testing.T) {
 }
 
 // TestDeleteCliClosesPoolEvenWhenEmpty 池里没有连接时也必须把该 key 关掉：
-// 按调用方给的凭证名清单关，不再靠「把池里的连接取出来读归属」
+// 按机器 code 前缀关闭该机器全部指纹对应的连接池
 func TestDeleteCliClosesPoolEvenWhenEmpty(t *testing.T) {
-	const ac = "ac-deletecli-empty-test"
-	if _, err := poolGroup.GetCachePool(ac, func(context.Context) (*Cli, error) {
+	const machineCode = "machine-deletecli-empty-test"
+	key := CliPoolKey(machineCode, "fp-deletecli")
+	if _, err := poolGroup.GetCachePool(key, func(context.Context) (*Cli, error) {
 		return &Cli{Info: &MachineInfo{}}, nil
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := poolGroup.Get(ac); !ok {
+	if _, ok := poolGroup.Get(key); !ok {
 		t.Fatal("池应已注册")
 	}
 
-	DeleteCli(999999, ac)
+	DeleteCli(machineCode)
 
-	if _, ok := poolGroup.Get(ac); ok {
-		t.Fatal("DeleteCli 必须按凭证名关掉空池")
+	if _, ok := poolGroup.Get(key); ok {
+		t.Fatal("DeleteCli 必须按机器 code 前缀关掉空池")
 	}
 	if err := poolGroup.WaitForClose(2 * time.Second); err != nil {
 		t.Fatalf("关闭协程应收尾: %v", err)

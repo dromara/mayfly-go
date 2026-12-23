@@ -35,7 +35,7 @@ type AlertEvent interface {
 	base.Repo[*entity.AlertEvent]
 
 	GetAlertEventList(condition *entity.AlertEventQuery, orderBy ...string) (*model.PageResult[*entity.AlertEvent], error)
-	FindActive(ctx context.Context, ruleId, resourceId uint64) (*entity.AlertEvent, error)
+	FindActive(ctx context.Context, ruleId uint64, resourceCode string) (*entity.AlertEvent, error)
 	// CreateIfNotActive 原子地检查并创建活跃事件（防止 TOCTOU 竞态）
 	// 返回 (创建的事件, 是否已存在活跃事件, error)
 	CreateIfNotActive(ctx context.Context, event *entity.AlertEvent) (*entity.AlertEvent, bool, error)
@@ -75,6 +75,8 @@ type AlertSilence interface {
 	GetAlertSilenceList(condition *entity.AlertSilenceQuery, orderBy ...string) (*model.PageResult[*entity.AlertSilence], error)
 	// ListActive 获取当前生效的静默规则
 	ListActive() ([]*entity.AlertSilence, error)
+	// UpdateAllColumns 整表单覆盖式更新：显式点名全部业务列，使备注清空等零值也能真实落库
+	UpdateAllColumns(ctx context.Context, silence *entity.AlertSilence) error
 }
 
 // AlertEscalation 升级策略仓库接口
@@ -83,6 +85,8 @@ type AlertEscalation interface {
 
 	GetAlertEscalationList(condition *entity.AlertEscalationQuery, orderBy ...string) (*model.PageResult[*entity.AlertEscalation], error)
 	ListEnabled() ([]*entity.AlertEscalation, error)
+	// UpdateAllColumns 整表单覆盖式更新：显式点名全部业务列，使备注清空等零值也能真实落库
+	UpdateAllColumns(ctx context.Context, escalation *entity.AlertEscalation) error
 }
 
 // AlertInhibition 抑制规则仓库接口
@@ -91,6 +95,8 @@ type AlertInhibition interface {
 
 	GetAlertInhibitionList(condition *entity.AlertInhibitionQuery, orderBy ...string) (*model.PageResult[*entity.AlertInhibition], error)
 	ListEnabled() ([]*entity.AlertInhibition, error)
+	// UpdateAllColumns 整表单覆盖式更新：显式点名全部业务列，使备注清空等零值也能真实落库
+	UpdateAllColumns(ctx context.Context, inhibition *entity.AlertInhibition) error
 }
 
 // AlertNotifyPolicy 通知策略仓库接口
@@ -99,4 +105,6 @@ type AlertNotifyPolicy interface {
 
 	GetAlertNotifyPolicyList(condition *entity.AlertNotifyPolicyQuery, orderBy ...string) (*model.PageResult[*entity.AlertNotifyPolicy], error)
 	ListEnabled() ([]*entity.AlertNotifyPolicy, error)
+	// UpdateAllColumns 整表单覆盖式更新：显式点名全部业务列，使渠道/接收人切换为空、备注清空等零值也能真实落库
+	UpdateAllColumns(ctx context.Context, policy *entity.AlertNotifyPolicy) error
 }

@@ -2,7 +2,6 @@
     <div>
         <el-drawer
             :append-to-body="false"
-            title="logs"
             v-model="visible"
             @close="close"
             :destroy-on-close="true"
@@ -11,11 +10,7 @@
             body-class="flex min-h-0 flex-1 flex-col overflow-hidden!"
         >
             <template #header>
-                <DrawerHeader :header="`${props.title}`" :back="() => (visible = false)">
-                    <template #extra>
-                        <div class="mr20"></div>
-                    </template>
-                </DrawerHeader>
+                <DrawerHeader :header="`${props.title}`" :back="() => (visible = false)" />
             </template>
 
             <div class="flex min-h-0 flex-1 flex-col">
@@ -50,8 +45,8 @@ import { getContainerLogSocketUrl } from '../api';
 import DrawerHeader from '@/components/drawer-header/DrawerHeader.vue';
 
 const props = defineProps({
-    id: {
-        type: Number,
+    code: {
+        type: String,
         default: '',
     },
     title: {
@@ -75,7 +70,7 @@ const state = reactive({
 });
 
 const wsUrl = computed(
-    () => `${getContainerLogSocketUrl(props.id, props.containerId)}&tail=${state.tail}&follow=${state.isWatch ? '1' : '0'}&since=${state.since}`
+    () => `${getContainerLogSocketUrl(props.code, props.containerId)}&tail=${state.tail}&follow=${state.isWatch ? '1' : '0'}&since=${state.since}`
 );
 
 const searchLog = () => {

@@ -193,9 +193,9 @@ export interface RedisViewOpForm extends RedisTargetParam, RedisWarnAckParam {
     args?: Record<string, string>;
 }
 
-/** 数据面接口的公共定位参数：实例 id 与库号会填进 url 路径 */
+/** 数据面接口的公共定位参数：实例 code 与库号会填进 url 路径 */
 export interface RedisTargetParam {
-    id: number;
+    code: string;
     db: number;
 }
 

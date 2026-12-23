@@ -10,7 +10,7 @@ type DbSQLExecReq struct {
 	// 非交互入口（工单回放、文件导入）留空，即不可被取消——它们没有对应的等待界面
 	ExecId string
 
-	DbId   uint64
+	DbCode string
 	Db     string
 	SQL    string // 需要执行的sql，支持多条
 	Remark string // 执行备注
@@ -78,10 +78,10 @@ type SQLReaderExec struct {
 
 // QueryExportReq 全量导出一次查询结果集的入参
 type QueryExportReq struct {
-	DbId   uint64
+	DbCode string
 	Db     string
 	SQL    string
-	Format string // csv/json，来自导出格式注册表
+	Format string // csv/json/xlsx，来自导出格式注册表
 }
 
 // SqlRollback 依据执行记录旧值生成的回滚 SQL。

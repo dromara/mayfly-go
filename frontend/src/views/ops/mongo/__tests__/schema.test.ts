@@ -90,6 +90,11 @@ describe('nextSort', () => {
         expect(Object.keys(sort)).toEqual(['a', 'b']);
         expect(sort.a).toBe(-1);
     });
+
+    test('排序方向写成字符串 asc/desc 时也按同一三态切换', () => {
+        expect(nextSort({ a: 'asc' }, 'a')).toEqual({ a: -1 });
+        expect(nextSort({ a: 'desc' }, 'a')).toEqual({});
+    });
 });
 
 describe('columnValue / displayCell / withEquality', () => {

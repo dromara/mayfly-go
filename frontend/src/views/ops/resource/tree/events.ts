@@ -25,9 +25,19 @@ export interface TreeLocateEvent {
     target?: string;
 }
 
+export interface TreeResourceChangedEvent {
+    /** 变更的资源类型码（缺省表示跨类型/未知，消费方按全量失效处理） */
+    type?: number;
+}
+
 export interface TreeEventMap {
     'node:invalidate': TreeInvalidateEvent;
     'node:locate': TreeLocateEvent;
+    /**
+     * 资源增删改/启停成功后发布：类型计数等派生读数据此自动失效（树容器不消费该事件，
+     * 由需要失效的读数各自订阅——发布方不需要知道有哪些派生缓存）。
+     */
+    'resource:changed': TreeResourceChangedEvent;
 }
 
 class TypedEmitter<M extends object> {

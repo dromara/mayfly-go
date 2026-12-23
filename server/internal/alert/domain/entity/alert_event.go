@@ -14,7 +14,7 @@ type AlertEvent struct {
 	RuleName     string        `json:"ruleName" gorm:"size:100;comment:规则名称"`
 	Priority     AlertPriority `json:"priority" gorm:"not null;comment:优先级"`
 	ResourceType int8          `json:"resourceType" gorm:"not null;comment:资源类型"`
-	ResourceId   uint64        `json:"resourceId" gorm:"not null;index:idx_alert_event_resource;comment:资源ID"`
+	ResourceCode string        `json:"resourceCode" gorm:"size:32;index:idx_alert_event_resource_code;comment:资源编码"`
 	ResourceName string        `json:"resourceName" gorm:"size:100;comment:资源名称"`
 
 	Status       AlertEventStatus `json:"status" gorm:"not null;default:1;index:idx_alert_event_status;comment:告警状态"`
@@ -58,15 +58,15 @@ type AlertEventQuery struct {
 
 	RuleId       uint64           `json:"ruleId" form:"ruleId"`
 	ResourceType int8             `json:"resourceType" form:"resourceType"`
-	ResourceId   uint64           `json:"resourceId" form:"resourceId"`
+	ResourceCode string           `json:"resourceCode" form:"resourceCode"`
 	Status       AlertEventStatus `json:"status" form:"status"`
 	Priority     *AlertPriority   `json:"priority" form:"priority"`
 	Keyword      string           `json:"keyword" form:"keyword"`
 
-	// ResourceIds 资源 id 集合过滤（仅与 ResourceType 同用：resource_id 在不同资源类型下会重复，
-	// 单给 id 集合无法界定类型）。
+	// ResourceCodes 资源 code 集合过滤（仅与 ResourceType 同用：code 在不同资源类型间可能重复，
+	// 单给 code 集合无法界定类型）。
 	//
 	// 故意不参与 json/form 绑定：它只由服务端的「运行身份可见面」判定注入（见 ai/tools/monitor），
-	// 一旦可被请求体/查询串绑定，调用方就能自己传一个 id 集合绕过权限收敛
-	ResourceIds []uint64 `json:"-" form:"-"`
+	// 一旦可被请求体/查询串绑定，调用方就能自己传一个 code 集合绕过权限收敛
+	ResourceCodes []string `json:"-" form:"-"`
 }

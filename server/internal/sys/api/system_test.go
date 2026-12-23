@@ -43,7 +43,7 @@ func TestIsPingMsg(t *testing.T) {
 // TestReplyPongOnPing 心跳闭环：客户端发 ping，服务端必须经 Manager 单写队列回 pong
 //
 // 这是假连接自救链路的最后一环：前端收不到 pong 就会把健康连接当成假连接并重连，
-// 所以「读处理函数已装配 + 回复走单写队列」两件事必须真跑起来验证，不能只看解析单测。
+// 所以“读处理函数已装配 + 消息走单写队列”两件事必须真跑起来验证，不能只看单测解析结果。
 func TestReplyPongOnPing(t *testing.T) {
 	loginId := ws.UserId(9527)
 	clientId := "pong-test-client"
@@ -75,7 +75,7 @@ func TestReplyPongOnPing(t *testing.T) {
 	_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
 	_, data, err := conn.ReadMessage()
 	if err != nil {
-		t.Fatalf("共发送 10 次 ping 仍未收到 pong: %v", err)
+		t.Fatalf("1 秒内发满 10 次 ping 仍未收到 pong: %v", err)
 	}
 	if !strings.Contains(string(data), "pong") {
 		t.Fatalf("期望收到 pong，实际: %s", data)

@@ -26,17 +26,17 @@ func TestRouteRegistration(t *testing.T) {
 
 	// 类型化数据面接口必须全部注册成功，缺一个就意味着前端对应操作会 404
 	for _, want := range []string{
-		"GET /api/redis/:id/:db/views",
-		"GET /api/redis/:id/:db/commands",
-		"GET /api/redis/:id/:db/key-meta",
-		"POST /api/redis/:id/:db/key-values",
-		"PUT /api/redis/:id/:db/key-value",
-		"POST /api/redis/:id/:db/key-op",
-		"POST /api/redis/:id/:db/key-summary",
-		"PUT /api/redis/:id/:db/key-ttl",
-		"PUT /api/redis/:id/:db/key-rename",
-		"POST /api/redis/:id/:db/key-copy",
-		"POST /api/redis/:id/:db/del-keys",
+		"GET /api/redis/:code/:db/views",
+		"GET /api/redis/:code/:db/commands",
+		"GET /api/redis/:code/:db/key-meta",
+		"POST /api/redis/:code/:db/key-values",
+		"PUT /api/redis/:code/:db/key-value",
+		"POST /api/redis/:code/:db/key-op",
+		"POST /api/redis/:code/:db/key-summary",
+		"PUT /api/redis/:code/:db/key-ttl",
+		"PUT /api/redis/:code/:db/key-rename",
+		"POST /api/redis/:code/:db/key-copy",
+		"POST /api/redis/:code/:db/del-keys",
 	} {
 		if !contains(routes, want) {
 			t.Fatalf("route [%s] is not registered, routes: %s", want, strings.Join(routes, ", "))
@@ -45,9 +45,9 @@ func TestRouteRegistration(t *testing.T) {
 
 	// 被 key-meta 取代的单值接口不允许复活（同一份数据只允许有一个读取入口）
 	for _, gone := range []string{
-		"GET /api/redis/:id/:db/key-info",
-		"GET /api/redis/:id/:db/key-ttl",
-		"GET /api/redis/:id/:db/key-memuse",
+		"GET /api/redis/:code/:db/key-info",
+		"GET /api/redis/:code/:db/key-ttl",
+		"GET /api/redis/:code/:db/key-memuse",
 	} {
 		if contains(routes, gone) {
 			t.Fatalf("route [%s] should be removed, it duplicates key-meta", gone)

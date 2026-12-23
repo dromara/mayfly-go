@@ -8,19 +8,27 @@ import (
 	"reflect"
 	"strconv"
 	"strings"
+
+	"golang.org/x/text/cases"
+	"golang.org/x/text/language"
 )
+
+// titleCaser 用于将字段名首字母转为大写（保留其余字符大小写），并发安全。
+var titleCaser = cases.Title(language.Und, cases.NoLower)
 
 // CopyTo 将fromValue转为T类型并返回
 func CopyTo[T any](fromValue any) *T {
 	var t T
-	Copy(&t, fromValue)
+	// 忽略复制错误：调用方按零值兜底
+	_ = Copy(&t, fromValue)
 	return &t
 }
 
 // CopySliceTo 将fromValue转为[]T类型并返回
 func CopySliceTo[F, T any](fromValue []F) []T {
 	var to []T
-	Copy(&to, fromValue)
+	// 忽略复制错误：调用方按零值/空切片兜底
+	_ = Copy(&to, fromValue)
 	return to
 }
 
@@ -38,7 +46,9 @@ func DoWithFields(str any, doWith func(fType reflect.StructField, fValue reflect
 		fv := v.Field(i)
 		// 如果是匿名属性，则递归调用该方法
 		if ft.Anonymous {
-			DoWithFields(fv.Interface(), doWith)
+			if err := DoWithFields(fv.Interface(), doWith); err != nil {
+				return err
+			}
 			continue
 		}
 		err := doWith(ft, fv)
@@ -101,7 +111,7 @@ func Map2Struct(m map[string]any, s any) error {
 		if v == nil {
 			continue
 		}
-		k = strings.Title(k)
+		k = titleCaser.String(k)
 		// 如果key含有下划线，则将其转为驼峰
 		if strings.Contains(k, "_") {
 			k = Case2Camel(k)
@@ -388,7 +398,7 @@ func decodeString(name string, data any, val reflect.Value) error {
 		case reflect.Uint8:
 			var uints []uint8
 			if dataKind == reflect.Array {
-				uints = make([]uint8, dataVal.Len(), dataVal.Len())
+				uints = make([]uint8, dataVal.Len())
 				for i := range uints {
 					uints[i] = dataVal.Index(i).Interface().(uint8)
 				}
@@ -477,7 +487,7 @@ func getKind(val reflect.Value) reflect.Kind {
 // 下划线写法转为驼峰写法
 func Case2Camel(name string) string {
 	name = strings.Replace(name, "_", " ", -1)
-	name = strings.Title(name)
+	name = titleCaser.String(name)
 	return strings.Replace(name, " ", "", -1)
 }
 

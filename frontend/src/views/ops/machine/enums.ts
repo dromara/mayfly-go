@@ -4,9 +4,9 @@ import { EnumValue } from '@/common/Enum';
 export const MACHINE_DEFAULT_PORT = 22;
 
 export const MachineProtocolEnum = {
-    Ssh: EnumValue.of(1, 'SSH').setExtra({ defaultPort: MACHINE_DEFAULT_PORT }),
-    Rdp: EnumValue.of(2, 'RDP').setExtra({ defaultPort: 3389 }),
-    Vnc: EnumValue.of(3, 'VNC').setExtra({ defaultPort: 5901 }),
+    Ssh: EnumValue.of('ssh', 'SSH').setExtra({ defaultPort: MACHINE_DEFAULT_PORT }),
+    Rdp: EnumValue.of('rdp', 'RDP').setExtra({ defaultPort: 3389 }),
+    Vnc: EnumValue.of('vnc', 'VNC').setExtra({ defaultPort: 5901 }),
 };
 
 /** 机器出网代理类型（extra.proxyType）：默认直连，socks5 时使用同一 extra 中的代理配置 */
@@ -53,17 +53,23 @@ export const getProbeDefaultPort = (type: unknown): number | undefined => {
  *
  * 入参为 AutoForm 联动回调给出的原始值；非协议枚举值返回 undefined，由调用方保持当前端口。
  */
-export const getProtocolDefaultPort = (protocol: unknown): number | undefined => {
-    const matched = Object.values(MachineProtocolEnum).find((item) => item.value === Number(protocol));
+export const getProtocolDefaultPort = (variant: unknown): number | undefined => {
+    const matched = Object.values(MachineProtocolEnum).find((item) => item.value === String(variant));
     return matched?.extra?.defaultPort;
 };
 
 /**
- * 公共脚本归属的虚拟机器 id（对应后端 application.Common_Script_Machine_Id）
+ * 公共脚本归属的虚拟机器 code（对应后端 application.Common_Script_Machine_Code）
  *
- * 公共脚本不挂在某台真实机器下，列表筛选与保存均用该占位 id 表达“全局可见”。
+ * 公共脚本不挂在某台真实机器下，列表筛选与保存均用空串表达“全局可见”。
  */
-export const COMMON_SCRIPT_MACHINE_ID = 9999999;
+export const COMMON_SCRIPT_MACHINE_CODE = '';
+
+/**
+ * 公共脚本列表查询的路径占位 token（后端 :machineCode 路由段不允许为空）。
+ * 真实机器 code 均带 machine_ 前缀，不会与该占位冲突；后端映射回空串。
+ */
+export const COMMON_SCRIPT_PATH_TOKEN = 'common';
 
 // 脚本执行结果类型
 export const ScriptResultEnum = {

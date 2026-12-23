@@ -15,15 +15,16 @@ var _ httputil.BufferPool = (*BufferPool)(nil)
 func NewBufferPool() *BufferPool {
 	return &BufferPool{&sync.Pool{
 		New: func() interface{} {
-			return make([]byte, 32*1024)
+			buf := make([]byte, 32*1024)
+			return &buf
 		},
 	}}
 }
 
 func (b *BufferPool) Get() []byte {
-	return b.pool.Get().([]byte)
+	return *(b.pool.Get().(*[]byte))
 }
 
 func (b *BufferPool) Put(buf []byte) {
-	b.pool.Put(buf)
+	b.pool.Put(&buf)
 }

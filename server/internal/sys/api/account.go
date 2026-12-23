@@ -51,7 +51,9 @@ func (a *Account) ReqConfs() *req.Confs {
 		/**   后台管理接口  **/
 
 		// 获取所有用户列表
-		req.NewGet("", a.Accounts),
+		// 列表含邮箱/手机号等个人信息，必须按 account 基础码判定；选人控件用的 /simple 只返回
+		// 用户名/姓名，跨页面（工单审批人等）使用，保持不设码
+		req.NewGet("", a.Accounts).RequiredPermissionCode("account"),
 
 		// 获取用户列表信息（只包含最基础信息）
 		req.NewGet("/simple", a.SimpleAccounts),
@@ -61,9 +63,11 @@ func (a *Account) ReqConfs() *req.Confs {
 
 		req.NewPost("", a.SaveAccount).Log(req.NewLogSaveI(imsg.LogAccountCreate)).RequiredPermission(addAccountPermission),
 
-		req.NewPut("change-status/:id/:status", a.ChangeStatus).Log(req.NewLogSaveI(imsg.LogAccountChangeStatus)).RequiredPermission(addAccountPermission),
+		req.NewPut("change-status/:id/:status", a.ChangeStatus).Log(req.NewLogSaveI(imsg.LogAccountChangeStatus)).RequiredPermissionCode("account:changeStatus"),
 
-		req.NewPut(":id/reset-otp", a.ResetOtpSecret).Log(req.NewLogSaveI(imsg.LogResetOtpSecret)).RequiredPermission(addAccountPermission),
+		// 重置两步验证密钥与启停同属「对已有账号的安全状态做变更」，不是建号动作；
+		// 早前复用 account:add，会让只能建号的角色连带能重置他人 OTP
+		req.NewPut(":id/reset-otp", a.ResetOtpSecret).Log(req.NewLogSaveI(imsg.LogResetOtpSecret)).RequiredPermissionCode("account:changeStatus"),
 
 		req.NewDelete(":id", a.DeleteAccount).Log(req.NewLogSaveI(imsg.LogAccountDelete)).RequiredPermissionCode("account:del"),
 
@@ -100,6 +104,20 @@ func (a *Account) GetPermissions(rc *req.Ctx) {
 	}
 	// 保存该账号的权限codes
 	req.SavePermissionCodes(account.Id, permissions)
+
+	// 菜单来自「角色授权 ∩ 资源可用且非仅超管」的裁剪结果：分组可能被裁空（唯一被授的子菜单
+	// 被过滤）、分组的 redirect 可能指向未授权子菜单。全量菜单中充当过父节点的 id 是识别
+	// 空分组的依据（见 vo.AccountResourceVOList.NormalizeMenus）
+	fullMenus, err := a.resourceApp.ListByCond(&entity.Resource{Type: entity.ResourceTypeMenu}, "id", "pid")
+	biz.ErrIsNil(err)
+	groupIds := make(map[int]struct{}, len(fullMenus))
+	for _, fm := range fullMenus {
+		if fm.Pid != 0 {
+			groupIds[int(fm.Pid)] = struct{}{}
+		}
+	}
+	menus = menus.NormalizeMenus(groupIds)
+
 	rc.ResData = collx.M{
 		"menus":       menus.ToTrees(0),
 		"permissions": permissions,
@@ -310,7 +328,7 @@ func (a *Account) AccountResources(rc *req.Ctx) {
 func (a *Account) RelateRole(rc *req.Ctx) {
 	form := rc.BindJson[form.AccountRoleForm]()
 	rc.ReqParam = form
-	biz.ErrIsNil(a.roleApp.RelateAccountRole(rc.MetaCtx, form.Id, form.RoleId, consts.AccountRoleRelateType(form.RelateType)))
+	biz.ErrIsNil(a.roleApp.RelateAccountRole(rc.MetaCtx, form.Id.Uint64(), form.RoleId.Uint64(), consts.AccountRoleRelateType(form.RelateType)))
 }
 
 // 重置otp秘钥

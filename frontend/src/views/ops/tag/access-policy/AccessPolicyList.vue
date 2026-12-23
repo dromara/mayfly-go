@@ -12,7 +12,7 @@
             :data-handler-fn="decoratePage"
         >
             <template #tableHeader>
-                <el-button type="primary" icon="plus" @click="openCreate">{{ $t('tag.accessPolicy.add') }}</el-button>
+                <el-button v-auth="'access:policy:save'" type="primary" icon="plus" @click="openCreate">{{ $t('tag.accessPolicy.add') }}</el-button>
                 <el-button icon="compass" plain @click="explainVisible = true">{{ $t('tag.accessPolicy.explainEntry') }}</el-button>
                 <el-button icon="refresh" plain @click="search">{{ $t('common.refresh') }}</el-button>
                 <!-- 填表口径收成悬浮提示：工具条与搜索区同高，整句留在行内会被列宽截断（看着像控件坏了） -->
@@ -66,13 +66,13 @@
 </template>
 
 <script lang="ts" setup>
-import { computed, defineAsyncComponent, onMounted, reactive, ref, useTemplateRef } from 'vue';
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, reactive, ref, useTemplateRef } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { Msg, useI18nConfirm } from '@/hooks/useI18n';
 import { accessPolicyApi } from './api';
 import { AccessPolicyStatusEnum } from './enums';
 import ScopeTreeSelect from './ScopeTreeSelect.vue';
-import TagCodePath from '@/views/ops/component/TagCodePath.vue';
+import { TagCodePath } from '@/views/ops/component/ui';
 import {
     SUBJECT_TYPE_OPTIONS,
     clearAccessPolicyCaches,
@@ -87,11 +87,17 @@ import type { AccessExplainSeed, AccessKind, AccessPolicy } from './types';
 import DataTable from '@/components/data-table/DataTable.vue';
 import { TableColumn } from '@/components/data-table';
 import { SearchItem } from '@/components/data-table/SearchForm';
+import { hasPerm } from '@/components/auth/auth';
 
 const AccessPolicyEdit = defineAsyncComponent(() => import('./AccessPolicyEdit.vue'));
 const PolicyExplainDialog = defineAsyncComponent(() => import('./PolicyExplainDialog.vue'));
 
 const { t, te } = useI18n();
+
+// 授权策略走菜单「授权策略」下的专用权限码：access:policy 查看/试算/诊断、
+// access:policy:save 保存/启停、access:policy:del 删除
+const canSave = computed(() => hasPerm('access:policy:save'));
+const canDelete = computed(() => hasPerm('access:policy:del'));
 
 /** 对象种类展示名：未配译文的新种类回退显示原键（与编辑抽屉同一口径） */
 function kindLabel(key: string) {
@@ -199,6 +205,8 @@ function scopeHeaderText(row: AccessPolicy) {
 let pendingScopeWidth = 0;
 let scopeWidthScheduled = false;
 
+let scopeWidthRaf = 0;
+
 function onScopePathLoaded(width: number) {
     if (width <= pendingScopeWidth) {
         return;
@@ -208,11 +216,19 @@ function onScopePathLoaded(width: number) {
         return;
     }
     scopeWidthScheduled = true;
-    requestAnimationFrame(() => {
+    scopeWidthRaf = requestAnimationFrame(() => {
         scopeWidthScheduled = false;
+        scopeWidthRaf = 0;
         scopeColumn.refineMinWidthByDom(pendingScopeWidth);
     });
 }
+
+onBeforeUnmount(() => {
+    if (scopeWidthRaf) {
+        cancelAnimationFrame(scopeWidthRaf);
+        scopeWidthRaf = 0;
+    }
+});
 
 const columns = ref([
     scopeColumn,
@@ -237,7 +253,7 @@ const columns = ref([
     TableColumn.new('remark', 'tag.accessPolicy.remark'),
     TableColumn.new('action', 'common.operation')
         .setActions<AccessPolicy>([
-            { key: 'edit', label: 'common.edit', type: 'primary', onClick: (row) => openEdit(row) },
+            { key: 'edit', label: 'common.edit', type: 'primary', perm: 'access:policy:save', onClick: (row) => openEdit(row) },
             // 启用/禁用互斥（同组只占一格宽度）：禁用的规则不参与裁决但配置保留，
             // 比删掉可逆——排查「这条规则是不是误伤了正当访问」时先停而不是先删
             {
@@ -245,6 +261,7 @@ const columns = ref([
                 label: 'common.disable',
                 type: 'danger',
                 group: 'status',
+                perm: 'access:policy:save',
                 show: (row) => row.status !== AccessPolicyStatusEnum.Disable.value,
                 onClick: (row) => changeStatus(row, AccessPolicyStatusEnum.Disable.value),
             },
@@ -253,12 +270,13 @@ const columns = ref([
                 label: 'common.enable',
                 type: 'success',
                 group: 'status',
+                perm: 'access:policy:save',
                 show: (row) => row.status === AccessPolicyStatusEnum.Disable.value,
                 onClick: (row) => changeStatus(row, AccessPolicyStatusEnum.Enable.value),
             },
             // 复制是「同一条规则罩更多资源 / 换个对象写法」最快的路径：不必从资源类型开始重填八个字段
-            { key: 'copy', label: 'common.copy', type: 'warning', onClick: (row) => openCopy(row) },
-            { key: 'delete', label: 'common.delete', type: 'danger', onClick: (row) => remove(row) },
+            { key: 'copy', label: 'common.copy', type: 'warning', perm: 'access:policy:save', onClick: (row) => openCopy(row) },
+            { key: 'delete', label: 'common.delete', type: 'danger', perm: 'access:policy:del', onClick: (row) => remove(row) },
         ])
         .fixedRight()
         .noShowOverflowTooltip()
@@ -329,7 +347,7 @@ function subjectLabel(row: AccessPolicy) {
     if (row.subjectType === 'all') {
         return t('tag.accessPolicy.subjectAll');
     }
-    return `${subjectTypeLabel(row.subjectType)}: ${row.subjectIds.map((id) => subjectName(row.subjectType, id)).join(', ')}`;
+    return `${subjectTypeLabel(row.subjectType)}: ${(row.subjectIds || []).map((id) => subjectName(row.subjectType, id)).join(', ')}`;
 }
 
 function subjectName(type: string, id: number) {
@@ -356,21 +374,25 @@ async function decoratePage(page: { list?: AccessPolicy[]; total?: number }) {
 }
 
 function openCreate() {
+    if (!canSave.value) return;
     editDialog.value = { visible: true, data: null };
 }
 
 // 编辑复用同一个保存接口（后端 Save 按 id upsert）：只删不编会逼用户「删了重建」，
 // 而策略 id 是诊断面/审计里追溯一条规则的主键。
 function openEdit(row: AccessPolicy) {
+    if (!canSave.value) return;
     editDialog.value = { visible: true, data: row };
 }
 
 // 复制不带 id：后端按 id 是否为 0 区分新增/更新，这里必须落回新增，否则会把原规则改掉
 function openCopy(row: AccessPolicy) {
+    if (!canSave.value) return;
     editDialog.value = { visible: true, data: { ...row, id: 0 } };
 }
 
 async function remove(row: AccessPolicy) {
+    if (!canDelete.value) return;
     // 删的是整条规则（含它挂的全部节点），确认文案必须说清影响面，否则用户以为只去掉一个节点
     const scopes = row.scopeRefs?.length || 1;
     if (
@@ -381,18 +403,27 @@ async function remove(row: AccessPolicy) {
     ) {
         return;
     }
-    await accessPolicyApi.remove.request({ id: row.id });
-    Msg.deleteSuccess();
-    search();
+    try {
+        await accessPolicyApi.remove.request({ id: row.id });
+        Msg.deleteSuccess();
+        search();
+    } catch {
+        // 请求层已提示失败，保留当前列表
+    }
 }
 
 // 启停以整组为单位（后端一条 UPDATE 写完同组所有行）：不弹确认，与账号/角色/脱敏规则的启停同形，
 // 且一步就能改回。报错时不重查：接口报错后库里的状态未知（可能已写入也可能没有），
 // 保留当前列表比编一个「操作成功」更诚实
 async function changeStatus(row: AccessPolicy, status: number) {
-    await accessPolicyApi.changeStatus.request({ id: row.id, status });
-    Msg.operateSuccess();
-    search();
+    if (!canSave.value) return;
+    try {
+        await accessPolicyApi.changeStatus.request({ id: row.id, status });
+        Msg.operateSuccess();
+        search();
+    } catch {
+        // 请求层已提示失败，不重查（接口报错后库里的状态未知）
+    }
 }
 
 // 换了资源类型后原来的资源引用必然不成立：清掉并重查
@@ -406,7 +437,7 @@ function onQueryScopeTypeChange() {
 // 搜索/刷新统一入口：重置页码后交给 DataTable 重新取数（它持有 queryForm 与分页状态）
 function search() {
     query.value.pageNum = 1;
-    dataTableRef.value?.search();
+    void dataTableRef.value?.search();
 }
 
 onMounted(async () => {

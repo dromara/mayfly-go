@@ -4,9 +4,7 @@ import (
 	"context"
 
 	accessapp "mayfly-go/internal/access/application"
-	"mayfly-go/internal/machine/imsg"
 	tagentity "mayfly-go/internal/tag/domain/entity"
-	"mayfly-go/pkg/errorx"
 )
 
 // MachineAccess 机器资源级鉴权的唯一应用层入口。
@@ -14,8 +12,8 @@ import (
 // 权限码回答“能不能执行这类操作”，MachineAccess 回答“能不能操作这台机器”。
 // 两者必须同时满足，不能把标签授权散落在各个 API handler 中。
 type MachineAccess interface {
-	CheckById(ctx context.Context, machineId uint64) error
-	CheckDefaultById(ctx context.Context, machineId uint64) error
+	CheckByCode(ctx context.Context, machineCode string) error
+	CheckDefaultByCode(ctx context.Context, machineCode string) error
 	CheckByAc(ctx context.Context, authCertName string) error
 }
 
@@ -26,24 +24,24 @@ type machineAccessAppImpl struct {
 
 var _ MachineAccess = (*machineAccessAppImpl)(nil)
 
-func (m *machineAccessAppImpl) CheckById(ctx context.Context, machineId uint64) error {
-	machine, err := m.machineApp.GetById(machineId)
-	if err != nil {
-		return errorx.NewBizI(ctx, imsg.ErrMachineNotFoundById, "machineId", machineId)
+func (m *machineAccessAppImpl) CheckByCode(ctx context.Context, machineCode string) error {
+	// 管理面鉴权不判停用：停用机器仍需能进入编辑/启停/删除等管理流程
+	if _, err := m.machineApp.GetLiveByCode(ctx, machineCode); err != nil {
+		return err
 	}
-	return m.accessApp.CheckByCode(ctx, int8(tagentity.TagTypeMachine), machine.Code)
+	return m.accessApp.CheckByCode(ctx, int8(tagentity.TagTypeMachine), machineCode)
 }
 
 func (m *machineAccessAppImpl) CheckByAc(ctx context.Context, authCertName string) error {
-	machine, err := m.machineApp.ToMachineInfoByAc(authCertName)
+	machine, err := m.machineApp.ToMachineInfoByAc(ctx, authCertName)
 	if err != nil {
 		return err
 	}
 	return m.accessApp.CheckByCode(ctx, int8(tagentity.TagTypeAuthCert), machine.AuthCertName)
 }
 
-func (m *machineAccessAppImpl) CheckDefaultById(ctx context.Context, machineId uint64) error {
-	machine, err := m.machineApp.ToMachineInfoById(machineId)
+func (m *machineAccessAppImpl) CheckDefaultByCode(ctx context.Context, machineCode string) error {
+	machine, err := m.machineApp.ToMachineInfoByCode(ctx, machineCode)
 	if err != nil {
 		return err
 	}

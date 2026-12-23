@@ -43,18 +43,18 @@ describe('命令目录的共享缓存', () => {
     it('同一实例第二次读取直接命中缓存，不再发请求', async () => {
         commandRequestMock.mockResolvedValue(specs);
         const mod = await import('../keyview/commandCatalog');
-        await mod.loadCommandCatalog(1, 0);
-        await mod.loadCommandCatalog(1, 0);
+        await mod.loadCommandCatalog('inst1', 0);
+        await mod.loadCommandCatalog('inst1', 0);
         expect(commandRequestMock).toHaveBeenCalledTimes(1);
-        expect(mod.cachedCommandCatalog(1)).toEqual(specs);
+        expect(mod.cachedCommandCatalog('inst1')).toEqual(specs);
     });
 
     it('在途请求共享同一个 Promise，并发调用只发一次', async () => {
         let release!: (value: RedisCommandSpec[]) => void;
         commandRequestMock.mockReturnValue(new Promise((resolve) => (release = resolve)));
         const mod = await import('../keyview/commandCatalog');
-        const first = mod.loadCommandCatalog(2, 0);
-        const second = mod.loadCommandCatalog(2, 0);
+        const first = mod.loadCommandCatalog('inst2', 0);
+        const second = mod.loadCommandCatalog('inst2', 0);
         release(specs);
         await Promise.all([first, second]);
         expect(commandRequestMock).toHaveBeenCalledTimes(1);
@@ -63,10 +63,10 @@ describe('命令目录的共享缓存', () => {
     it('拉取失败不写缓存，下次调用重新发起（可重试）', async () => {
         commandRequestMock.mockRejectedValueOnce(new Error('boom')).mockResolvedValueOnce(specs);
         const mod = await import('../keyview/commandCatalog');
-        await expect(mod.loadCommandCatalog(3, 0)).rejects.toThrow('boom');
+        await expect(mod.loadCommandCatalog('inst3', 0)).rejects.toThrow('boom');
         // 失败后、重试成功前，缓存必须仍然是空的
-        expect(mod.cachedCommandCatalog(3)).toBeUndefined();
-        await expect(mod.loadCommandCatalog(3, 0)).resolves.toEqual(specs);
+        expect(mod.cachedCommandCatalog('inst3')).toBeUndefined();
+        await expect(mod.loadCommandCatalog('inst3', 0)).resolves.toEqual(specs);
         expect(commandRequestMock).toHaveBeenCalledTimes(2);
     });
 });
@@ -190,7 +190,7 @@ describe('scan 的稀疏首屏自动续扫', () => {
     async function setupScan(match = '') {
         const { useKeyScan } = await import('../resource/composables/useKeyScan');
         const domain = useKeyScan();
-        domain.state.scanParam.id = 1;
+        domain.state.scanParam.code = 'inst_1';
         domain.state.scanParam.db = 0;
         domain.state.scanParam.mode = 'standalone';
         domain.state.scanParam.match = match;

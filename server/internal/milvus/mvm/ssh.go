@@ -9,11 +9,11 @@ import (
 
 // MilvusSshDialer SSH 隧道 Dialer
 type MilvusSshDialer struct {
-	machineId int
+	machineCode string
 }
 
 func (sd *MilvusSshDialer) DialContext(ctx context.Context, address string) (net.Conn, error) {
-	stm, err := machineapp.GetMachineApp().GetSshTunnelMachine(ctx, sd.machineId)
+	stm, err := machineapp.GetMachineApp().GetSshTunnelMachineByCode(ctx, sd.machineCode)
 	if err != nil {
 		return nil, err
 	}

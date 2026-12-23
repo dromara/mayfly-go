@@ -59,7 +59,7 @@ var Zh_CN = map[i18n.MsgId]string{
 	ErrBatchConnFailed:      "连接失败：{{.reason}}",
 	BatchExecTotalTimeout:   "批量执行整体超时：该台未执行命令",
 
-	ErrMachineNotFoundById: "机器 [{{.machineId}}] 不存在",
+	ErrMachineNotFoundById: "机器 [{{.machineCode}}] 不存在",
 
 	LogMachineDiskAnalyze:         "机器-磁盘占用分析",
 	ErrDiskPathInvalid:            "路径非法：仅允许字母、数字与 . _ / -",
@@ -79,4 +79,13 @@ var Zh_CN = map[i18n.MsgId]string{
 	LogMachineExecTaskDelete:      "机器-删除执行任务",
 	LogMachineExecTaskCancel:      "机器-停止执行任务",
 	LogMachineExecTaskRetry:       "机器-重试执行任务",
+
+	ErrMachineProxyTypeUnsupported: "不支持的代理类型[{{.proxyType}}]",
+	ErrMachineProxyAddrRequired:    "启用 SOCKS5 代理时必须填写代理地址",
+	ErrSshTunnelMachineNotFound:    "隧道机器[{{.code}}]不存在或已停用",
+	ErrMachineUsedAsTunnel:         "该机器正被其他资源用作 SSH 隧道，请先解除引用再删除",
+	ErrMachineHasExecTasks:         "该机器存在等待或执行中的任务，请先结束任务再删除",
+	ErrMachineBusy:                 "该机器正在执行其他操作，请稍后再试",
+	ErrMachineProbeRunning:         "该机器存在执行中的探测，请稍后再试",
+	ErrMachineDisabled:             "机器 [{{.machineCode}}] 已停用",
 }

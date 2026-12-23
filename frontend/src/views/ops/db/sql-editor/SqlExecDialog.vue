@@ -20,7 +20,7 @@
 
 <script lang="ts" setup>
 import { dbApi } from '@/views/ops/db/api';
-import { ElButton, ElDialog, ElInput, InputInstance } from 'element-plus';
+import { ElButton, ElDialog, ElInput, type InputInstance } from 'element-plus';
 import { onMounted, reactive, ref, toRefs, defineAsyncComponent } from 'vue';
 
 import { Msg } from '@/hooks/useI18n';
@@ -55,7 +55,7 @@ const { dialogVisible, sqlValue, remark, btnLoading } = toRefs(state);
 let runSuccess: boolean = false;
 
 /** 查看当前待执行 SQL 的执行计划（经全局单例对话框，避开本 render 树的全局组件/i18n 缺失） */
-const viewPlan = () => openSqlPlan(props.dbId, props.db, state.sqlValue);
+const viewPlan = () => openSqlPlan(props.dbCode, props.db, state.sqlValue);
 
 onMounted(async () => {
     await open();
@@ -65,12 +65,20 @@ onMounted(async () => {
  * 执行sql
  */
 const runSql = async () => {
+    // 同步锁：备注输入框回车可在 loading 期间再次触发，不拦住会重复执行同一批 SQL
+    if (state.btnLoading) {
+        return;
+    }
+    if (!state.sqlValue.trim()) {
+        Msg.warning('db.noSqlToRunMsg');
+        return;
+    }
     try {
         state.btnLoading = true;
         runSuccess = true;
 
         const res = await dbApi.sqlExec.request({
-            id: props.dbId,
+            dbCode: props.dbCode,
             db: props.db,
             remark: state.remark,
             sql: state.sqlValue.trim(),
@@ -79,21 +87,21 @@ const runSql = async () => {
 
         const outcome = classifySqlExecRes(res);
 
-        // 被触发策略要求审批的语句没有执行：不是失败，直接带进提单表单（dbCode 由业务表单按
-        // dbId 自行补齐，见 DbSqlExecFlowBizForm.announceResource）。语句未执行，不能走成功
+        // 被触发策略要求审批的语句没有执行：不是失败，直接带进提单表单（库的 dbCode 即数据面身份）。
+        // 语句未执行，不能走成功
         // 回调——调用方会误按「已执行」刷新数据；确认框同步让位给提单抽屉
         if (outcome.needApprovalSql) {
             runSuccess = false;
             openTicket({
                 bizType: FlowBizType.DbSqlExec.value,
-                bizForm: { dbId: props.dbId, dbName: props.db, sql: outcome.needApprovalSql },
+                bizForm: { dbCode: props.dbCode, dbName: props.db, sql: outcome.needApprovalSql },
                 remark: state.remark,
             });
             cancel();
             return;
         }
 
-        for (let re of outcome.errors) {
+        for (const re of outcome.errors) {
             Msg.error(`${re.sql} ==>: ${re.errorMsg}`);
         }
         if (outcome.errors.length) {
@@ -103,14 +111,14 @@ const runSql = async () => {
         }
 
         Msg.success('db.execSuccess');
-    } catch (e) {
+    } catch {
         runSuccess = false;
     } finally {
         if (runSuccess) {
             // 本弹框的调用方传入的都是表编辑器/改名生成的结构 SQL，而部分方言的改注释语句是
             // `EXECUTE sp_addextendedproperty` 这类首关键字判不出的写法，故执行成功一律失效该库本地元数据缓存；
             // 用户在框内改成别的语句时，多失效一次只是让补全重拉一遍元数据，不影响正确性
-            DbInst.invalidateSchema(props.dbId, props.db);
+            DbInst.invalidateSchema(props.dbCode, props.db);
             if (props.runSuccessCallback) {
                 props.runSuccessCallback();
             }
@@ -134,8 +142,13 @@ const open = async () => {
     // 先出弹窗再填内容：格式化器与编辑器都是按需加载的，弱网下也不至于点击无反馈
     state.dialogVisible = true;
     // 先填原始 sql，避免格式化器加载期间是个空编辑器（用户此刻点执行也不至于执行空语句）
-    state.sqlValue = props.sql;
-    state.sqlValue = await formatSql(props.sql, props.formatDialect);
+    const raw = props.sql;
+    state.sqlValue = raw;
+    const formatted = await formatSql(raw, props.formatDialect);
+    // 格式化器加载期间用户可能已改动编辑器内容，此时不覆盖用户输入
+    if (state.sqlValue === raw) {
+        state.sqlValue = formatted;
+    }
     setTimeout(() => {
         remarkInputRef.value?.focus();
     }, 200);

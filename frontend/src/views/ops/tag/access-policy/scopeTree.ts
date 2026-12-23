@@ -45,7 +45,8 @@ export async function fetchScopeTree(type?: number | string): Promise<ScopeTreeN
     if (pending) {
         return pending;
     }
-    const task = (async () => {
+    let task: Promise<ScopeTreeNode[]>;
+    task = (async () => {
         try {
             const nodes = (await tagApi.getTagTrees.request({ type })) as ScopeTreeNode[];
             if (nodes?.length) {
@@ -55,7 +56,12 @@ export async function fetchScopeTree(type?: number | string): Promise<ScopeTreeN
         } catch {
             return [];
         }
-    })().finally(() => scopeTreePending.delete(type));
+    })().finally(() => {
+        // clearScopeTreeCache 后同类型可能已发起新请求：只清自己的 pending，避免旧请求把新请求的占位删掉
+        if (scopeTreePending.get(type) === task) {
+            scopeTreePending.delete(type);
+        }
+    });
     scopeTreePending.set(type, task);
     return task;
 }

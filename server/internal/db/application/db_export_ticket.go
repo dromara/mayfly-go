@@ -34,7 +34,7 @@ const exportTicketTtl = 24 * time.Hour
 
 // DbExportTicketForm 工单业务表单（由前端写入 bizForm，下载时以它为准）
 type DbExportTicketForm struct {
-	DbId     uint64   `json:"dbId"`
+	DbCode   string   `json:"dbCode"`
 	DbName   string   `json:"dbName"`
 	Tables   []string `json:"tables"`
 	DumpType string   `json:"dumpType"` // 1 结构 2 数据 3 结构与数据
@@ -104,7 +104,7 @@ func (a *dbExportTicketAppImpl) ValidateForDownload(ctx context.Context, procins
 	if err := json.Unmarshal([]byte(procinst.BizForm), form); err != nil {
 		return nil, errorx.NewBizI(ctx, imsg.ErrExportTicketInvalid)
 	}
-	if form.DbId == 0 || len(form.Tables) == 0 {
+	if form.DbCode == "" || len(form.Tables) == 0 {
 		// 没写清导出范围的工单不构成授权：放行等于开了一张空白支票
 		return nil, errorx.NewBizI(ctx, imsg.ErrExportTicketInvalid)
 	}

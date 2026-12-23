@@ -1,5 +1,6 @@
 import { hasPerm } from '@/components/auth/auth';
-import { ContextmenuItem } from '@/components/contextmenu';
+// 纯类模块（ContextmenuItem 本身不依赖 SFC）：避免把 Contextmenu.vue 拖进纯逻辑 barrel 的依赖图
+import { ContextmenuItem } from '@/components/contextmenu/item';
 import { reportDuplicateRegistration } from '@/common/utils/devRegistration';
 
 import type { TreeApi, TreeCommandCtx, TreeNode } from './types';
@@ -52,10 +53,30 @@ const menuCache = new Map<string, ContextmenuItem[]>();
 const menuIndex = new Map<string, number>();
 
 export function registerCommand(cmd: TreeCommand) {
+    if (!cmd?.id) {
+        throw new Error('[tree] registerCommand 缺少 id：命令必须声明唯一标识');
+    }
     if (commands.has(cmd.id)) {
         reportDuplicateRegistration('tree-command', cmd.id);
     }
     commands.set(cmd.id, cmd);
+    // 菜单缓存里固化了命令的文案/图标/点击分发：命令重注册（如 HMR）后必须失效，否则读到旧定义
+    menuCache.clear();
+}
+
+/**
+ * 统一执行命令并兜住异常：handler 允许 async，调用点（点击/菜单/常驻动作）不应各自
+ * 裸调 handler —— 一处忘记 await/catch 就是一个静默的 unhandled rejection。
+ */
+export function runTreeCommand(cmd: TreeCommand, ctx: TreeCommandCtx): void {
+    try {
+        const result: unknown = cmd.handler(ctx);
+        if (result && typeof (result as PromiseLike<unknown>).then === 'function') {
+            void Promise.resolve(result as PromiseLike<unknown>).catch((e) => console.error(`[tree] command ${cmd.id} failed:`, e));
+        }
+    } catch (e) {
+        console.error(`[tree] command ${cmd.id} failed:`, e);
+    }
 }
 
 // menuKey 取 command + trigger + kinds 的稳定签名：同一命令挂在同一组 kind 上的同一触发方式视为同一条注册
@@ -94,6 +115,9 @@ function canRun(entry: SurfaceEntry, ctx: TreeCommandCtx): boolean {
 }
 
 export function registerMenu(entry: MenuEntry) {
+    if (!entry?.command || !entry.kinds?.length) {
+        throw new Error('[tree] registerMenu 缺少 command 或 kinds：菜单必须声明挂载的命令与节点类型');
+    }
     upsertEntry(menuEntries, menuIndex, menuKey(entry), entry);
     // 注册变更使按 kind 缓存的菜单失效，避免读到旧条目
     menuCache.clear();
@@ -125,7 +149,10 @@ export function resolveNodeMenu(kind: string): ContextmenuItem[] {
                 });
                 // 缓存的菜单项不绑定具体节点：点击时从 payload（{ node, tree }）取上下文分发
                 item.withOnClick((payload) => {
-                    commands.get(entry.command)?.handler(payload as TreeCommandCtx);
+                    const cmd = commands.get(entry.command);
+                    if (cmd) {
+                        runTreeCommand(cmd, payload as TreeCommandCtx);
+                    }
                 });
                 return item;
             });
@@ -148,9 +175,6 @@ export function validateMenuCommands(): string[] {
             seen.add(entry.command);
             problems.push(`菜单/常驻动作挂载引用了未注册的命令: ${entry.command}`);
         }
-    }
-    if (import.meta.env.DEV) {
-        problems.forEach((p) => console.warn(`[tree] ${p}`));
     }
     return problems;
 }
@@ -177,6 +201,9 @@ const nodeActionEntries: NodeActionEntry[] = [];
 const nodeActionIndex = new Map<string, number>();
 
 export function registerNodeAction(entry: NodeActionEntry) {
+    if (!entry?.command || !entry.kinds?.length) {
+        throw new Error('[tree] registerNodeAction 缺少 command 或 kinds：常驻动作必须声明命令与节点类型');
+    }
     upsertEntry(nodeActionEntries, nodeActionIndex, entryKey(`action|${entry.command}`, entry.kinds), entry);
 }
 

@@ -1,6 +1,6 @@
 <template>
     <el-tabs v-model="activeTabName">
-        <el-tab-pane :name="approvalRecordTabName" v-if="activeTabName == approvalRecordTabName" :label="$t('flow.approvalRecord')">
+        <el-tab-pane :name="approvalRecordTabName" v-if="hasApprovalRecord" :label="$t('flow.approvalRecord')">
             <el-table :data="props.node?.properties?.tasks" stripe width="100%">
                 <el-table-column :label="$t('common.createTime')" min-width="135">
                     <template #default="scope">
@@ -61,15 +61,14 @@
                             <span class="ml-2">{{ $t('common.type') }}</span>
                         </template>
                         <template #default="scope">
-                            <EnumSelect :enums="UserTaskCandidateType" v-model="scope.row.type" />
+                            <EnumSelect :enums="candidateTypeEnums" v-model="scope.row.type" />
                         </template>
                     </el-table-column>
 
                     <el-table-column :label="$t('common.name')" min-width="150">
                         <template #default="scope">
                             <AccountSelectFormItem label="" v-if="scope.row.type == UserTaskCandidateType.Account.value" v-model="scope.row.id" />
-                            <RoleSelectFormItem label="" v-else-if="scope.row.type == UserTaskCandidateType.Role.value" v-model="scope.row.id" />
-                            <el-input v-else v-model="scope.row.name" clearable> </el-input>
+                            <RoleSelectFormItem label="" v-else v-model="scope.row.id" />
                         </template>
                     </el-table-column>
 
@@ -79,7 +78,7 @@
                                 type="danger"
                                 :title="$t('flow.removeCandidate')"
                                 :aria-label="$t('flow.removeCandidate')"
-                                @click="onDeleteCandidate(scope.$index, scope.row)"
+                                @click="onDeleteCandidate(scope.$index)"
                                 icon="delete"
                                 plain
                             ></el-button>
@@ -100,13 +99,41 @@ import { ProcinstTaskStatus, UserTaskCandidateType } from '@/views/flow/enums';
 import AccountInfo from '@/views/system/account/components/AccountInfo.vue';
 import AccountSelectFormItem from '@/views/system/account/components/AccountSelectFormItem.vue';
 import RoleSelectFormItem from '@/views/system/role/components/RoleSelectFormItem.vue';
-import { computed, onMounted, Ref, ref, type PropType } from 'vue';
+import { computed, onMounted, ref, watch, type PropType } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { conditionScenarioOf, usePolicySchema, validateConditionTree, type PolicyIssue, type RuleNode } from '@/components/policy-builder';
 import { FLOW_INSTANCE_BIZ_TYPE } from '@/views/flow/enums';
 import { procdefApi } from '@/views/flow/api';
 import FlowConditionEditor from '@/views/flow/components/FlowConditionEditor.vue';
-import type { FlowNode } from '@/views/flow/types';
+import type { FlowNode, NodeFormProps } from '@/views/flow/types';
+
+interface CandidateRow {
+    type: string;
+    id?: number;
+}
+
+// 后端只接受账号 id 与 role:<角色 id>：Other 类型无论如何都会在保存校验被拒，不提供入口
+const candidateTypeEnums = { Account: UserTaskCandidateType.Account, Role: UserTaskCandidateType.Role };
+
+const parseCandidate = (item: unknown): CandidateRow | null => {
+    const toValidId = (raw: unknown): number | undefined => {
+        const id = Number(raw);
+        return Number.isInteger(id) && id > 0 ? id : undefined;
+    };
+    if (item && typeof item === 'object') {
+        const row = item as { type?: unknown; id?: unknown };
+        const type = row.type == UserTaskCandidateType.Role.value ? UserTaskCandidateType.Role.value : UserTaskCandidateType.Account.value;
+        return { type, id: toValidId(row.id) };
+    }
+    if (typeof item !== 'string' || !item.trim()) {
+        return null;
+    }
+    const raw = item.trim();
+    if (raw.startsWith('role:')) {
+        return { type: UserTaskCandidateType.Role.value, id: toValidId(raw.slice('role:'.length)) };
+    }
+    return { type: UserTaskCandidateType.Account.value, id: toValidId(raw) };
+};
 
 const props = defineProps({
     // 节点信息
@@ -124,15 +151,20 @@ const props = defineProps({
 const basicTabName = 'basic';
 const approvalRecordTabName = 'approvalRecord';
 
-const activeTabName = computed(() => {
-    // 如果存在审批记录 tasks 且长度大于0，则激活审批记录 tab
-    if (props.node?.properties?.tasks && props.node.properties.tasks.length > 0) {
-        return approvalRecordTabName;
-    }
-    return basicTabName;
-});
+// 页签可自由切换；tab 是否展示只看节点是否存在审批记录，不随当前页签隐藏
+const hasApprovalRecord = computed(() => (props.node?.properties?.tasks?.length ?? 0) > 0);
+const activeTabName = ref(basicTabName);
 
-const form: any = defineModel<any>('modelValue', { required: true });
+watch(
+    () => props.node,
+    (node) => {
+        // 有审批记录时默认落在审批记录页签，方便回看上次处理结果
+        activeTabName.value = node?.properties?.tasks?.length ? approvalRecordTabName : basicTabName;
+    },
+    { immediate: true }
+);
+
+const form = defineModel<NodeFormProps>('modelValue', { required: true });
 
 const { t } = useI18n();
 
@@ -150,35 +182,29 @@ const completionCondition = computed<RuleNode | null>({
 const conditionIssues = computed<PolicyIssue[]>(() => validateConditionTree(completionCondition.value, scenario.value));
 const issueText = (issue: PolicyIssue) => t(issue.reasonKey, issue.params ?? {});
 
-onMounted(loadSchema);
-
-const taskCandidates: Ref<any> = ref([]);
-
 onMounted(() => {
-    const rawCandidates = form.value?.candidates || [];
-    taskCandidates.value = rawCandidates.map((item: any) => {
-        if (item && typeof item === 'object') {
-            return item;
-        }
-
-        if (item.indexOf(':') == -1) {
-            return { type: UserTaskCandidateType.Account.value, id: Number.parseInt(item) };
-        }
-
-        let [type, id] = item.split(':');
-        if (type == '') {
-            type = UserTaskCandidateType.Account.value;
-        }
-        return { type: type, id: Number.parseInt(id) };
-    });
+    // 失败提示由请求层统一 toast
+    loadSchema().catch(() => {});
 });
 
+const taskCandidates = ref<CandidateRow[]>([]);
+
+// 节点切换/重开时重装候选人：旧实现只在首次 onMounted 读取，换节点后仍显示上一个节点的候选人
+watch(
+    () => [props.node, form.value?.candidates],
+    () => {
+        const rawCandidates = Array.isArray(form.value?.candidates) ? form.value.candidates : [];
+        taskCandidates.value = rawCandidates.map(parseCandidate).filter((row): row is CandidateRow => row !== null);
+    },
+    { immediate: true }
+);
+
 const onAddCandidate = () => {
-    // 往数组头部添加元素
-    taskCandidates.value = [...(taskCandidates.value || []), {}];
+    // 往数组尾部添加一行，默认账号类型
+    taskCandidates.value = [...taskCandidates.value, { type: UserTaskCandidateType.Account.value }];
 };
 
-const onDeleteCandidate = async (idx: any, row: any) => {
+const onDeleteCandidate = (idx: number) => {
     taskCandidates.value.splice(idx, 1);
 };
 
@@ -189,12 +215,16 @@ const confirm = () => {
     // 后端保存流程时同样拒绝，这里提前挡住并定位到具体控件
     isTrue(Boolean(completionCondition.value), 'flow.approvalModeRequired');
     isTrue(conditionIssues.value.length === 0, 'flow.conditionIncomplete');
-    form.value.candidates = taskCandidates.value.map((x: any) => {
-        if (x.type == UserTaskCandidateType.Account.value) {
-            return `${x.id}`;
-        }
-        return `${x.type}:${x.id}`;
-    });
+
+    const serialized: string[] = [];
+    for (const row of taskCandidates.value) {
+        const id = Number(row.id);
+        isTrue(Number.isInteger(id) && id > 0, 'flow.taskCandidateInvalid');
+        const candidate = row.type === UserTaskCandidateType.Role.value ? `role:${id}` : `${id}`;
+        isTrue(!serialized.includes(candidate), 'flow.taskCandidateDuplicate');
+        serialized.push(candidate);
+    }
+    form.value.candidates = serialized;
 };
 
 defineExpose({

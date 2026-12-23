@@ -22,6 +22,8 @@ import (
 	_ "mayfly-go/internal/msg/init"
 	"mayfly-go/internal/pkg/config"
 	_ "mayfly-go/internal/redis/init"
+	"mayfly-go/internal/resource/application"
+	_ "mayfly-go/internal/resource/init"
 	_ "mayfly-go/internal/sys/init"
 	_ "mayfly-go/internal/tag/init"
 	"mayfly-go/migration"
@@ -50,6 +52,11 @@ func main() {
 	}
 	printBanner()
 
+	// 资源注册表启动自检：所有可统一管理的资源类型必须已注册（缺失即拒绝启动，避免带病运行）
+	if err := application.ValidateStartup(); err != nil {
+		logx.Panicf("resource registry self-check failed: %v", err)
+	}
+
 	go func() {
 		// pprof 只是调试辅助：绑定失败（如端口被占）只记日志，绝不能 os.Exit 杀掉主服务；
 		// 收敛到回环地址，避免堆/命令行/goroutine 信息随 DefaultServeMux 暴露到全部网卡
@@ -68,6 +75,8 @@ func main() {
 			return sysapp.GetSyslogApp().SaveFromReq
 		}),
 		starter.WithStaticRouter(static.Router()),
+		// 依赖注入完成后、对外服务前：输出资源装配摘要（内置类型在包 init 已注册）
+		starter.WithOnBeforeStart(application.LogRegistrySummary),
 	); err != nil {
 		logx.Panicf("starter server failed: %v", err)
 	}

@@ -1,10 +1,20 @@
 <template>
-    <el-dialog v-model="visible" width="640px" :title="$t('mongo.exportTitle', { ns })" destroy-on-close :close-on-click-modal="false" @closed="onClosed">
+    <el-dialog
+        v-model="visible"
+        width="640px"
+        :title="$t('mongo.exportTitle', { ns })"
+        destroy-on-close
+        :close-on-click-modal="false"
+        :show-close="!ioState.exporting"
+        :close-on-press-escape="!ioState.exporting"
+        :before-close="onBeforeClose"
+        @closed="onClosed"
+    >
         <div class="flex flex-col gap-3">
             <!-- 范围必须说清楚导的是「这一批」还是「这一个条件」：两者条数差几个数量级 -->
             <div>
                 <div class="field-label">{{ $t('mongo.exportScope') }}</div>
-                <el-radio-group v-model="scope">
+                <el-radio-group v-model="scope" :disabled="ioState.exporting">
                     <el-radio-button value="condition">{{ $t('mongo.exportByCondition') }}</el-radio-button>
                     <el-radio-button value="selected" :disabled="!selectedDocs.length">
                         {{ $t('mongo.exportSelected', { count: selectedDocs.length }) }}
@@ -19,11 +29,14 @@
                 <div class="field-label">{{ $t('mongo.exportFilter') }}</div>
                 <pre class="filter-preview">{{ effectiveFilterText }}</pre>
                 <span class="text-xs text-muted-foreground">{{ $t('mongo.exportFilterTip') }}</span>
+                <div v-if="scope === 'condition' && !conditionFilter.valid" class="mt-1 text-xs text-warning-readable">
+                    {{ $t('mongo.conditionInvalid', { field: $t('mongo.filter') }) }}
+                </div>
             </div>
 
             <div>
                 <div class="field-label">{{ $t('mongo.exportFormat') }}</div>
-                <el-radio-group v-model="ioState.format">
+                <el-radio-group v-model="ioState.format" :disabled="ioState.exporting">
                     <el-radio v-for="item in FORMATS" :key="item.value" :value="item.value">
                         {{ $t(item.labelKey) }}
                     </el-radio>
@@ -42,7 +55,7 @@
         </div>
 
         <template #footer>
-            <el-button @click="visible = false">{{ $t('common.cancel') }}</el-button>
+            <el-button :disabled="ioState.exporting" @click="visible = false">{{ $t('common.cancel') }}</el-button>
             <el-button v-auth="perms.dataExport" type="primary" :loading="ioState.exporting" :disabled="!canExport" @click="onExport">
                 {{ $t('mongo.exportDo') }}
             </el-button>
@@ -83,7 +96,15 @@ const scope = ref<ExportScope>('condition');
 watch(visible, (opened) => {
     if (opened) {
         scope.value = props.selectedDocs.length ? (props.defaultScope ?? 'condition') : 'condition';
+        ioState.exported = null;
+        ioState.error = '';
     }
+});
+
+/** 范围或格式换了，上一轮导出的成功/失败提示就不再对应当前选择 */
+watch([scope, () => ioState.format], () => {
+    ioState.exported = null;
+    ioState.error = '';
 });
 
 const ns = computed(() => (props.target ? `${props.target.database}.${props.target.collection}` : ''));
@@ -91,20 +112,28 @@ const ns = computed(() => (props.target ? `${props.target.database}.${props.targ
 /** 选中范围用的主键过滤器；缺 _id（被投影排除）时为 null，此时不允许按选中导出 */
 const selectedFilter = computed(() => idInFilter(props.selectedDocs ?? []));
 
-const effectiveFilter = computed(() => {
+/** 当前查询条件的解析结果：非法时绝不退回 `{}`，否则一个写错的条件会悄悄放大成整库导出 */
+const conditionFilter = computed<{ valid: boolean; value: Record<string, unknown> }>(() => {
+    const text = (props.filterText ?? '').trim();
+    if (!text || text === '{}') {
+        return { valid: true, value: {} };
+    }
+    try {
+        const parsed: unknown = JSON.parse(text);
+        if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+            return { valid: false, value: {} };
+        }
+        return { valid: true, value: parsed as Record<string, unknown> };
+    } catch {
+        return { valid: false, value: {} };
+    }
+});
+
+const effectiveFilter = computed<Record<string, unknown> | null>(() => {
     if (scope.value === 'selected') {
         return selectedFilter.value;
     }
-    const text = (props.filterText ?? '').trim();
-    if (!text || text === '{}') {
-        return {};
-    }
-    // 条件文本原样交给后端解析；这里只在非法时退回 `{}` 并在预览里显示原文，避免「点导出什么都没带回来」
-    try {
-        return JSON.parse(text);
-    } catch {
-        return {};
-    }
+    return conditionFilter.value.valid ? conditionFilter.value.value : null;
 });
 
 const effectiveFilterText = computed(() => {
@@ -116,13 +145,21 @@ const effectiveFilterText = computed(() => {
 
 const formatTipKey = computed(() => FORMATS.find((item) => item.value === ioState.format)?.tipKey ?? FORMATS[0].tipKey);
 
-const canExport = computed(() => Boolean(props.target) && (scope.value === 'condition' || selectedFilter.value !== null));
+const canExport = computed(() => Boolean(props.target) && effectiveFilter.value !== null);
 
 async function onExport() {
-    if (!props.target || !effectiveFilter.value) {
+    if (ioState.exporting || !props.target || effectiveFilter.value === null) {
         return;
     }
     await exportDocs(props.target, effectiveFilter.value);
+}
+
+function onBeforeClose(done: (cancel?: boolean) => void) {
+    // 导出进行中不允许关闭：否则请求完成后结果会落在已关闭的面板上
+    if (ioState.exporting) {
+        return;
+    }
+    done();
 }
 
 function onClosed() {

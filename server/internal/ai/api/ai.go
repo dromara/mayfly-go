@@ -156,13 +156,13 @@ func (a *Ai) ChatResources(rc *req.Ctx) {
 
 // toChatResourceVOs 把授权过滤后的资源投影成 `@` 菜单项。
 //
-// 机器在 provider 里按「机器 × 授权凭证」展开（同一台机器挂多个凭证会出现多条），
-// 而菜单只关心资源本体，所以按 (type,id) 去重；端口从 Detail 解析，缺失即 0
+// 机器在目录里按「机器 × 授权凭证」展开（同一台机器挂多个凭证会出现多条），
+// 而菜单只关心资源本体，所以按 (type,code) 去重；端口从 Detail 解析，缺失即 0
 func toChatResourceVOs(list []*resource.Resource) []*vo.ChatResourceVO {
 	resources := make([]*vo.ChatResourceVO, 0, len(list))
 	seen := make(map[string]struct{}, len(list))
 	for _, r := range list {
-		key := r.Type + ":" + r.Id
+		key := r.Type + ":" + r.Code
 		if _, ok := seen[key]; ok {
 			continue
 		}
@@ -170,7 +170,7 @@ func toChatResourceVOs(list []*resource.Resource) []*vo.ChatResourceVO {
 
 		port, _ := strconv.Atoi(r.Detail[resource.ExtraKeyPort])
 		resources = append(resources, &vo.ChatResourceVO{
-			Id:           r.Id,
+			Id:           r.Code,
 			ResourceType: r.Type,
 			Name:         r.Name,
 			Code:         r.Code,

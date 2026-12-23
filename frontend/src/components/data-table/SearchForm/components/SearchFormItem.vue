@@ -17,7 +17,13 @@
                 :key="index"
                 :label="$t(col[fieldNames.label])"
                 :value="col[fieldNames.value]"
-            ></component>
+            >
+                <!-- 选项声明了 icon 就在下拉项前缀图标（如资源类型筛选）；选中态仍显纯文字，不撑破紧凑筛选框 -->
+                <span v-if="col[fieldNames.icon]" class="inline-flex items-center gap-1.5">
+                    <SvgIcon :name="col[fieldNames.icon]" :color="col[fieldNames.iconColor] || undefined" :size="14" />
+                    {{ $t(col[fieldNames.label]) }}
+                </span>
+            </component>
         </template>
 
         <slot v-else></slot>
@@ -26,6 +32,7 @@
 
 <script setup lang="ts" name="SearchFormItem">
 import { computed } from 'vue';
+import SvgIcon from '@/components/svg-icon/index.vue';
 import { SearchItem } from '../index';
 import { searchTypeMeta } from '../../searchItemTypes';
 import { useI18n } from 'vue-i18n';
@@ -48,6 +55,8 @@ const fieldNames = computed(() => {
         label: props.item?.fieldNames?.label ?? 'label',
         value: props.item?.fieldNames?.value ?? 'value',
         children: props.item.fieldNames?.children ?? 'children',
+        icon: props.item.fieldNames?.icon ?? 'icon',
+        iconColor: props.item.fieldNames?.iconColor ?? 'iconColor',
     };
 });
 

@@ -2,7 +2,7 @@
     <div class="es-index-manage-box">
         <div class="es-idx-toolbar flex-shrink-0">
             <el-space>
-                <el-button type="primary" icon="Plus" size="small" @click="onAddIndex">{{ t('es.addIndex') }}</el-button>
+                <el-button v-auth="'es:data:save'" type="primary" icon="Plus" size="small" @click="onAddIndex">{{ t('es.addIndex') }}</el-button>
                 <el-button icon="Refresh" size="small" @click="fetchIndices">{{ t('common.refresh') }}</el-button>
                 <el-button type="primary" size="small" @click="templateVisible = true">{{ t('es.templates') }}</el-button>
                 <el-checkbox v-model="showSysIndex" size="small" @change="fetchIndices">{{ t('es.contextmenu.index.showSys') }}</el-checkbox>
@@ -47,10 +47,10 @@
             </el-auto-resizer>
             <template #footer>
                 <el-space>
-                    <el-button @click="mappingDrawer.editable = !mappingDrawer.editable">
+                    <el-button v-if="canSave" @click="mappingDrawer.editable = !mappingDrawer.editable">
                         {{ mappingDrawer.editable ? t('common.cancel') : t('common.edit') }}
                     </el-button>
-                    <el-button v-if="mappingDrawer.editable" type="primary" @click="onSaveMapping" :loading="mappingDrawer.saving">{{
+                    <el-button v-if="canSave && mappingDrawer.editable" type="primary" @click="onSaveMapping" :loading="mappingDrawer.saving">{{
                         t('common.save')
                     }}</el-button>
                 </el-space>
@@ -58,11 +58,11 @@
         </el-drawer>
 
         <!-- 添加索引对话框 -->
-        <EsAddIndex :instId="props.instId" :idxNames="idxNames" v-model:visible="addIndexVisible" @success="fetchIndices" />
+        <EsAddIndex :instCode="props.instCode" :idxNames="idxNames" v-model:visible="addIndexVisible" @success="fetchIndices" />
 
         <!-- 索引迁移对话框 -->
         <EsReindex
-            :instId="reindexState.instId"
+            :instCode="reindexState.instCode"
             :idxName="reindexState.idxName"
             :idxNames="reindexState.idxNames"
             v-model:visible="reindexState.visible"
@@ -73,26 +73,27 @@
         <EsIndexDetail ref="esIndexDetailRef" />
 
         <!-- 索引模板管理 -->
-        <EsIndexTemplate :instId="props.instId" :version="esVersion" v-model="templateVisible" />
+        <EsIndexTemplate :instCode="props.instCode" :version="esVersion" v-model="templateVisible" />
 
         <!-- 添加别名对话框 -->
         <el-dialog v-model="aliasDialog.visible" :title="t('es.addAlias')" width="400" :append-to-body="false">
             <auto-form v-model="aliasDialog" :items="aliasItems" label-width="auto" @submit.prevent="onSubmitAddAlias" />
             <template #footer>
                 <el-button @click="aliasDialog.visible = false">{{ t('common.cancel') }}</el-button>
-                <el-button type="primary" @click="onSubmitAddAlias" :loading="aliasDialog.loading">{{ t('common.confirm') }}</el-button>
+                <el-button type="primary" v-auth="'es:data:save'" @click="onSubmitAddAlias" :loading="aliasDialog.loading">{{ t('common.confirm') }}</el-button>
             </template>
         </el-dialog>
     </div>
 </template>
 
 <script setup lang="ts">
-import { computed, defineAsyncComponent, h, onMounted, reactive, ref } from 'vue';
+import { computed, defineAsyncComponent, h, onMounted, reactive, ref, useTemplateRef } from 'vue';
 import { AutoForm, type AutoFormItem } from '@/components/auto-form';
 import { ElButton, ElDropdown, ElDropdownItem, ElDropdownMenu, ElTag } from 'element-plus';
 import { useI18n } from 'vue-i18n';
 import SvgIcon from '@/components/svg-icon/index.vue';
 import { esApi } from '@/views/ops/es/api';
+import { hasPerm } from '@/components/auth/auth';
 import { copyToClipboard } from '@/common/utils/string';
 import { Msg, useI18nConfirm, useI18nDeleteConfirm } from '@/hooks/useI18n';
 
@@ -105,11 +106,17 @@ const EsIndexTemplate = defineAsyncComponent(() => import('./EsIndexTemplate.vue
 const { t } = useI18n();
 
 const props = defineProps<{
-    instId: number;
+    instCode: string;
 }>();
+
+const emit = defineEmits(['viewData']);
 
 const loading = ref(false);
 const showSysIndex = ref(false);
+
+// ES 代理按动词+路径分级：POST/PUT 写操作需 es:data:save，DELETE 需 es:data:del（查询/统计只读不加码）
+const canSave = computed(() => hasPerm('es:data:save'));
+const canDel = computed(() => hasPerm('es:data:del'));
 
 /** 索引行数据 (_cat/indices 返回) */
 interface EsIndexRow {
@@ -135,9 +142,12 @@ const tableColumns = computed(() => [
             h(
                 'a',
                 {
-                    href: 'javascript:void(0)',
-                    style: { color: 'var(--el-color-primary)', textDecoration: 'none' },
-                    onClick: () => emit('viewData', rowData.index),
+                    href: '#',
+                    class: 'cursor-pointer text-(--el-color-primary) no-underline',
+                    onClick: (e: MouseEvent) => {
+                        e.preventDefault();
+                        emit('viewData', rowData.index);
+                    },
                 },
                 rowData.index
             ),
@@ -154,24 +164,28 @@ const tableColumns = computed(() => [
                     h(
                         ElTag,
                         {
-                            closable: true,
+                            closable: canDel.value,
                             size: 'small',
                             type: 'info',
-                            onClose: () => onRemoveAlias(rowData.index, alias),
+                            ...(canDel.value ? { onClose: () => onRemoveAlias(rowData.index, alias) } : {}),
                         },
                         () => alias
                     )
                 ),
-                h(
-                    ElButton,
-                    {
-                        link: true,
-                        type: 'primary',
-                        size: 'small',
-                        onClick: () => onAddAlias(rowData),
-                    },
-                    () => h(SvgIcon, { name: 'Plus', size: 14 })
-                ),
+                ...(canSave.value
+                    ? [
+                          h(
+                              ElButton,
+                              {
+                                  link: true,
+                                  type: 'primary',
+                                  size: 'small',
+                                  onClick: () => onAddAlias(rowData),
+                              },
+                              () => h(SvgIcon, { name: 'Plus', size: 14 })
+                          ),
+                      ]
+                    : []),
             ]);
         },
     },
@@ -220,14 +234,18 @@ const tableColumns = computed(() => [
             ]);
             const dropdownMenu = [
                 h(ElDropdownItem, { key: 'copyName', command: 'copyName' }, () => t('es.contextmenu.index.copyName')),
-                h(ElDropdownItem, { key: 'refresh', command: 'refresh' }, () => t('es.contextmenu.index.refresh')),
-                h(ElDropdownItem, { key: 'flush', command: 'flush' }, () => t('es.contextmenu.index.flush')),
-                h(ElDropdownItem, { key: 'clearCache', command: 'clearCache' }, () => t('es.contextmenu.index.clearCache')),
-                h(ElDropdownItem, { key: 'reindex', command: 'reindex' }, () => t('es.Reindex')),
-                rowData.status === 'open'
-                    ? h(ElDropdownItem, { key: 'close', command: 'close' }, () => t('es.contextmenu.index.Close'))
-                    : h(ElDropdownItem, { key: 'open', command: 'open' }, () => t('es.contextmenu.index.Open')),
-                h(ElDropdownItem, { key: 'delete', command: 'delete', divided: true }, () => t('common.delete')),
+                ...(canSave.value
+                    ? [
+                          h(ElDropdownItem, { key: 'refresh', command: 'refresh' }, () => t('es.contextmenu.index.refresh')),
+                          h(ElDropdownItem, { key: 'flush', command: 'flush' }, () => t('es.contextmenu.index.flush')),
+                          h(ElDropdownItem, { key: 'clearCache', command: 'clearCache' }, () => t('es.contextmenu.index.clearCache')),
+                          h(ElDropdownItem, { key: 'reindex', command: 'reindex' }, () => t('es.Reindex')),
+                          rowData.status === 'open'
+                              ? h(ElDropdownItem, { key: 'close', command: 'close' }, () => t('es.contextmenu.index.Close'))
+                              : h(ElDropdownItem, { key: 'open', command: 'open' }, () => t('es.contextmenu.index.Open')),
+                      ]
+                    : []),
+                ...(canDel.value ? [h(ElDropdownItem, { key: 'delete', command: 'delete', divided: true }, () => t('common.delete'))] : []),
             ];
             return h('div', { class: 'flex items-center justify-center gap-1' }, [
                 h(ElButton, { link: true, type: 'primary', size: 'small', onClick: () => onViewDetail(rowData) }, () => t('es.indexDetail')),
@@ -248,9 +266,7 @@ const addIndexVisible = ref(false);
 const templateVisible = ref(false);
 const esVersion = ref('');
 
-const emit = defineEmits(['viewData']);
-
-const esIndexDetailRef = ref();
+const esIndexDetailRef = useTemplateRef<{ open: (data: { instCode: string; idxName: string }) => void }>('esIndexDetailRef');
 
 const aliasItems: AutoFormItem[] = [{ prop: 'name', label: 'es.aliases', props: { autocomplete: 'off' } }];
 
@@ -262,7 +278,7 @@ const aliasDialog = reactive({
 });
 
 const reindexState = reactive({
-    instId: 0 as number,
+    instCode: '',
     idxName: '',
     visible: false,
     idxNames: [] as string[],
@@ -293,13 +309,13 @@ const filteredIndices = computed(() => {
 });
 
 onMounted(() => {
-    fetchIndices();
-    fetchVersion();
+    void fetchIndices();
+    void fetchVersion();
 });
 
 const fetchVersion = async () => {
     try {
-        const res = await esApi.proxyReq<{ version?: { number?: string } }>('get', props.instId, '/');
+        const res = await esApi.proxyReq<{ version?: { number?: string } }>('get', props.instCode, '/');
         esVersion.value = res?.version?.number || '';
     } catch {
         // non-critical
@@ -311,13 +327,15 @@ const fetchIndices = async () => {
     try {
         const res = await esApi.proxyReq<EsIndexRow[]>(
             'get',
-            props.instId,
+            props.instCode,
             `/_cat/indices/?h=index,health,status,uuid,pri,rep,docs.count,docs.deleted,store.size,sc,cd`
         );
         const list = res || [];
         indices.value = showSysIndex.value ? list : list.filter((idx) => !idx.index.startsWith('.'));
         // Fetch aliases for all indices
         await fetchAliases();
+    } catch {
+        // 失败详情已由 esApi.alertError / 请求层展示；保留现有列表
     } finally {
         loading.value = false;
     }
@@ -325,7 +343,7 @@ const fetchIndices = async () => {
 
 const fetchAliases = async () => {
     try {
-        const res = await esApi.proxyReq<Record<string, { aliases?: Record<string, unknown> }>>('get', props.instId, '/_alias');
+        const res = await esApi.proxyReq<Record<string, { aliases?: Record<string, unknown> }>>('get', props.instCode, '/_alias');
         // Clear and rebuild
         for (const key of Object.keys(aliasesMap)) {
             delete aliasesMap[key];
@@ -346,6 +364,7 @@ const onColumnSort = ({ key, order }: { key: string; order: string }) => {
 };
 
 const onAddIndex = () => {
+    if (!canSave.value) return;
     addIndexVisible.value = true;
 };
 
@@ -361,8 +380,13 @@ const onRowCommand = async (cmd: string, row: EsIndexRow) => {
             await copyToClipboard(row.index);
             break;
         case 'refresh':
-            await esApi.proxyReq('post', props.instId, `/${row.index}/_refresh`);
-            Msg.operateSuccess();
+            if (!canSave.value) return;
+            try {
+                await esApi.proxyReq('post', props.instCode, `/${row.index}/_refresh`);
+                Msg.operateSuccess();
+            } catch {
+                // 失败详情已由 esApi.alertError / 请求层展示
+            }
             break;
         case 'mapping':
             await onViewMapping(row);
@@ -389,79 +413,124 @@ const onRowCommand = async (cmd: string, row: EsIndexRow) => {
 };
 
 const onViewDetail = (row: EsIndexRow) => {
-    esIndexDetailRef.value?.open({ idxName: row.index, instId: props.instId });
+    esIndexDetailRef.value?.open({ idxName: row.index, instCode: props.instCode });
 };
 
 const onReindex = async (row: EsIndexRow) => {
-    reindexState.instId = props.instId;
+    if (!canSave.value) return;
+    reindexState.instCode = props.instCode;
     reindexState.idxName = row.index;
     reindexState.idxNames = idxNames.value.filter((n) => n !== row.index);
     reindexState.visible = true;
 };
 
 const onViewMapping = async (row: EsIndexRow) => {
-    const res = await esApi.proxyReq<Record<string, { mappings?: Record<string, unknown> }>>('get', props.instId, `/${row.index}/_mappings`);
-    mappingDrawer.idxName = row.index;
-    mappingDrawer.content = JSON.stringify(res[row.index]?.mappings || {}, null, 2);
-    mappingDrawer.editable = false;
-    mappingDrawer.saving = false;
-    mappingDrawer.visible = true;
+    try {
+        const res = await esApi.proxyReq<Record<string, { mappings?: Record<string, unknown> }>>('get', props.instCode, `/${row.index}/_mappings`);
+        mappingDrawer.idxName = row.index;
+        mappingDrawer.content = JSON.stringify(res?.[row.index]?.mappings || {}, null, 2);
+        mappingDrawer.editable = false;
+        mappingDrawer.saving = false;
+        mappingDrawer.visible = true;
+    } catch (error) {
+        console.error('load index mapping failed:', error);
+    }
 };
 
 const onSaveMapping = async () => {
+    if (!canSave.value) return;
+    let payload: unknown;
+    try {
+        payload = JSON.parse(mappingDrawer.content);
+    } catch (error) {
+        Msg.error('es.docJsonError');
+        return;
+    }
+    if (payload === null || typeof payload !== 'object' || Array.isArray(payload)) {
+        Msg.error('es.docJsonError');
+        return;
+    }
     mappingDrawer.saving = true;
     try {
-        await esApi.proxyReq('put', props.instId, `/${mappingDrawer.idxName}/_mappings`, JSON.parse(mappingDrawer.content));
+        await esApi.proxyReq('put', props.instCode, `/${mappingDrawer.idxName}/_mappings`, payload as Record<string, unknown>);
         Msg.saveSuccess();
         mappingDrawer.editable = false;
+    } catch (error) {
+        console.error('save index mapping failed:', error);
     } finally {
         mappingDrawer.saving = false;
     }
 };
 
 const onCloseIndex = async (row: EsIndexRow) => {
+    if (!canSave.value) return;
     if (!(await useI18nConfirm('es.closeIndexConfirm', { name: row.index }))) {
         return;
     }
-    await esApi.proxyReq('post', props.instId, `/${row.index}/_close`);
-    row.status = 'close';
-    Msg.operateSuccess();
+    try {
+        await esApi.proxyReq('post', props.instCode, `/${row.index}/_close`);
+        row.status = 'close';
+        Msg.operateSuccess();
+    } catch {
+        // 失败详情已由 esApi.alertError / 请求层展示
+    }
 };
 
 const onOpenIndex = async (row: EsIndexRow) => {
+    if (!canSave.value) return;
     if (!(await useI18nConfirm('es.openIndexConfirm', { name: row.index }))) {
         return;
     }
-    await esApi.proxyReq('post', props.instId, `/${row.index}/_open`);
-    row.status = 'open';
-    Msg.operateSuccess();
+    try {
+        await esApi.proxyReq('post', props.instCode, `/${row.index}/_open`);
+        row.status = 'open';
+        Msg.operateSuccess();
+    } catch {
+        // 失败详情已由 esApi.alertError / 请求层展示
+    }
 };
 
 const onFlushIndex = async (row: EsIndexRow) => {
-    await esApi.proxyReq('post', props.instId, `/${row.index}/_flush`);
-    Msg.operateSuccess();
+    if (!canSave.value) return;
+    try {
+        await esApi.proxyReq('post', props.instCode, `/${row.index}/_flush`);
+        Msg.operateSuccess();
+    } catch {
+        // 失败详情已由 esApi.alertError / 请求层展示
+    }
 };
 
 const onClearCache = async (row: EsIndexRow) => {
+    if (!canSave.value) return;
     if (!(await useI18nConfirm('es.clearCacheConfirm', { name: row.index }))) {
         return;
     }
-    await esApi.proxyReq('post', props.instId, `/${row.index}/_cache/clear`);
-    Msg.operateSuccess();
+    try {
+        await esApi.proxyReq('post', props.instCode, `/${row.index}/_cache/clear`);
+        Msg.operateSuccess();
+    } catch {
+        // 失败详情已由 esApi.alertError / 请求层展示
+    }
 };
 
 const onDeleteIndex = async (row: EsIndexRow) => {
+    if (!canDel.value) return;
     if (!(await useI18nDeleteConfirm(row.index))) {
         return;
     }
-    await esApi.proxyReq('delete', props.instId, row.index);
-    Msg.deleteSuccess();
-    await fetchIndices();
+    try {
+        await esApi.proxyReq('delete', props.instCode, `/${row.index}`);
+        Msg.deleteSuccess();
+        await fetchIndices();
+    } catch {
+        // 失败详情已由 esApi.alertError / 请求层展示
+    }
 };
 
 // ---- Alias operations ----
 
 const onAddAlias = (row: EsIndexRow) => {
+    if (!canSave.value) return;
     aliasDialog.idxName = row.index;
     aliasDialog.name = '';
     aliasDialog.loading = false;
@@ -469,31 +538,40 @@ const onAddAlias = (row: EsIndexRow) => {
 };
 
 const onSubmitAddAlias = async () => {
-    if (!aliasDialog.name) return;
+    if (!canSave.value) return;
+    const aliasName = aliasDialog.name.trim();
+    if (!aliasName) {
+        Msg.warning('es.requireAliasName');
+        return;
+    }
     aliasDialog.loading = true;
     try {
-        await esApi.proxyReq('put', props.instId, `/${aliasDialog.idxName}/_alias/${aliasDialog.name}`);
+        await esApi.proxyReq('put', props.instCode, `/${aliasDialog.idxName}/_alias/${encodeURIComponent(aliasName)}`);
         Msg.saveSuccess();
-        // Update local aliases
-        if (!aliasesMap[aliasDialog.idxName]) {
-            aliasesMap[aliasDialog.idxName] = [];
-        }
-        aliasesMap[aliasDialog.idxName].push(aliasDialog.name);
+        // 以服务端为准刷新别名列表，避免本地 push 因重复提交造出重复项
+        await fetchAliases();
         aliasDialog.visible = false;
+    } catch (error) {
+        console.error('add alias failed:', error);
     } finally {
         aliasDialog.loading = false;
     }
 };
 
 const onRemoveAlias = async (idxName: string, alias: string) => {
+    if (!canDel.value) return;
     if (!(await useI18nDeleteConfirm(`${t('es.aliases')}: ${alias}`))) {
         return;
     }
-    await esApi.proxyReq('delete', props.instId, `/${idxName}/_alias/${alias}`);
-    Msg.deleteSuccess();
-    // Update local aliases
-    if (aliasesMap[idxName]) {
-        aliasesMap[idxName] = aliasesMap[idxName].filter((a: string) => a !== alias);
+    try {
+        await esApi.proxyReq('delete', props.instCode, `/${idxName}/_alias/${encodeURIComponent(alias)}`);
+        Msg.deleteSuccess();
+        // Update local aliases
+        if (aliasesMap[idxName]) {
+            aliasesMap[idxName] = aliasesMap[idxName].filter((a: string) => a !== alias);
+        }
+    } catch {
+        // 失败详情已由 esApi.alertError / 请求层展示
     }
 };
 </script>

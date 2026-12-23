@@ -9,10 +9,9 @@ export default {
         configEpochTips:
             'The epoch value of a node (or the epoch value of its primary node if the node is a slave node). Each time a node fails to switch, a new, unique, increasing epoch is created.',
         keywordPlaceholder: 'host / name / code',
-        hostTips: `Enter host:port; The sentinel mode is mastername=sentinelhost:port. If the cluster or sentinels need multiple nodes, they can be separated by ','`,
+        // matches the zh entry: redis has no separate port column, the port lives in the address
+        hostPlaceholder: '127.0.0.1:6379',
         nodePassword: 'Node Password',
-        sentinelHostErr: 'Sentinel model host for: mastername = sentinelhost: sentinelport mode',
-        hostPortErr: 'host must be in host:port form (separate nodes with ,); missing port: {hosts}',
         keyMatchTips: 'search keys, * wildcard supported',
         loadMore: 'Load More',
         addKey: 'Adding key',
@@ -21,9 +20,18 @@ export default {
 
         // info
         redisInfoTitle: 'Redis server information',
+        viewInfo: 'View info',
         version: 'Version',
         port: 'Port',
         mode: 'Mode',
+        modeStandalone: 'Standalone',
+        modeCluster: 'Cluster',
+        modeSentinel: 'Sentinel',
+        masterName: 'Master Name',
+        masterNamePlaceholder: 'Sentinel master name (masterName)',
+        nodes: 'Node Addresses',
+        nodesPlaceholder: 'host:port, press Enter to add nodes',
+        db: 'Database Index',
         os: 'os',
         uptimeDays: 'Uptime in days',
         execPath: 'Executable',

@@ -1,9 +1,10 @@
-import { ResourceTypeEnum, TagResourceTypeEnum } from '@/common/commonEnum';
-import { registerCommand, registerContributor, registerMenu, type TreeCommandCtx, type TreeNode } from '@/views/ops/resource/tree';
-import { mqApi } from '@/views/ops/mq/api';
-import type { Kafka } from '@/views/ops/mq/types';
-import { defineResourceConfig } from '@/views/ops/resource/resourceRegistry';
-import { createResourceOpTab } from '@/views/ops/resource/resourceOp';
+import { ResourceTypeEnum } from '@/common/commonEnum';
+import { registerCommand, registerContributor, registerMenu, type TreeCommandCtx } from '@/views/ops/resource';
+import { defineResourceConfig } from '@/views/ops/resource';
+import { createResourceOpTab } from '@/views/ops/resource';
+import { listSortedResourcesByTag } from '@/views/ops/resource';
+import type { ResourceAction } from '@/views/ops/resource';
+import type { ResourceVO } from '@/views/ops/resource';
 import { defineAsyncComponent } from 'vue';
 
 export const KafkaIcon = {
@@ -11,7 +12,6 @@ export const KafkaIcon = {
     color: ResourceTypeEnum.MqKafka.extra.iconColor,
 };
 
-const KafkaList = defineAsyncComponent(() => import('../KafkaList.vue'));
 const KafkaOp = defineAsyncComponent(() => import('./KafkaOp.vue'));
 
 const NodeKafka = defineAsyncComponent(() => import('./NodeKafka.vue'));
@@ -28,6 +28,10 @@ const getKafkaOpTab = async (kafka: Record<string, unknown>, nodeKey?: string | 
         nodeKey,
         name: kafka.name as string,
         component: KafkaOp,
+        componentProps: {
+            kafkaCode: kafka.code as string,
+            tabKey,
+        },
         tabComponentProps: { icon: KafkaIcon },
     });
 };
@@ -52,35 +56,44 @@ registerMenu({ command: 'kafka.open', kinds: [KafkaKind], trigger: 'click' });
 // kafka 节点（叶子）：loadRoots 列出标签下 kafka 集群；集群本身即操作目标，选择场景可选
 registerContributor({
     kind: KafkaKind,
-    resourceType: TagResourceTypeEnum.MqKafka.value,
+    resourceType: ResourceTypeEnum.MqKafka.value,
     selectable: true,
     renderer: NodeKafka,
     // 节点 key 带 `kafka.` 前缀，定位 code 取 params.code（= 集群 code）而非 key
     locateCode: (node) => node.params.code as string,
-    loadRoots: async (tagPath: string) => {
-        const res = await mqApi.kafkaList.request({ tagPath });
-        if (!res.total) {
-            return [];
-        }
-        return (res.list ?? []).map((x: Kafka) => ({
+    loadRoots: async (tagPath) => {
+        const list = await listSortedResourcesByTag(ResourceTypeEnum.MqKafka.value, tagPath ?? '');
+        return list.map((x) => ({
             key: `kafka.${x.code}`,
             kind: KafkaKind,
             label: x.name,
-            params: { ...x },
+            params: { ...x, hosts: x.host, tagPath: tagPath ?? '' },
         }));
     },
 });
 
+// ---------------------------------- 列表声明式扩展 ----------------------------------
+
+const openRowKafkaOp = (row: ResourceVO) => {
+    getKafkaOpTab({ code: row.code, name: row.name })
+        .then((tab) => tab.componentInstance?.initKafka?.({ code: row.code }))
+        .catch(() => undefined);
+};
+
+const kafkaRowActions: ResourceAction[] = [
+    {
+        key: 'kafkaOp',
+        labelKey: 'resource.dataOp',
+        perm: 'mq:kafka:base',
+        scope: 'workspace',
+        handler: ({ row }) => row && openRowKafkaOp(row),
+    },
+];
+
 export default defineResourceConfig({
     order: 6.1,
-    resourceType: TagResourceTypeEnum.MqKafka.value,
-    manager: {
-        componentConf: {
-            component: KafkaList,
-            icon: KafkaIcon,
-            name: 'kafka',
-        },
-        countKey: 'kafka',
-        permCode: 'mq:kafka:base',
+    resourceType: ResourceTypeEnum.MqKafka.value,
+    list: {
+        rowActions: kafkaRowActions,
     },
 });

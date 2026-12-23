@@ -1,6 +1,5 @@
 export default {
     flow: {
-        bindProcdefPlaceholder: '绑定流程则开启对应审批流程',
         control: {
             zoomOut: '缩小',
             zoomIn: '放大',
@@ -50,6 +49,8 @@ export default {
         addCandidate: '新增候选人',
         removeCandidate: '移除候选人',
         taskCandidate: '处理候选人',
+        taskCandidateInvalid: '处理候选人必须选择有效的账号或角色',
+        taskCandidateDuplicate: '处理候选人不能重复',
         mustOneStartNode: '流程必须要有一个开始节点',
         mustOneEndNode: '流程必须要有一个结束节点',
         mustOneOutEdgeForStartNode: '开始节点必须有出线',
@@ -448,13 +449,13 @@ export default {
             delete: '删除策略',
         },
         simulate: {
-            dbId: '目标库（必选，语句类型按该库方言解析）',
+            dbCode: '目标库（必选，语句类型按该库方言解析）',
             db: '库名（选库后自动带出，留空使用该连接的默认库）',
             sql: 'SQL',
             sqlPlaceholder: '粘贴一条要验证的 SQL，例如 UPDATE orders SET status = 2',
             cmdText: '命令',
             cmdTextPlaceholder: '粘贴一条要验证的命令，例如 DEL user:1；多条命令取首条判定',
-            machineId: '目标机器（必选，命令黑名单按该机器的标签取配置）',
+            machineCode: '目标机器（必选，命令黑名单按该机器的标签取配置）',
             machineCmdPlaceholder: '粘贴一条要验证的命令，例如 cat /etc/passwd | grep root；会按命令段逐条判定',
         },
 

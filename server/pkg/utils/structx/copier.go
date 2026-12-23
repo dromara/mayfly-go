@@ -2,7 +2,6 @@ package structx
 
 import (
 	"database/sql"
-	"database/sql/driver"
 	"errors"
 	"fmt"
 	"reflect"
@@ -429,7 +428,9 @@ func copier(toValue interface{}, fromValue interface{}, opt Option) (err error) 
 					if toField := fieldByName(dest, destFieldName, opt.CaseSensitive); toField.IsValid() && toField.CanSet() {
 						values := fromMethod.Call([]reflect.Value{})
 						if len(values) >= 1 {
-							set(toField, values[0], opt.DeepCopy, converters)
+							if _, err := set(toField, values[0], opt.DeepCopy, converters); err != nil {
+								return err
+							}
 						}
 					}
 				}
@@ -856,22 +857,4 @@ func getFieldName(fieldName string, flgs flags, fieldNameMapping map[string]stri
 		srcFieldName = fieldName
 	}
 	return
-}
-
-func driverValuer(v reflect.Value) (i driver.Valuer, ok bool) {
-	if !v.CanAddr() {
-		i, ok = v.Interface().(driver.Valuer)
-		return
-	}
-
-	i, ok = v.Addr().Interface().(driver.Valuer)
-	return
-}
-
-func fieldByName(v reflect.Value, name string, caseSensitive bool) reflect.Value {
-	if caseSensitive {
-		return v.FieldByName(name)
-	}
-
-	return v.FieldByNameFunc(func(n string) bool { return strings.EqualFold(n, name) })
 }

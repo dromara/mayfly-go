@@ -15,6 +15,7 @@ import (
 	"mayfly-go/pkg/contextx"
 	"mayfly-go/pkg/errorx"
 	"mayfly-go/pkg/gox"
+	"mayfly-go/pkg/logx"
 	"mayfly-go/pkg/model"
 	"mayfly-go/pkg/req"
 	"mayfly-go/pkg/utils/collx"
@@ -77,7 +78,9 @@ func (a *AccountLogin) Login(rc *req.Ctx) {
 
 	if err != nil || !cryptox.CheckPwdHash(originPwd, account.Password) {
 		nowFailCount++
-		cache.Set(failCountKey, nowFailCount, time.Minute*time.Duration(loginFailMin))
+		if setErr := cache.Set(failCountKey, nowFailCount, time.Minute*time.Duration(loginFailMin)); setErr != nil {
+			logx.Warnf("update login fail count cache failed, username=%s: %v", username, setErr)
+		}
 		panic(errorx.NewBizI(ctx, imsg.ErrLoginFail, "failCount", nowFailCount))
 	}
 
@@ -115,7 +118,9 @@ func (a *AccountLogin) OtpVerify(rc *req.Ctx) {
 	otpSecret := otpInfo.OtpSecret
 
 	if !otp.Validate(otpVerify.Code, otpSecret) {
-		cache.Set(failCountKey, failCount+1, time.Minute*time.Duration(10))
+		if setErr := cache.Set(failCountKey, failCount+1, time.Minute*time.Duration(10)); setErr != nil {
+			logx.Warnf("update otp fail count cache failed, accountId=%d: %v", accountId, setErr)
+		}
 		panic(errorx.NewBizI(ctx, imsg.ErrOtpCheckFail))
 	}
 

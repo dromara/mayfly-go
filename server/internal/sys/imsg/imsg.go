@@ -39,4 +39,7 @@ const (
 
 	// sysconf
 	LogSaveSysConfig
+
+	// 追加在 const 块末尾：iota 生成的消息 id 会写进历史操作日志，插在中间会让已有条目错位
+	ErrRoleCodeExist
 )

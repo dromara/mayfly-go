@@ -14,8 +14,8 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// tmplReject 模拟 msg 侧「模板发不出去」的业务错误（真实文案由 msg/imsg 按请求语言生成）
-var tmplReject = errors.New("消息模板[broken]未关联任何消息渠道，通知发不出去")
+// errTmplReject 模拟 msg 侧「模板发不出去」的业务错误（真实文案由 msg/imsg 按请求语言生成）
+var errTmplReject = errors.New("消息模板[broken]未关联任何消息渠道，通知发不出去")
 
 // fakeMsgTmplApp 只实现 CheckSendable 的消息模板服务替身。
 //
@@ -73,10 +73,10 @@ func TestCheckNotifyTmplSendableSkipsWhenNothingToSend(t *testing.T) {
 // TestCheckNotifyTmplSendablePropagatesRejection 模板不可发时原样上抛：
 // msg 侧已按请求语言译好文案，这里再包一层会把译文污染成中英混排
 func TestCheckNotifyTmplSendablePropagatesRejection(t *testing.T) {
-	fake := &fakeMsgTmplApp{err: tmplReject}
+	fake := &fakeMsgTmplApp{err: errTmplReject}
 
 	err := checkNotifyTmplSendable(context.Background(), fake, entity.TaskNotifyAlways, "broken")
-	require.ErrorIs(t, err, tmplReject)
+	require.ErrorIs(t, err, errTmplReject)
 	assert.Equal(t, []string{"broken"}, fake.checked)
 }
 
@@ -86,13 +86,13 @@ func TestCheckNotifyTmplSendablePropagatesRejection(t *testing.T) {
 // 服务端日志里留一条 ERROR，配置人在界面上得不到任何信号
 func TestSaveTaskRejectsUnsendableNotifyTmpl(t *testing.T) {
 	_, taskSvc, _ := setupTriggerSvc(t)
-	fake := &fakeMsgTmplApp{err: tmplReject}
+	fake := &fakeMsgTmplApp{err: errTmplReject}
 	taskSvc.msgTmplApp = fake
 
 	task := notifyTask("broken")
 	err := taskSvc.SaveTask(runTestCtx(), task)
 
-	require.ErrorIs(t, err, tmplReject, "模板发不出去却保存成功，等于把失败推迟成运行收尾的一条服务端日志")
+	require.ErrorIs(t, err, errTmplReject, "模板发不出去却保存成功，等于把失败推迟成运行收尾的一条服务端日志")
 	assert.Equal(t, []string{"broken"}, fake.checked)
 	assert.Zero(t, task.Id, "被拒的保存不该留下记录")
 }
@@ -123,7 +123,7 @@ func TestSaveTriggerRejectsUnusableInlineNotifyConfig(t *testing.T) {
 		wantErr  error
 	}{
 		{name: "开了通知却没填模板", tmplCode: "", wantErr: nil},
-		{name: "模板发不出去", tmplCode: "broken", tmplErr: tmplReject, wantErr: tmplReject},
+		{name: "模板发不出去", tmplCode: "broken", tmplErr: errTmplReject, wantErr: errTmplReject},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -164,7 +164,7 @@ func TestSaveTriggerAcceptsSendableInlineNotifyConfig(t *testing.T) {
 // 任务侧配置的可发性由 SaveTask 自己负责
 func TestSaveTriggerSkipsNotifyCheckWhenTaskBound(t *testing.T) {
 	triggerSvc, taskSvc, _ := setupTriggerSvc(t)
-	fake := &fakeMsgTmplApp{err: tmplReject}
+	fake := &fakeMsgTmplApp{err: errTmplReject}
 	triggerSvc.msgTmplApp = fake
 	taskSvc.msgTmplApp = fake
 

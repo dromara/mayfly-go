@@ -22,8 +22,8 @@ func (d *dataSyncTaskRepoImpl) GetPageList(condition *entity.DataSyncTaskQuery, 
 	qd := model.NewCond().
 		Like("task_name", condition.Name).
 		Eq("status", condition.Status)
-	if len(condition.AccessibleDbIds) > 0 {
-		qd.In("src_db_id", condition.AccessibleDbIds).In("target_db_id", condition.AccessibleDbIds)
+	if len(condition.AccessibleDbCodes) > 0 {
+		qd.In("src_db_code", condition.AccessibleDbCodes).In("target_db_code", condition.AccessibleDbCodes)
 	}
 	return d.PageByCond(qd, condition.PageParam)
 }

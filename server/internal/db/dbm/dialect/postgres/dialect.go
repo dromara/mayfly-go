@@ -207,7 +207,7 @@ func (pd *PgsqlDialect) pgNextSequenceStart(tableName, columnName string) (int64
 	if maxVal <= 0 {
 		return 1, nil
 	}
-	if maxVal >= math.MaxInt64 {
+	if maxVal == math.MaxInt64 {
 		return math.MaxInt64, nil
 	}
 	return maxVal + 1, nil

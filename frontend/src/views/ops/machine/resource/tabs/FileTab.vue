@@ -1,20 +1,20 @@
 <template>
-    <div class="machine-file-tab h-full">
+    <div class="machine-file-tab h-full overflow-hidden">
         <!-- 如果已选择文件配置，显示文件管理器 -->
         <MachineFile
             v-if="selectedFileConf"
-            :machine-id="machineId"
+            :machine-code="machineCode"
             :auth-cert-name="authCertName"
-            :protocol="protocol"
+            :variant="variant"
             :file-id="selectedFileConf.fileId"
             :path="selectedFileConf.path"
         />
         <!-- 否则弹窗选择要操作的文件/目录配置 -->
         <FileConfList
             v-else
-            :machine-id="machineId"
+            :machine-code="machineCode"
             :auth-cert-name="authCertName"
-            :protocol="protocol"
+            :variant="variant"
             :visible="true"
             :open-file-manager="false"
             @select="handleSelect"
@@ -29,9 +29,9 @@ import FileConfList from '@/views/ops/machine/file/FileConfList.vue';
 
 const props = defineProps<{
     tabKey?: string;
-    machineId: number;
+    machineCode: string;
     authCertName: string;
-    protocol: number;
+    variant: string;
     fileId?: number; // 可选：直接指定文件配置 ID
     initialPath?: string; // 可选：初始路径
 }>();
@@ -51,10 +51,3 @@ const handleSelect = (fileConf: { fileId: number; path: string; name: string }) 
     };
 };
 </script>
-
-<style scoped>
-.machine-file-tab {
-  height: 100%;
-  overflow: hidden;
-}
-</style>

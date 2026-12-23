@@ -35,7 +35,7 @@ func ctxWithAccount(id uint64) context.Context {
 }
 
 func register(ctx context.Context, execId string) (context.Context, func()) {
-	runCtx, done, err := execRegistry.register(ctx, execId, &dto.DbSQLExecReq{ExecId: execId, DbId: 1, Db: "db1", SQL: "select 1"})
+	runCtx, done, err := execRegistry.register(ctx, execId, &dto.DbSQLExecReq{ExecId: execId, DbCode: "db_1", Db: "db1", SQL: "select 1"})
 	if err != nil {
 		// 同属主登记在测试里不存在碰撞面，报错即用例前提坏了，直接炸出来
 		panic(err)
@@ -69,7 +69,7 @@ func TestSqlExecRegistryOwnerCheck(t *testing.T) {
 // 登记时拿不到登录账号（如内部链路误带 execId）时，任何人都不能取消：
 // 若按「accountId==0 即放行」处理，这条登记就成了免鉴权的中断入口
 func TestSqlExecRegistryRejectsOwnerlessEntry(t *testing.T) {
-	ctx, done, err := execRegistry.register(context.Background(), "exec-ownerless", &dto.DbSQLExecReq{ExecId: "exec-ownerless", DbId: 1, Db: "db1", SQL: "select 1"})
+	ctx, done, err := execRegistry.register(context.Background(), "exec-ownerless", &dto.DbSQLExecReq{ExecId: "exec-ownerless", DbCode: "db_1", Db: "db1", SQL: "select 1"})
 	require.NoError(t, err)
 	t.Cleanup(done)
 
@@ -130,7 +130,7 @@ func TestSqlExecRegistryRejectsCrossOwnerCollision(t *testing.T) {
 	victimCtx, victimDone := register(ctxWithAccount(101), "exec-collide")
 	t.Cleanup(victimDone)
 
-	_, _, err := execRegistry.register(ctxWithAccount(202), "exec-collide", &dto.DbSQLExecReq{ExecId: "exec-collide", DbId: 1, Db: "db1", SQL: "select 1"})
+	_, _, err := execRegistry.register(ctxWithAccount(202), "exec-collide", &dto.DbSQLExecReq{ExecId: "exec-collide", DbCode: "db_1", Db: "db1", SQL: "select 1"})
 	require.Error(t, err, "跨属主碰撞必须拒绝登记")
 
 	select {

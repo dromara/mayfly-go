@@ -20,7 +20,6 @@ import (
 	"mayfly-go/pkg/utils/collx"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/spf13/cast"
@@ -161,13 +160,13 @@ func dbTriggerFields() []trigger.TriggerField {
 
 // attachDbFacts 附加库定位信息，供上面这些要查库的派生字段按需取连接。
 //
-// 只放标量（dbId + 库名）而不放连接对象：事实集合会被写进日志与试算回显，
+// 只放标量（dbCode + 库名）而不放连接对象：事实集合会被写进日志与试算回显，
 // 放连接会让序列化出问题，也让「谁能取消谁的执行」这类判定误以为拿着连接就等于有权限
 func attachDbFacts(attributes map[string]any, dbConn *dbi.DbConn) {
 	if dbConn == nil || dbConn.Info == nil {
 		return
 	}
-	attributes[dbAttrDbId] = dbConn.Info.Id
+	attributes[dbAttrDbCode] = dbConn.Info.DbCode
 	attributes[dbAttrDbName] = dbConn.Info.Database
 }
 
@@ -467,7 +466,7 @@ func dbSimulateInputs() []trigger.SimulateInput {
 	return []trigger.SimulateInput{
 		// 目标库让管理员从资源树里选：库里自增主键没人背得出来，手填 id 的表单等于不可用；
 		// 选中后库名一并带出（NameKey），仍可改成同一资产下的其它库
-		{Key: "dbId", TitleKey: "flow.simulate.dbId", Type: trigger.TypeNumber, EditorKey: "db-select", NameKey: "db", Required: true},
+		{Key: "dbCode", TitleKey: "flow.simulate.dbCode", Type: trigger.TypeString, EditorKey: "db-select", NameKey: "db", Required: true},
 		{Key: "db", TitleKey: "flow.simulate.db", Type: trigger.TypeString},
 		{Key: "sql", TitleKey: "flow.simulate.sql", Type: trigger.TypeString, PlaceholderKey: "flow.simulate.sqlPlaceholder", Required: true, Multiline: true},
 	}
@@ -483,7 +482,7 @@ func (d *DbSQLExecAppImpl) tableAclEnabled(ctx context.Context, conn *dbi.DbConn
 	if d.tableAcl == nil || conn == nil || conn.Info == nil {
 		return false, nil
 	}
-	return d.tableAcl.HasRules(ctx, conn.Info.Id)
+	return d.tableAcl.HasRules(ctx, conn.Info.DbCode)
 }
 
 // assertTableAcl 表级权限闸门：语句的目标表命中保护名单即拒绝。
@@ -510,15 +509,15 @@ func (d *DbSQLExecAppImpl) assertTableAclMode(ctx context.Context, sqlExecParam 
 		return err
 	}
 	tables, resolvable := scope.Tables, scope.Resolvable
-	dbId := sqlExecParam.DbConn.Info.Id
+	dbCode := sqlExecParam.DbConn.Info.DbCode
 	// 一条语句一次判定：可信度 + 表级 + 列级（列级与表级是两套独立规则，
 	// 表没被整体挡住不等于列可以随便读）
-	if err := d.tableAcl.AssertStatementAllowed(ctx, dbId, tables, resolvable, statementColumnRefs(sqlExecParam.Stmt, sqlExecParam.DbConn.LexConfig())); err != nil {
+	if err := d.tableAcl.AssertStatementAllowed(ctx, dbCode, tables, resolvable, statementColumnRefs(sqlExecParam.Stmt, sqlExecParam.DbConn.LexConfig())); err != nil {
 		return err
 	}
 	// 视图投影列与底层列的对应关系无法静态建立：作用域内有视图时按整表只读口径保守判定，
 	// 避免通过视图别名/表达式绕过底层表的列级与行级隔离
-	if err := AssertViewScopeRulesAllowed(ctx, d.tableAcl, dbId, scope); err != nil {
+	if err := AssertViewScopeRulesAllowed(ctx, d.tableAcl, dbCode, scope); err != nil {
 		return err
 	}
 	// 行级谓词：放在表/列判定之后、执行之前；无法安全改写即拒绝（不改写就不放行）
@@ -743,7 +742,7 @@ func (d *DbSQLExecAppImpl) aclScopeFor(ctx context.Context, conn *dbi.DbConn, sq
 	if d.tableAcl == nil || len(tables) == 0 {
 		return scope, nil
 	}
-	hasRules, err := d.tableAcl.HasRules(ctx, conn.Info.Id)
+	hasRules, err := d.tableAcl.HasRules(ctx, conn.Info.DbCode)
 	if err != nil {
 		return ViewScope{}, err
 	}
@@ -1109,12 +1108,12 @@ func simulateDbTriggerInput(ctx context.Context, raw map[string]string) (*trigge
 	if sql == "" {
 		return nil, errorx.NewBizf("the simulated sql is required")
 	}
-	dbId, err := strconv.ParseUint(raw["dbId"], 10, 64)
-	if err != nil || dbId == 0 {
+	dbCode := raw["dbCode"]
+	if dbCode == "" {
 		return nil, errorx.NewBizf("a target database is required to simulate a sql trigger policy")
 	}
 
-	dbConn, connErr := ioc.Get[DbConnReader]().GetDbConn(ctx, dbId, raw["db"])
+	dbConn, connErr := ioc.Get[DbConnReader]().GetDbConn(ctx, dbCode, raw["db"])
 	if connErr != nil {
 		return nil, connErr
 	}

@@ -8,36 +8,30 @@ import (
 	tagentity "mayfly-go/internal/tag/domain/entity"
 	"mayfly-go/pkg/logx"
 	"mayfly-go/pkg/utils/collx"
-	"strconv"
+	"strings"
 )
 
-// expandResourceScope 将规则的关联范围展开为具体资源ID列表。
+// expandResourceScope 将规则的关联范围展开为具体资源 code 列表。
 //
 // 告警规则与静默规则共用同一套范围语义，避免两处实现随时间漂移：
-//   - AlertScopeResource: ScopeValue 为单个资源ID（字符串）
-//   - AlertScopeTagPath:  通过 ruleId 从标签关联表获取标签路径，再展开为资源 ID
+//   - AlertScopeResource: ScopeValue 为单个资源 code
+//   - AlertScopeTagPath:  通过 ruleId 从标签关联表获取标签路径，再展开为资源 code
 //   - AlertScopeAll:      不展开，返回 nil（由调用方解释为"该资源类型下全部资源"）
-//
-// queryResourceIds: 通过资源 code 列表查询资源 ID 的函数（由评估器提供）
-func expandResourceScope(ctx context.Context, tagTreeRelateApp tagapp.TagTreeRelate, tagTreeApp tagapp.TagTree, resourceType int8, ruleId uint64, scopeType entity.AlertScopeType, scopeValue string, queryResourceIds func(codes []string) []uint64) []uint64 {
+func expandResourceScope(ctx context.Context, tagTreeRelateApp tagapp.TagTreeRelate, tagTreeApp tagapp.TagTree, resourceType int8, ruleId uint64, scopeType entity.AlertScopeType, scopeValue string) []string {
 	switch scopeType {
 	case entity.AlertScopeResource:
-		id, err := strconv.ParseUint(scopeValue, 10, 64)
-		if err != nil {
-			logx.Warnf("[alert] parse scope value[%s] error: %s", scopeValue, err.Error())
+		code := strings.TrimSpace(scopeValue)
+		if code == "" {
+			logx.Warnf("[alert] empty resource scope value")
 			return nil
 		}
-		return []uint64{id}
+		return []string{code}
 	case entity.AlertScopeTagPath:
 		codes := expandByTagPath(ctx, tagTreeRelateApp, tagTreeApp, resourceType, ruleId, scopeValue)
 		if len(codes) == 0 {
 			return nil
 		}
-		if queryResourceIds == nil {
-			logx.Errorf("[alert] queryResourceIds function is nil")
-			return nil
-		}
-		return queryResourceIds(codes)
+		return codes
 	}
 	return nil
 }
@@ -48,7 +42,7 @@ func expandResourceScope(ctx context.Context, tagTreeRelateApp tagapp.TagTreeRel
 //  1. GetTagPathsByRelate: 获取规则关联的标签路径（ruleId > 0 时使用）
 //  2. 或从 scopeValue 解析标签路径（ruleId = 0 时使用，用于静默规则）
 //  3. ListByQuery: 查找这些标签路径下的所有资源标签
-//  4. 返回资源标签的 code 列表（调用方需通过 code 查询资源 ID）
+//  4. 返回资源标签的 code 列表（即资源 code）
 func expandByTagPath(ctx context.Context, tagTreeRelateApp tagapp.TagTreeRelate, tagTreeApp tagapp.TagTree, resourceType int8, ruleId uint64, scopeValue string) []string {
 	// 1. 获取标签路径
 	var relateCodePaths []string

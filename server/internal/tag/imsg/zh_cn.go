@@ -34,4 +34,6 @@ var Zh_CN = map[i18n.MsgId]string{
 	ErrResourceNotExist:           "该授权凭证关联的资源信息不存在, 请检查资源编号",
 	ErrPublicAcNotAllowModifyType: "公共授权凭证不允许修改凭证类型",
 	ErrPublicAcNotExist:           "公共授权凭证[{{.acName}}]不存在",
+
+	ErrTagNameEmpty: "标签/团队名称不能为空",
 }

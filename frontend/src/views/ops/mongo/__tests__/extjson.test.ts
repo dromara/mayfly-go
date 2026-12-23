@@ -30,6 +30,11 @@ describe('displayWrapper', () => {
         expect(displayWrapper('$date', 1700000000000)).toMatch(/^202\d-\d{2}-\d{2} /);
     });
 
+    test('畸形的 $date 对象不会误显示成 1970 时刻', () => {
+        expect(displayWrapper('$date', {})).toBe('{}');
+        expect(displayWrapper('$date', { $numberLong: '' })).not.toMatch(/^1970/);
+    });
+
     test('Binary 显示子类型与字节数而不是整段 base64', () => {
         expect(displayWrapper('$binary', { base64: 'AAEC', subType: '04' })).toBe('BinData(4, 3 bytes)');
         expect(displayWrapper('$binary', { base64: '', subType: '00' })).toBe('BinData(0, 0 bytes)');

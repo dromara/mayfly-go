@@ -44,7 +44,7 @@ import { AutoFormDrawer, defineFormItems } from '@/components/auto-form';
 import { useAutoFormModel } from '@/hooks/useAutoFormModel';
 import { computed, onMounted, ref, useTemplateRef, type PropType } from 'vue';
 import MsgTmplSelect from '../msg/components/MsgTmplSelect.vue';
-import TagTreeCheck from '../ops/component/TagTreeCheck.vue';
+import { TagTreeCheck } from '@/views/ops/component/ui';
 import { procdefApi } from './api';
 import ProcdefPolicyEditor from './components/ProcdefPolicyEditor.vue';
 import ProcdefPolicyHistory from './components/ProcdefPolicyHistory.vue';
@@ -119,7 +119,10 @@ const editData = computed<ProcdefForm>(() => {
 
 // policy-schema 走共享缓存：条件组增删后失效重取的是同一份。本组件原先自己 request 到局部 ref 上，
 // 就会停在挂载那一刻的旧字典（抽屉在 SPA 内不重新挂载，新建的条件组在界面上始终看不见）
-onMounted(loadPolicySchema);
+onMounted(() => {
+    // 失败提示由请求层统一 toast；不向上抛避免未捕获 rejection
+    loadPolicySchema().catch(() => {});
+});
 
 // 宿主抽屉的内部表单在 @opened 接管（提交载荷即它）
 const { requireForm, openedWith } = useAutoFormModel<ProcdefForm>();

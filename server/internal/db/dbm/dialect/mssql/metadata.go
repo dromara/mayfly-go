@@ -4,7 +4,6 @@ import (
 	_ "embed"
 	"fmt"
 	"mayfly-go/internal/db/dbm/dbi"
-	"mayfly-go/pkg/errorx"
 	"mayfly-go/pkg/utils/anyx"
 	"mayfly-go/pkg/utils/collx"
 	"mayfly-go/pkg/utils/stringx"
@@ -39,32 +38,11 @@ type MssqlMetadata struct {
 }
 
 func (md *MssqlMetadata) GetDbServer() (*dbi.DbServer, error) {
-	_, res, err := md.di.Query("SELECT @@VERSION as version")
-	if err != nil {
-		return nil, err
-	}
-	if len(res) == 0 {
-		return nil, errorx.NewBiz("failed to get database version: empty result")
-	}
-	ds := &dbi.DbServer{
-		Version: cast.ToString(res[0]["version"]),
-	}
-	dbi.ParseDbVersion(ds)
-	return ds, nil
+	return dbi.QueryDbServer(md.di, "SELECT @@VERSION as version", "version")
 }
 
 func (md *MssqlMetadata) GetDbNames() ([]string, error) {
-	_, res, err := md.di.Query(metaSQL.Get(MSSQL_DBS_KEY))
-	if err != nil {
-		return nil, err
-	}
-
-	databases := make([]string, 0)
-	for _, re := range res {
-		databases = append(databases, cast.ToString(re["dbname"]))
-	}
-
-	return databases, nil
+	return dbi.QueryDbNames(md.di, metaSQL.Get(MSSQL_DBS_KEY), "dbname")
 }
 
 // 获取表基础元信息, 如表名等
@@ -160,19 +138,7 @@ func (md *MssqlMetadata) GetPrimaryKeys(tablename string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	if len(columns) == 0 {
-		return nil, errorx.NewBizf("[%s] 表不存在", tablename)
-	}
-
-	pks := make([]string, 0, 2)
-	for _, v := range columns {
-		if v.IsPrimaryKey {
-			pks = append(pks, v.ColumnName)
-		}
-	}
-
-	// 联合主键返回多列；无主键返回空切片（不兜底首列）
-	return pks, nil
+	return dbi.PrimaryKeyNames(tablename, columns)
 }
 
 // 需要收集唯一键涉及的字段，所以需要查询出带主键的索引

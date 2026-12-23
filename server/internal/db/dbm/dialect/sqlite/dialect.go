@@ -124,13 +124,13 @@ func (sd *SQLiteDialect) rewriteCopyStatement(stmt, newTableName string) (string
 	case "TRIGGER", "VIEW":
 		return "", false
 	case "TABLE":
-		nameTok, ok := nextSQLiteNameToken(tokens, typeIdx+1)
+		nameTok, _, ok := tokenizer.NextNameToken(tokens, typeIdx+1)
 		if !ok {
 			return stmt, true
 		}
-		return spliceSQLiteToken(stmt, nameTok, quote(newTableName)), true
+		return tokenizer.SpliceToken(stmt, nameTok, quote(newTableName)), true
 	case "INDEX":
-		nameTok, ok := nextSQLiteNameToken(tokens, typeIdx+1)
+		nameTok, _, ok := tokenizer.NextNameToken(tokens, typeIdx+1)
 		if !ok {
 			return stmt, true
 		}
@@ -144,14 +144,14 @@ func (sd *SQLiteDialect) rewriteCopyStatement(stmt, newTableName string) (string
 		if onIdx < 0 {
 			return stmt, true
 		}
-		tableTok, ok := nextSQLiteNameToken(tokens, onIdx+1)
+		tableTok, _, ok := tokenizer.NextNameToken(tokens, onIdx+1)
 		if !ok {
 			return stmt, true
 		}
 		oldIndexName := sd.Quoter().UnquoteIdent(nameTok.Value)
 		// 两个替换点彼此独立：先替换靠后的表名，再替换靠前的索引名，避免偏移失效
-		result := spliceSQLiteToken(stmt, tableTok, quote(newTableName))
-		result = spliceSQLiteToken(result, nameTok, quote(newTableName+"_"+oldIndexName))
+		result := tokenizer.SpliceToken(stmt, tableTok, quote(newTableName))
+		result = tokenizer.SpliceToken(result, nameTok, quote(newTableName+"_"+oldIndexName))
 		return result, true
 	}
 	return stmt, true
@@ -160,7 +160,7 @@ func (sd *SQLiteDialect) rewriteCopyStatement(stmt, newTableName string) (string
 // sqliteDDLWord 匹配 DDL 对象类型词（TRIGGER 未登记为全局关键字，可能是标识符 token，
 // 故按值大小写不敏感比较，不依赖词法类型）
 func sqliteDDLWord(tok tokenizer.Token, words ...string) bool {
-	if tok.Type != tokenizer.TokenKeyword && tok.Type != tokenizer.TokenIdentifier {
+	if !tok.IsNameToken() {
 		return false
 	}
 	upper := strings.ToUpper(tok.Value)
@@ -170,34 +170,6 @@ func sqliteDDLWord(tok tokenizer.Token, words ...string) bool {
 		}
 	}
 	return false
-}
-
-// nextSQLiteNameToken 从 start 起找到名称 token（跳过 IF/NOT/EXISTS 修饰），
-// 若为 schema.name 形态则取点号后的末段名称。
-func nextSQLiteNameToken(tokens []tokenizer.Token, start int) (tokenizer.Token, bool) {
-	i := start
-	for i < len(tokens) && tokens[i].IsKeyword("IF", "NOT", "EXISTS") {
-		i++
-	}
-	if i >= len(tokens) || !isSQLiteNameToken(tokens[i]) {
-		return tokenizer.Token{}, false
-	}
-	for i+2 < len(tokens) && tokens[i+1].Value == "." && isSQLiteNameToken(tokens[i+2]) {
-		i += 2
-	}
-	return tokens[i], true
-}
-
-func isSQLiteNameToken(tok tokenizer.Token) bool {
-	return tok.Type == tokenizer.TokenIdentifier || tok.Type == tokenizer.TokenKeyword
-}
-
-// spliceSQLiteToken 用 replacement 替换 stmt 中 tok 对应的原文区间。
-func spliceSQLiteToken(stmt string, tok tokenizer.Token, replacement string) string {
-	if tok.Pos < 0 || tok.Pos > tok.End || tok.End > len(stmt) {
-		return stmt
-	}
-	return stmt[:tok.Pos] + replacement + stmt[tok.End:]
 }
 
 func (sd *SQLiteDialect) GetDumpTxnWrapper() dbi.DumpTxnWrapper {

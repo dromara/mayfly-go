@@ -1,7 +1,6 @@
 <template>
     <div class="db-transfer-file">
         <el-dialog
-            @open="search()"
             :title="title"
             v-model="dialogVisible"
             :close-on-click-modal="false"
@@ -47,16 +46,16 @@
         </el-dialog>
 
         <el-dialog :title="state.runDialog.title" v-model="state.runDialog.visible" :destroy-on-close="true" width="600px">
-            <auto-form v-model="state.runDialog.runForm" :items="runFormItems" label-width="auto">
+            <auto-form ref="runFormRef" v-model="state.runDialog.runForm" :items="runFormItems" label-width="auto">
                 <template #dbType>
                     <span>
                         <SvgIcon :name="getDbDialect(state.runDialog.runForm.dbType).getInfo().icon" :size="18" />
                         {{ state.runDialog.runForm.dbType }}
                     </span>
                 </template>
-                <template #targetDbId>
+                <template #targetDbCode>
                     <db-select-tree
-                        v-model:db-id="state.runDialog.runForm.targetDbId"
+                        v-model:db-code="state.runDialog.runForm.targetDbCode"
                         v-model:db-name="state.runDialog.runForm.targetDbName"
                         v-model:db-type="state.runDialog.runForm.targetDbType"
                         @select-db="state.runDialog.onSelectRunTargetDb"
@@ -85,7 +84,7 @@ import DbSelectTree from '@/views/ops/db/widgets/DbSelectTree.vue';
 import { getDbDialect } from '@/views/ops/db/dialect';
 import { dbTransferApi, buildTransferFileDownloadUrl } from '@/views/ops/db/transfer/api';
 import { DbTransferFileStatusEnum } from '@/views/ops/db/transfer/enums';
-import { onMounted, reactive, ref, useTemplateRef, watch, type PropType } from 'vue';
+import { onMounted, nextTick, reactive, ref, useTemplateRef, watch, type PropType } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { DbTransferTaskListVO, DbNodeParams, DbTransferFile } from '../types';
 
@@ -93,7 +92,7 @@ interface RunForm {
     id: number;
     dbType: string;
     clientId: string;
-    targetDbId: number;
+    targetDbCode: string;
     targetDbName: string;
     targetDbType: string;
 }
@@ -103,7 +102,7 @@ const initialRunForm = (): RunForm => ({
     id: 0,
     dbType: '',
     clientId: '',
-    targetDbId: 0,
+    targetDbCode: '',
     targetDbName: '',
     targetDbType: '',
 });
@@ -158,10 +157,10 @@ onMounted(() => {
 
 const runFormRef = useTemplateRef<{ validate: (...args: unknown[]) => unknown }>('runFormRef');
 
-/** 运行弹窗表单声明（dbType 仅展示文件库类型，targetDbId 走 custom 插槽选择目标库） */
+/** 运行弹窗表单声明（dbType 仅展示文件库类型，targetDbCode 走 custom 插槽选择目标库） */
 const runFormItems: AutoFormItem[] = [
     { prop: 'dbType', label: 'db.dbFileType', type: 'custom' },
-    { prop: 'targetDbId', label: 'db.targetDb', type: 'custom', rules: [Rules.requiredSelect('db.targetDb')] },
+    { prop: 'targetDbCode', label: 'db.targetDb', type: 'custom', rules: [Rules.requiredSelect('db.targetDb')] },
 ];
 
 const state = reactive({
@@ -174,7 +173,6 @@ const state = reactive({
     runDialog: {
         title: t('db.transferFileRunDialogTitle'),
         visible: false,
-        data: null as DbTransferFile | null,
         runForm: initialRunForm(),
         loading: false,
         onCancel: function () {
@@ -182,16 +180,28 @@ const state = reactive({
             state.runDialog.runForm = initialRunForm();
         },
         onConfirm: async function () {
-            await useI18nFormValidate(runFormRef);
+            if (state.runDialog.loading) return;
+            try {
+                await useI18nFormValidate(runFormRef);
+            } catch {
+                return;
+            }
             if (state.runDialog.runForm.targetDbType !== state.runDialog.runForm.dbType) {
                 Msg.warning('db.targetDbTypeSelectError', { dbType: state.runDialog.runForm.dbType });
                 return false;
             }
-            state.runDialog.runForm.clientId = getClientId();
-            await dbTransferApi.dbTransferFileRun.request(state.runDialog.runForm);
-            Msg.operateSuccess();
-            state.runDialog.onCancel();
-            await search();
+            state.runDialog.loading = true;
+            try {
+                state.runDialog.runForm.clientId = getClientId();
+                await dbTransferApi.dbTransferFileRun.request(state.runDialog.runForm);
+                Msg.operateSuccess();
+                state.runDialog.onCancel();
+                await search();
+            } catch {
+                /* 请求层已提示 */
+            } finally {
+                state.runDialog.loading = false;
+            }
         },
         onSelectRunTargetDb: function (params: DbNodeParams) {
             if ((params.type ?? '') !== state.runDialog.runForm.dbType) {
@@ -200,14 +210,10 @@ const state = reactive({
         },
     },
     selectionData: [] as DbTransferFile[], // 选中的数据
-    tableData: [],
 });
 
 const search = async () => {
-    dataTableRef.value?.search();
-    // const { total, list } = await dbTransferApi.dbTransferFileList.request(state.query);
-    // state.tableData = list;
-    // dataTableRef.value?.total = total;
+    void dataTableRef.value?.search();
 };
 
 const onDel = async function () {
@@ -218,8 +224,8 @@ const onDel = async function () {
         await dbTransferApi.dbTransferFileDel.request({ fileId: state.selectionData.map((x: DbTransferFile) => x.id).join(',') });
         Msg.deleteSuccess();
         await search();
-    } catch (err) {
-        //
+    } catch {
+        /* 请求层已提示 */
     }
 };
 
@@ -236,10 +242,8 @@ watch(dialogVisible, async (newValue: boolean) => {
     state.query.taskId = props.data?.id || 0;
     state.query.pageNum = 1;
     state.query.pageSize = 10;
-
+    // destroy-on-close 下 DataTable 随弹窗重建且 lazy 不自动查：等挂载后再触发首次查询
+    await nextTick();
     await search();
 });
 </script>
-<style>
-
-</style>

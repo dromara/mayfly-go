@@ -61,7 +61,7 @@ export function buildUpdateSql(
     rowData: Record<string, unknown>,
     wrapName: (name: string) => string
 ): string {
-    if (keyColumns.length === 0) {
+    if (keyColumns.length === 0 || Object.keys(columnValue).length === 0) {
         return '';
     }
     let sql = `UPDATE ${schema}${wrapName(table)} SET `;
@@ -81,6 +81,7 @@ export function buildUpdateSql(
  */
 export function buildDeleteSql(
     dialect: DbDialect,
+    schema: string,
     table: string,
     keyColumns: ColumnMetadata[],
     datas: Record<string, unknown>[],
@@ -93,7 +94,7 @@ export function buildDeleteSql(
         const col = keyColumns[0];
         const ids = datas.map((d: Record<string, unknown>) => `${dialect.wrapValue(col.dataType, d[col.columnName])}`).join(',');
         return `DELETE
-                FROM ${wrapName(table)}
+                FROM ${schema}${wrapName(table)}
                 WHERE ${wrapName(col.columnName)} IN (${ids})`;
     }
     // 联合主键：逐行按全部主键列 AND 组合，行间以 OR 连接
@@ -104,7 +105,7 @@ export function buildDeleteSql(
         )
         .join(' OR ');
     return `DELETE
-                FROM ${wrapName(table)}
+                FROM ${schema}${wrapName(table)}
                 WHERE ${conditions}`;
 }
 

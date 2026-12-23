@@ -6,8 +6,8 @@
 
 <script lang="ts" setup>
 import { computed, onMounted, ref } from 'vue';
-import Api from '@/common/Api';
 import { Msg } from '@/hooks/useI18n';
+import { channelApi } from '@/views/msg/api';
 
 const props = defineProps<{
     modelValue: number[];
@@ -24,20 +24,18 @@ const localValue = computed({
 
 const channels = ref<{ id: number; name: string }[]>([]);
 
-// 获取消息渠道列表（复用 msg 模块 API）
-const msgChannelApi = {
-    list: Api.newGet<{ id: number; name: string }[]>('/msg/channels/simple'),
-};
-
-onMounted(async () => {
+const loadChannels = async () => {
     try {
-        const res = await msgChannelApi.list.request();
+        // 该接口需要 msg:channel:base 权限，无权限时下拉恒为空；静默请求后统一由下方提示说明原因
+        const res = await channelApi.simple.request(undefined, { silentError: true });
         channels.value = res ?? [];
     } catch {
         channels.value = [];
-        // 该接口需要 msg:channel:base 权限，无权限时下拉恒为空；
-        // 静默失败会让用户以为"没有渠道"，必须显式提示
         Msg.warning('alert.channelLoadFailed');
     }
+};
+
+onMounted(() => {
+    void loadChannels();
 });
 </script>

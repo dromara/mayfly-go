@@ -24,20 +24,20 @@ type importRowFilterGate struct {
 	hasRules int
 }
 
-func (g *importRowFilterGate) HasRules(context.Context, uint64) (bool, error) {
+func (g *importRowFilterGate) HasRules(context.Context, string) (bool, error) {
 	g.hasRules++
 	return g.hasRules == 1, nil
 }
 
-func (g *importRowFilterGate) AssertStatementAllowed(context.Context, uint64, []string, bool, []ColumnRef) error {
+func (g *importRowFilterGate) AssertStatementAllowed(context.Context, string, []string, bool, []ColumnRef) error {
 	return nil
 }
 
-func (g *importRowFilterGate) RowFilters(context.Context, uint64, []string) (map[string][]string, error) {
+func (g *importRowFilterGate) RowFilters(context.Context, string, []string) (map[string][]string, error) {
 	return g.filters, nil
 }
 
-func (g *importRowFilterGate) HasRowRules(context.Context, uint64) (bool, error) {
+func (g *importRowFilterGate) HasRowRules(context.Context, string) (bool, error) {
 	return true, nil
 }
 
@@ -46,7 +46,7 @@ func importTestConn(t *testing.T) *dbi.DbConn {
 	dt := dbi.ToDbType("mysql")
 	backend := dbi.GetBackend(dt)
 	require.NotNil(t, backend, "mysql backend 未注册")
-	return &dbi.DbConn{Info: &dbi.DbInfo{Id: 1, Type: dt, Backend: backend}}
+	return &dbi.DbConn{Info: &dbi.DbInfo{InstanceCode: "inst_1", DbCode: "db_1", Type: dt, Backend: backend}}
 }
 
 func newImportRowFilterGate() *importRowFilterGate {

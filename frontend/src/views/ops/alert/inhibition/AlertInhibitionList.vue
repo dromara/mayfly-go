@@ -48,19 +48,16 @@ import { computed, ref, useTemplateRef, watch } from 'vue';
 import { TableColumn } from '@/components/data-table';
 import DataTable from '@/components/data-table/DataTable.vue';
 import { SearchItem } from '@/components/data-table/SearchForm';
-import { Msg, useI18nConfirm } from '@/hooks/useI18n';
 import { AutoFormDialog, defineFormItems } from '@/components/auto-form';
 import { useAutoFormModel } from '@/hooks/useAutoFormModel';
 import { alertInhibitionApi } from '../api';
+import { createAlertRowHandlers, createAlertStatusActions } from '../alertListActions';
 import { AlertRuleStatusEnum } from '../enums';
 import type { AlertInhibitionVO, AlertInhibitionForm } from '../types';
 import LabelAssociation from '@/views/ops/label/components/LabelAssociation.vue';
 import EnumTag from '@/components/enum-tag/EnumTag.vue';
 import { LabelTags } from '@/components/label-tags';
 import { useLabelColors } from '@/hooks/useLabelFill';
-
-const AlertRuleStatusEnable = AlertRuleStatusEnum.Enable.value;
-const AlertRuleStatusDisable = AlertRuleStatusEnum.Disable.value;
 
 // 加载标签颜色（抑制规则的 sourceMatch/targetMatch 已随列表返回，无需 fill）
 useLabelColors();
@@ -69,39 +66,6 @@ const searchItems = computed(() => [
     SearchItem.input('name', 'alert.inhibitionName').withPlaceholder('common.keyword'),
     SearchItem.select('status', 'alert.status').withOptions(Object.values(AlertRuleStatusEnum).map((e) => ({ value: e.value, label: e.label }))),
 ]);
-
-const columns = [
-    TableColumn.new('name', 'alert.inhibitionName'),
-    TableColumn.new('sourceMatch', 'alert.sourceMatch').isSlot().setMinWidth(160),
-    TableColumn.new('targetMatch', 'alert.targetMatch').isSlot().setMinWidth(160),
-    TableColumn.new('equal', 'alert.equalLabels'),
-    TableColumn.new('status', 'alert.status').isSlot().alignCenter(),
-    TableColumn.new('remark', 'alert.remark'),
-    TableColumn.new('action', 'common.operation')
-        .setActions<AlertInhibitionVO>([
-            { key: 'edit', label: 'alert.edit', type: 'primary', onClick: (row) => onEdit(row) },
-            // 启用/禁用互斥：两格各自带行级条件与配色，计宽按同组最宽的一格
-            {
-                key: 'disable',
-                label: 'alert.disable',
-                type: 'warning',
-                group: 'status',
-                show: (row) => row.status === AlertRuleStatusEnable,
-                onClick: (row) => onToggleStatus(row),
-            },
-            {
-                key: 'enable',
-                label: 'alert.enable',
-                type: 'success',
-                group: 'status',
-                show: (row) => row.status !== AlertRuleStatusEnable,
-                onClick: (row) => onToggleStatus(row),
-            },
-            { key: 'del', label: 'alert.delete', type: 'danger', onClick: (row) => onDelete(row) },
-        ])
-        .fixedRight()
-        .alignCenter(),
-];
 
 const dataTableRef = useTemplateRef<InstanceType<typeof DataTable>>('dataTableRef');
 
@@ -156,7 +120,19 @@ const defaultForm: AlertInhibitionForm = {
 const { onOpened, requireForm } = useAutoFormModel<AlertInhibitionForm>();
 
 const editData = computed<AlertInhibitionForm>(() => {
-    return editRow.value ? { ...defaultForm, ...editRow.value } : { ...defaultForm };
+    const row = editRow.value;
+    if (!row) {
+        return { ...defaultForm };
+    }
+    return {
+        id: row.id,
+        name: row.name,
+        status: row.status,
+        sourceMatch: row.sourceMatch || '',
+        targetMatch: row.targetMatch || '',
+        equal: row.equal || '',
+        remark: row.remark || '',
+    };
 });
 
 // 弹窗打开时解析 equal 标签为逗号分隔文本
@@ -200,26 +176,33 @@ const onConfirm = async () => {
 };
 
 const onSubmitted = () => {
-    dataTableRef.value?.search();
+    void dataTableRef.value?.search();
 };
 
-const onToggleStatus = async (row: AlertInhibitionVO) => {
-    const newStatus = row.status === AlertRuleStatusEnable ? AlertRuleStatusDisable : AlertRuleStatusEnable;
-    const i18nKey = newStatus === 1 ? 'alert.confirmEnable' : 'alert.confirmDisable';
-    if (!(await useI18nConfirm(i18nKey))) {
-        return;
-    }
-    await alertInhibitionApi.changeStatus.request({ id: row.id, status: newStatus });
-    Msg.operateSuccess();
-    dataTableRef.value?.search();
-};
+const { onToggleStatus, onDelete } = createAlertRowHandlers<AlertInhibitionVO>({
+    changeStatus: (params) => alertInhibitionApi.changeStatus.request(params),
+    remove: (params) => alertInhibitionApi.del.request(params),
+    refresh: () => void dataTableRef.value?.search(),
+});
 
-const onDelete = async (row: AlertInhibitionVO) => {
-    if (!(await useI18nConfirm('alert.confirmDelete'))) {
-        return;
-    }
-    await alertInhibitionApi.del.request({ id: row.id });
-    Msg.deleteSuccess();
-    dataTableRef.value?.search();
-};
+const columns = [
+    TableColumn.new('name', 'alert.inhibitionName'),
+    TableColumn.new('sourceMatch', 'alert.sourceMatch').isSlot().setMinWidth(160),
+    TableColumn.new('targetMatch', 'alert.targetMatch').isSlot().setMinWidth(160),
+    TableColumn.new('equal', 'alert.equalLabels'),
+    TableColumn.new('status', 'alert.status').isSlot().alignCenter(),
+    TableColumn.new('remark', 'alert.remark'),
+    TableColumn.new('action', 'common.operation')
+        .setActions<AlertInhibitionVO>(
+            createAlertStatusActions<AlertInhibitionVO>({
+                savePerm: 'alert:inhibition:save',
+                delPerm: 'alert:inhibition:del',
+                onEdit,
+                onToggleStatus,
+                onDelete,
+            })
+        )
+        .fixedRight()
+        .alignCenter(),
+];
 </script>

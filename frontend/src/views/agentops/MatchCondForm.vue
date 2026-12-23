@@ -19,11 +19,11 @@
                 </el-select>
             </div>
 
-            <!-- 资源白名单按名字选（id 只作落库值）：不选类型时资源无从列起，禁用并提示原因 -->
+            <!-- 资源白名单按名字选（code 作落库值）：不选类型时资源无从列起，禁用并提示原因 -->
             <div class="agentops-matchcond__field">
                 <span class="agentops-matchcond__label">{{ $t('agentops.matchResIds') }}</span>
                 <el-select
-                    v-model="cond.resourceIds"
+                    v-model="cond.resourceCodes"
                     multiple
                     filterable
                     clearable
@@ -33,7 +33,7 @@
                     :placeholder="$t(cond.resourceType ? 'agentops.matchResIdsPh' : 'agentops.matchResIdsNeedType')"
                     :loading="resourcesLoading"
                 >
-                    <el-option v-for="r in resourceOptions" :key="r.id" :label="resourceLabel(r)" :value="Number(r.id)" />
+                    <el-option v-for="r in resourceOptions" :key="r.code" :label="resourceLabel(r)" :value="r.code" />
                 </el-select>
             </div>
 
@@ -63,10 +63,10 @@
 /**
  * 触发器匹配条件的可视化编辑器。
  *
- * 替代原「手敲 JSON」的 Monaco 输入：resourceType 的合法取值、指标名、资源 id 都藏在后端
+ * 替代原「手敲 JSON」的 Monaco 输入：resourceType 的合法取值、指标名、资源 code 都藏在后端
  * 代码与数据库里，配置者根本无从得知。这里把四个维度落成控件，数据全部来自既有真源——
  * 资源类型与指标来自告警的 metrics 元信息接口（后端下发，不手抄清单），资源白名单复用
- * 聊天 `@` 菜单的 chat resources 接口（选名字存 id），严重级用告警优先级枚举（P0~P3 是
+ * 聊天 `@` 菜单的 chat resources 接口（选名字存 code），严重级用告警优先级枚举（P0~P3 是
  * 后端 Code() 的中立标识）。表单值仍是 JSON 字符串，后端契约零改动。
  */
 import { computed, onMounted, ref, watch } from 'vue';
@@ -105,7 +105,15 @@ watch(
             rawMode.value = true;
             rawText.value = (val ?? '').trim();
             cond.value = {};
-        } else if (!rawMode.value) {
+        } else if (rawMode.value) {
+            // raw 模式下用户输入会原样回写 modelValue（与 rawText 相同），此时不打断输入；
+            // 外部替换成另一份合法值（如表单重置）才退出 raw 模式
+            if ((val ?? '').trim() !== rawText.value.trim()) {
+                rawMode.value = false;
+                rawText.value = '';
+                cond.value = parsed;
+            }
+        } else {
             cond.value = parsed;
         }
     },
@@ -114,30 +122,37 @@ watch(
 
 const serialized = computed(() => serializeMatchCond(cond.value));
 
-// 内部状态 → 表单值（raw 模式下由输入事件负责，避免双向回写打断输入）
-watch([cond, serialized], () => {
+// 内部状态 → 表单值（raw 模式下由输入事件负责，避免双向回写打断输入）；
+// 只监听序列化结果：它是 cond 的纯函数派生，cond 变化时天然一并触发，无需 deep 双监听
+watch(serialized, (val) => {
     if (!rawMode.value) {
-        emit('update:modelValue', serialized.value);
+        emit('update:modelValue', val);
     }
-}, { deep: true });
+});
 
 onMounted(async () => {
     // 指标元信息：类型清单与指标清单一次取回（alert 模块已做进程内缓存，这里直接复用）
-    const list = await fetchResourceMetrics();
-    metricsMeta.value = list;
-    resourceTypes.value = list
-        .map((it) => ({ key: it.resourceKey, value: Number(it.resourceType), label: getResourceTypeI18nKey(Number(it.resourceType)) }))
-        .filter((it) => it.key)
-        .sort((a, b) => a.value - b.value);
-    const seen = new Set<string>();
-    allMetrics.value = list
-        .flatMap((it) => it.metrics)
-        .filter((m) => (seen.has(m.key) ? false : (seen.add(m.key), true)))
-        .map((m) => metricDisplay(m));
+    try {
+        const list = (await fetchResourceMetrics()) ?? [];
+        metricsMeta.value = list;
+        resourceTypes.value = list
+            .map((it) => ({ key: it.resourceKey, value: Number(it.resourceType), label: getResourceTypeI18nKey(Number(it.resourceType)) }))
+            .filter((it) => it.key)
+            .sort((a, b) => a.value - b.value);
+        const seen = new Set<string>();
+        allMetrics.value = list
+            .flatMap((it) => it.metrics)
+            .filter((m) => (seen.has(m.key) ? false : (seen.add(m.key), true)))
+            .map((m) => metricDisplay(m));
+    } catch {
+        // 失败提示已由请求层统一 toast，保持空选项
+    }
 
     resourcesLoading.value = true;
     try {
         chatResources.value = (await chatResourceApi.list.request()) ?? [];
+    } catch {
+        chatResources.value = [];
     } finally {
         resourcesLoading.value = false;
     }
@@ -172,10 +187,10 @@ const resourceOptions = computed(() => {
     return rt ? chatResources.value.filter((r) => r.resourceType === rt) : [];
 });
 
-/** 资源展示名带定位信息（同名资源靠 ip/code 区分），落库仍是 id */
+/** 资源展示名带定位信息（同名资源靠 ip/code 区分），落库值为 code；无端口不臆造默认端口（22 仅对 SSH 有意义） */
 function resourceLabel(r: ChatResource): string {
-    const detail = r.ip ? `${r.ip}:${r.port || 22}` : r.code || r.description || '';
-    return detail ? `${r.name}（${detail}）` : r.name;
+    const detail = r.ip ? (r.port ? `${r.ip}:${r.port}` : r.ip) : r.code || r.description || '';
+    return detail ? t('agentops.matchResOption', { name: r.name, detail }) : r.name;
 }
 
 const priorityOptions = Object.values(AlertPriorityEnum).map((ev) => ({
@@ -186,7 +201,7 @@ const priorityOptions = Object.values(AlertPriorityEnum).map((ev) => ({
 
 /** 类型决定可用资源与指标语义，换类型后原选择不再成立，清空避免残留脏值（与告警规则表单同判据） */
 function onTypeChange() {
-    cond.value.resourceIds = undefined;
+    cond.value.resourceCodes = undefined;
     cond.value.metrics = undefined;
 }
 

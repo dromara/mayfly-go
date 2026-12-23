@@ -54,12 +54,12 @@ beforeEach(() => {
 });
 
 describe('导出工单提单表单', () => {
-    it('挂载后按 dbId 反查资源编码并上报（否则宿主管不出审批节点）', async () => {
-        const wrapper = mountForm({ dbId: 1, dbName: 'mayfly_go', tables: ['t_a'], dumpType: '3' });
+    it('挂载后直接上报预填的库 code（否则宿主管不出审批节点）', async () => {
+        const wrapper = mountForm({ dbCode: 'T6txf4tTxU', dbName: 'mayfly_go', tables: ['t_a'], dumpType: '3' });
         await flushPromises();
         await flushPromises();
 
-        expect(dbsRequest).toHaveBeenCalledWith({ id: 1 });
+        expect(dbsRequest).not.toHaveBeenCalled();
         const emitted = wrapper.emitted('changeResourceCode');
         expect(emitted).toBeTruthy();
         expect(emitted?.[0]).toEqual([TagResourceTypeEnum.Db.value, 'T6txf4tTxU']);
@@ -75,7 +75,7 @@ describe('导出工单提单表单', () => {
     });
 
     it('回显申请范围（审批人要知道自己批的是什么）', async () => {
-        const wrapper = mountForm({ dbId: 1, dbName: 'mayfly_go', tables: ['t_a', 't_b'], dumpType: '2' });
+        const wrapper = mountForm({ dbCode: 'T6txf4tTxU', dbName: 'mayfly_go', tables: ['t_a', 't_b'], dumpType: '2' });
         await flushPromises();
         const text = wrapper.text();
         expect(text).toContain('mayfly_go');
@@ -84,9 +84,8 @@ describe('导出工单提单表单', () => {
         expect(text).toContain('仅数据');
     });
 
-    it('反查不到资源编码时不瞎上报', async () => {
-        dbsRequest.mockRejectedValue(new Error('boom'));
-        const wrapper = mountForm({ dbId: 1, dbName: 'mayfly_go', tables: ['t_a'], dumpType: '3' });
+    it('缺少库 code 时不瞎上报', async () => {
+        const wrapper = mountForm({ dbName: 'mayfly_go', tables: ['t_a'], dumpType: '3' });
         await flushPromises();
         await flushPromises();
         expect(wrapper.emitted('changeResourceCode')).toBeFalsy();

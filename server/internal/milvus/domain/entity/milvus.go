@@ -1,30 +1,57 @@
+// Package entity 定义 milvus 资源的领域模型（领域投影，不感知 t_resource 持久化细节）。
 package entity
 
 import (
 	"mayfly-go/internal/milvus/mvm"
-	"mayfly-go/pkg/model"
-	"mayfly-go/pkg/utils/structx"
+	resentity "mayfly-go/internal/resource/domain/entity"
+	tagentity "mayfly-go/internal/tag/domain/entity"
 )
 
-// Milvus Milvus 实例信息
+// MilvusSpec milvus 类型的内置扩展属性（extra 顶层键）
+type MilvusSpec struct {
+	Database string `json:"database"`
+}
+
+// Milvus milvus 资源领域投影：稳定语义快照 + 类型化配置。
+// Host 为连接地址（host:port），凭证由授权凭证承载，隧道机器以 code 表达。
 type Milvus struct {
-	model.Model
-
-	Code               string `json:"code" gorm:"size:32;comment:code"`                      // code
-	Name               string `json:"name" gorm:"not null;size:50;comment:名称"`               // 名称
-	Host               string `json:"host" gorm:"not null;size:255;comment:连接地址"`            // 连接地址，格式：host:port
-	Database           string `json:"database" gorm:"size:100;comment:数据库名;default:default"` // 数据库名，默认为 default
-	SshTunnelMachineId int    `json:"sshTunnelMachineId" gorm:"comment:ssh 隧道的机器 id"`        // ssh 隧道机器 id
+	resentity.ResourceSnapshot
+	Spec MilvusSpec
 }
 
-// TableName 表名
-func (m *Milvus) TableName() string {
-	return "t_milvus"
+// NewMilvus 由稳定快照构造领域投影
+func NewMilvus(snap *resentity.ResourceSnapshot) (*Milvus, error) {
+	if snap == nil {
+		return nil, nil
+	}
+	spec, err := resentity.DecodeSpec[MilvusSpec](snap)
+	if err != nil {
+		return nil, err
+	}
+	return &Milvus{ResourceSnapshot: *snap, Spec: spec}, nil
 }
 
-// ToMilvusInfo 转换为 milvusInfo 进行连接
-func (m *Milvus) ToMilvusInfo() *mvm.MilvusInfo {
-	milvusInfo := new(mvm.MilvusInfo)
-	_ = structx.Copy(milvusInfo, m)
-	return milvusInfo
+// ToMilvusInfo 转换为 milvusInfo 进行连接。
+// authCert 必须是已解密出口（GetResourceAuthCert）返回的凭证。
+// db 为空时使用资源内置的 database 属性，仍为空则使用 default。
+func (m *Milvus) ToMilvusInfo(authCert *tagentity.ResourceAuthCert, fingerprint, db string) *mvm.MilvusInfo {
+	if db == "" {
+		db = m.Spec.Database
+	}
+	if db == "" {
+		db = "default"
+	}
+	mi := &mvm.MilvusInfo{
+		Code:                 m.Code,
+		Name:                 m.Name,
+		Host:                 m.Host,
+		Database:             db,
+		SshTunnelMachineCode: m.SshTunnelMachineCode,
+		Fingerprint:          fingerprint,
+	}
+	if authCert != nil {
+		mi.Username = authCert.Username
+		mi.Password = authCert.Ciphertext
+	}
+	return mi
 }

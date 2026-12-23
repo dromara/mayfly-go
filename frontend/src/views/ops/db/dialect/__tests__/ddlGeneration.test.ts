@@ -255,11 +255,11 @@ describe('DDL Generation Tests', () => {
 
             const sql = dialect.getCreateTableSql(ctx);
 
-            expect(sql).toContain('CREATE TABLE "test_table"');
+            expect(sql).toContain('CREATE TABLE "test_schema"."test_table"');
             expect(sql).toContain('"id" bigserial');
             expect(sql).toContain('"name" varchar(100) NOT NULL');
             expect(sql).toContain('PRIMARY KEY ("id")');
-            expect(sql).toContain('COMMENT ON TABLE "test_table"');
+            expect(sql).toContain('COMMENT ON TABLE "test_schema"."test_table"');
         });
 
         it('should generate CREATE INDEX with schema', () => {

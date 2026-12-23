@@ -10,7 +10,6 @@ import (
 	"errors"
 	"sort"
 	"strings"
-	"time"
 
 	"mayfly-go/internal/ai/pkg/textgen"
 	"mayfly-go/internal/db/application/sqlutil"
@@ -41,7 +40,7 @@ func (d *DraftAppImpl) Draft(ctx context.Context, req *Req) (*Draft, error) {
 		return nil, errorx.NewBizI(ctx, imsg.ErrSqlDraftPromptRequired)
 	}
 	normalizeReq(req)
-	if req.DbId == 0 {
+	if req.DbCode == "" {
 		return nil, errorx.NewBizI(ctx, imsg.ErrSqlDraftPromptRequired)
 	}
 	spec, ok := specOf(req.Intent)
@@ -67,11 +66,11 @@ func (d *DraftAppImpl) Draft(ctx context.Context, req *Req) (*Draft, error) {
 		return nil, errorx.NewBizI(ctx, imsg.ErrSqlDraftUnavailable)
 	}
 
-	conn, err := d.conns.GetDbConn(ctx, req.DbId, req.Db)
+	conn, err := d.conns.GetDbConn(ctx, req.DbCode, req.Db)
 	if err != nil {
 		return nil, err
 	}
-	snap, err := buildSnapshot(ctx, conn.Metadata(), conn.GetDialect(), conn.Info.Type, d.tableAcl, req.DbId, req.Db)
+	snap, err := buildSnapshot(ctx, conn.Metadata(), conn.GetDialect(), conn.Info.Type, d.tableAcl, req.DbCode, req.Db)
 	if err != nil {
 		return nil, err
 	}
@@ -104,7 +103,7 @@ func (r *draftRun) loadTerms(ctx context.Context) {
 	if r.termSvc == nil {
 		return
 	}
-	items, err := r.termSvc.ListForSchema(ctx, r.req.DbId, r.req.Db)
+	items, err := r.termSvc.ListForSchema(ctx, r.req.DbCode, r.req.Db)
 	if err != nil {
 		// 读失败降级为「没有词典」并留痕：词典是可选增强，为一趟元数据读取失败而让整次
 		// 生成失败，等于把配置面故障转嫁给使用者
@@ -258,13 +257,13 @@ func (r *draftRun) execute(ctx context.Context) (*Draft, error) {
 	if r.spec.OutputKind == OutputKindText {
 		output, genErr := r.gen.complete(ctx, modelCall{purpose: purposeDraft, system: system, user: task, timeout: callTimeout})
 		if genErr != nil {
-			return nil, modelError(ctx, genErr, callTimeout)
+			return nil, modelError(ctx, genErr)
 		}
 		explanation, ok := parseExplanation(output)
 		if !ok {
 			return nil, errorx.NewBizI(ctx, imsg.ErrSqlDraftParseFailed)
 		}
-		logx.InfofContext(ctx, "[sqldraft] intent=%s dbId=%d explanation_chars=%d", r.spec.Id, r.req.DbId, len([]rune(explanation)))
+		logx.InfofContext(ctx, "[sqldraft] intent=%s dbCode=%s explanation_chars=%d", r.spec.Id, r.req.DbCode, len([]rune(explanation)))
 		return &Draft{
 			Intent: r.spec.Id,
 			// 必须是空切片而不是 nil：序列化成 null 后，前端对 statements/checks 的数组操作
@@ -305,8 +304,8 @@ func (r *draftRun) execute(ctx context.Context) (*Draft, error) {
 		Dialect:       r.snap.dialectLabel(),
 	}
 	draft.Usage = usageOrNil(r.gen)
-	logx.InfofContext(ctx, "[sqldraft] intent=%s dbId=%d picked=%d calls=%d repairs=%d verification=%s",
-		r.spec.Id, r.req.DbId, len(pickedInfo), r.gen.calls, repairs, draft.Verification)
+	logx.InfofContext(ctx, "[sqldraft] intent=%s dbCode=%s picked=%d calls=%d repairs=%d verification=%s",
+		r.spec.Id, r.req.DbCode, len(pickedInfo), r.gen.calls, repairs, draft.Verification)
 	return draft, nil
 }
 
@@ -495,7 +494,7 @@ func (r *draftRun) generateAndCheck(ctx context.Context, system, task string) ([
 	originalTask := task
 	output, err := r.gen.complete(ctx, modelCall{purpose: purposeDraft, system: system, user: task, timeout: callTimeout})
 	if err != nil {
-		return nil, nil, 0, modelError(ctx, err, callTimeout)
+		return nil, nil, 0, modelError(ctx, err)
 	}
 	statements, ok := parseContract(output)
 	if !ok {
@@ -659,7 +658,7 @@ func (r *draftRun) checkStatements(ctx context.Context, statements []Statement, 
 			meta:    r.meta,
 			dialect: r.dialect,
 			conn:    r.conn,
-			dbId:    r.req.DbId,
+			dbCode:  r.req.DbCode,
 			gate:    r.gate,
 			acl:     r.acl,
 			// 计划只对前两条取：一条语句一次 EXPLAIN，多语句脚本逐条取会把响应拖到十几秒
@@ -683,11 +682,10 @@ func (r *draftRun) checkStatements(ctx context.Context, statements []Statement, 
 // 不能把 `complete: failed to create chat completion: Post "https://...": context
 // deadline exceeded` 直接抛给界面：它既不告诉用户该怎么办，还暴露了上游地址。
 // 超时与其它失败分开表达——前者用户的正确动作是"稍后重试/把需求写具体"，后者才是查配置。
-func modelError(ctx context.Context, err error, timeout time.Duration) error {
+func modelError(ctx context.Context, err error) error {
 	if isTimeoutError(err) {
 		// 不报具体秒数：真实失败可能来自模型配置里的客户端超时（比我们的 budget 更小），
 		// 报一个对不上的数字会让用户以为是我们这边卡住
-		_ = timeout
 		return errorx.NewBizI(ctx, imsg.ErrSqlDraftModelTimeout)
 	}
 	return errorx.NewBizI(ctx, imsg.ErrSqlDraftModelFailed, "reason", sqlutil.BriefReason(err))

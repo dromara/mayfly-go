@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"mayfly-go/internal/pkg/consts"
+	"mayfly-go/migration/migrations/migrationx"
 	"mayfly-go/migration/migrations/migtest"
 
 	"github.com/stretchr/testify/require"
@@ -118,4 +120,61 @@ func TestSeededResourceCodesAreUnique(t *testing.T) {
 	}
 	sort.Strings(dup)
 	require.Empty(t, dup, "同一权限码对应了多个资源行，授权与鉴权会指向不确定的那一条")
+}
+
+// TestResourceTypePermissionButtonsGroupedUnderTypeAnchors 统一资源的保存/删除按钮必须挂在各自类型分组节点下，
+// 不能在「我的资源」下与分组节点平铺：“外面一堆按钮”既让授权树顶层啰嗦，也看不出按钮与哪类资源分组对应
+func TestResourceTypePermissionButtonsGroupedUnderTypeAnchors(t *testing.T) {
+	db := migtest.OpenSqlite(t)
+	require.NoError(t, migtest.NewChainMigrator(db, migtest.Concat(All()...)).Migrate())
+
+	// 我的资源下直接子节点不允许平铺 resource:<key>:save/del（resource:base 是页面入口码，保留）
+	var direct []string
+	require.NoError(t, db.Table("t_sys_resource AS r").
+		Joins("JOIN t_sys_resource AS p ON r.pid = p.id").
+		Where("p.code = ? AND r.is_deleted = 0 AND r.code LIKE ?", "/my-resource", "resource:%:%").
+		Pluck("r.code", &direct).Error)
+	require.Empty(t, direct, "resource:<key>:save/del 不得平铺在「我的资源」顶层")
+
+	// 8 类主体资源的保存/删除按钮都必须挂在各自类型分组节点下（Kafka 为 mq:kafka:base）
+	checked := 0
+	for _, meta := range consts.ResourceTypeMetas() {
+		if !meta.Subject || meta.Key == "" {
+			continue
+		}
+		anchorCode := migrationx.ResourceTypeGroupAnchorCode(meta.Key)
+		var anchorCount int64
+		require.NoError(t, db.Table("t_sys_resource").Where("code = ? AND is_deleted = 0", anchorCode).Count(&anchorCount).Error)
+		require.Equal(t, int64(1), anchorCount, "类型分组节点 %s 必须存在", anchorCode)
+		for _, code := range []string{meta.PermSave, meta.PermDelete} {
+			var parentCodes []string
+			require.NoError(t, db.Table("t_sys_resource AS r").
+				Joins("JOIN t_sys_resource AS p ON r.pid = p.id").
+				Where("r.code = ? AND r.is_deleted = 0", code).
+				Pluck("p.code", &parentCodes).Error)
+			require.Len(t, parentCodes, 1, "%s 必须存在唯一的父节点", code)
+			require.Equal(t, anchorCode, parentCodes[0], "%s 必须挂在类型分组 %s 下", code, anchorCode)
+			checked++
+		}
+	}
+	require.Equal(t, 16, checked, "应校验全部 8 类资源的 16 个保存/删除按钮")
+
+	// 容器操作权限归入容器分组且不再与分组同名「容器」
+	var container struct {
+		ParentCode string `gorm:"column:parent_code"`
+		Name       string `gorm:"column:name"`
+	}
+	require.NoError(t, db.Raw(`SELECT p.code AS parent_code, r.name AS name FROM t_sys_resource r
+		JOIN t_sys_resource p ON r.pid = p.id WHERE r.code = 'container' AND r.is_deleted = 0`).Scan(&container).Error)
+	require.Equal(t, "container:base", container.ParentCode)
+	require.Equal(t, "menu.containerOp", container.Name)
+
+	// 同一父节点下不允许重复 ui_path：按前缀级联启停会误伤同路径兄弟
+	var dups []struct {
+		Pid    int64  `gorm:"column:pid"`
+		UiPath string `gorm:"column:ui_path"`
+	}
+	require.NoError(t, db.Raw(`SELECT pid, ui_path FROM t_sys_resource WHERE is_deleted = 0
+		GROUP BY pid, ui_path HAVING COUNT(*) > 1`).Scan(&dups).Error)
+	require.Empty(t, dups, "同组子项 ui_path 不得重复")
 }

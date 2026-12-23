@@ -45,6 +45,7 @@ watch(visible, (opened) => {
 });
 
 async function submit() {
+    if (loading.value) return;
     loading.value = true;
     try {
         // 直接发统一格式串（model.JsonTime 会按本地时区解析）；空串会被归一为零值=立即执行
@@ -52,6 +53,8 @@ async function submit() {
         Msg.operateSuccess();
         visible.value = false;
         emit('submitted');
+    } catch {
+        // 失败保持弹窗打开，提示由请求层统一 toast
     } finally {
         loading.value = false;
     }

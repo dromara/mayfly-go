@@ -44,14 +44,14 @@ function bizFailure(msg: string, code = 4001) {
 describe('取数失败的呈现分流', () => {
     it('请求以 silentError 发出：失败不再叠全局 toast', async () => {
         request.mockResolvedValue([]);
-        await useSqlExplain().fetchPlans(1, 'db', 'select 1');
+        await useSqlExplain().fetchPlans('db_1', 'db', 'select 1');
         expect(request.mock.calls[0][1]).toEqual({ silentError: true });
     });
 
     it('业务失败 → 空列表 + 原样带出服务端文案，不抛出', async () => {
         request.mockRejectedValue(bizFailure('无权访问表【t_secret】'));
         const state = useSqlExplain();
-        const plans = await state.fetchPlans(1, 'db', 'delete from t_secret');
+        const plans = await state.fetchPlans('db_1', 'db', 'delete from t_secret');
 
         expect(plans).toEqual([]);
         expect(state.plans.value).toEqual([]);
@@ -70,7 +70,7 @@ describe('取数失败的呈现分流', () => {
     it('传输层失败没有服务端文案 → 回落到 i18n 键而不是浏览器原文', async () => {
         request.mockRejectedValue(new TypeError('Failed to fetch'));
         const state = useSqlExplain();
-        await state.fetchPlans(1, 'db', 'select 1');
+        await state.fetchPlans('db_1', 'db', 'select 1');
         expect(state.error.value).toBe('common.networkError');
 
         const wrapper = mount(SqlPlanList, { props: { plans: [], error: state.error.value }, global: { plugins: [i18n, ElementPlus] } });
@@ -79,7 +79,7 @@ describe('取数失败的呈现分流', () => {
 
     it('无库或空 SQL 不发请求也不报失败', async () => {
         const state = useSqlExplain();
-        expect(await state.fetchPlans(0, 'db', 'select 1')).toEqual([]);
+        expect(await state.fetchPlans('', 'db', 'select 1')).toEqual([]);
         expect(request).not.toHaveBeenCalled();
         expect(state.error.value).toBe('');
     });
@@ -87,10 +87,10 @@ describe('取数失败的呈现分流', () => {
     it('成功后清掉上一次的失败原因', async () => {
         request.mockRejectedValueOnce(bizFailure('库不可达')).mockResolvedValueOnce([{ sql: 'select 1', stmtType: 'select' }]);
         const state = useSqlExplain();
-        await state.fetchPlans(1, 'db', 'select 1');
+        await state.fetchPlans('db_1', 'db', 'select 1');
         expect(state.error.value).toBe('库不可达');
 
-        await state.fetchPlans(1, 'db', 'select 2');
+        await state.fetchPlans('db_1', 'db', 'select 2');
         expect(state.error.value).toBe('');
         expect(state.plans.value).toHaveLength(1);
     });
@@ -102,8 +102,8 @@ describe('取数失败的呈现分流', () => {
             .mockResolvedValueOnce([{ sql: 'select 2', stmtType: 'select' }]);
 
         const state = useSqlExplain();
-        const slow = state.fetchPlans(1, 'db', 'select 1');
-        const fast = await state.fetchPlans(1, 'db', 'select 2');
+        const slow = state.fetchPlans('db_1', 'db', 'select 1');
+        const fast = await state.fetchPlans('db_1', 'db', 'select 2');
         resolveSlow([]);
         await slow;
 

@@ -98,7 +98,7 @@ import type { MachineExecTask, MachineExecTaskForm } from './types';
 const { t } = useI18n();
 
 const visible = defineModel<boolean>('visible', { default: false });
-const machineId = defineModel<number>('machineId', { default: 0 });
+const machineCode = defineModel<string>('machineCode', { default: '' });
 const authCertName = defineModel<string>('authCertName', { default: '' });
 const machineName = defineModel<string>('machineName', { default: '' });
 const dataTableRef = useTemplateRef<InstanceType<typeof DataTable>>('dataTableRef');
@@ -163,7 +163,7 @@ const columns = [
 
 const statusLabel = (status: number) => enumLabel(MachineExecTaskStatusEnum, status, t);
 const statusTag = (status: number) => enumTagType(MachineExecTaskStatusEnum, status);
-const beforeQuery = (query: Record<string, unknown>) => ({ ...query, machineId: machineId.value });
+const beforeQuery = (query: Record<string, unknown>) => ({ ...query, machineCode: machineCode.value });
 const refresh = async () => {
     if (!dataTableRef.value || refreshing.value) return;
     refreshing.value = true;
@@ -173,27 +173,31 @@ const refresh = async () => {
         refreshing.value = false;
     }
 };
-const silentRefresh = () => dataTableRef.value?.search();
+const silentRefresh = () => {
+    void dataTableRef.value?.search();
+};
 
 const withTaskPending = async (taskId: number, action: () => Promise<void>) => {
     if (pendingTaskIds.value.has(taskId)) return;
     pendingTaskIds.value.add(taskId);
     try {
         await action();
+    } catch {
+        // 失败已由统一请求层提示，行内按钮恢复可点以便重试
     } finally {
         pendingTaskIds.value.delete(taskId);
     }
 };
 
 const openCreate = () => {
-    editForm.value = { machineId: machineId.value, authCertName: authCertName.value, timeoutSeconds: 60, retryTimes: 0 };
+    editForm.value = { machineCode: machineCode.value, authCertName: authCertName.value, timeoutSeconds: 60, retryTimes: 0 };
     editVisible.value = true;
 };
 
 const submit = async (form: Partial<MachineExecTaskForm>) => {
     const payload: MachineExecTaskForm = {
         ...form,
-        machineId: machineId.value,
+        machineCode: machineCode.value,
         authCertName: authCertName.value,
         name: form.name ?? '',
         cmd: form.cmd ?? '',
@@ -202,8 +206,12 @@ const submit = async (form: Partial<MachineExecTaskForm>) => {
 };
 
 const openDetail = async (task: MachineExecTask) => {
-    detail.value = await execTaskApi.detail.request({ id: task.id });
-    detailVisible.value = true;
+    try {
+        detail.value = await execTaskApi.detail.request({ id: task.id });
+        detailVisible.value = true;
+    } catch {
+        // 失败已由统一请求层提示，保持当前列表
+    }
 };
 
 const cancel = async (task: MachineExecTask) => {
@@ -239,7 +247,9 @@ watch(
         if (refreshTimer) clearInterval(refreshTimer);
         refreshTimer = null;
         if (!isVisible) return;
-        nextTick(refresh);
+        nextTick(() => {
+            void refresh();
+        });
         refreshTimer = setInterval(silentRefresh, 3000);
     },
     { immediate: true }

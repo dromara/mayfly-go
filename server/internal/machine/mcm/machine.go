@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/spf13/cast"
 	"golang.org/x/crypto/ssh"
 )
 
@@ -131,10 +132,12 @@ func (c *sshConn) ping() error {
 type MachineInfo struct {
 	model.ExtraData
 
-	Id       uint64 `json:"id"`
-	Name     string `json:"name"`
-	Code     string `json:"code"`
-	Protocol int    `json:"protocol"`
+	Name    string `json:"name"`
+	Code    string `json:"code"`
+	Variant string `json:"variant"` // 连接协议：ssh / rdp / vnc
+
+	// Fingerprint 连接配置指纹（含凭证）：连接池与隧道池按 (code, fingerprint) 组键
+	Fingerprint string `json:"-"`
 
 	Ip   string `json:"ip"` // IP地址
 	Port int    `json:"-"`  // 端口号
@@ -147,7 +150,7 @@ type MachineInfo struct {
 
 	SshTunnelMachine *MachineInfo `json:"-"` // ssh隧道机器
 	RemoteAddr       string       `json:"-"` // ssh隧道远程地址，格式 ip:port
-	EnableRecorder   int8         `json:"-"` // 是否启用终端回放记录
+	EnableRecorder   bool         `json:"-"` // 是否启用终端回放记录
 	CodePath         []string     `json:"codePath"`
 
 	// HostKeyCallback 主机公钥校验回调，由 application 层按信任策略（首次信任/指纹比对/失配拒绝）装配。
@@ -161,11 +164,57 @@ type MachineInfo struct {
 
 var _ (SshTunnelAble) = (*MachineInfo)(nil)
 
-func (mi *MachineInfo) GetSshTunnelMachineId() int64 {
+// GetSshTunnelMachineCode 返回隧道机器的资源 code（未走隧道时为空串）
+func (mi *MachineInfo) GetSshTunnelMachineCode() string {
 	if mi.SshTunnelMachine == nil {
-		return 0
+		return ""
 	}
-	return int64(mi.SshTunnelMachine.Id)
+	return mi.SshTunnelMachine.Code
+}
+
+// CipherList 返回启用的 SSH 加密算法清单（ciphers 内置属性，tags 类型存 JSON 数组）
+func (mi *MachineInfo) CipherList() []string {
+	return mi.stringListExtra("ciphers")
+}
+
+// KeyExchangeList 返回启用的 SSH 密钥交换算法清单（keyExchanges 内置属性）
+func (mi *MachineInfo) KeyExchangeList() []string {
+	return mi.stringListExtra("keyExchanges")
+}
+
+// stringListExtra 读取 tags 类型内置属性：兼容 JSON 字符串数组与旧版逗号分隔字符串
+func (mi *MachineInfo) stringListExtra(key string) []string {
+	v, ok := mi.Extra[key]
+	if !ok || v == nil {
+		return nil
+	}
+	switch val := v.(type) {
+	case []string:
+		return val
+	case []any:
+		out := make([]string, 0, len(val))
+		for _, item := range val {
+			if s := strings.TrimSpace(cast.ToString(item)); s != "" {
+				out = append(out, s)
+			}
+		}
+		return out
+	case string:
+		return splitCommaList(val)
+	default:
+		return splitCommaList(cast.ToString(val))
+	}
+}
+
+func splitCommaList(s string) []string {
+	parts := strings.Split(s, ",")
+	out := make([]string, 0, len(parts))
+	for _, part := range parts {
+		if v := strings.TrimSpace(part); v != "" {
+			out = append(out, v)
+		}
+	}
+	return out
 }
 
 func (mi *MachineInfo) GetRemoteAddr() string {
@@ -201,11 +250,11 @@ func (mi *MachineInfo) GetSshConn(jumpConn *sshConn) (*sshConn, error) {
 		HostKeyCallback: mi.HostKeyCallback,
 		Timeout:         sshConnectTimeout,
 	}
-	if ciphers := mi.GetExtraString("ciphers"); ciphers != "" {
-		config.Ciphers = strings.Split(ciphers, ",")
+	if ciphers := mi.CipherList(); len(ciphers) > 0 {
+		config.Ciphers = ciphers
 	}
-	if keyExchanges := mi.GetExtraString("keyExchanges"); keyExchanges != "" {
-		config.KeyExchanges = strings.Split(keyExchanges, ",")
+	if keyExchanges := mi.KeyExchangeList(); len(keyExchanges) > 0 {
+		config.KeyExchanges = keyExchanges
 	}
 
 	if mi.AuthMethod == int8(tagentity.AuthCertCiphertextTypePassword) {
@@ -374,20 +423,15 @@ func (mi *MachineInfo) IfUseSshTunnelChangeIpPort(ctx context.Context, out bool)
 	}
 
 	mi.RemoteAddr = mi.GetRemoteAddr()
-	originId := mi.Id
-	if originId == 0 {
-		// 随机设置一个id，如果使用了隧道则用于临时保存隧道
-		mi.Id = uint64(time.Now().Nanosecond())
-	}
 
 	stm := mi.SshTunnelMachine
-	sshTunnelMachine, err := GetSshTunnelMachine(ctx, int(stm.Id), func(u uint64) (*MachineInfo, error) {
+	sshTunnelMachine, err := GetSshTunnelMachineByCode(ctx, stm.Code, stm.Fingerprint, func() (*MachineInfo, error) {
 		return stm, nil
 	})
 	if err != nil {
 		return err
 	}
-	exposeIp, exposePort, err := sshTunnelMachine.OpenSshTunnel(mi)
+	exposeIp, exposePort, err := sshTunnelMachine.OpenSshTunnelByCode(mi.RemoteAddr)
 	if err != nil {
 		return err
 	}

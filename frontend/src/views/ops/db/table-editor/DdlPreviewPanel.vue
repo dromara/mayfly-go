@@ -4,10 +4,10 @@
             <span class="ddl-preview__title">{{ $t('db.teDdlPreview') }}</span>
             <div class="ddl-preview__actions">
                 <el-button size="small" @click="handleCopy" :disabled="!ddl">
-                    <el-icon><DocumentCopy /></el-icon> {{ $t('db.teDdlCopy') }}
+                    <SvgIcon name="DocumentCopy" :size="14" /> {{ $t('db.teDdlCopy') }}
                 </el-button>
                 <el-button size="small" @click="handleFormat" :disabled="!ddl">
-                    <el-icon><MagicStick /></el-icon> {{ $t('db.teDdlFormat') }}
+                    <SvgIcon name="MagicStick" :size="14" /> {{ $t('db.teDdlFormat') }}
                 </el-button>
             </div>
         </div>
@@ -23,9 +23,10 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed } from 'vue';
+import { ref, computed, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { DocumentCopy, MagicStick } from '@element-plus/icons-vue';
+import SvgIcon from '@/components/svg-icon/index.vue';
+import { copyToClipboard } from '@/common/utils/string';
 import { Msg } from '@/hooks/useI18n';
 
 const { t } = useI18n();
@@ -39,14 +40,12 @@ const emit = defineEmits<{ (e: 'update:ddl', value: string): void }>();
 
 const formattedDdl = ref('');
 const displayDdl = computed(() => formattedDdl.value || props.ddl);
+// DDL 随表单变化：清掉旧的手动格式化结果，避免继续显示过期的格式化文本
+watch(() => props.ddl, () => { formattedDdl.value = ''; });
 
 async function handleCopy() {
-    try {
-        await navigator.clipboard.writeText(displayDdl.value);
-        Msg.success(t('db.teDdlCopySuccess'));
-    } catch {
-        Msg.error(t('db.teDdlCopyFail'));
-    }
+    // 剪贴板兜底（HTTP 环境降级 execCommand）与成功/失败提示统一由公共工具负责
+    await copyToClipboard(displayDdl.value);
 }
 
 function handleFormat() {

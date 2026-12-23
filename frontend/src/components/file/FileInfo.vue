@@ -78,6 +78,10 @@ const setFileInfo = async () => {
 
         const files = await openApi.getFileDetail([props.fileKey]);
         fileDetail.value = files?.[0] ?? null;
+    } catch (error) {
+        // 失败提示已由请求层统一 toast；吞掉拒绝避免 watch 回调产生未处理 Promise 拒绝
+        console.error('Failed to load file detail:', error);
+        fileDetail.value = null;
     } finally {
         loading.value = false;
     }
@@ -88,7 +92,7 @@ watch(
     () => props.fileKey,
     (val) => {
         if (val) {
-            setFileInfo();
+            void setFileInfo();
         }
     },
     { immediate: true }

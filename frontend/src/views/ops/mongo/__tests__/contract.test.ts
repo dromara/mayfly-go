@@ -141,8 +141,8 @@ describe('命令目录的共享缓存', () => {
     it('第二次读取命中缓存，不再发请求', async () => {
         commandsRequestMock.mockResolvedValue(specs);
         const mod = await import('../command/catalog');
-        await mod.loadCommandCatalog(1);
-        await mod.loadCommandCatalog(1);
+        await mod.loadCommandCatalog('inst1');
+        await mod.loadCommandCatalog('inst1');
         expect(commandsRequestMock).toHaveBeenCalledTimes(1);
     });
 
@@ -151,8 +151,8 @@ describe('命令目录的共享缓存', () => {
         commandsRequestMock.mockReturnValue(new Promise((resolve) => (release = resolve)));
 
         const mod = await import('../command/catalog');
-        const first = mod.loadCommandCatalog(2);
-        const second = mod.loadCommandCatalog(2);
+        const first = mod.loadCommandCatalog('inst2');
+        const second = mod.loadCommandCatalog('inst2');
         release(specs);
         await Promise.all([first, second]);
         expect(commandsRequestMock).toHaveBeenCalledTimes(1);
@@ -162,29 +162,48 @@ describe('命令目录的共享缓存', () => {
         commandsRequestMock.mockRejectedValueOnce(new Error('boom')).mockResolvedValueOnce(specs);
         const mod = await import('../command/catalog');
 
-        await expect(mod.loadCommandCatalog(3)).rejects.toThrow('boom');
-        await expect(mod.loadCommandCatalog(3)).resolves.toBe(specs);
+        await expect(mod.loadCommandCatalog('inst3')).rejects.toThrow('boom');
+        await expect(mod.loadCommandCatalog('inst3')).resolves.toBe(specs);
         expect(commandsRequestMock).toHaveBeenCalledTimes(2);
     });
 
     it('不同实例各自缓存', async () => {
         commandsRequestMock.mockResolvedValue(specs);
         const mod = await import('../command/catalog');
-        await mod.loadCommandCatalog(4);
-        await mod.loadCommandCatalog(5);
+        await mod.loadCommandCatalog('inst4');
+        await mod.loadCommandCatalog('inst5');
         expect(commandsRequestMock).toHaveBeenCalledTimes(2);
     });
 
     it('clearCommandCatalog 指定实例只清该实例', async () => {
         commandsRequestMock.mockResolvedValue(specs);
         const mod = await import('../command/catalog');
-        await mod.loadCommandCatalog(6);
-        await mod.loadCommandCatalog(7);
+        await mod.loadCommandCatalog('inst6');
+        await mod.loadCommandCatalog('inst7');
         commandsRequestMock.mockClear();
 
-        mod.clearCommandCatalog(6);
-        await mod.loadCommandCatalog(6);
-        await mod.loadCommandCatalog(7);
+        mod.clearCommandCatalog('inst6');
+        await mod.loadCommandCatalog('inst6');
+        await mod.loadCommandCatalog('inst7');
         expect(commandsRequestMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('清理缓存后，清理前发出的在途请求回来不会把旧目录写回缓存', async () => {
+        const fresh = [{ name: 'fresh', level: 'read', permission: '', needConfirm: false }];
+        let release!: (value: unknown) => void;
+        commandsRequestMock.mockReturnValueOnce(new Promise((resolve) => (release = resolve)));
+        const mod = await import('../command/catalog');
+
+        const stale = mod.loadCommandCatalog('inst8');
+        mod.clearCommandCatalog('inst8');
+        commandsRequestMock.mockResolvedValueOnce(fresh);
+        const current = mod.loadCommandCatalog('inst8');
+
+        release(specs);
+        await stale;
+        await expect(current).resolves.toEqual(fresh);
+        // 缓存里必须是清理后那一跳的结果，再查命中缓存不再发请求
+        await expect(mod.loadCommandCatalog('inst8')).resolves.toEqual(fresh);
+        expect(commandsRequestMock).toHaveBeenCalledTimes(2);
     });
 });

@@ -33,11 +33,11 @@ func (m *mockEventAppForEsc) GetAlertEventList(condition *entity.AlertEventQuery
 	return nil, nil
 }
 
-func (m *mockEventAppForEsc) FindActive(ctx context.Context, ruleId, resourceId uint64) (*entity.AlertEvent, error) {
+func (m *mockEventAppForEsc) FindActive(ctx context.Context, ruleId uint64, resourceCode string) (*entity.AlertEvent, error) {
 	return nil, nil
 }
 
-func (m *mockEventAppForEsc) CreateFiringEvent(ctx context.Context, rule *entity.AlertRule, resourceId uint64, resourceName, metric string, currentValue float64, threshold string) (*entity.AlertEvent, bool, error) {
+func (m *mockEventAppForEsc) CreateFiringEvent(ctx context.Context, rule *entity.AlertRule, resourceCode string, resourceName, metric string, currentValue float64, threshold string) (*entity.AlertEvent, bool, error) {
 	return nil, false, nil
 }
 
@@ -217,7 +217,7 @@ func makeEscEvent(id uint64, ruleId uint64, status entity.AlertEventStatus, firs
 	return &entity.AlertEvent{
 		Id:               id,
 		RuleId:           ruleId,
-		ResourceId:       100,
+		ResourceCode:     "res-100",
 		Status:           status,
 		FirstTriggerTime: firstTrigger,
 		EscalationLvl:    escLevel,

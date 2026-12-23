@@ -43,8 +43,7 @@ import (
 // 主包DbAppImpl天然满足，避免子包反向依赖主包造成循环）
 type DbApp interface {
 	DumpDb(ctx context.Context, reqParam *dto.DumpDb) error
-	GetDbConn(ctx context.Context, dbId uint64, dbName string) (*dbi.DbConn, error)
-	GetDbCodesByDbIds(dbIds []uint64) (map[uint64]string, error)
+	GetDbConn(ctx context.Context, dbCode string, dbName string) (*dbi.DbConn, error)
 }
 
 type DbTransferTask interface {
@@ -137,7 +136,7 @@ func (app *DbTransferAppImpl) GetPageList(condition *entity.DbTransferTaskQuery,
 }
 
 func (app *DbTransferAppImpl) Save(ctx context.Context, taskEntity *entity.DbTransferTask) error {
-	if taskEntity.SrcDbId <= 0 || strings.TrimSpace(taskEntity.SrcDbName) == "" {
+	if taskEntity.SrcDbCode == "" || strings.TrimSpace(taskEntity.SrcDbName) == "" {
 		return errorx.NewBiz("source db is required")
 	}
 
@@ -147,12 +146,11 @@ func (app *DbTransferAppImpl) Save(ctx context.Context, taskEntity *entity.DbTra
 		if strings.TrimSpace(taskEntity.TargetFileDbType) == "" {
 			return errorx.NewBiz("target file db type is required")
 		}
-		taskEntity.TargetDbId = 0
 		taskEntity.TargetDbCode = ""
 		taskEntity.TargetDbName = ""
 		taskEntity.TargetDbType = ""
 	case entity.DbTransferTaskModeDb:
-		if taskEntity.TargetDbId <= 0 || strings.TrimSpace(taskEntity.TargetDbName) == "" {
+		if taskEntity.TargetDbCode == "" || strings.TrimSpace(taskEntity.TargetDbName) == "" {
 			return errorx.NewBiz("target db is required")
 		}
 	default:
@@ -166,31 +164,11 @@ func (app *DbTransferAppImpl) Save(ctx context.Context, taskEntity *entity.DbTra
 		}
 	}
 
-	// code 是稳定资源身份，保存时按 dbId 从真源补齐，不信任客户端传入值。
-	dbIds := []uint64{uint64(taskEntity.SrcDbId)}
-	if taskEntity.TargetDbId > 0 && uint64(taskEntity.TargetDbId) != uint64(taskEntity.SrcDbId) {
-		dbIds = append(dbIds, uint64(taskEntity.TargetDbId))
-	}
-	dbCodes, err := app.dbApp.GetDbCodesByDbIds(dbIds)
-	if err != nil {
-		return err
-	}
-	taskEntity.SrcDbCode = dbCodes[uint64(taskEntity.SrcDbId)]
-	if taskEntity.SrcDbCode == "" {
-		return errorx.NewBiz("source db code not found")
-	}
-	if taskEntity.Mode == entity.DbTransferTaskModeDb {
-		taskEntity.TargetDbCode = dbCodes[uint64(taskEntity.TargetDbId)]
-		if taskEntity.TargetDbCode == "" {
-			return errorx.NewBiz("target db code not found")
-		}
-	}
-
-	if _, err := app.dbApp.GetDbConn(ctx, uint64(taskEntity.SrcDbId), taskEntity.SrcDbName); err != nil {
+	if _, err := app.dbApp.GetDbConn(ctx, taskEntity.SrcDbCode, taskEntity.SrcDbName); err != nil {
 		return errorx.NewBizf("failed to connect to the source database: %s", err.Error())
 	}
 	if taskEntity.Mode == entity.DbTransferTaskModeDb {
-		targetConn, err := app.dbApp.GetDbConn(ctx, uint64(taskEntity.TargetDbId), taskEntity.TargetDbName)
+		targetConn, err := app.dbApp.GetDbConn(ctx, taskEntity.TargetDbCode, taskEntity.TargetDbName)
 		if err != nil {
 			return errorx.NewBizf("failed to connect to the target database: %s", err.Error())
 		}
@@ -200,6 +178,7 @@ func (app *DbTransferAppImpl) Save(ctx context.Context, taskEntity *entity.DbTra
 		taskEntity.TargetDbType = string(targetConn.Info.Type)
 	}
 
+	var err error
 	if taskEntity.Id == 0 { // 新建时生成key
 		taskEntity.TaskKey = stringx.RandUUID()
 		err = app.Insert(ctx, taskEntity)
@@ -218,7 +197,6 @@ func (app *DbTransferAppImpl) Save(ctx context.Context, taskEntity *entity.DbTra
 					return err
 				}
 				return app.UpdateColsByCond(ctx, base.NewPatch().
-					Set("target_db_id", 0).
 					Set("target_db_code", "").
 					Set("target_db_name", "").
 					Set("target_db_type", ""), model.NewCond().Eq(model.IdColumn, taskEntity.Id))
@@ -251,7 +229,7 @@ func (app *DbTransferAppImpl) Delete(ctx context.Context, id uint64) error {
 	// 删除运行中的任务必须先让执行体退出：
 	// 直接释放互斥锁只是「允许别人进来」，旧执行仍会继续写目标库
 	// （与新执行同时改同一批表），任务却已经查不到了。
-	if err := app.requestStopAndWait(ctx, id); err != nil {
+	if err := app.runGuard.RequestStopAndWait(ctx, id, "db transfer task"); err != nil {
 		return err
 	}
 	scheduler.RemoveByKey(task.TaskKey)
@@ -268,37 +246,6 @@ func (app *DbTransferAppImpl) Delete(ctx context.Context, id uint64) error {
 		return err
 	}
 	return nil
-}
-
-// requestStopAndWait 请求停止并等待执行体退出。
-//
-// 停止信号与互斥锁是两个通道：RequestStop 只表达「请停下」，
-// 真正停下的是执行体在批次边界读到停止标记后自行退出并释放锁。
-// 这里等待锁被释放，避免旧执行还在写库时任务已被删除。
-func (app *DbTransferAppImpl) requestStopAndWait(ctx context.Context, taskId uint64) error {
-	if err := app.runGuard.RequestStop(taskId); err != nil {
-		return fmt.Errorf("request stop for db transfer task [%d] failed: %w", taskId, err)
-	}
-	deadline := time.NewTimer(10 * time.Second)
-	defer deadline.Stop()
-	ticker := time.NewTicker(50 * time.Millisecond)
-	defer ticker.Stop()
-	for {
-		running, err := app.runGuard.IsRunning(taskId)
-		if err != nil {
-			return fmt.Errorf("cannot confirm db transfer task [%d] stopped: %w", taskId, err)
-		}
-		if !running {
-			return nil
-		}
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-deadline.C:
-			return errorx.NewBizf("db transfer task [%d] did not stop in time", taskId)
-		case <-ticker.C:
-		}
-	}
 }
 
 func (app *DbTransferAppImpl) InitCronJob() {
@@ -402,7 +349,7 @@ func (app *DbTransferAppImpl) Run(ctx context.Context, taskId uint64) (uint64, e
 		// 获取源库连接、目标库连接，判断连接可用性，否则记录日志：xx连接不可用
 		// 获取源库表信息
 		app.Log(ctx, logId, "[0/4] 连接源数据库...")
-		srcConn, err := app.dbApp.GetDbConn(ctx, uint64(task.SrcDbId), task.SrcDbName)
+		srcConn, err := app.dbApp.GetDbConn(ctx, task.SrcDbCode, task.SrcDbName)
 		if err != nil {
 			app.EndTransfer(ctx, logId, taskId, "failed to obtain source db connection", err, nil)
 			return
@@ -474,8 +421,8 @@ func transferConfigFingerprint(task *entity.DbTransferTask) string {
 		return ""
 	}
 	parts := []string{
-		fmt.Sprintf("src=%d:%s", task.SrcDbId, task.SrcDbName),
-		fmt.Sprintf("tgt=%d:%s:%s", task.TargetDbId, task.TargetDbName, task.TargetDbType),
+		fmt.Sprintf("src=%s:%s", task.SrcDbCode, task.SrcDbName),
+		fmt.Sprintf("tgt=%s:%s:%s", task.TargetDbCode, task.TargetDbName, task.TargetDbType),
 		fmt.Sprintf("nameCase=%d", task.NameCase),
 		fmt.Sprintf("deleteTable=%d", task.DeleteTable),
 		fmt.Sprintf("checked=%s", task.CheckedKeys),
@@ -503,7 +450,7 @@ func (app *DbTransferAppImpl) transfer2Db(ctx context.Context, logId uint64, tas
 	// 获取目标库连接
 	app.Log(ctx, logId, "----------------------------------------")
 	app.Log(ctx, logId, "[1/4] 连接目标数据库...")
-	targetConn, err := app.dbApp.GetDbConn(ctx, uint64(task.TargetDbId), task.TargetDbName)
+	targetConn, err := app.dbApp.GetDbConn(ctx, task.TargetDbCode, task.TargetDbName)
 	if err != nil {
 		app.EndTransfer(ctx, logId, taskId, "failed to get target db connection", err, nil)
 		return
@@ -515,7 +462,7 @@ func (app *DbTransferAppImpl) transfer2Db(ctx context.Context, logId uint64, tas
 
 	// 目标库同样受表/列 ACL 约束：迁移会在目标库建表并写入数据，
 	// 只校验源库等于给「往受保护表里灌数据」留了旁路。
-	if err := sqlexec.AssertDumpTablesAllowed(ctx, app.tableAcl, uint64(task.TargetDbId), tableNames); err != nil {
+	if err := sqlexec.AssertDumpTablesAllowed(ctx, app.tableAcl, task.TargetDbCode, tableNames); err != nil {
 		app.EndTransfer(ctx, logId, taskId, "target db table access denied", err, nil)
 		return
 	}
@@ -718,7 +665,7 @@ func (app *DbTransferAppImpl) executeDataPhase(
 func (app *DbTransferAppImpl) transferTableDDL2Db(ctx context.Context, logId uint64, task *entity.DbTransferTask, targetConn *dbi.DbConn, tableName string) error {
 	return app.dumpAndImport(ctx, logId, targetConn, &dto.DumpDb{
 		LogId:         logId,
-		DbId:          uint64(task.SrcDbId),
+		DbCode:        task.SrcDbCode,
 		DbName:        task.SrcDbName,
 		TargetDbType:  dbi.DbType(task.TargetDbType),
 		Tables:        []string{tableName},
@@ -739,7 +686,7 @@ func (app *DbTransferAppImpl) transferTableDDL2Db(ctx context.Context, logId uin
 func (app *DbTransferAppImpl) transferTableData2Db(ctx context.Context, logId uint64, task *entity.DbTransferTask, targetConn *dbi.DbConn, tableName, where string, onRows func(stmtCount int)) error {
 	dump := &dto.DumpDb{
 		LogId:        logId,
-		DbId:         uint64(task.SrcDbId),
+		DbCode:       task.SrcDbCode,
 		DbName:       task.SrcDbName,
 		TargetDbType: dbi.DbType(task.TargetDbType),
 		Tables:       []string{tableName},
@@ -779,7 +726,6 @@ func (app *DbTransferAppImpl) dumpAndImport(ctx context.Context, logId uint64, t
 		err := app.dbApp.DumpDb(ctx, dump)
 		dumpDone <- err
 		if err != nil {
-			app.Log(ctx, logId, fmt.Sprintf("db dump failed: %s", err.Error()))
 			pr.CloseWithError(err)
 		}
 	}, func(panicErr error) {
@@ -795,10 +741,17 @@ func (app *DbTransferAppImpl) dumpAndImport(ctx context.Context, logId uint64, t
 	if err := app.ImportDumpStream(ctx, logId, targetConn, pr); err != nil {
 		// 通知dump侧中止并等待其退出，避免goroutine与管道泄漏
 		pr.CloseWithError(err)
-		<-dumpDone
+		if dumpErr := <-dumpDone; dumpErr != nil {
+			app.Log(ctx, logId, fmt.Sprintf("db dump failed: %s", dumpErr.Error()))
+		}
 		return err
 	}
-	return <-dumpDone
+	dumpErr := <-dumpDone
+	if dumpErr != nil {
+		app.Log(ctx, logId, fmt.Sprintf("db dump failed: %s", dumpErr.Error()))
+		return dumpErr
+	}
+	return nil
 }
 
 func (app *DbTransferAppImpl) transfer2File(ctx context.Context, logId uint64, task *entity.DbTransferTask, tables []dbi.Table) {
@@ -947,7 +900,7 @@ func (app *DbTransferAppImpl) transfer2File(ctx context.Context, logId uint64, t
 
 	err = app.dbApp.DumpDb(ctx, &dto.DumpDb{
 		LogId:        logId,
-		DbId:         uint64(task.SrcDbId),
+		DbCode:       task.SrcDbCode,
 		DbName:       task.SrcDbName,
 		TargetDbType: dbi.DbType(task.TargetFileDbType),
 		Tables:       tableNames,

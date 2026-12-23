@@ -1,36 +1,9 @@
 package form
 
-import (
-	tagentity "mayfly-go/internal/tag/domain/entity"
-	"mayfly-go/pkg/model"
-)
-
-type MachineForm struct {
-	model.ExtraData
-
-	Id       uint64 `json:"id"`
-	Protocol int    `json:"protocol" binding:"required"`
-	Name     string `json:"name" binding:"required"`
-	Ip       string `json:"ip" binding:"required"`   // IP地址
-	Port     int    `json:"port" binding:"required"` // 端口号
-
-	TagCodePaths []string                      `json:"tagCodePaths" binding:"required"`
-	AuthCerts    []*tagentity.ResourceAuthCert `json:"authCerts" binding:"required"` // 资产授权凭证信息列表
-
-	Remark             string `json:"remark"`
-	SshTunnelMachineId int    `json:"sshTunnelMachineId"` // ssh隧道机器id
-	EnableRecorder     int8   `json:"enableRecorder"`     // 是否启用终端回放记录
-}
-
-type MachineRunForm struct {
-	MachineId int64  `json:"machineId" binding:"required"`
-	Cmd       string `json:"cmd" binding:"required"`
-}
-
 type MachineScriptForm struct {
 	Id          uint64 `json:"id"`
 	Name        string `json:"name" binding:"required"`
-	MachineId   uint64 `json:"machineId" binding:"required"`
+	MachineCode string `json:"machineCode"` // 公共脚本传空串
 	Type        int    `json:"type" binding:"required"`
 	Category    string `json:"category"`
 	Description string `json:"description" binding:"required"`

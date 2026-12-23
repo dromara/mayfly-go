@@ -7,10 +7,9 @@ export default {
         masterSlaveRelationTips: `如果节点是slave，并且已知master节点，则为master节点ID；否则为符号'-'`,
         configEpochTips: '节点的epoch值（如果该节点是从节点，则为其主节点的epoch值）。每当节点发生失败切换时，都会创建一个新的，独特的，递增的epoch。',
         keywordPlaceholder: 'host / 名称 / 编号',
-        hostTips: `请输入host:port；sentinel模式为: mastername=sentinelhost:port，若集群或哨兵需设多个节点可使用','分割`,
+        // 地址列占位（后端 ColumnFields 声明下发）：redis 没有独立端口列，端口写在地址串里
+        hostPlaceholder: '127.0.0.1:6379',
         nodePassword: '节点密码',
-        sentinelHostErr: 'sentinel模式host需为: mastername=sentinelhost:sentinelport模式',
-        hostPortErr: 'host 需为 host:port 形式（多个节点用 , 分隔），以下条目缺端口: {hosts}',
 
         keyMatchTips: '搜索 key，支持 * 模糊',
         loadMore: '加载更多',
@@ -20,9 +19,18 @@ export default {
 
         // info
         redisInfoTitle: 'Redis服务器信息',
+        viewInfo: '查看信息',
         version: '版本',
         port: '端口',
         mode: '模式',
+        modeStandalone: '单机',
+        modeCluster: '集群',
+        modeSentinel: '哨兵',
+        masterName: '主节点名称',
+        masterNamePlaceholder: '哨兵主节点名称（masterName）',
+        nodes: '节点地址',
+        nodesPlaceholder: 'host:port，回车添加多个节点',
+        db: '数据库索引',
         os: '操作系统',
         uptimeDays: '运行天数',
         execPath: '可执行文件路径',

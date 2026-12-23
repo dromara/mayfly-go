@@ -19,11 +19,11 @@ type AlertEvent interface {
 	GetAlertEventList(condition *entity.AlertEventQuery, orderBy ...string) (*model.PageResult[*entity.AlertEvent], error)
 
 	// FindActive 查找活跃事件
-	FindActive(ctx context.Context, ruleId, resourceId uint64) (*entity.AlertEvent, error)
+	FindActive(ctx context.Context, ruleId uint64, resourceCode string) (*entity.AlertEvent, error)
 
 	// CreateFiringEvent 创建告警中事件（原子操作，防止并发重复创建）
 	// 返回 (创建的事件, 是否已存在活跃事件, error)
-	CreateFiringEvent(ctx context.Context, rule *entity.AlertRule, resourceId uint64, resourceName, metric string, currentValue float64, threshold string) (*entity.AlertEvent, bool, error)
+	CreateFiringEvent(ctx context.Context, rule *entity.AlertRule, resourceCode string, resourceName, metric string, currentValue float64, threshold string) (*entity.AlertEvent, bool, error)
 
 	// TouchActiveEvent 更新活跃事件（累加触发次数）
 	TouchActiveEvent(ctx context.Context, event *entity.AlertEvent, metric string, currentValue float64) error
@@ -94,18 +94,18 @@ func (a *alertEventAppImpl) GetAlertEventList(condition *entity.AlertEventQuery,
 	return a.GetRepo().GetAlertEventList(condition, orderBy...)
 }
 
-func (a *alertEventAppImpl) FindActive(ctx context.Context, ruleId, resourceId uint64) (*entity.AlertEvent, error) {
-	return a.GetRepo().FindActive(ctx, ruleId, resourceId)
+func (a *alertEventAppImpl) FindActive(ctx context.Context, ruleId uint64, resourceCode string) (*entity.AlertEvent, error) {
+	return a.GetRepo().FindActive(ctx, ruleId, resourceCode)
 }
 
-func (a *alertEventAppImpl) CreateFiringEvent(ctx context.Context, rule *entity.AlertRule, resourceId uint64, resourceName, metric string, currentValue float64, threshold string) (*entity.AlertEvent, bool, error) {
+func (a *alertEventAppImpl) CreateFiringEvent(ctx context.Context, rule *entity.AlertRule, resourceCode string, resourceName, metric string, currentValue float64, threshold string) (*entity.AlertEvent, bool, error) {
 	now := time.Now()
 	event := &entity.AlertEvent{
 		RuleId:           rule.Id,
 		RuleName:         rule.Name,
 		Priority:         rule.Priority,
 		ResourceType:     rule.ResourceType,
-		ResourceId:       resourceId,
+		ResourceCode:     resourceCode,
 		ResourceName:     resourceName,
 		Status:           entity.AlertEventStatusFiring,
 		Metric:           metric,
@@ -205,7 +205,8 @@ func (a *alertEventAppImpl) CloseByRuleId(ctx context.Context, ruleId uint64) er
 	}
 	for _, event := range events {
 		event.Status = entity.AlertEventStatusClosed
-		if err := repo.UpdateById(ctx, event); err != nil {
+		// 与其它写入口同口径：只写状态列，避免旧快照覆盖并发写入的通知/升级列
+		if err := repo.UpdateById(ctx, event, "status"); err != nil {
 			return err
 		}
 	}

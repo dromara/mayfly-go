@@ -32,7 +32,7 @@
         <div class="table-container">
             <data-table ref="dataTableRef" :page-api="alertEventApi.list" :search-items="searchItems" v-model:query-form="query" :columns="columns">
                 <template #resourceName="{ data }">
-                    {{ data.resourceName || `${getResourceTypeLabel(data.resourceType)}#${data.resourceId}` }}
+                    {{ data.resourceName || `${getResourceTypeLabel(data.resourceType)}#${data.resourceCode}` }}
                 </template>
 
                 <template #metric="{ data }">
@@ -70,62 +70,27 @@ import { onBeforeUnmount, onMounted, ref, useTemplateRef } from 'vue';
 import { alertEventApi, alertOverviewApi } from '../api';
 import { AlertEventStatusEnum, AlertPriorityEnum } from '../enums';
 import type { AlertEventVO, AlertOverviewData } from '../types';
-import { formatMetricValue, getResourceTypeLabel, getMetricLabel, formatThreshold } from '../utils';
+import { createEmptyAlertOverview, formatMetricValue, getResourceTypeLabel, getMetricLabel, formatThreshold } from '../utils';
 import EnumTag from '@/components/enum-tag/EnumTag.vue';
 
 // 概览为只读统计，定时刷新避免用户长时间停留在页面上看到过期数据
 const REFRESH_INTERVAL = 60 * 1000;
 
-const overview = ref<AlertOverviewData>({
-    firingCount: 0,
-    acknowledgedCount: 0,
-    recoveredCount: 0,
-    closedCount: 0,
-    avgRecoveryTime: 0,
-    todayNotifyCount: 0,
-    ruleStats: { total: 0, enabled: 0, disabled: 0, byPriority: {}, byResourceType: {} },
-    notifyStats: {
-        todaySent: 0,
-        successRate: 0,
-        policyMatched: 0,
-        totalEvents: 0,
-        unmatchedCount: 0,
-        channelDistribution: {},
-        todaySuccess: 0,
-        todayFailed: 0,
-        byChannel: {},
-    },
-    silenceStats: { total: 0, active: 0, silencedCount: 0 },
-    inhibitionStats: { total: 0, active: 0, inhibitedCount: 0 },
-    escalationStats: { total: 0, active: 0, escalatedCount: 0, maxLevelReached: 0 },
-    topFrequent: [],
-    topLongest: [],
-    topNotified: [],
-    recentEvents: { total: 0, list: [] },
-    notifyTrend: [],
-    qualityReport: {
-        avgSendDelay: 0,
-        maxSendDelay: 0,
-        queueLength: 0,
-        weeklySuccess: 0,
-        monthlySuccess: 0,
-        topFailReasons: [],
-    },
-});
+const overview = ref<AlertOverviewData>(createEmptyAlertOverview());
 
-const loadOverview = async () => {
+const loadOverview = async (silent = false) => {
     try {
-        overview.value = await alertOverviewApi.overview.request({});
-    } catch (e) {
-        console.error('load overview error', e);
+        overview.value = await alertOverviewApi.overview.request({}, silent ? { silentError: true } : {});
+    } catch {
+        // 失败提示已由请求层统一处理；后台轮询静默，避免每次刷新都弹错
     }
 };
 
 let refreshTimer: ReturnType<typeof setInterval> | null = null;
 
 onMounted(() => {
-    loadOverview();
-    refreshTimer = setInterval(loadOverview, REFRESH_INTERVAL);
+    void loadOverview();
+    refreshTimer = setInterval(() => void loadOverview(true), REFRESH_INTERVAL);
 });
 
 onBeforeUnmount(() => {
@@ -168,6 +133,7 @@ const columns = [
                 label: 'alert.confirm',
                 type: 'primary',
                 group: 'ackOrDel',
+                perm: 'alert:event:ack',
                 show: (row) => row.status === AlertEventStatusFiring,
                 onClick: (row) => onAck(row),
             },
@@ -175,6 +141,7 @@ const columns = [
                 key: 'close',
                 label: 'common.close',
                 type: 'warning',
+                perm: 'alert:event:ack',
                 show: (row) =>
                     row.status === AlertEventStatusFiring || row.status === AlertEventStatusAcknowledged || row.status === AlertEventStatusRecovered,
                 onClick: (row) => onClose(row),
@@ -184,6 +151,7 @@ const columns = [
                 label: 'common.delete',
                 type: 'danger',
                 group: 'ackOrDel',
+                perm: 'alert:event:del',
                 show: (row) => row.status === AlertEventStatusRecovered || row.status === AlertEventStatusClosed,
                 onClick: (row) => onDelete(row),
             },
@@ -202,31 +170,48 @@ const query = ref({
     pageSize: 0,
 });
 
+const refreshAll = () => {
+    void dataTableRef.value?.search();
+    void loadOverview(true);
+};
+
 const onAck = async (row: AlertEventVO) => {
     if (!(await useI18nConfirm('alert.confirmAck'))) {
         return;
     }
-    await alertEventApi.ack.request({ id: row.id });
-    Msg.operateSuccess();
-    dataTableRef.value?.search();
+    try {
+        await alertEventApi.ack.request({ id: row.id });
+        Msg.operateSuccess();
+        refreshAll();
+    } catch {
+        // 请求层已提示失败，保留当前列表
+    }
 };
 
 const onClose = async (row: AlertEventVO) => {
     if (!(await useI18nConfirm('alert.confirmClose'))) {
         return;
     }
-    await alertEventApi.close.request({ id: row.id });
-    Msg.operateSuccess();
-    dataTableRef.value?.search();
+    try {
+        await alertEventApi.close.request({ id: row.id });
+        Msg.operateSuccess();
+        refreshAll();
+    } catch {
+        // 请求层已提示失败，保留当前列表
+    }
 };
 
 const onDelete = async (row: AlertEventVO) => {
     if (!(await useI18nConfirm('alert.confirmDeleteEvent'))) {
         return;
     }
-    await alertEventApi.del.request({ id: row.id });
-    Msg.deleteSuccess();
-    dataTableRef.value?.search();
+    try {
+        await alertEventApi.del.request({ id: row.id });
+        Msg.deleteSuccess();
+        refreshAll();
+    } catch {
+        // 请求层已提示失败，保留当前列表
+    }
 };
 </script>
 

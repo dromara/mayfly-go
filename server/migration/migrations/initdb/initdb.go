@@ -6,10 +6,7 @@ import (
 	fileentity "mayfly-go/internal/file/domain/entity"
 	flowentity "mayfly-go/internal/flow/domain/entity"
 	machineentity "mayfly-go/internal/machine/domain/entity"
-	milvusentity "mayfly-go/internal/milvus/domain/entity"
-	mongoentity "mayfly-go/internal/mongo/domain/entity"
 	msgentity "mayfly-go/internal/msg/domain/entity"
-	redisentity "mayfly-go/internal/redis/domain/entity"
 	sysentity "mayfly-go/internal/sys/domain/entity"
 	tagentity "mayfly-go/internal/tag/domain/entity"
 	"mayfly-go/migration/migrations/migrationx"
@@ -51,27 +48,27 @@ func Migrations() []*gormigrate.Migration {
 					new(flowentity.Procinst),
 					new(flowentity.ProcinstTask),
 
-					new(machineentity.Machine),
-					new(machineentity.MachineFile),
-					new(machineentity.MachineTermOp),
-					new(machineentity.MachineScript),
+					new(migrationx.LegacyMachine),
+					new(migrationx.LegacyV112MachineFile),
+					new(migrationx.LegacyV112MachineTermOp),
+					new(migrationx.LegacyV112MachineScript),
 					new(machineentity.MachineCronJob),
 					new(machineentity.MachineCronJobExec),
 
-					new(dbentity.DbInstance),
-					new(dbentity.Db),
-					new(dbentity.DbSQL),
-					new(dbentity.DbSQLExec),
-					new(dbentity.DataSyncTask),
+					new(migrationx.LegacyDbInstance),
+					new(migrationx.LegacyDb),
+					new(migrationx.LegacyV112DbSQL),
+					new(migrationx.LegacyV112DbSQLExec),
+					new(migrationx.LegacyV112DataSyncTask),
 					new(dbentity.DataSyncLog),
-					new(dbentity.DbTransferTask),
+					new(migrationx.LegacyV112DbTransferTask),
 					new(dbentity.DbTransferFile),
 
-					new(mongoentity.Mongo),
+					new(migrationx.LegacyMongo),
 
-					new(milvusentity.Milvus),
+					new(migrationx.LegacyMilvus),
 
-					new(redisentity.Redis),
+					new(migrationx.LegacyRedis),
 				}
 
 				for _, e := range entities {
@@ -82,7 +79,9 @@ func Migrations() []*gormigrate.Migration {
 
 				// 如果存在账号数据，则不进行初始化系统数据
 				var count int64
-				tx.Model(&sysentity.Account{}).Count(&count)
+				if err := tx.Model(&sysentity.Account{}).Count(&count).Error; err != nil {
+					return err
+				}
 				if count > 0 {
 					return nil
 				}
@@ -168,7 +167,9 @@ func initRole(tx *gorm.DB) error {
 		Creator:    "admin",
 	}
 
-	tx.Create(roleResource)
+	if err := tx.Create(roleResource).Error; err != nil {
+		return err
+	}
 	return tx.Create(role).Error
 }
 
@@ -308,14 +309,20 @@ func initTag(tx *gorm.DB) error {
 	tagRelate.Creator = "admin"
 	tagRelate.Modifier = "admin"
 
-	tx.Create(team)
-	tx.Create(teamMember)
-	tx.Create(tagRelate)
+	if err := tx.Create(team).Error; err != nil {
+		return err
+	}
+	if err := tx.Create(teamMember).Error; err != nil {
+		return err
+	}
+	if err := tx.Create(tagRelate).Error; err != nil {
+		return err
+	}
 	return tx.Create(tag).Error
 }
 
 func initMachine(tx *gorm.DB) error {
-	machineScripts := []*machineentity.MachineScript{
+	machineScripts := []*migrationx.LegacyV112MachineScript{
 		{
 			Name:      "disk-mem",
 			Script:    `df -h`,
@@ -1650,6 +1657,15 @@ func initResource(tx *gorm.DB) error {
 			Code:   "alert:event:ack",
 			Type:   2,
 			Weight: 20000000,
+		},
+		{
+			Model:  model.Model{CreateModel: model.CreateModel{DeletedModel: model.DeletedModel{IdModel: model.IdModel{Id: 1730000022}}}},
+			Pid:    1730000004,
+			UiPath: "Alert001/Alrt0003/Evt00003/",
+			Name:   "menu.alertEventDelete",
+			Code:   "alert:event:del",
+			Type:   2,
+			Weight: 30000000,
 		},
 		{
 			Model:  model.Model{CreateModel: model.CreateModel{DeletedModel: model.DeletedModel{IdModel: model.IdModel{Id: 1730000030}}}},

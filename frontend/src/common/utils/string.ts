@@ -168,8 +168,9 @@ export async function copyToClipboard(txt: string) {
 
     // 非安全上下文（HTTP 环境），无法使用 Clipboard API
     // 降级方案：创建临时 textarea 并使用 execCommand('copy')
+    let textarea: HTMLTextAreaElement | null = null;
     try {
-        const textarea = document.createElement('textarea');
+        textarea = document.createElement('textarea');
         textarea.value = txt;
         textarea.style.position = 'fixed';
         textarea.style.left = '-9999px';
@@ -179,8 +180,6 @@ export async function copyToClipboard(txt: string) {
         textarea.select();
 
         const success = document.execCommand('copy');
-        document.body.removeChild(textarea);
-
         if (success) {
             Msg.success('common.copySuccess');
         } else {
@@ -188,6 +187,9 @@ export async function copyToClipboard(txt: string) {
         }
     } catch (e: unknown) {
         Msg.error('common.copyNotSupported');
+    } finally {
+        // execCommand 抛异常时也要移除临时节点，避免残留在 body
+        textarea?.remove();
     }
 }
 
@@ -266,15 +268,6 @@ export function randomPassword(length = 10) {
     shuffleArray(password);
 
     return password.join('');
-}
-
-export function randomString(length = 8) {
-    const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
-    let result = '';
-    for (let i = 0; i < length; i++) {
-        result += getRandomChar(chars);
-    }
-    return result;
 }
 
 function getRandomChar(charSet: string) {

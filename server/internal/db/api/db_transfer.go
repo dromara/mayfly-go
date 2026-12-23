@@ -80,8 +80,8 @@ func (d *DbTransferTask) ReqConfs() *req.Confs {
 
 func (d *DbTransferTask) Tasks(rc *req.Ctx) {
 	queryCond := rc.BindQuery[entity.DbTransferTaskQuery]()
-	queryCond.AccessibleDbIds = accessibleDbIds(rc, d.dbApp, d.tagApp)
-	if len(queryCond.AccessibleDbIds) == 0 {
+	queryCond.AccessibleDbCodes = accessibleDbCodes(rc, d.tagApp)
+	if len(queryCond.AccessibleDbCodes) == 0 {
 		rc.ResData = model.NewEmptyPageResult[any]()
 		return
 	}
@@ -90,15 +90,19 @@ func (d *DbTransferTask) Tasks(rc *req.Ctx) {
 	biz.ErrIsNil(err)
 	resVo := model.PageResultConv[*entity.DbTransferTask, *vo.DbTransferTaskListVO](res)
 
-	// 源库类型按 dbId 批量回查；稳定 code 已由任务表保存，路径不再落任务表。
-	dbIds := make([]uint64, 0, len(resVo.List))
+	// 源库类型按 dbCode 批量回查；稳定 code 已由任务表保存，路径不再落任务表。
+	dbCodes := make([]string, 0, len(resVo.List))
+	seenCode := make(map[string]bool, len(resVo.List))
 	for _, item := range resVo.List {
-		dbIds = append(dbIds, uint64(item.SrcDbId))
+		if item.SrcDbCode != "" && !seenCode[item.SrcDbCode] {
+			seenCode[item.SrcDbCode] = true
+			dbCodes = append(dbCodes, item.SrcDbCode)
+		}
 	}
-	dbTypes, err := d.dbApp.GetDbTypesByDbIds(collx.ArrayDeduplicate(dbIds))
+	dbTypes, err := d.dbApp.GetDbTypesByDbCodes(rc.MetaCtx, dbCodes)
 	biz.ErrIsNilAppendErr(err, "failed to obtain the database types: %s")
 	for _, item := range resVo.List {
-		item.SrcDbType = dbTypes[uint64(item.SrcDbId)]
+		item.SrcDbType = dbTypes[item.SrcDbCode]
 	}
 
 	for _, item := range resVo.List {
@@ -241,10 +245,10 @@ func (d *DbTransferTask) FileDel(rc *req.Ctx) {
 // parseFileIds 解析逗号分隔的文件id串，过滤空串与非法值。
 // 不能make(len(ids))预填零值，否则前面多出len(ids)个0会导致误删id为0的记录
 func (d *DbTransferTask) assertTaskAccess(rc *req.Ctx, task *entity.DbTransferTask) {
-	biz.IsTrue(task != nil && task.SrcDbId > 0, "transfer task source db is required")
-	assertDbResourceAccess(rc, d.dbApp, uint64(task.SrcDbId))
-	if task.Mode == entity.DbTransferTaskModeDb && task.TargetDbId > 0 {
-		assertDbResourceAccess(rc, d.dbApp, uint64(task.TargetDbId))
+	biz.IsTrue(task != nil && task.SrcDbCode != "", "transfer task source db is required")
+	assertDbResourceAccess(rc, d.dbApp, task.SrcDbCode)
+	if task.Mode == entity.DbTransferTaskModeDb && task.TargetDbCode != "" {
+		assertDbResourceAccess(rc, d.dbApp, task.TargetDbCode)
 	}
 }
 
@@ -276,7 +280,7 @@ func (d *DbTransferTask) FileRun(rc *req.Ctx) {
 	biz.IsTrue(tFile != nil && err == nil, "file not found")
 	d.assertFileTaskAccess(rc, tFile)
 
-	targetDbConn, err := d.dbApp.GetDbConn(rc.MetaCtx, fm.TargetDbId, fm.TargetDbName)
+	targetDbConn, err := d.dbApp.GetDbConn(rc.MetaCtx, fm.TargetDbCode, fm.TargetDbName)
 	biz.ErrIsNilAppendErr(err, "failed to connect to the target database: %s")
 
 	biz.ErrIsNilAppendErr(d.accessApp.CheckByPaths(rc.MetaCtx, rc.GetLoginAccount().Id, targetDbConn.Info.CodePath...), "%s")

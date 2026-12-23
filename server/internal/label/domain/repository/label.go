@@ -38,18 +38,18 @@ type LabelBinding interface {
 	// 必须回报错误：统计失败若被当成「0 条绑定」，删除校验会直接放行，留下指向已删标签的孤儿绑定
 	CountByLabelId(ctx context.Context, labelId uint64) (int64, error)
 
-	// ListByTarget 根据目标类型+ID查询绑定
-	ListByTarget(targetType string, targetId uint64) ([]*entity.LabelBinding, error)
+	// ListByTarget 根据目标类型+编码查询绑定
+	ListByTarget(targetType, targetCode string) ([]*entity.LabelBinding, error)
 
-	// ListByTargetIds 批量查询多个目标的绑定（消除 N+1）
-	ListByTargetIds(targetType string, targetIds []uint64) ([]*entity.LabelBinding, error)
+	// ListByTargetCodes 批量查询多个目标的绑定（消除 N+1）
+	ListByTargetCodes(targetType string, targetCodes []string) ([]*entity.LabelBinding, error)
 
-	// ListLabelIdsByTarget 根据目标类型+ID查询绑定的标签ID列表
-	ListLabelIdsByTarget(ctx context.Context, targetType string, targetId uint64) ([]uint64, error)
+	// ListLabelIdsByTarget 根据目标类型+编码查询绑定的标签ID列表
+	ListLabelIdsByTarget(ctx context.Context, targetType, targetCode string) ([]uint64, error)
 
 	// ListDeletedLabelIds 在给定标签中查出「该目标曾绑定过但已被逻辑删除」的标签 id。
 	//
-	// idx_lb_unique 唯一索引对墓碑行同样生效：解绑再绑同一标签时，若只按未删除数据做差异比较，
+	// idx_lb_unique_code 唯一索引对墓碑行同样生效：解绑再绑同一标签时，若只按未删除数据做差异比较，
 	// 新增项会落到 INSERT 上并撞唯一键
-	ListDeletedLabelIds(ctx context.Context, targetType string, targetId uint64, labelIds []uint64) ([]uint64, error)
+	ListDeletedLabelIds(ctx context.Context, targetType, targetCode string, labelIds []uint64) ([]uint64, error)
 }

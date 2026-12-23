@@ -27,6 +27,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/xuri/excelize/v2"
 
 	"mayfly-go/internal/db/application/dto"
 	"mayfly-go/internal/db/dbm/dbi"
@@ -75,7 +76,7 @@ func exportSql(conn *dbi.DbConn, action string) string {
 
 func exportParams(conn *dbi.DbConn, sql string, stmt sqlstmt.Stmt) *sqlExecParam {
 	record := new(entity.DbSQLExec)
-	record.DbId = conn.Info.Id
+	record.DbCode = conn.Info.DbCode
 	record.Db = conn.Info.Database
 	record.SQL = sql
 	record.Status = entity.DbSQLExecStatusSuccess
@@ -93,7 +94,7 @@ func TestITQueryExportGetsAllRows(t *testing.T) {
 
 			var buf bytes.Buffer
 			require.NoError(t, exportQuery(context.Background(), exportApp(), conn, &dto.QueryExportReq{
-				DbId: 1, Db: conn.Info.Database, SQL: exportSql(conn, "SELECT id, name"), Format: "csv",
+				DbCode: "db_1", Db: conn.Info.Database, SQL: exportSql(conn, "SELECT id, name"), Format: "csv",
 			}, writerTo(&buf)))
 
 			// 记录数按 CSV 记录的起始模式数，不能用 split('\n')：字段里含换行会把一条记录数成多条
@@ -119,7 +120,7 @@ func TestITQueryExportRefusesWriteStatement(t *testing.T) {
 			quote := conn.GetDialect().Quoter().QuoteIdent
 			var buf bytes.Buffer
 			err := exportQuery(context.Background(), exportApp(), conn, &dto.QueryExportReq{
-				DbId:   1,
+				DbCode: "db_1",
 				Db:     conn.Info.Database,
 				SQL:    fmt.Sprintf("UPDATE %s SET %s = 'hacked' WHERE %s = 1", quote(exportTable), quote("name"), quote("id")),
 				Format: "csv",
@@ -144,7 +145,7 @@ func TestITQueryExportScriptFormatRejected(t *testing.T) {
 
 	var buf bytes.Buffer
 	err := exportQuery(context.Background(), exportApp(), conn, &dto.QueryExportReq{
-		DbId: 1, Db: conn.Info.Database, SQL: exportSql(conn, "SELECT id, name"), Format: "sql",
+		DbCode: "db_1", Db: conn.Info.Database, SQL: exportSql(conn, "SELECT id, name"), Format: "sql",
 	}, writerTo(&buf))
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "csv", "拒绝时必须给出可用格式清单")
@@ -152,9 +153,35 @@ func TestITQueryExportScriptFormatRejected(t *testing.T) {
 
 	// 未知格式同样拒绝，而不是回退成某个默认格式：静默换格式会让用户拿错产物
 	err = exportQuery(context.Background(), exportApp(), conn, &dto.QueryExportReq{
-		DbId: 1, Db: conn.Info.Database, SQL: exportSql(conn, "SELECT id, name"), Format: "xlsx",
+		DbCode: "db_1", Db: conn.Info.Database, SQL: exportSql(conn, "SELECT id, name"), Format: "parquet",
 	}, writerTo(&buf))
 	require.Error(t, err)
+}
+
+// TestITQueryExportXlsx 查询结果导出 Excel：产物可被 excelize 读回，表头与数据行齐全
+func TestITQueryExportXlsx(t *testing.T) {
+	conn := appDialectNodes[0].conn(t)
+	defer conn.Close()
+	exportPrepare(t, conn, 3)
+
+	var buf bytes.Buffer
+	require.NoError(t, exportQuery(context.Background(), exportApp(), conn, &dto.QueryExportReq{
+		DbCode: "db_1", Db: conn.Info.Database, SQL: exportSql(conn, "SELECT id, name"), Format: "xlsx",
+	}, writerTo(&buf)))
+
+	file, err := excelize.OpenReader(bytes.NewReader(buf.Bytes()))
+	require.NoError(t, err, "xlsx 产物必须可读")
+	defer func() {
+		if closeErr := file.Close(); closeErr != nil {
+			t.Errorf("close xlsx failed: %s", closeErr.Error())
+		}
+	}()
+	rows, err := file.GetRows(file.GetSheetName(0))
+	require.NoError(t, err)
+	require.Len(t, rows, 4)
+	assert.Equal(t, []string{"id", "name"}, rows[0])
+	assert.Equal(t, []string{"1", "n1"}, rows[1])
+	assert.Equal(t, []string{"3", "n3"}, rows[3])
 }
 
 // TestITQueryExportEmptyResult 空结果也要出一份格式合法的产物：
@@ -168,13 +195,33 @@ func TestITQueryExportEmptyResult(t *testing.T) {
 
 	var jsonBuf bytes.Buffer
 	require.NoError(t, exportQuery(context.Background(), exportApp(), conn, &dto.QueryExportReq{
-		DbId:   1,
+		DbCode: "db_1",
 		Db:     conn.Info.Database,
 		SQL:    fmt.Sprintf("SELECT id, name FROM %s WHERE %s = 999999", quote(exportTable), quote("id")),
 		Format: "json",
 	}, writerTo(&jsonBuf)))
 	// JSON 产物必须能被解析（0 字节文件不行）：这是「空结果」与「导出坏了」的唯一区别
 	assert.JSONEq(t, "[]", strings.TrimSpace(jsonBuf.String()), "空结果的 JSON 产物必须是合法空数组")
+
+	// Excel 空结果同样要产出结构合法的工作簿（含唯一工作表），而不是 0 字节文件
+	var xlsxBuf bytes.Buffer
+	require.NoError(t, exportQuery(context.Background(), exportApp(), conn, &dto.QueryExportReq{
+		DbCode: "db_1",
+		Db:     conn.Info.Database,
+		SQL:    fmt.Sprintf("SELECT id, name FROM %s WHERE %s = 999999", quote(exportTable), quote("id")),
+		Format: "xlsx",
+	}, writerTo(&xlsxBuf)))
+	xlsxFile, err := excelize.OpenReader(bytes.NewReader(xlsxBuf.Bytes()))
+	require.NoError(t, err, "空结果的 xlsx 产物必须可读")
+	defer func() {
+		if closeErr := xlsxFile.Close(); closeErr != nil {
+			t.Errorf("close empty xlsx failed: %s", closeErr.Error())
+		}
+	}()
+	require.Len(t, xlsxFile.GetSheetList(), 1, "空结果工作簿也要有工作表")
+	rows, err := xlsxFile.GetRows(xlsxFile.GetSheetName(0))
+	require.NoError(t, err)
+	assert.Empty(t, rows)
 }
 
 // TestITQueryResultTruncatedFlag 页面结果的截断标记必须给出。
@@ -242,7 +289,7 @@ func TestITQueryExportPassesTriggerPolicy(t *testing.T) {
 
 	var buf bytes.Buffer
 	err := exportQuery(context.Background(), app, conn, &dto.QueryExportReq{
-		DbId: 1, Db: conn.Info.Database, SQL: exportSql(conn, "SELECT id, name"), Format: "csv",
+		DbCode: "db_1", Db: conn.Info.Database, SQL: exportSql(conn, "SELECT id, name"), Format: "csv",
 	}, writerTo(&buf))
 	require.Error(t, err, "被策略要求审批的查询不得被导出绕过")
 	assert.Empty(t, buf.String(), "拒绝时不得写出任何产物")
@@ -252,7 +299,7 @@ func TestITQueryExportPassesTriggerPolicy(t *testing.T) {
 	free := &DbSQLExecAppImpl{flowProcdefApp: fakeProcdefReader{}}
 	var okBuf bytes.Buffer
 	require.NoError(t, exportQuery(context.Background(), free, conn, &dto.QueryExportReq{
-		DbId: 1, Db: conn.Info.Database, SQL: exportSql(conn, "SELECT id, name"), Format: "csv",
+		DbCode: "db_1", Db: conn.Info.Database, SQL: exportSql(conn, "SELECT id, name"), Format: "csv",
 	}, writerTo(&okBuf)))
 	assert.Contains(t, okBuf.String(), "n1")
 }
@@ -274,7 +321,7 @@ func TestITQueryExportKeepsDuplicateColumns(t *testing.T) {
 			sql := fmt.Sprintf("SELECT a.%s, b.%s FROM %s a, %s b WHERE a.%s = 1 AND b.%s = 2", quote("name"), quote("name"), table, table, quote("id"), quote("id"))
 			var buf bytes.Buffer
 			require.NoError(t, exportQuery(context.Background(), exportApp(), conn, &dto.QueryExportReq{
-				DbId: 1, Db: conn.Info.Database, SQL: sql, Format: "csv",
+				DbCode: "db_1", Db: conn.Info.Database, SQL: sql, Format: "csv",
 			}, writerTo(&buf)))
 
 			content := buf.String()

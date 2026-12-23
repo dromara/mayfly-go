@@ -4,15 +4,16 @@
  */
 import Api from '@/common/Api';
 import { exportCsv, exportExcel, exportFile } from '@/common/utils/export';
+import { downloadBlob } from '@/common/utils/file';
 import { randomUuid } from '@/common/utils/string';
 import { getClientId, getToken } from '@/common/utils/storage';
 import { Msg, useI18nDeleteConfirm } from '@/hooks/useI18n';
-import { esApi } from '@/views/ops/es/api';
-import type { EsCountRes, EsDoc, EsExportProgress, EsSearchParam } from '@/views/ops/es/types';
-import { computed, reactive, watch } from 'vue';
+import { esApi, getEsProxyError } from '@/views/ops/es/api';
+import type { EsCountRes, EsDoc, EsExportProgress, EsProxyRes, EsSearchParam } from '@/views/ops/es/types';
+import { computed, onBeforeUnmount, reactive, watch } from 'vue';
 
 export interface UseEsDocCrudOptions {
-    instId: number;
+    instCode: string;
     currentIdxName: () => string;
     state: {
         search: EsSearchParam;
@@ -25,13 +26,13 @@ export interface UseEsDocCrudOptions {
 }
 
 export function useEsDocCrud(options: UseEsDocCrudOptions) {
-    const { instId, state, refreshIndex, fetchIndexData } = options;
+    const { instCode, state, refreshIndex, fetchIndexData } = options;
     const currentIdxName = options.currentIdxName;
 
     // Doc edit dialog state
     const docEditDialog = reactive({
         isAdd: true,
-        instId: 0,
+        instCode: '',
         doc: '',
         idxName: '',
         _id: '',
@@ -68,7 +69,7 @@ export function useEsDocCrud(options: UseEsDocCrudOptions) {
 
     const onAddDoc = () => {
         docEditDialog.isAdd = true;
-        docEditDialog.instId = instId;
+        docEditDialog.instCode = instCode;
         docEditDialog.idxName = currentIdxName();
         docEditDialog._id = '';
         docEditDialog.doc = '';
@@ -76,11 +77,22 @@ export function useEsDocCrud(options: UseEsDocCrudOptions) {
     };
 
     const onEditDoc = (src: string) => {
+        let parsed: unknown;
+        try {
+            parsed = JSON.parse(src);
+        } catch {
+            Msg.error('es.docJsonError');
+            return;
+        }
+        if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+            Msg.error('es.docJsonError');
+            return;
+        }
+        const obj = { ...(parsed as Record<string, unknown>) };
         docEditDialog.isAdd = false;
-        docEditDialog.instId = instId;
+        docEditDialog.instCode = instCode;
         docEditDialog.idxName = currentIdxName();
-        const obj = JSON.parse(src);
-        docEditDialog._id = obj._id;
+        docEditDialog._id = String(obj._id ?? '');
         delete obj._id;
         docEditDialog.doc = JSON.stringify(obj, null, 2);
         docEditDialog.visible = true;
@@ -101,7 +113,10 @@ export function useEsDocCrud(options: UseEsDocCrudOptions) {
     };
 
     const onDeleteDocs = async () => {
-        let ids = state.selectKeys.map((d: EsDoc) => d._id);
+        const ids = state.selectKeys.map((d: EsDoc) => d._id);
+        if (!ids.length) {
+            return;
+        }
         if (!(await useI18nDeleteConfirm(ids.join(', ')))) {
             return;
         }
@@ -109,14 +124,19 @@ export function useEsDocCrud(options: UseEsDocCrudOptions) {
     };
 
     const doDeleteDoc = async (ids: string[]) => {
-        await esApi.proxyReq('post', instId, `/${currentIdxName()}/_delete_by_query`, {
-            query: { terms: { _id: ids } },
-        });
-        Msg.deleteSuccess();
-        await refreshIndex();
-        setTimeout(async () => {
+        if (!ids.length) {
+            return;
+        }
+        try {
+            await esApi.proxyReq('post', instCode, `/${currentIdxName()}/_delete_by_query`, {
+                query: { terms: { _id: ids } },
+            });
+            Msg.deleteSuccess();
+            await refreshIndex();
             await fetchIndexData();
-        }, 500);
+        } catch {
+            // 失败详情已由 esApi.alertError / 请求层展示
+        }
     };
 
     // ---- Export ----
@@ -134,8 +154,69 @@ export function useEsDocCrud(options: UseEsDocCrudOptions) {
         );
     });
 
+    let queryTotalAbort: (() => void) | null = null;
+    let queryTotalSeq = 0;
+
+    const cancelQueryTotal = () => {
+        queryTotalSeq++;
+        queryTotalAbort?.();
+        queryTotalAbort = null;
+        exportDialog.queryTotalLoading = false;
+    };
+
+    const fetchQueryTotal = async () => {
+        if (!currentIdxName()) return;
+        const seq = ++queryTotalSeq;
+        queryTotalAbort?.();
+        exportDialog.queryTotalLoading = true;
+        exportDialog.queryTotal = -1;
+
+        const api = Api.newPost<EsCountRes>(`/es/instance/proxy/${instCode}/${currentIdxName()}/_count`);
+        const body = state.search.query ? { query: state.search.query } : {};
+        const { execute, data, abort } = api.useApi(body, { esProxyReq: true });
+        queryTotalAbort = abort;
+        try {
+            await execute();
+            if (seq !== queryTotalSeq) {
+                return;
+            }
+            const result = data.value as (EsCountRes & EsProxyRes) | null;
+            if (getEsProxyError(result)) {
+                exportDialog.queryTotal = -1;
+            } else if (typeof result?.count === 'number') {
+                exportDialog.queryTotal = result.count;
+            }
+        } catch {
+            // 请求层已统一提示；保持未查询状态
+            if (seq === queryTotalSeq) {
+                exportDialog.queryTotal = -1;
+            }
+        } finally {
+            if (seq === queryTotalSeq) {
+                exportDialog.queryTotalLoading = false;
+                queryTotalAbort = null;
+            }
+        }
+    };
+
+    watch(
+        () => exportDialog.scope,
+        (scope: 'selected' | 'query' | 'all') => {
+            if (scope === 'all' || scope === 'query') {
+                void fetchQueryTotal();
+            } else {
+                cancelQueryTotal();
+                exportDialog.queryTotal = -1;
+            }
+        }
+    );
+
     const onOpenExportDialog = () => {
-        exportDialog.scope = state.selectKeys.length > 0 ? 'selected' : hasCustomQuery.value ? 'query' : 'all';
+        stopProgressPolling();
+        exportDialog.progress = null;
+        const prevScope = exportDialog.scope;
+        const nextScope = state.selectKeys.length > 0 ? 'selected' : hasCustomQuery.value ? 'query' : 'all';
+        exportDialog.scope = nextScope;
         exportDialog.type = 'csv';
         exportDialog.fields = [...state.fields];
         exportDialog.allFields = true;
@@ -143,10 +224,22 @@ export function useEsDocCrud(options: UseEsDocCrudOptions) {
         exportDialog.queryTotal = -1;
         exportDialog.queryTotalLoading = false;
         exportDialog.visible = true;
-        if (exportDialog.scope === 'all' || exportDialog.scope === 'query') {
-            fetchQueryTotal();
+        // 作用域变化由上面的 watch 触发一次查询；未变化时手动触发，避免重复请求与漏查
+        if (nextScope === prevScope && (nextScope === 'all' || nextScope === 'query')) {
+            void fetchQueryTotal();
         }
     };
+
+    watch(
+        () => exportDialog.visible,
+        (visible) => {
+            if (!visible) {
+                cancelQueryTotal();
+                stopProgressPolling();
+                exportDialog.progress = null;
+            }
+        }
+    );
 
     const onExportFieldsToggle = () => {
         exportDialog.fields = exportDialog.allFields ? [...state.fields] : [];
@@ -156,50 +249,23 @@ export function useEsDocCrud(options: UseEsDocCrudOptions) {
         exportDialog.allFields = exportDialog.fields.length === state.fields.length;
     };
 
-    let queryTotalAbort: (() => void) | null = null;
-    const fetchQueryTotal = async () => {
-        if (!currentIdxName()) return;
-        exportDialog.queryTotalLoading = true;
-        exportDialog.queryTotal = -1;
-        const api = Api.newPost<EsCountRes>(`/es/instance/proxy/${instId}/${currentIdxName()}/_count`);
-        const body = state.search.query ? { query: state.search.query } : {};
-        const { execute, data, abort } = api.useApi(body, { esProxyReq: true });
-        queryTotalAbort = abort;
-        await execute();
-        if (data.value && typeof data.value.count === 'number') {
-            exportDialog.queryTotal = data.value.count;
-        }
-        exportDialog.queryTotalLoading = false;
-    };
-
-    watch(
-        () => exportDialog.scope,
-        (scope: 'selected' | 'query' | 'all') => {
-            if (scope === 'all' || scope === 'query') {
-                fetchQueryTotal();
-            } else {
-                if (queryTotalAbort) {
-                    queryTotalAbort();
-                    queryTotalAbort = null;
-                }
-                exportDialog.queryTotal = -1;
-                exportDialog.queryTotalLoading = false;
-            }
-        }
-    );
-
     const onConfirmExport = async () => {
+        if (exportDialog.loading) {
+            return;
+        }
         exportDialog.loading = true;
         exportDialog.progress = null;
         try {
-            if (exportDialog.scope === 'selected' && state.selectKeys.length <= 10000) {
-                await exportSelectedData();
-            } else {
-                await exportAllData();
+            const done =
+                exportDialog.scope === 'selected' && state.selectKeys.length <= 10000
+                    ? await exportSelectedData()
+                    : await exportAllData();
+            if (!done) {
+                return;
             }
             exportDialog.visible = false;
         } catch (e: unknown) {
-            Msg.error((e instanceof Error ? e.message : '') || 'es.export.title');
+            Msg.error((e instanceof Error && e.message) || 'es.export.title');
         } finally {
             exportDialog.loading = false;
             stopProgressPolling();
@@ -211,11 +277,11 @@ export function useEsDocCrud(options: UseEsDocCrudOptions) {
         return { rows, columns };
     };
 
-    const exportSelectedData = async () => {
+    const exportSelectedData = async (): Promise<boolean> => {
         const selectedRows = state.selectKeys.length > 0 ? state.selectKeys : state.datas;
         if (!selectedRows || selectedRows.length === 0) {
             Msg.warning('es.export.noData');
-            return;
+            return false;
         }
 
         const { rows, columns } = getExportData(selectedRows);
@@ -245,11 +311,12 @@ export function useEsDocCrud(options: UseEsDocCrudOptions) {
                 );
                 break;
         }
+        return true;
     };
 
-    const exportAllData = async () => {
+    const exportAllData = async (): Promise<boolean> => {
         // Build download URL for backend export
-        const exportUrl = esApi.exportData.getUrl().replace('{instanceId}', String(instId));
+        const exportUrl = esApi.exportData.getUrl().replace('{code}', instCode);
 
         // Generate UUID for progress tracking
         const exportId = randomUuid();
@@ -303,20 +370,20 @@ export function useEsDocCrud(options: UseEsDocCrudOptions) {
             }
         }
 
-        const url = window.URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = downloadFilename;
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-        window.URL.revokeObjectURL(url);
+        downloadBlob(blob, downloadFilename);
+        return true;
     };
+
+    let progressPolling = false;
 
     const startProgressPolling = (exportId: string) => {
         stopProgressPolling();
         exportDialog.progress = { total: 0, processed: 0, phase: 'querying', done: false };
         exportDialog.progressTimer = setInterval(async () => {
+            if (progressPolling) {
+                return;
+            }
+            progressPolling = true;
             try {
                 const res = await esApi.exportProgress.request({ exportId });
                 if (res) {
@@ -327,6 +394,8 @@ export function useEsDocCrud(options: UseEsDocCrudOptions) {
                 }
             } catch {
                 stopProgressPolling();
+            } finally {
+                progressPolling = false;
             }
         }, 1000);
     };
@@ -337,6 +406,13 @@ export function useEsDocCrud(options: UseEsDocCrudOptions) {
             exportDialog.progressTimer = null;
         }
     };
+
+    onBeforeUnmount(() => {
+        queryTotalSeq++;
+        queryTotalAbort?.();
+        queryTotalAbort = null;
+        stopProgressPolling();
+    });
 
     return {
         docEditDialog,

@@ -2,18 +2,6 @@ package form
 
 import "encoding/json"
 
-// Mongo 实例登记表单。
-//
-// Uri 允许留空表示「保持原值不变」：列表与详情接口不再回传明文连接串（其中含账号密码），
-// 编辑时无法回填，因此以留空表达不修改，仅新建时要求必填（见 application.SaveMongo）。
-type Mongo struct {
-	Id                 uint64   `json:"id"`
-	Uri                string   `json:"uri"`
-	Name               string   `binding:"required" json:"name"`
-	SshTunnelMachineId int      `json:"sshTunnelMachineId"` // ssh隧道机器id
-	TagCodePaths       []string `binding:"required" json:"tagCodePaths"`
-}
-
 // QueryDocsForm 文档查询。
 //
 // filter/sort/projection 用 json.RawMessage 而不是 map[string]any：

@@ -8,8 +8,8 @@ import type { DbTransferFile, DbTransferLogListVO, DbTransferLogRunInfo, DbTrans
 export interface DbTransferFileRunForm {
     /** 文件 ID */
     id: number;
-    /** 需要执行 sql 的数据库 id */
-    targetDbId: number;
+    /** 需要执行 sql 的数据库资源编码（t_db.code） */
+    targetDbCode: string;
     /** 需要执行 sql 的数据库名 */
     targetDbName: string;
     /** 客户端唯一 id，用于执行进度消息回传与断点续跑 */

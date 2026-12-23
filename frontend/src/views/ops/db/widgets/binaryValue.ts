@@ -50,7 +50,7 @@ export function isBinaryColumnType(columnType?: string): boolean {
 
 /** hex 字符串 → 字节；形态不是 hex（奇数长度/含非 hex 字符）时返回 null，由调用方如实说明 */
 export function hexToBytes(hex: string): Uint8Array | null {
-    if (!hex || hex.length % 2 !== 0) {
+    if (!hex || hex.length % 2 !== 0 || !/^[0-9a-fA-F]+$/.test(hex)) {
         return null;
     }
     const bytes = new Uint8Array(hex.length / 2);
@@ -85,6 +85,8 @@ export interface Utf8Preview {
     printableRatio: number;
 }
 
+const UTF8_DECODER = new TextDecoder('utf-8', { fatal: false });
+
 /**
  * 按 UTF-8 解读字节做预览。
  *
@@ -94,7 +96,7 @@ export interface Utf8Preview {
 export function utf8Preview(bytes: Uint8Array): Utf8Preview {
     const truncated = bytes.length > UTF8_PREVIEW_LIMIT;
     const slice = truncated ? bytes.subarray(0, UTF8_PREVIEW_LIMIT) : bytes;
-    const text = new TextDecoder('utf-8', { fatal: false }).decode(slice);
+    const text = UTF8_DECODER.decode(slice);
     const total = [...text];
     const printable = total.filter((ch) => ch === '\n' || ch === '\t' || ch === '\r' || (ch >= ' ' && ch !== '\uFFFD')).length;
     return {

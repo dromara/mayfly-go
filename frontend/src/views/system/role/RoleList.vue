@@ -40,9 +40,10 @@ import { TableColumn } from '@/components/data-table';
 import DataTable from '@/components/data-table/DataTable.vue';
 import { SearchItem } from '@/components/data-table/SearchForm';
 import { Msg, useI18nCreateTitle, useI18nDeleteConfirm, useI18nEditTitle } from '@/hooks/useI18n';
-import { defineAsyncComponent, onMounted, reactive, ref, toRefs, useTemplateRef } from 'vue';
+import { defineAsyncComponent, onBeforeUnmount, onMounted, reactive, ref, toRefs, useTemplateRef } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { resourceApi, roleApi } from '../api';
+import { filterEnabledResources } from '../resource';
 import { RoleStatusEnum } from '../enums';
 import type { SysRole } from '../types';
 import type { SysResource } from '../types';
@@ -132,7 +133,7 @@ onMounted(() => {
 });
 
 const search = () => {
-    dataTableRef.value?.search();
+    void dataTableRef.value?.search();
 };
 
 const roleEditChange = () => {
@@ -161,41 +162,53 @@ const deleteRole = async (data: SysRole[]) => {
         });
         Msg.deleteSuccess();
         search();
-    } catch (err) {
-        //
+    } catch {
+        // 失败提示已由请求层统一 toast
     }
 };
 
 const showResources = async (row: SysRole) => {
-    state.showResourceDialog.resources = await roleApi.roleResources.request({
-        id: row.id,
-    });
-    state.showResourceDialog.title = t('system.role.rolePermissionTitle', { name: row.name });
-    state.showResourceDialog.visible = true;
+    try {
+        const resources = await roleApi.roleResources.request({
+            id: row.id,
+        });
+        state.showResourceDialog.resources = resources ?? [];
+        state.showResourceDialog.title = t('system.role.rolePermissionTitle', { name: row.name });
+        state.showResourceDialog.visible = true;
+    } catch {
+        // 失败提示已由请求层统一 toast
+    }
 };
 
 const editResource = async (row: SysRole) => {
-    let menus = await resourceApi.list.request(null);
-    // 获取所有菜单列表
-    state.resourceDialog.resources = menus;
-    // 获取该角色拥有的菜单id
-    let roles = await roleApi.roleResourceIds.request({
-        id: row.id,
-    });
-    let hasIds = roles ? roles : [];
-    let hasLeafIds: number[] = [];
-    // 获取菜单的所有叶子节点
-    let leafIds = getAllLeafIds(state.resourceDialog.resources);
-    for (let id of leafIds) {
-        // 判断角色拥有的菜单id中，是否含有该叶子节点，有则添加进入用户拥有的叶子节点
-        if (hasIds.includes(id)) {
-            hasLeafIds.push(id);
+    try {
+        let menus = await resourceApi.list.request(null);
+        // 只把启用中的资源放进授权树：停用行（如历史迁移遗留的同名重复项）勾了也不生效，
+        // 只会让管理员在同一功能的两行之间纠结；资源管理页仍展示全量以便重新启用
+        menus = filterEnabledResources(menus);
+        // 获取所有菜单列表
+        state.resourceDialog.resources = menus;
+        // 获取该角色拥有的菜单id
+        let roles = await roleApi.roleResourceIds.request({
+            id: row.id,
+        });
+        let hasIds = roles ? roles : [];
+        let hasLeafIds: number[] = [];
+        // 获取菜单的所有叶子节点
+        let leafIds = getAllLeafIds(state.resourceDialog.resources);
+        for (let id of leafIds) {
+            // 判断角色拥有的菜单id中，是否含有该叶子节点，有则添加进入用户拥有的叶子节点
+            if (hasIds.includes(id)) {
+                hasLeafIds.push(id);
+            }
         }
+        state.resourceDialog.defaultCheckedKeys = hasLeafIds;
+        // 显示
+        state.resourceDialog.visible = true;
+        state.resourceDialog.role = row;
+    } catch {
+        // 失败提示已由请求层统一 toast
     }
-    state.resourceDialog.defaultCheckedKeys = hasLeafIds;
-    // 显示
-    state.resourceDialog.visible = true;
-    state.resourceDialog.role = row;
 };
 
 const showAccountAllocation = (data: SysRole) => {
@@ -225,17 +238,27 @@ const setLeafIds = (tree: SysResource, ids: number[]) => {
     }
 };
 
+let cancelResetTimer: ReturnType<typeof setTimeout> | undefined;
+
 /**
  * 取消编辑资源权限树
  */
 const cancelEditResources = () => {
     state.resourceDialog.visible = false;
-    setTimeout(() => {
+    if (cancelResetTimer) {
+        clearTimeout(cancelResetTimer);
+    }
+    cancelResetTimer = setTimeout(() => {
+        cancelResetTimer = undefined;
         state.resourceDialog.role = null;
         state.resourceDialog.defaultCheckedKeys = [];
     }, 10);
 };
-</script>
-<style>
 
-</style>
+onBeforeUnmount(() => {
+    if (cancelResetTimer) {
+        clearTimeout(cancelResetTimer);
+        cancelResetTimer = undefined;
+    }
+});
+</script>

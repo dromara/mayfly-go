@@ -20,15 +20,11 @@ func newTeamMemberRepo() repository.TeamMember {
 	return &teamMemberRepoImpl{}
 }
 
-func (p *teamMemberRepoImpl) ListMemeber(condition *entity.TeamMember, toEntity []any, orderBy ...string) {
-	p.SelectByCondToAny(model.NewModelCond(condition).OrderBy(orderBy...), toEntity)
-}
-
 func (p *teamMemberRepoImpl) GetPageList(condition *entity.TeamMember, pageParam model.PageParam) (*model.PageResult[*entity.TeamMemberPO], error) {
 	qd := gormx.NewQueryWithTableName("t_team_member t").
 		Joins("JOIN t_sys_account a ON t.account_id = a.id AND a.status = 1").
 		WithCond(model.NewCond().Columns("t.*, a.name").
-			Eq("a.account_id", condition.AccountId).
+			Eq("t.account_id", condition.AccountId).
 			EqStrict("a.is_deleted", model.ModelUndeleted).
 			Eq("t.team_id", condition.TeamId).
 			EqStrict("t.is_deleted", model.ModelUndeleted).

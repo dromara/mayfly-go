@@ -3,7 +3,6 @@ package dbtool
 import (
 	"context"
 	"fmt"
-	"regexp"
 	"strings"
 
 	"mayfly-go/internal/ai/imsg"
@@ -19,11 +18,8 @@ import (
 	"github.com/cloudwego/eino/components/tool/utils"
 )
 
-// explainAnalyzeRe 匹配 EXPLAIN ANALYZE/ANALYSE：ANALYZE 会真正执行被解释的语句（可能是写），只读通道不得放行
-var explainAnalyzeRe = regexp.MustCompile(`(?i)\banalyz[es]\b`)
-
 type QueryDataParam struct {
-	DbId   int64    `json:"dbId" jsonschema_description:"数据库ID。取值逻辑：1. 用户本次明确指定；2. 从前序工具的输入输出中继承已选定的数据库ID；3. 若均无，传0以触发参数补全。禁止凭空猜测。"`
+	DbCode string   `json:"dbCode" jsonschema_description:"数据库编码。取值逻辑：1. 用户本次明确指定；2. 从前序工具的输入输出中继承已选定的数据库编码；3. 若均无，传空串以触发参数补全。禁止凭空猜测。"`
 	DbName string   `json:"dbName" jsonschema_description:"数据库名称（可选）。取值逻辑：1. 用户本次明确指定；2. 从前序工具的输入输出中继承已选定的数据库名称；3. 留空则使用资产配置的默认库。禁止凭空猜测。"`
 	SQLs   []string `json:"sqls" jsonschema_description:"SQL语句数组，支持一次性查询多条SQL" jsonschema:"required" `
 }
@@ -36,7 +32,7 @@ type SingleQueryResult struct {
 }
 
 type QueryDataOutput struct {
-	DbId    int64               `json:"dbId" jsonschema_description:"数据库ID"`
+	DbCode  string              `json:"dbCode" jsonschema_description:"数据库编码"`
 	DbName  string              `json:"dbName" jsonschema_description:"数据库名称"`
 	DbType  string              `json:"dbType" jsonschema_description:"数据库类型，如mysql、postgresql等"`
 	Results []SingleQueryResult `json:"results" jsonschema_description:"多条SQL查询结果"`
@@ -48,13 +44,8 @@ func GetQueryData() (tool.InvokableTool, error) {
 		func(ctx context.Context, param *QueryDataParam) (*QueryDataOutput, error) {
 			tools.TryApplyResumedParams(ctx, param)
 			// 检查必要参数，触发参数完善（dbName 可选，留空使用资产默认库）
-			if param.DbId == 0 {
-				if err := tools.InterruptOrResumeParamCompletion(ctx, "DbQueryData", param, i18n.TC(ctx, imsg.DbInfoIncomplete), "db", []tools.CompletionParamInfo{
-					{Param: "dbId", Name: "数据库ID"},
-					{Param: "dbName", Name: "数据库名称（可选，留空使用默认库）"},
-				}, queryDbOptions(ctx)); err != nil {
-					return nil, err
-				}
+			if err := ensureDbParams(ctx, "DbQueryData", param, param.DbCode); err != nil {
+				return nil, err
 			}
 
 			if len(param.SQLs) == 0 {
@@ -65,7 +56,7 @@ func GetQueryData() (tool.InvokableTool, error) {
 				return nil, fmt.Errorf("too many SQL statements, maximum allowed is 10, got %d", len(param.SQLs))
 			}
 
-			conn, err := ensureDbConn(ctx, param.DbId, param.DbName)
+			conn, err := ensureDbConn(ctx, param.DbCode, param.DbName)
 			if err != nil {
 				return nil, err
 			}
@@ -166,7 +157,7 @@ func GetQueryData() (tool.InvokableTool, error) {
 			}
 
 			output := &QueryDataOutput{
-				DbId:    param.DbId,
+				DbCode:  param.DbCode,
 				DbName:  param.DbName,
 				DbType:  string(conn.Info.Type),
 				Results: results,

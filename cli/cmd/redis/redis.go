@@ -115,21 +115,23 @@ var listCmd = &cobra.Command{
 
 		var rows []terminal.TableRow
 		for i, redis := range result.List {
+			code := redis["code"]
 			name := redis["name"]
-			host := redis["host"]
-			mode := redis["mode"]
+			// redis 没有独立 port 列，host 本身已是完整连接串（standalone: host:port / cluster、sentinel 节点列表）
+			address := redis["host"]
+			mode := redis["variant"]
 
 			modeColor := terminal.RedisModeColor(cast.ToString(mode))
 
 			rows = append(rows, terminal.TableRow{
-				Values: []interface{}{i + 1, name, host, mode},
+				Values: []interface{}{i + 1, code, name, address, mode},
 				Color:  modeColor,
 			})
 		}
 
 		terminal.PrintTable(terminal.TableConfig{
-			Headers: []string{i18n.T(i18n.MsgIndex), i18n.T(i18n.MsgName), i18n.T(i18n.MsgAddress), i18n.T(i18n.MsgMode)},
-			Widths:  []int{8, 26, 32, 16},
+			Headers: []string{i18n.T(i18n.MsgIndex), i18n.T(i18n.MsgCode), i18n.T(i18n.MsgName), i18n.T(i18n.MsgAddress), i18n.T(i18n.MsgMode)},
+			Widths:  []int{6, 20, 24, 28, 14},
 			Tip:     i18n.T(i18n.MsgRedisTableTip),
 		}, rows)
 
@@ -143,12 +145,15 @@ var execCmd = &cobra.Command{
 	Short:   i18n.T(i18n.MsgRedisExecShort),
 	Long:    i18n.T(i18n.MsgRedisExecLong),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		redisId, _ := cmd.Flags().GetUint64("id")
+		redisCode, err := shared.GetCodeFromFlags(cmd, "redis")
+		if err != nil {
+			return shared.Fail(i18n.MsgRedisExecFailed, err)
+		}
 		dbNum, _ := cmd.Flags().GetInt("db")
 		command, _ := cmd.Flags().GetString("cmd")
 
 		apiClient := shared.NewClient(cmd)
-		result, err := apiClient.ExecRedisCmd(redisId, dbNum, command)
+		result, err := apiClient.ExecRedisCmd(redisCode, dbNum, command)
 		if err != nil {
 			return shared.Fail(i18n.MsgRedisExecFailed, err)
 		}
@@ -168,9 +173,12 @@ var infoCmd = &cobra.Command{
 	Short: i18n.T(i18n.MsgRedisInfoShort),
 	Long:  i18n.T(i18n.MsgRedisInfoLong),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		redisId, _ := cmd.Flags().GetUint64("id")
+		redisCode, err := shared.GetCodeFromFlags(cmd, "redis")
+		if err != nil {
+			return shared.Fail(i18n.MsgRedisInfoFailed, err)
+		}
 		apiClient := shared.NewClient(cmd)
-		result, err := apiClient.ExecRedisCmd(redisId, 0, "INFO server")
+		result, err := apiClient.ExecRedisCmd(redisCode, 0, "INFO server")
 		if err != nil {
 			return shared.Fail(i18n.MsgRedisInfoFailed, err)
 		}
@@ -180,7 +188,7 @@ var infoCmd = &cobra.Command{
 			return nil
 		}
 
-		fmt.Printf("\n%s%s%s\n", terminal.Cyan, i18n.T(i18n.MsgRedisInfoTitle, "id", redisId), terminal.Reset)
+		fmt.Printf("\n%s%s%s\n", terminal.Cyan, i18n.T(i18n.MsgRedisInfoTitle, "code", redisCode), terminal.Reset)
 		fmt.Printf("%s─────────────────────────────────────────────────────────────%s\n", terminal.Cyan, terminal.Reset)
 		renderRedisInfoFields(redisInfoString(result), redisServerFields)
 		fmt.Println()
@@ -193,9 +201,12 @@ var memCmd = &cobra.Command{
 	Short: i18n.T(i18n.MsgRedisMemShort),
 	Long:  i18n.T(i18n.MsgRedisMemLong),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		redisId, _ := cmd.Flags().GetUint64("id")
+		redisCode, err := shared.GetCodeFromFlags(cmd, "redis")
+		if err != nil {
+			return shared.Fail(i18n.MsgRedisMemFailed, err)
+		}
 		apiClient := shared.NewClient(cmd)
-		result, err := apiClient.ExecRedisCmd(redisId, 0, "INFO memory")
+		result, err := apiClient.ExecRedisCmd(redisCode, 0, "INFO memory")
 		if err != nil {
 			return shared.Fail(i18n.MsgRedisMemFailed, err)
 		}
@@ -205,7 +216,7 @@ var memCmd = &cobra.Command{
 			return nil
 		}
 
-		fmt.Printf("\n%s%s%s\n", terminal.Cyan, i18n.T(i18n.MsgRedisMemTitle, "id", redisId), terminal.Reset)
+		fmt.Printf("\n%s%s%s\n", terminal.Cyan, i18n.T(i18n.MsgRedisMemTitle, "code", redisCode), terminal.Reset)
 		fmt.Printf("%s─────────────────────────────────────────────────────────────%s\n", terminal.Cyan, terminal.Reset)
 		renderRedisInfoFields(redisInfoString(result), redisMemoryFields)
 		fmt.Println()
@@ -218,7 +229,10 @@ var scanCmd = &cobra.Command{
 	Short: i18n.T(i18n.MsgRedisScanShort),
 	Long:  i18n.T(i18n.MsgRedisScanLong),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		redisId, _ := cmd.Flags().GetUint64("id")
+		redisCode, err := shared.GetCodeFromFlags(cmd, "redis")
+		if err != nil {
+			return shared.Fail(i18n.MsgRedisScanFailed, err)
+		}
 		db, _ := cmd.Flags().GetInt("db")
 		match, _ := cmd.Flags().GetString("match")
 		count, _ := cmd.Flags().GetInt64("count")
@@ -231,7 +245,7 @@ var scanCmd = &cobra.Command{
 		}
 
 		apiClient := shared.NewClient(cmd)
-		result, err := apiClient.ScanRedisKeys(redisId, db, match, count, nil)
+		result, err := apiClient.ScanRedisKeys(redisCode, db, match, count, nil)
 		if err != nil {
 			return shared.Fail(i18n.MsgRedisScanFailed, err)
 		}
@@ -251,12 +265,15 @@ var keyInfoCmd = &cobra.Command{
 	Short: i18n.T(i18n.MsgRedisKeyInfoShort),
 	Long:  i18n.T(i18n.MsgRedisKeyInfoLong),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		redisId, _ := cmd.Flags().GetUint64("id")
+		redisCode, err := shared.GetCodeFromFlags(cmd, "redis")
+		if err != nil {
+			return shared.Fail(i18n.MsgRedisExecFailed, err)
+		}
 		db, _ := cmd.Flags().GetInt("db")
 		key, _ := cmd.Flags().GetString("key")
 
 		apiClient := shared.NewClient(cmd)
-		meta, err := apiClient.GetKeyMeta(redisId, db, key)
+		meta, err := apiClient.GetKeyMeta(redisCode, db, key)
 		result := meta
 		if err != nil {
 			return shared.Fail(i18n.MsgRedisExecFailed, err)
@@ -276,12 +293,15 @@ var keyTtlCmd = &cobra.Command{
 	Use:   "key-ttl",
 	Short: i18n.T(i18n.MsgRedisKeyTtlShort),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		redisId, _ := cmd.Flags().GetUint64("id")
+		redisCode, err := shared.GetCodeFromFlags(cmd, "redis")
+		if err != nil {
+			return shared.Fail(i18n.MsgRedisExecFailed, err)
+		}
 		db, _ := cmd.Flags().GetInt("db")
 		key, _ := cmd.Flags().GetString("key")
 
 		apiClient := shared.NewClient(cmd)
-		meta, err := apiClient.GetKeyMeta(redisId, db, key)
+		meta, err := apiClient.GetKeyMeta(redisCode, db, key)
 		result := meta["ttl"]
 		if err != nil {
 			return shared.Fail(i18n.MsgRedisExecFailed, err)
@@ -301,12 +321,15 @@ var keyMemCmd = &cobra.Command{
 	Use:   "key-mem",
 	Short: i18n.T(i18n.MsgRedisKeyMemShort),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		redisId, _ := cmd.Flags().GetUint64("id")
+		redisCode, err := shared.GetCodeFromFlags(cmd, "redis")
+		if err != nil {
+			return shared.Fail(i18n.MsgRedisExecFailed, err)
+		}
 		db, _ := cmd.Flags().GetInt("db")
 		key, _ := cmd.Flags().GetString("key")
 
 		apiClient := shared.NewClient(cmd)
-		meta, err := apiClient.GetKeyMeta(redisId, db, key)
+		meta, err := apiClient.GetKeyMeta(redisCode, db, key)
 		result := meta["memuse"]
 		if err != nil {
 			return shared.Fail(i18n.MsgRedisExecFailed, err)
@@ -333,41 +356,32 @@ func init() {
 	Cmd.AddCommand(keyTtlCmd)
 	Cmd.AddCommand(keyMemCmd)
 
+	addRequiredCodeFlag := func(c *cobra.Command, usage string) {
+		shared.AddResourceCodeFlags(c, "redis", usage)
+		c.MarkFlagRequired(shared.FlagCode)
+	}
+
 	// redis exec 标志
-	execCmd.Flags().Uint64("id", 0, i18n.T(i18n.MsgRedisFlagExecId))
+	addRequiredCodeFlag(execCmd, i18n.T(i18n.MsgRedisFlagExecId))
 	execCmd.Flags().Int("db", 0, i18n.T(i18n.MsgRedisFlagExecDb))
 	execCmd.Flags().String("cmd", "", i18n.T(i18n.MsgRedisFlagExecCmd))
-	execCmd.MarkFlagRequired("id")
 	execCmd.MarkFlagRequired("cmd")
 
 	// redis info/mem 标志
-	infoCmd.Flags().Uint64("id", 0, i18n.T(i18n.MsgRedisFlagInfoId))
-	infoCmd.MarkFlagRequired("id")
-	memCmd.Flags().Uint64("id", 0, i18n.T(i18n.MsgRedisFlagMemId))
-	memCmd.MarkFlagRequired("id")
+	addRequiredCodeFlag(infoCmd, i18n.T(i18n.MsgRedisFlagInfoId))
+	addRequiredCodeFlag(memCmd, i18n.T(i18n.MsgRedisFlagMemId))
 
 	// redis scan 标志
-	scanCmd.Flags().Uint64("id", 0, i18n.T(i18n.MsgRedisFlagScanId))
+	addRequiredCodeFlag(scanCmd, i18n.T(i18n.MsgRedisFlagScanId))
 	scanCmd.Flags().Int("db", 0, i18n.T(i18n.MsgRedisFlagScanDb))
 	scanCmd.Flags().String("match", "*", i18n.T(i18n.MsgRedisFlagScanMatch))
 	scanCmd.Flags().Int64("count", 100, i18n.T(i18n.MsgRedisFlagScanCount))
-	scanCmd.MarkFlagRequired("id")
 
 	// redis key-info/key-ttl/key-mem 标志
 	for _, c := range []*cobra.Command{keyInfoCmd, keyTtlCmd, keyMemCmd} {
-		c.Flags().Uint64("id", 0, i18n.T(i18n.MsgRedisFlagKeyId))
+		addRequiredCodeFlag(c, i18n.T(i18n.MsgRedisFlagKeyId))
 		c.Flags().Int("db", 0, i18n.T(i18n.MsgRedisFlagKeyDb))
 		c.Flags().String("key", "", i18n.T(i18n.MsgRedisFlagKeyName))
-		c.MarkFlagRequired("id")
 		c.MarkFlagRequired("key")
 	}
-
-	// 动态补全
-	shared.RegisterIdCompletion(execCmd, "redis")
-	shared.RegisterIdCompletion(infoCmd, "redis")
-	shared.RegisterIdCompletion(memCmd, "redis")
-	shared.RegisterIdCompletion(scanCmd, "redis")
-	shared.RegisterIdCompletion(keyInfoCmd, "redis")
-	shared.RegisterIdCompletion(keyTtlCmd, "redis")
-	shared.RegisterIdCompletion(keyMemCmd, "redis")
 }

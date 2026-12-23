@@ -91,6 +91,7 @@ export default {
         forkTip: 'Follow-up opens a new conversation prefilled with this run, leaving the run record untouched',
         forkDraft:
             '[Run context]\nRun: {title} (#{runNo})\nStatus: {status} · Profile: {profile} · Trigger: {trigger} · Owner: {owner}\nError: {err}\nInput:\n{input}\nInstruction:\n{instruction}\nSummary:\n{summary}\n\nPlease continue based on the run context above:',
+        forkTruncated: '… ({total} chars total, truncated)',
         runEmpty: 'No run records yet',
         runEmptyTip: 'Runs triggered by tasks or manually will appear here',
 
@@ -107,6 +108,7 @@ export default {
         // visual match-condition controls
         matchResType: 'Resource Type',
         matchResTypePh: 'Resource type: any',
+        matchResOption: '{name} ({detail})',
         matchResIds: 'Resource Whitelist',
         matchResIdsPh: 'Pick resources by name (multi), empty = all of the type',
         matchResIdsNeedType: 'Select a resource type first',
@@ -122,6 +124,7 @@ export default {
         runConfigGroup: 'Run Config',
         runConfigGroupTip: 'Binding a task reuses its instruction/profile/identity/timeout/notification; otherwise the inline instruction below is used',
         bindTask: 'Bind Task',
+        bindTaskLabel: '{label}: {name}',
         bindTaskMissing: 'Deleted task #{id}',
         bindTaskTip: 'Select an ops task to reuse (disabled tasks included); no inline instruction or profile needed once bound',
         cooldown: 'Cooldown (s)',

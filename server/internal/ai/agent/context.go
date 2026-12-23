@@ -10,7 +10,6 @@ import (
 	"mayfly-go/pkg/contextx"
 	"mayfly-go/pkg/logx"
 	"strings"
-	"sync"
 
 	"github.com/cloudwego/eino/schema"
 )
@@ -34,7 +33,6 @@ type ContextManager struct {
 	sessionManager *session.Manager      // 会话管理器
 	modelProvider  llm.Provider          // 模型访问入口（上下文窗口来源）
 	registry       *contributor.Registry // 贡献者注册中心（nil 时历史降级直读会话管理器）
-	mu             sync.RWMutex          // 读写锁，保护并发访问
 }
 
 // NewContextManager 创建并初始化 ContextManager 实例

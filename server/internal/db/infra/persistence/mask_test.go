@@ -145,7 +145,7 @@ func TestMaskColumnSaveAllColumnsUnbindsRule(t *testing.T) {
 	ctx := context.Background()
 
 	tag := &entity.DbMaskColumn{
-		InstanceId: 9, DbName: "app", MatchTable: "t_user", ColumnName: "phone",
+		InstanceCode: "inst_9", DbName: "app", MatchTable: "t_user", ColumnName: "phone",
 		Action: entity.MaskColumnActionBind, RuleId: 7,
 	}
 	if err := repo.SaveAllColumns(ctx, tag); err != nil {
@@ -173,8 +173,8 @@ func TestMaskColumnSaveAllColumnsUnbindsRule(t *testing.T) {
 	if got.DbName != "" || got.MatchTable != "" {
 		t.Fatalf("范围放宽未落库: dbName=%q tableName=%q", got.DbName, got.MatchTable)
 	}
-	if got.InstanceId != 9 || got.ColumnName != "phone" || got.Action != entity.MaskColumnActionBind {
-		t.Fatalf("非零字段被误改: instanceId=%d columnName=%q action=%d", got.InstanceId, got.ColumnName, got.Action)
+	if got.InstanceCode != "inst_9" || got.ColumnName != "phone" || got.Action != entity.MaskColumnActionBind {
+		t.Fatalf("非零字段被误改: instanceCode=%q columnName=%q action=%d", got.InstanceCode, got.ColumnName, got.Action)
 	}
 }
 
@@ -182,16 +182,16 @@ func TestMaskColumnGetPageListScopesAccessibleInstances(t *testing.T) {
 	setupMaskDb(t)
 	repo := &maskColumnRepoImpl{}
 	ctx := context.Background()
-	for _, instanceId := range []uint64{1, 2, 3} {
-		tag := &entity.DbMaskColumn{InstanceId: instanceId, ColumnName: "phone", Action: entity.MaskColumnActionExempt}
+	for _, instanceCode := range []string{"inst_1", "inst_2", "inst_3"} {
+		tag := &entity.DbMaskColumn{InstanceCode: instanceCode, ColumnName: "phone", Action: entity.MaskColumnActionExempt}
 		if err := repo.SaveAllColumns(ctx, tag); err != nil {
-			t.Fatalf("save tag for instance %d failed: %v", instanceId, err)
+			t.Fatalf("save tag for instance %s failed: %v", instanceCode, err)
 		}
 	}
 
 	page, err := repo.GetPageList(&entity.DbMaskColumnQuery{
-		PageParam:             model.PageParam{PageNum: 1, PageSize: 10},
-		AccessibleInstanceIds: []uint64{1, 3},
+		PageParam:               model.PageParam{PageNum: 1, PageSize: 10},
+		AccessibleInstanceCodes: []string{"inst_1", "inst_3"},
 	})
 	if err != nil {
 		t.Fatalf("list accessible tags failed: %v", err)
@@ -200,14 +200,14 @@ func TestMaskColumnGetPageListScopesAccessibleInstances(t *testing.T) {
 		t.Fatalf("accessible scope total=%d want=2", page.Total)
 	}
 	for _, tag := range page.List {
-		if tag.InstanceId != 1 && tag.InstanceId != 3 {
-			t.Fatalf("inaccessible instance leaked: %d", tag.InstanceId)
+		if tag.InstanceCode != "inst_1" && tag.InstanceCode != "inst_3" {
+			t.Fatalf("inaccessible instance leaked: %s", tag.InstanceCode)
 		}
 	}
 
 	empty, err := repo.GetPageList(&entity.DbMaskColumnQuery{
-		PageParam:             model.PageParam{PageNum: 1, PageSize: 10},
-		AccessibleInstanceIds: []uint64{},
+		PageParam:               model.PageParam{PageNum: 1, PageSize: 10},
+		AccessibleInstanceCodes: []string{},
 	})
 	if err != nil {
 		t.Fatalf("empty scope query failed: %v", err)
@@ -217,13 +217,13 @@ func TestMaskColumnGetPageListScopesAccessibleInstances(t *testing.T) {
 	}
 
 	single, err := repo.GetPageList(&entity.DbMaskColumnQuery{
-		PageParam:  model.PageParam{PageNum: 1, PageSize: 10},
-		InstanceId: 2,
+		PageParam:    model.PageParam{PageNum: 1, PageSize: 10},
+		InstanceCode: "inst_2",
 	})
 	if err != nil {
 		t.Fatalf("single instance query failed: %v", err)
 	}
-	if single.Total != 1 || single.List[0].InstanceId != 2 {
+	if single.Total != 1 || single.List[0].InstanceCode != "inst_2" {
 		t.Fatalf("single instance filter mismatch: %+v", single)
 	}
 }
@@ -236,8 +236,8 @@ func TestDbListLookupFiltersByStableCode(t *testing.T) {
 	}
 	now := time.Now()
 	if err := db.Create(&[]entity.Db{
-		{Code: "first", Name: "first-resource", InstanceId: 7, CreateTime: &now, UpdateTime: &now},
-		{Code: "target", Name: "target-resource", InstanceId: 7, CreateTime: &now, UpdateTime: &now},
+		{Code: "first", Name: "first-resource", InstanceCode: "inst_7", CreateTime: &now, UpdateTime: &now},
+		{Code: "target", Name: "target-resource", InstanceCode: "inst_7", CreateTime: &now, UpdateTime: &now},
 	}).Error; err != nil {
 		t.Fatalf("seed db failed: %v", err)
 	}

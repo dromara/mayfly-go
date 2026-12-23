@@ -27,7 +27,8 @@ export const TURN_NOTICE_TEXT_KEY: Record<TurnNoticeKind, string> = {
  */
 export function resolveNoticeTextKey(rawKind: string | undefined): { kind: NoticePart['kind']; textKey: string } {
     const kind = rawKind ?? '';
-    if (kind in TURN_NOTICE_TEXT_KEY) {
+    // 用 hasOwn 而非 in：in 会命中原型链（如 toString/constructor）并拿回函数当文案键
+    if (Object.hasOwn(TURN_NOTICE_TEXT_KEY, kind)) {
         return { kind: kind as TurnNoticeKind, textKey: TURN_NOTICE_TEXT_KEY[kind as TurnNoticeKind] };
     }
     return { kind: 'stopped', textKey: kind };

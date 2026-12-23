@@ -26,6 +26,8 @@ import '@/assets/font/font.css';
 import '@/assets/icon/icon.js';
 import { getThemeConfig } from './common/utils/storage';
 import { initSysMsgs } from './common/syssocket';
+// 资源底座启动引导：glob 注册各资源模块（贡献者/命令/凭证扩展字段），必须早于首屏资源视图
+import '@/views/ops/resource/resource';
 
 const app = createVaporApp(App);
 

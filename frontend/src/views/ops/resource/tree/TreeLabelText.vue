@@ -27,9 +27,9 @@ const segments = computed(() => labelHitSegments(props.query ?? '', props.text))
 </script>
 
 <style scoped>
-/* 命中片段：与本页查找入口同一套主色（激活页签即 primary-light-9 底 + primary 字），明暗主题均由变量驱动 */
+/* 命中片段：与本页查找入口同一套主色（激活页签即 primary-light-9 底 + 可读主色字），明暗主题均由变量驱动 */
 .tree-label-hit {
-    color: var(--el-color-primary);
+    color: var(--app-color-primary-readable);
     background-color: var(--el-color-primary-light-9);
     border-radius: 2px;
     font-weight: 600;

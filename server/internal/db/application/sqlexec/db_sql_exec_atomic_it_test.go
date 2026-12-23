@@ -47,7 +47,7 @@ func (c *captureSqlExecRepo) GetPageList(*entity.DbSQLExecQuery, ...string) (*mo
 	return nil, nil
 }
 
-func (c *captureSqlExecRepo) ListAuditTables(context.Context, []uint64) ([]*entity.DbSQLExec, error) {
+func (c *captureSqlExecRepo) ListAuditTables(context.Context, []string) ([]*entity.DbSQLExec, error) {
 	return nil, nil
 }
 
@@ -78,7 +78,7 @@ func appRunAtomic(ctx context.Context, conn *dbi.DbConn, repo *captureSqlExecRep
 	app.dbSQLExecRepo = repo
 	return app.exec(ctx, &dto.DbSQLExecReq{
 		DbConn: conn,
-		DbId:   conn.Info.InstanceId,
+		DbCode: conn.Info.DbCode,
 		Db:     conn.Info.Database,
 		SQL:    sql,
 		Atomic: atomic,

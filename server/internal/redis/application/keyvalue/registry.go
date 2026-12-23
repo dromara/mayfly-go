@@ -11,6 +11,7 @@ import (
 	"context"
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -199,7 +200,9 @@ func pageCursor(cursor string) uint64 {
 	if cursor == "" {
 		return 0
 	}
-	var val uint64
-	fmt.Sscanf(cursor, "%d", &val)
+	val, err := strconv.ParseUint(cursor, 10, 64)
+	if err != nil {
+		return 0
+	}
 	return val
 }

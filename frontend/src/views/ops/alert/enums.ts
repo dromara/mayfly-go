@@ -22,7 +22,10 @@ export const AlertPriorityEnum = {
     Low: EnumValue.of(3, 'alert.priorityLow').tagTypeSuccess(),
 };
 
-/** 关联范围类型：统一使用标签路径多选（TagTreeCheck），不再支持单资源 ID */
+/**
+ * 关联范围类型：新建统一走标签路径多选（TagTreeCheck），不再让用户手填裸标识。
+ * 历史/接口产生的「指定资源」规则（scopeType=1）仍需可读可改，编辑时原样保留其范围，见 AlertRuleEdit。
+ */
 export const AlertScopeTypeEnum = {
     TagPath: EnumValue.of(2, 'alert.scopeTagPath'),
 };

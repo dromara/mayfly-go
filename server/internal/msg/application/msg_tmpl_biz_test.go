@@ -27,8 +27,8 @@ import (
 // 在 t_msg_tmpl_channel 里没有任何关联行，待办通知从来发不出去，而界面上流程定义「保存成功」
 const flowTaskNotifyBizType = "flow:task:notify"
 
-// tmplSendableReject 模拟模板服务返回的「发不出去」业务错误（真实文案由 imsg 按请求语言生成）
-var tmplSendableReject = errors.New("消息模板[brokenTmpl]未关联任何消息渠道，通知发不出去")
+// errTmplSendableReject 模拟模板服务返回的「发不出去」业务错误（真实文案由 imsg 按请求语言生成）
+var errTmplSendableReject = errors.New("消息模板[brokenTmpl]未关联任何消息渠道，通知发不出去")
 
 // fakeMsgTmplSendable 只实现 CheckSendableById 的模板服务替身。
 //
@@ -180,7 +180,7 @@ func TestSaveBizTmplAcceptsSendableTemplate(t *testing.T) {
 // 还是原值，他无从判断错在哪
 func TestSaveBizTmplUnchangedBindingSkipsSendabilityCheck(t *testing.T) {
 	bizApp, _ := setupMsgTmplBizApps(t)
-	fake := &fakeMsgTmplSendable{err: tmplSendableReject}
+	fake := &fakeMsgTmplSendable{err: errTmplSendableReject}
 	bizApp.msgTmplApp = fake
 
 	seedBinding(t, bizApp, flowTaskNotifyBizType, 31, 77)
@@ -197,7 +197,7 @@ func TestSaveBizTmplUnchangedBindingSkipsSendabilityCheck(t *testing.T) {
 // 反而会让用户无法摘掉一条坏绑定
 func TestSaveBizTmplUnbindSkipsSendabilityCheck(t *testing.T) {
 	bizApp, _ := setupMsgTmplBizApps(t)
-	fake := &fakeMsgTmplSendable{err: tmplSendableReject}
+	fake := &fakeMsgTmplSendable{err: errTmplSendableReject}
 	bizApp.msgTmplApp = fake
 	ctx := zhCtx()
 

@@ -1,8 +1,12 @@
 <template>
     <div class="w-full py-1">
-        <el-row>
-            <TagCodePath :code="progress.dbCode" /> / {{ progress.dbName }}<span v-if="progress.table"> . {{ progress.table }}</span>
-        </el-row>
+        <!-- 路径行：统一走 NotificationPathRow（auto-fold + 裁切兜底），长库路径不得把通知面板撑出横向滚动条 -->
+        <NotificationPathRow
+            :code="progress.dbCode"
+            :suffix-title="progress.table ? `${progress.dbName} . ${progress.table}` : progress.dbName"
+        >
+            / {{ progress.dbName }}<span v-if="progress.table"> . {{ progress.table }}</span>
+        </NotificationPathRow>
 
         <!-- 文件名 -->
         <div class="flex items-center gap-2 mb-2 mt-2">
@@ -28,7 +32,7 @@
 <script lang="ts" setup>
 import { computed, onMounted, onUnmounted, reactive } from 'vue';
 import { formatTime } from 'element-plus/es/components/countdown/src/utils';
-import TagCodePath from '@/views/ops/component/TagCodePath.vue';
+import NotificationPathRow from '../NotificationPathRow.vue';
 import SvgIcon from '@/components/svg-icon/index.vue';
 
 interface Progress {

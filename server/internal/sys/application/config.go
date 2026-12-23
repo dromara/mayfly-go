@@ -72,7 +72,8 @@ func (a *configAppImpl) GetConfig(key string) *entity.Config {
 	if err := a.GetByCond(model.NewModelCond(config).Columns("Id", "Key", "Value", "Permission")); err != nil {
 		logx.Warnf("There is no system configuration with key = [%s]", key)
 	} else {
-		cache.Set(SysConfigKeyPrefix+key, config, -1)
+		// 配置缓存为加速读取的副本，写入失败下次请求回源数据库
+		_ = cache.Set(SysConfigKeyPrefix+key, config, -1)
 	}
 	return config
 }

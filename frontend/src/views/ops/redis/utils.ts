@@ -149,7 +149,13 @@ function formatTreeData(tree: TreeFolder, previousKey: string = '', separator: s
 function compareNodeByName<T>(isFolder: (node: T) => boolean, nameOf: (node: T) => string) {
     return (a: T, b: T): number => {
         const folderDiff = Number(isFolder(b)) - Number(isFolder(a));
-        return folderDiff !== 0 ? folderDiff : nameOf(a) > nameOf(b) ? 1 : -1;
+        if (folderDiff !== 0) {
+            return folderDiff;
+        }
+        const nameA = nameOf(a);
+        const nameB = nameOf(b);
+        // 相等必须返回 0：排序器要求全序，同名时返回 -1 会破坏二分插入的定位
+        return nameA < nameB ? -1 : nameA > nameB ? 1 : 0;
     };
 }
 

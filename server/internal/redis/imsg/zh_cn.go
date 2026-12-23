@@ -22,4 +22,9 @@ var Zh_CN = map[i18n.MsgId]string{
 	ErrRedisDangerousCmd:       "该命令为高危命令，需要数据删除权限",
 	ErrRedisKeyAlreadyExist:    "目标 key[{{.key}}] 已存在，重命名会直接覆盖它，请换一个名字",
 	ErrRedisCopySkipped:        "复制未执行：目标 key[{{.key}}] 已存在且未勾选覆盖，或源 key 已不存在",
+
+	ErrRedisNodesRequired:      "{{.mode}} 模式必须填写节点列表",
+	ErrRedisMasterNameRequired: "哨兵模式必须填写 master 名称",
+	// 缺端口不会在保存时报错，而是延到建连时以「连接失败」暴露，用户已保存成功且看不出原因
+	ErrRedisHostPortRequired: "地址必须写成 host:port 形式，以下条目缺端口: {{.hosts}}",
 }

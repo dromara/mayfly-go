@@ -20,14 +20,14 @@ func newMachineProbeRepo() repository.MachineProbe {
 }
 
 func (m *machineProbeRepoImpl) GetPageList(condition *entity.MachineProbe, pageParam model.PageParam, orderBy ...string) (*model.PageResult[*entity.MachineProbe], error) {
-	qd := model.NewCond().Like("name", condition.Name).Eq("machine_id", condition.MachineId).Eq("type", condition.Type).Eq("enabled", condition.Enabled).OrderBy(orderBy...)
+	qd := model.NewCond().Like("name", condition.Name).Eq("machine_code", condition.MachineCode).Eq("type", condition.Type).Eq("enabled", condition.Enabled).OrderBy(orderBy...)
 	return m.PageByCond(qd, pageParam)
 }
 
 func (m *machineProbeRepoImpl) ListDue(ctx context.Context, now time.Time) ([]*entity.MachineProbe, error) {
 	var probes []*entity.MachineProbe
 	table := (&entity.MachineProbe{}).TableName()
-	sql := `SELECT p.* FROM ` + table + ` p INNER JOIN t_machine m ON m.id = p.machine_id AND m.is_deleted = 0 WHERE p.enabled = 1 AND p.is_deleted = 0 AND (p.next_check_time IS NULL OR p.next_check_time <= ?) ORDER BY p.id`
+	sql := `SELECT p.* FROM ` + table + ` p INNER JOIN t_resource m ON m.code = p.machine_code AND m.type = 1 AND m.is_deleted = 0 WHERE p.enabled = 1 AND p.is_deleted = 0 AND (p.next_check_time IS NULL OR p.next_check_time <= ?) ORDER BY p.id`
 	if err := m.SelectBySQL(ctx, sql, &probes, now); err != nil {
 		return nil, err
 	}

@@ -81,8 +81,8 @@ const (
 
 // Req SQL 草稿请求
 type Req struct {
-	// DbId 数据源 id
-	DbId uint64
+	// DbCode 数据源 code（t_db.code）
+	DbCode string
 	// Db 库名（空表示用资产默认库，由连接层解析）
 	Db string
 	// Intent 意图 id（见 intent.go 的注册清单）

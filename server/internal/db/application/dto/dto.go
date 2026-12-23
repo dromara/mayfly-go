@@ -31,7 +31,7 @@ type ConnTestResult struct {
 }
 
 type DumpDb struct {
-	DbId     uint64
+	DbCode   string
 	DbName   string
 	Tables   []string
 	DumpDDL  bool // 是否dump ddl

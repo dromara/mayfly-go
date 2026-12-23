@@ -16,7 +16,7 @@
             <div class="trigger-menu__item-row">
                 <div class="trigger-menu__item-icon">
                     <slot name="icon" :item="item">
-                        <span v-if="item.icon" v-html="item.icon" />
+                        <span v-if="item.icon" v-html="sanitizeIcon(item.icon)" />
                         <component v-else :is="iconOf(item)" class="trigger-menu__zap" />
                     </slot>
                 </div>
@@ -42,6 +42,7 @@
 import { computed, ref, watch, type Component } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { DatabaseIcon, ServerIcon, ZapIcon } from '@lucide/vue';
+import DOMPurify from 'dompurify';
 import { chipIcon } from '../chipRegistry';
 import './menuBase.css';
 import './glass.css';
@@ -60,6 +61,9 @@ const emit = defineEmits<{
 
 const { t } = useI18n();
 const menuRef = ref<HTMLElement | null>(null);
+
+/** item.icon 来自可配置的技能数据，v-html 前必须消毒（仅保留安全的 HTML/SVG 标记，拦截脚本与事件属性） */
+const sanitizeIcon = (icon: string): string => DOMPurify.sanitize(icon, { USE_PROFILES: { html: true, svg: true, svgFilters: true } });
 
 /** 图标名 → 渲染组件（名字集合与 chipStyles.css 的 mask 集合同源，由 SUPPORTED_CHIP_ICONS 单测卡住） */
 const MENU_ICONS: Record<string, Component> = { zap: ZapIcon, server: ServerIcon, database: DatabaseIcon };

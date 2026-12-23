@@ -140,7 +140,7 @@ func (q *QueryCond) Like(column string, val string) *QueryCond {
 	if val == "" {
 		return q
 	}
-	return q.Cond(consts.Like, column, "%"+val+"%", false)
+	return q.likeCond(column, "%"+val+"%")
 }
 
 // RLike LIKE xx%，空串跳过
@@ -148,7 +148,16 @@ func (q *QueryCond) RLike(column string, val string) *QueryCond {
 	if val == "" {
 		return q
 	}
-	return q.Cond(consts.Like, column, val+"%", false)
+	return q.likeCond(column, val+"%")
+}
+
+// likeCond 生成大小写不敏感的 LIKE 条件。
+//
+// MySQL/SQLite 的 LIKE 默认不区分大小写，PostgreSQL 的 LIKE 区分大小写；
+// 两侧统一用 LOWER 折叠，保证同一检索条件在三种元数据库上结果一致，
+// 不依赖各库的排序规则或方言分支。
+func (q *QueryCond) likeCond(column, pattern string) *QueryCond {
+	return q.And("LOWER("+stringx.Camel2Snake(column)+") LIKE LOWER(?)", pattern)
 }
 
 // In 属于。集合的取值语义必须区分「没传」与「传了空集合」，否则可选过滤会退化成恒不命中：

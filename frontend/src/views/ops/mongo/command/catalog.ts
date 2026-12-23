@@ -10,42 +10,60 @@
 import { mongoApi } from '../api';
 import type { MongoCommandSpec } from '../types';
 
-const catalogCache = new Map<number, MongoCommandSpec[]>();
-const inflight = new Map<number, Promise<MongoCommandSpec[]>>();
+const catalogCache = new Map<string, MongoCommandSpec[]>();
+const inflight = new Map<string, Promise<MongoCommandSpec[]>>();
+/** 清理代际：清理前发出的在途请求回来时不得再把旧目录写回缓存 */
+let clearEpoch = 0;
+const codeVersions = new Map<string, number>();
 
-export async function loadCommandCatalog(id: number): Promise<MongoCommandSpec[]> {
-    const cached = catalogCache.get(id);
+function versionOf(code: string): string {
+    return `${clearEpoch}:${codeVersions.get(code) ?? 0}`;
+}
+
+export async function loadCommandCatalog(code: string): Promise<MongoCommandSpec[]> {
+    const cached = catalogCache.get(code);
     if (cached) {
         return cached;
     }
 
     // 同一实例的并发请求合流，避免多次打开弹窗打出多跳相同请求
-    const pending = inflight.get(id);
+    const pending = inflight.get(code);
     if (pending) {
         return pending;
     }
 
+    const version = versionOf(code);
     const request = mongoApi.commands
-        .request({ id })
+        // 失败提示由调用方给出更贴合场景的文案（目录失败仍可手工输入），这里不再重复 toast 服务端原文
+        .request({ code }, { silentError: true })
         .then((specs) => {
-            // 只在成功时写缓存，失败保留可重试的语义
+            // 只在成功且期间没被清理时写缓存，失败保留可重试的语义
             const list = specs ?? [];
-            catalogCache.set(id, list);
+            if (versionOf(code) === version) {
+                catalogCache.set(code, list);
+            }
             return list;
         })
         .finally(() => {
-            inflight.delete(id);
+            // 只清自己这一跳：清理后新发的请求可能已经占住 inflight
+            if (inflight.get(code) === request) {
+                inflight.delete(code);
+            }
         });
 
-    inflight.set(id, request);
+    inflight.set(code, request);
     return request;
 }
 
 /** 清缓存：实例配置变更后需要重新拉取，测试也用它隔离状态 */
-export function clearCommandCatalog(id?: number) {
-    if (id === undefined) {
+export function clearCommandCatalog(code?: string) {
+    if (code === undefined) {
         catalogCache.clear();
+        inflight.clear();
+        clearEpoch += 1;
         return;
     }
-    catalogCache.delete(id);
+    catalogCache.delete(code);
+    inflight.delete(code);
+    codeVersions.set(code, (codeVersions.get(code) ?? 0) + 1);
 }

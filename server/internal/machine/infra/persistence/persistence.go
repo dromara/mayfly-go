@@ -5,7 +5,6 @@ import (
 )
 
 func InitIoc() {
-	ioc.Register(newMachineRepo())
 	ioc.Register(newMachineFileRepo())
 	ioc.Register(newMachineScriptRepo())
 	ioc.Register(newMachineCronJobRepo())

@@ -44,7 +44,7 @@ describe('资源注册中心', () => {
     });
 
     it('defineResourceConfig 原样透传配置（类型由函数签名守卫，替代 as 断言）', () => {
-        const conf = defineResourceConfig({ order: 99, resourceType: 'test-define', manager: { permCode: 'x', componentConf: { name: 'test' } } });
+        const conf = defineResourceConfig({ order: 99, resourceType: 'test-define', list: { toolbarActions: [] } });
         registerResource('test-define', conf);
         expect(getResourceConfig('test-define')).toBe(conf);
     });

@@ -52,7 +52,7 @@ func (c *Cli) Ping() error {
 // 池回收路径会记录它并在下一轮健康检查重试
 func (c *Cli) Close() error {
 	m := c.Info
-	logx.Debugf("close machine cli -> id=%d, name=%s, ip=%s", m.Id, m.Name, m.Ip)
+	logx.Debugf("close machine cli -> code=%s, name=%s, ip=%s", m.Code, m.Name, m.Ip)
 
 	// 先把引用摘走：本方法可能在池回收路径上与其它协程并发触发，关闭后不得再被复用
 	c.mu.Lock()
@@ -74,7 +74,7 @@ func (c *Cli) Close() error {
 	if sftpClient != nil {
 		if err := pool.GracefulCloseWithin(time.Until(deadline), sshConn.forceDisconnect, sftpClient.Close); err != nil {
 			closeErr = err
-			logx.Errorf("close machine[%d] sftp client failed: %v", m.Id, err)
+			logx.Errorf("close machine[%s] sftp client failed: %v", m.Code, err)
 		}
 	}
 	// 到这一步 sftp 已收尾（或已强断）：再关 ssh 客户端，仍是「先优雅、再有界强断」
@@ -82,7 +82,7 @@ func (c *Cli) Close() error {
 		if closeErr == nil {
 			closeErr = err
 		}
-		logx.Errorf("close machine[%d] ssh client failed: %v", m.Id, err)
+		logx.Errorf("close machine[%s] ssh client failed: %v", m.Code, err)
 	}
 
 	CloseSshTunnel(m)
@@ -270,16 +270,27 @@ func (c *Cli) GetAllStats() (*Stats, error) {
 	stats := new(Stats)
 	infos := strings.Split(res, "-----")
 	if len(infos) < 8 {
-		return nil, fmt.Errorf("machine [id=%d, name=%s] stats output unexpected: got %d segments, want >= 8", c.Info.Id, c.Info.Name, len(infos))
+		return nil, fmt.Errorf("machine [code=%s, name=%s] stats output unexpected: got %d segments, want >= 8", c.Info.Code, c.Info.Name, len(infos))
 	}
-	getUptime(infos[0], stats)
-	getHostname(infos[1], stats)
-	getLoad(infos[2], stats)
-	getMemInfo(infos[3], stats)
-	getFSInfo(infos[4], stats)
-	getInterfaces(infos[5], stats)
-	getInterfaceInfo(infos[6], stats)
-	getCPU(infos[7], stats)
+	parsers := []struct {
+		name  string
+		parse func(string, *Stats) error
+		info  string
+	}{
+		{"uptime", getUptime, infos[0]},
+		{"hostname", getHostname, infos[1]},
+		{"load", getLoad, infos[2]},
+		{"meminfo", getMemInfo, infos[3]},
+		{"fsinfo", getFSInfo, infos[4]},
+		{"interfaces", getInterfaces, infos[5]},
+		{"interfaceinfo", getInterfaceInfo, infos[6]},
+		{"cpu", getCPU, infos[7]},
+	}
+	for _, parser := range parsers {
+		if err := parser.parse(parser.info, stats); err != nil {
+			return nil, fmt.Errorf("machine [code=%s, name=%s] parse stats %s failed: %w", c.Info.Code, c.Info.Name, parser.name, err)
+		}
+	}
 	return stats, nil
 }
 
@@ -296,6 +307,9 @@ func (c *Cli) GetUsers() ([]*UserInfo, error) {
 			continue
 		}
 		fields := strings.Split(userLine, ":")
+		if len(fields) < 7 {
+			continue
+		}
 		user := &UserInfo{
 			Username: fields[0],
 			UID:      cast.ToUint32(fields[2]),
@@ -323,6 +337,9 @@ func (c *Cli) GetGroups() ([]*GroupInfo, error) {
 			continue
 		}
 		fields := strings.Split(groupLine, ":")
+		if len(fields) < 3 {
+			continue
+		}
 		group := &GroupInfo{
 			Groupname: fields[0],
 			GID:       cast.ToUint32(fields[2]),

@@ -11,7 +11,7 @@ import {
     isConditionUsable,
     operatorsForKind,
     serializeFilterGroup,
-} from '../filterModel';
+} from '../model/filterModel';
 
 // 可视化过滤条件模型契约：列类型归化、按类型操作符集合、WHERE 序列化。
 // 用真实 mysql 方言验证引号包裹与值包装，避免 mock 与实现同错。

@@ -32,6 +32,8 @@ export function useChatResume(convId: MaybeRef<number>, options: UseChatResumeOp
 
     /** 并发守卫：恢复流进行中标记 */
     let resuming = false;
+    /** 恢复流进行中又达到可发送条件的 turn：排队等当前批次结束后继续，不丢决策也不卡死 */
+    const deferredTurns: string[] = [];
 
     /**
      * 记录一条用户决策：
@@ -70,7 +72,7 @@ export function useChatResume(convId: MaybeRef<number>, options: UseChatResumeOp
         const turnInterrupts = (slice?.pendingInterrupts ?? []).filter((i) => i.turnId === turnId);
         const allDecided = turnInterrupts.length > 0 && turnInterrupts.every((i) => isInterruptDecided(i.status));
         if (allDecided) {
-            executeResumeBatch(turnId);
+            void executeResumeBatch(turnId);
         }
     }
 
@@ -81,9 +83,9 @@ export function useChatResume(convId: MaybeRef<number>, options: UseChatResumeOp
     async function executeResumeBatch(turnId: string) {
         const cid = unref(convId);
 
-        // 并发守卫：同一时刻仅一条恢复流（后到的 turn 延后处理）
+        // 并发守卫：同一时刻仅一条恢复流；后到的 turn 入队，待当前批次结束后续发
         if (resuming) {
-            console.warn('[useChatResume] resume in flight, defer turn:', turnId);
+            if (!deferredTurns.includes(turnId)) deferredTurns.push(turnId);
             return;
         }
 
@@ -91,11 +93,12 @@ export function useChatResume(convId: MaybeRef<number>, options: UseChatResumeOp
         if (batch.length === 0) return;
 
         resuming = true;
+        const assistantMsg = store.ensureTurnAssistantMessage(cid, turnId);
         try {
             // 复用 / 创建该 turn 的 assistant message（恢复流内容挂载点），
             // 重新进入流式状态：resume 后模型首 token 有延迟，
             // 否则这段时间界面无任何响应表现
-            store.ensureTurnAssistantMessage(cid, turnId).streaming = true;
+            assistantMsg.streaming = true;
 
             const entries: ResumeEntry[] = batch.map((d) => ({
                 turnId: d.turnId,
@@ -104,10 +107,18 @@ export function useChatResume(convId: MaybeRef<number>, options: UseChatResumeOp
                 action: d.action,
                 payload: d.payload,
             }));
-            const sent = await options.send(entries);
+            let sent = false;
+            try {
+                sent = await options.send(entries);
+            } catch (e) {
+                // 发送器抛错（如建连异常）与返回 false 同一语义：走回滚 + 提示，不能变成未处理拒绝
+                console.error('[useChatResume] send resume failed:', e);
+                sent = false;
+            }
 
             if (!sent) {
-                // 恢复失败：中断/事件/parts 三处还原 Pending，决策保留供重试
+                // 恢复失败：消息流式态复位 + 中断/事件/parts 三处还原 Pending，决策保留供重试
+                assistantMsg.streaming = false;
                 for (const decision of batch) {
                     eventWriter.revertInterruptToPending(cid, decision);
                 }
@@ -115,13 +126,23 @@ export function useChatResume(convId: MaybeRef<number>, options: UseChatResumeOp
                 return;
             }
 
-            // 成功：清除决策池 + 移除 pending 中断
+            // 成功：立刻标记会话运行中（压缩「发送成功 → turn_started 到达」之间的队列闸门空窗）
+            store.markConvRunning(cid);
+            // 清除决策池 + 移除 pending 中断
             eventWriter.clearDecidedInterrupts(cid, batch);
             for (const decision of batch) {
                 resumeDecisions.delete(decision.interruptId);
             }
         } finally {
             resuming = false;
+            // 处理推迟的 turn（若决策已被清空则跳过继续找下一个）
+            while (deferredTurns.length > 0) {
+                const next = deferredTurns.shift()!;
+                if ([...resumeDecisions.values()].some((d) => d.turnId === next)) {
+                    void executeResumeBatch(next);
+                    break;
+                }
+            }
         }
     }
 

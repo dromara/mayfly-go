@@ -5,7 +5,6 @@ import (
 	"mayfly-go/internal/access/application"
 	"mayfly-go/internal/access/domain/entity"
 	"mayfly-go/internal/access/imsg"
-	"mayfly-go/internal/pkg/consts"
 	"mayfly-go/pkg/biz"
 	"mayfly-go/pkg/model"
 	"mayfly-go/pkg/req"
@@ -18,9 +17,10 @@ import (
 
 // AccessPolicy 对象级授权策略的配置入口。
 //
-// 只开给管理员：策略决定「谁能碰哪些表/子对象」，配置权本身就是最高权限。
-// 在还没有独立的配置权限模型之前，用超管兜住比造一个可被授予的按钮码安全——
-// 按钮码一旦被勾进某个角色，等于把改写授权面的能力交出去。
+// 与其它配置页同形，走菜单「授权策略」下挂的专用权限码：access:policy（列表/种类/试算/诊断等
+// 只读面）、access:policy:save（保存/启停）、access:policy:del（删除）。策略决定「谁能碰哪些
+// 表/子对象」，改配置就是改授权面，因此这些码默认不授予任何非超管角色（COMMON 基线也不包含），
+// 由管理员在角色授权树里显式分配；超管不受码限制。
 type AccessPolicy struct {
 	policyApp application.PolicyRuleApp `inject:"T"`
 	explainer application.Explainer     `inject:"T"`
@@ -28,15 +28,15 @@ type AccessPolicy struct {
 
 func (a *AccessPolicy) ReqConfs() *req.Confs {
 	reqs := [...]*req.Conf{
-		req.NewGet("", a.List),
-		req.NewGet("/kinds", a.Kinds),
-		req.NewPost("/probe", a.Probe),
-		req.NewPost("/explain", a.Explain),
-		req.NewPost("", a.Save).Log(req.NewLogSaveI(imsg.LogPolicySave)),
+		req.NewGet("", a.List).RequiredPermissionCode("access:policy"),
+		req.NewGet("/kinds", a.Kinds).RequiredPermissionCode("access:policy"),
+		req.NewPost("/probe", a.Probe).RequiredPermissionCode("access:policy"),
+		req.NewPost("/explain", a.Explain).RequiredPermissionCode("access:policy"),
+		req.NewPost("", a.Save).Log(req.NewLogSaveI(imsg.LogPolicySave)).RequiredPermissionCode("access:policy:save"),
 		// 启停走独立接口（与仓内其它列表的启用/禁用同形）：状态不在规则表单里，
 		// 拼在 Save 里会让「改个备注」顺带把禁用中的规则启用
-		req.NewPut(":id/:status", a.ChangeStatus).Log(req.NewLogSaveI(imsg.LogPolicyChangeStatus)),
-		req.NewDelete(":id", a.Delete).Log(req.NewLogSaveI(imsg.LogPolicyDelete)),
+		req.NewPut(":id/:status", a.ChangeStatus).Log(req.NewLogSaveI(imsg.LogPolicyChangeStatus)).RequiredPermissionCode("access:policy:save"),
+		req.NewDelete(":id", a.Delete).Log(req.NewLogSaveI(imsg.LogPolicyDelete)).RequiredPermissionCode("access:policy:del"),
 	}
 
 	return req.NewConfs("/access-policies", reqs[:]...)
@@ -90,7 +90,6 @@ type PatternSpecVO struct {
 // Kinds 已注册对象种类
 // @router /api/access-policies/kinds [get]
 func (a *AccessPolicy) Kinds(rc *req.Ctx) {
-	requireAdmin(rc)
 	kinds := entity.Kinds()
 	vos := make([]*KindVO, 0, len(kinds))
 	for _, kind := range kinds {
@@ -163,7 +162,6 @@ func nonNilStrings(items []string) []string {
 // List 按条件分页查询对象级授权规则
 // @router /api/access-policies [get]
 func (a *AccessPolicy) List(rc *req.Ctx) {
-	requireAdmin(rc)
 	// 条件实体自带 form tag（含内嵌的分页参数）：缺 tag 时 Gin 会静默退回字段名，
 	// 条件绑不进来而接口照返 200，界面上的搜索框就成了摆设
 	condition := rc.BindQuery[entity.PolicyQuery]()
@@ -264,7 +262,6 @@ func toRuleVO(rule *entity.PolicyRule) *PolicyRuleVO {
 // Save 新增或修改一条规则（可挂多个作用域）
 // @router /api/access-policies [post]
 func (a *AccessPolicy) Save(rc *req.Ctx) {
-	requireAdmin(rc)
 	save := rc.BindJson[form.PolicySave]()
 	// 宽容类型的宽容只在解码侧：这里显式落到实体的强类型字段，不依赖拷贝器的隐式转换。
 	patterns := make([]entity.PatternFields, 0, len(save.Patterns))
@@ -294,14 +291,12 @@ func (a *AccessPolicy) Save(rc *req.Ctx) {
 // Delete 删除一条规则（含它挂的全部作用域）
 // @router /api/access-policies/:id [delete]
 func (a *AccessPolicy) Delete(rc *req.Ctx) {
-	requireAdmin(rc)
 	biz.ErrIsNil(a.policyApp.DeleteRule(rc.MetaCtx, cast.ToUint64(rc.PathParam("id"))))
 }
 
 // ChangeStatus 启用/禁用一条规则（整组生效）
 // @router /api/access-policies/:id/:status [put]
 func (a *AccessPolicy) ChangeStatus(rc *req.Ctx) {
-	requireAdmin(rc)
 	id := cast.ToUint64(rc.PathParam("id"))
 	// 取值合法性在应用层判（那里也是唯一写状态的地方）：这里再校一遍就是第二个真源，
 	// 加一种状态时两处会不同步地报错
@@ -313,9 +308,8 @@ func (a *AccessPolicy) ChangeStatus(rc *req.Ctx) {
 // Probe 试算对象名模式会命中哪些对象名（配置页的命中预览与正则试算）
 // @router /api/access-policies/probe [post]
 func (a *AccessPolicy) Probe(rc *req.Ctx) {
-	// 与策略配置同门槛（超管）：它能枚举「某个库有哪些表/列会被某条模式命中」，
-	// 等于一张保护面清单，不能对任意登录账号开放。
-	requireAdmin(rc)
+	// 只读试算，不落库；与策略查看同门槛（access:policy）。它能枚举「某个库有哪些表/列会被某条
+	// 模式命中」，等于一张保护面清单，不能对未授该页面权限的登录账号开放。
 	probe := rc.BindJson[form.PolicyProbe]()
 	res, err := a.policyApp.MatchProbe(rc.MetaCtx, probe.ObjectKind, probe.Matcher, probe.Patterns, probe.Names)
 	biz.ErrIsNil(err)
@@ -369,8 +363,7 @@ func nonNilBools(items []bool) []bool {
 // @router /api/access-policies/explain [post]
 func (a *AccessPolicy) Explain(rc *req.Ctx) {
 	// 解释结果会列出候选策略的 id/模式与资源树拒绝文案，等于一张「保护面清单」，
-	// 必须与策略配置同门槛（超管），否则任何登录账号都能拿它探测保护名单。
-	requireAdmin(rc)
+	// 与策略查看同门槛（access:policy），否则任何登录账号都能拿它探测保护名单。
 	explainForm := rc.BindJson[form.PolicyExplain]()
 	biz.IsTrueI(rc.MetaCtx, explainForm.ScopeRef != "" || len(explainForm.ScopePaths) > 0, imsg.ErrExplainScopeRequired)
 
@@ -458,13 +451,4 @@ func toExplainVO(res *application.ExplainResult) *ExplainVO {
 		})
 	}
 	return vo
-}
-
-// requireAdmin 策略配置的超管门槛。
-//
-// 与 db 脱敏配置同形（handler 内 requireAdmin）：这类开关的性质是「改授权面」，
-// 用角色按钮码授予等于把安全边界交给一次误勾选。
-func requireAdmin(rc *req.Ctx) {
-	la := rc.GetLoginAccount()
-	biz.IsTrueI(rc.MetaCtx, la != nil && la.Id == consts.AdminId, imsg.ErrPolicyAdminOnly)
 }

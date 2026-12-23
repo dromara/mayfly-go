@@ -9,6 +9,7 @@ export {
     findChildByLocateCode,
     isNodeSelectable,
     toNodeMatcher,
+    validateContributorResourceTypes,
     type NodeMatcher,
     type TreeContributor,
 } from './registry';
@@ -18,7 +19,9 @@ export {
     registerNodeAction,
     resolveNodeMenu,
     resolveNodeActions,
+    resetCommandsForTest,
     findTriggerCommand,
+    runTreeCommand,
     validateMenuCommands,
     type TreeCommand,
     type MenuEntry,
@@ -50,5 +53,7 @@ export {
     type TreeCommandCtx,
     type LocateOutcome,
     type LocateAccess,
+    type LocateChild,
+    type LocateIdentity,
     type LocateResolver,
 } from './types';

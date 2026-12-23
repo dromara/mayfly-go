@@ -65,7 +65,7 @@ async function openEditor(withPrebuiltFormData: boolean) {
     // `visible` 是 defineModel 声明的 prop，不参与 SFC 公开 props 类型推导，但运行时就是普通 prop；
     // 按 Component 挂载，避免类型层挡掉「把抽屉打开」这一必要动作
     const wrapper = mount(DbTableOp as Component, {
-        props: { visible: false, data, dbId: 1, db: 'mayfly_go', dbType: 'mysql', version: '8.0.46' },
+        props: { visible: false, data, dbCode: 'db_1', db: 'mayfly_go', dbType: 'mysql', version: '8.0.46' },
         global: { plugins: [ElementPlus, i18n] },
         attachTo: document.body,
     });

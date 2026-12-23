@@ -16,7 +16,7 @@ export const schemaContributor: SuggestionContributor = {
         if (!ctx.dbs || ctx.dbs.length === 0) {
             return undefined;
         }
-        const suggestions: languages.CompletionItem[] = ctx.dbs.map((a: string) => ({
+        const suggestions: languages.CompletionItem[] = ctx.dbs.filter(Boolean).map((a: string) => ({
             // 库名无附加元信息，label 用裸名即可（图标已表达类型，右侧不放类型词）
             label: a,
             kind: languages.CompletionItemKind.Folder,

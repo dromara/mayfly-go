@@ -1,13 +1,14 @@
 package api
 
 import (
-	"github.com/spf13/cast"
 	"mayfly-go/internal/alert/application"
 	"mayfly-go/internal/alert/domain/entity"
 	"mayfly-go/internal/alert/imsg"
 	"mayfly-go/pkg/biz"
 	"mayfly-go/pkg/req"
 	"mayfly-go/pkg/utils/collx"
+
+	"github.com/spf13/cast"
 )
 
 type AlertInhibition struct {
@@ -16,12 +17,12 @@ type AlertInhibition struct {
 
 func (a *AlertInhibition) ReqConfs() *req.Confs {
 	reqs := [...]*req.Conf{
-		req.NewGet("", a.List),
-		req.NewGet(":id", a.GetById),
-		req.NewPost("", a.Save).Log(req.NewLogSaveI(imsg.LogAlertInhibitionSave)),
-		req.NewPut(":id", a.Update).Log(req.NewLogSaveI(imsg.LogAlertInhibitionSave)),
-		req.NewPut(":id/:status", a.ChangeStatus).Log(req.NewLogSaveI(imsg.LogAlertInhibitionChangeStatus)),
-		req.NewDelete(":id", a.Delete).Log(req.NewLogSaveI(imsg.LogAlertInhibitionDelete)),
+		req.NewGet("", a.List).RequiredPermissionCode("alert:inhibition"),
+		req.NewGet(":id", a.GetById).RequiredPermissionCode("alert:inhibition"),
+		req.NewPost("", a.Save).Log(req.NewLogSaveI(imsg.LogAlertInhibitionSave)).RequiredPermissionCode("alert:inhibition:save"),
+		req.NewPut(":id", a.Update).Log(req.NewLogSaveI(imsg.LogAlertInhibitionSave)).RequiredPermissionCode("alert:inhibition:save"),
+		req.NewPut(":id/:status", a.ChangeStatus).Log(req.NewLogSaveI(imsg.LogAlertInhibitionChangeStatus)).RequiredPermissionCode("alert:inhibition:save"),
+		req.NewDelete(":id", a.Delete).Log(req.NewLogSaveI(imsg.LogAlertInhibitionDelete)).RequiredPermissionCode("alert:inhibition:del"),
 	}
 	return req.NewConfs("alert-inhibitions", reqs[:]...)
 }

@@ -36,7 +36,7 @@ describe('useRollbackSqlDialog', () => {
         const { dialog, show } = useRollbackSqlDialog();
 
         expect(await show(9)).toBe(true);
-        expect(request).toHaveBeenCalledWith({ id: 9 });
+        expect(request).toHaveBeenCalledWith({ execId: 9 });
         expect(dialog.visible).toBe(true);
         expect(dialog.rows).toBe(2);
         expect(dialog.sql.split('\n')).toHaveLength(2);

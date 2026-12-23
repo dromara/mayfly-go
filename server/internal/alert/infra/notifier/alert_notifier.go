@@ -173,7 +173,7 @@ func displayName(event *entity.AlertEvent) string {
 	if event.ResourceName != "" {
 		return event.ResourceName
 	}
-	return fmt.Sprintf("resource#%d", event.ResourceId)
+	return fmt.Sprintf("resource#%s", event.ResourceCode)
 }
 
 // formatMetricValue 按指标语义格式化当前值：百分比指标带 % 后缀并保留两位小数

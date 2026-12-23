@@ -27,7 +27,8 @@ export const snippetContributor: SuggestionContributor = {
             insertText: snippet.body,
             insertTextRules: languages.CompletionItemInsertTextRule.InsertAsSnippet,
             range: ctx.range,
-            sortText: 'z' + index + '',
+            // 与 format.ts 同口径补零，避免第 10 项以后按字典序错位
+            sortText: `z${String(index).padStart(4, '0')}`,
         }));
 
         return { suggestions };

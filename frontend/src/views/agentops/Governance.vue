@@ -54,7 +54,7 @@
                                 <span>{{ $t('agentops.governanceStuckApproved') }}</span>
                                 <el-tooltip placement="top">
                                     <template #content
-                                        ><span style="white-space: pre-line">{{
+                                        ><span class="whitespace-pre-line">{{
                                             $t('agentops.governanceStuckApprovedTips', { minutes: stats.stallAfterMinutes })
                                         }}</span></template
                                     >
@@ -131,21 +131,35 @@ const statusEntries = computed(() => Object.entries(stats.value?.runByStatus ?? 
 const STATS_WINDOW_DAYS = 30;
 
 const loadStats = async () => {
-    stats.value = await agentGovernanceApi.stats.request({ days: STATS_WINDOW_DAYS });
-    killSwitch.value = stats.value.killSwitch;
+    try {
+        const data = await agentGovernanceApi.stats.request({ days: STATS_WINDOW_DAYS });
+        if (data) {
+            stats.value = data;
+            killSwitch.value = data.killSwitch;
+        }
+    } catch {
+        // 失败提示已由请求层统一 toast
+    }
 };
 
-onMounted(loadStats);
+onMounted(() => {
+    void loadStats();
+});
 
 /** 切换急停开关：确认后写库并重载（受控 model-value，取消时自动回弹真实状态） */
 const onKillSwitchChange = async (val: string | number | boolean) => {
+    if (switching.value) {
+        return;
+    }
     if (!(await useI18nConfirm('agentops.governanceKillSwitchConfirm'))) {
         return;
     }
+    switching.value = true;
     try {
-        switching.value = true;
         await agentGovernanceApi.setKillSwitch.request({ engaged: Boolean(val) });
         Msg.success('agentops.governanceKillSwitchChanged');
+    } catch {
+        // 失败提示已由请求层统一 toast
     } finally {
         switching.value = false;
         await loadStats();
@@ -159,12 +173,22 @@ const onKillSwitchChange = async (val: string | number | boolean) => {
  * （见 run_service.ErrRunNotCancelable），丢弃返回值会让提示重新夸大清场结果
  */
 const cancelAll = async () => {
+    if (switching.value) {
+        return;
+    }
     if (!(await useI18nConfirm('agentops.governanceCancelAllConfirm'))) {
         return;
     }
-    const { canceled } = await agentGovernanceApi.cancelAll.request();
-    Msg.success('agentops.governanceCancelAllDone', { canceled });
-    await loadStats();
+    switching.value = true;
+    try {
+        const { canceled } = await agentGovernanceApi.cancelAll.request();
+        Msg.success('agentops.governanceCancelAllDone', { canceled });
+        await loadStats();
+    } catch {
+        // 失败提示已由请求层统一 toast
+    } finally {
+        switching.value = false;
+    }
 };
 </script>
 

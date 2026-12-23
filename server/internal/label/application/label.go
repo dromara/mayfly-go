@@ -204,6 +204,9 @@ func (a *labelAppImpl) GetAutocomplete(labelKey string) ([]LabelAutocompleteItem
 }
 
 // LabelBinding 标签绑定应用接口
+//
+// targetCode 统一标识目标：运维资源传资源 code（targetType=LabelTargetResource），
+// 非资源目标传十进制 id 字符串（如告警规则传 strconv.FormatUint(ruleId, 10)）。
 type LabelBinding interface {
 	base.App[*entity.LabelBinding]
 
@@ -211,19 +214,19 @@ type LabelBinding interface {
 	SaveBindings(ctx context.Context, bindings []*entity.LabelBinding) error
 
 	// SaveBindingsByLabels 根据 key-value 对保存绑定（自动查找或创建标签）
-	SaveBindingsByLabels(ctx context.Context, targetType string, targetId uint64, labels map[string]string) error
+	SaveBindingsByLabels(ctx context.Context, targetType, targetCode string, labels map[string]string) error
 
 	// DeleteByTarget 删除目标的所有绑定
-	DeleteByTarget(ctx context.Context, targetType string, targetId uint64) error
+	DeleteByTarget(ctx context.Context, targetType, targetCode string) error
 
 	// DeleteBinding 删除单个绑定
-	DeleteBinding(ctx context.Context, labelId uint64, targetType string, targetId uint64) error
+	DeleteBinding(ctx context.Context, labelId uint64, targetType, targetCode string) error
 
 	// ListByTarget 获取目标的绑定标签（返回 key+value）
-	ListByTarget(ctx context.Context, targetType string, targetId uint64) ([]LabelBindingVO, error)
+	ListByTarget(ctx context.Context, targetType, targetCode string) ([]LabelBindingVO, error)
 
-	// ListByTargets 批量获取多个目标的绑定标签（一次查询，消除 N+1）
-	ListByTargets(ctx context.Context, targetType string, targetIds []uint64) (map[uint64][]LabelBindingVO, error)
+	// ListByTargets 批量获取多个目标的绑定标签（一次查询，消除 N+1），返回按 targetCode 归档
+	ListByTargets(ctx context.Context, targetType string, targetCodes []string) (map[string][]LabelBindingVO, error)
 }
 
 // LabelBindingVO 绑定标签视图对象
@@ -246,18 +249,33 @@ func (a *labelBindingAppImpl) SaveBindings(ctx context.Context, bindings []*enti
 		return nil
 	}
 
-	targetType := bindings[0].TargetType
-	targetId := bindings[0].TargetId
-
-	// 校验批次一致性（P1 修复）
-	for i := 1; i < len(bindings); i++ {
-		if bindings[i].TargetType != targetType || bindings[i].TargetId != targetId {
-			return errorx.NewBiz("all bindings must share the same targetType and targetId")
-		}
+	if bindings[0] == nil || bindings[0].TargetType == "" || bindings[0].TargetCode == "" {
+		return errorx.NewBiz("targetType and targetCode are required")
 	}
+	targetType := bindings[0].TargetType
+	targetCode := bindings[0].TargetCode
+
+	// 单次循环完成批次一致性、labelId 非空校验与去重：
+	// 同一 labelId 重复出现在批次中会撞 idx_lb_unique_code，按首次出现保留
+	seenLabelIds := make(map[uint64]struct{}, len(bindings))
+	deduped := make([]*entity.LabelBinding, 0, len(bindings))
+	for _, b := range bindings {
+		if b == nil || b.LabelId == 0 {
+			return errorx.NewBiz("labelId is required")
+		}
+		if b.TargetType != targetType || b.TargetCode != targetCode {
+			return errorx.NewBiz("all bindings must share the same targetType and targetCode")
+		}
+		if _, ok := seenLabelIds[b.LabelId]; ok {
+			continue
+		}
+		seenLabelIds[b.LabelId] = struct{}{}
+		deduped = append(deduped, b)
+	}
+	bindings = deduped
 
 	// 查询当前已有的绑定
-	oldBindings, err := a.GetRepo().ListByTarget(targetType, targetId)
+	oldBindings, err := a.GetRepo().ListByTarget(targetType, targetCode)
 	if err != nil {
 		return err
 	}
@@ -286,7 +304,7 @@ func (a *labelBindingAppImpl) SaveBindings(ctx context.Context, bindings []*enti
 	// 删除不会新增出属于新增集的墓碑
 	var tombstones []uint64
 	if len(addedLabelIds) > 0 {
-		tombstones, err = a.GetRepo().ListDeletedLabelIds(ctx, targetType, targetId, addedLabelIds)
+		tombstones, err = a.GetRepo().ListDeletedLabelIds(ctx, targetType, targetCode, addedLabelIds)
 		if err != nil {
 			return err
 		}
@@ -297,7 +315,7 @@ func (a *labelBindingAppImpl) SaveBindings(ctx context.Context, bindings []*enti
 		if len(deletedLabelIds) > 0 {
 			if err := a.GetRepo().DeleteByCond(ctx, model.NewCond().
 				Eq("target_type", targetType).
-				Eq("target_id", targetId).
+				Eq("target_code", targetCode).
 				In("label_id", deletedLabelIds)); err != nil {
 				return err
 			}
@@ -307,12 +325,12 @@ func (a *labelBindingAppImpl) SaveBindings(ctx context.Context, bindings []*enti
 		if len(addedLabelIds) == 0 {
 			return nil
 		}
-		// 先恢复该目标下的墓碑绑定，只为真正没有记录的标签插入新行：idx_lb_unique 唯一索引覆盖
+		// 先恢复该目标下的墓碑绑定，只为真正没有记录的标签插入新行：idx_lb_unique_code 唯一索引覆盖
 		// 已软删的行，直接插入会让「解绑再绑同一标签」变成数据库唯一键错误
 		if len(tombstones) > 0 {
 			if err := a.RestoreByCond(ctx, model.NewCond().IncludeDeleted().
 				Eq("target_type", targetType).
-				Eq("target_id", targetId).
+				Eq("target_code", targetCode).
 				In("label_id", tombstones)); err != nil {
 				return err
 			}
@@ -333,10 +351,10 @@ func (a *labelBindingAppImpl) SaveBindings(ctx context.Context, bindings []*enti
 }
 
 // SaveBindingsByLabels 根据 key-value 对保存绑定（自动查找或创建标签）
-func (a *labelBindingAppImpl) SaveBindingsByLabels(ctx context.Context, targetType string, targetId uint64, labels map[string]string) error {
+func (a *labelBindingAppImpl) SaveBindingsByLabels(ctx context.Context, targetType, targetCode string, labels map[string]string) error {
 	if len(labels) == 0 {
 		// 清空绑定
-		return a.GetRepo().DeleteByCond(ctx, model.NewCond().Eq("target_type", targetType).Eq("target_id", targetId))
+		return a.GetRepo().DeleteByCond(ctx, model.NewCond().Eq("target_type", targetType).Eq("target_code", targetCode))
 	}
 
 	// 收集所有 key-value 对
@@ -359,7 +377,7 @@ func (a *labelBindingAppImpl) SaveBindingsByLabels(ctx context.Context, targetTy
 		bindings = append(bindings, &entity.LabelBinding{
 			LabelId:    label.Id,
 			TargetType: targetType,
-			TargetId:   targetId,
+			TargetCode: targetCode,
 		})
 	}
 
@@ -367,16 +385,16 @@ func (a *labelBindingAppImpl) SaveBindingsByLabels(ctx context.Context, targetTy
 }
 
 // DeleteByTarget 删除目标的所有绑定
-func (a *labelBindingAppImpl) DeleteByTarget(ctx context.Context, targetType string, targetId uint64) error {
-	return a.GetRepo().DeleteByCond(ctx, model.NewCond().Eq("target_type", targetType).Eq("target_id", targetId))
+func (a *labelBindingAppImpl) DeleteByTarget(ctx context.Context, targetType, targetCode string) error {
+	return a.GetRepo().DeleteByCond(ctx, model.NewCond().Eq("target_type", targetType).Eq("target_code", targetCode))
 }
 
-func (a *labelBindingAppImpl) DeleteBinding(ctx context.Context, labelId uint64, targetType string, targetId uint64) error {
-	return a.GetRepo().DeleteByCond(ctx, model.NewCond().Eq("label_id", labelId).Eq("target_type", targetType).Eq("target_id", targetId))
+func (a *labelBindingAppImpl) DeleteBinding(ctx context.Context, labelId uint64, targetType, targetCode string) error {
+	return a.GetRepo().DeleteByCond(ctx, model.NewCond().Eq("label_id", labelId).Eq("target_type", targetType).Eq("target_code", targetCode))
 }
 
-func (a *labelBindingAppImpl) ListByTarget(ctx context.Context, targetType string, targetId uint64) ([]LabelBindingVO, error) {
-	bindings, err := a.GetRepo().ListByTarget(targetType, targetId)
+func (a *labelBindingAppImpl) ListByTarget(ctx context.Context, targetType, targetCode string) ([]LabelBindingVO, error) {
+	bindings, err := a.GetRepo().ListByTarget(targetType, targetCode)
 	if err != nil {
 		return nil, err
 	}
@@ -415,14 +433,14 @@ func (a *labelBindingAppImpl) ListByTarget(ctx context.Context, targetType strin
 }
 
 // ListByTargets 批量查询多个目标的绑定标签（一次绑定查询 + 一次标签查询）
-func (a *labelBindingAppImpl) ListByTargets(ctx context.Context, targetType string, targetIds []uint64) (map[uint64][]LabelBindingVO, error) {
-	result := make(map[uint64][]LabelBindingVO, len(targetIds))
-	if len(targetIds) == 0 {
+func (a *labelBindingAppImpl) ListByTargets(ctx context.Context, targetType string, targetCodes []string) (map[string][]LabelBindingVO, error) {
+	result := make(map[string][]LabelBindingVO, len(targetCodes))
+	if len(targetCodes) == 0 {
 		return result, nil
 	}
 
 	// 一次查询所有绑定
-	allBindings, err := a.GetRepo().ListByTargetIds(targetType, targetIds)
+	allBindings, err := a.GetRepo().ListByTargetCodes(targetType, targetCodes)
 	if err != nil {
 		return nil, err
 	}
@@ -448,13 +466,13 @@ func (a *labelBindingAppImpl) ListByTargets(ctx context.Context, targetType stri
 		labelMap[l.Id] = l
 	}
 
-	// 按 targetId 分组
+	// 按 targetCode 分组
 	for _, b := range allBindings {
 		label, ok := labelMap[b.LabelId]
 		if !ok {
 			continue
 		}
-		result[b.TargetId] = append(result[b.TargetId], LabelBindingVO{
+		result[b.TargetCode] = append(result[b.TargetCode], LabelBindingVO{
 			LabelId:    b.LabelId,
 			LabelKey:   label.LabelKey,
 			LabelValue: label.LabelValue,

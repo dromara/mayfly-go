@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { registerContributor } from '../tree/registry';
 import type { TreeNode, LocateAccess } from '../tree/types';
-import { parseCodePath, resolveCodePathLocate } from '../locateResource';
+import { parseCodePath, resolveCodePathLocate } from '../op/locateResource';
 
 /**
  * codePath 定位解析单测（纯函数 + 依赖注入，无需挂载树/组件）：

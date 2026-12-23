@@ -1,14 +1,15 @@
 import type { AgentRun } from './types';
+import { i18n } from '@/i18n';
 
 /** 单字段进草稿的字符预算：指令/结论各截一段，避免把整段工具明细灌进输入框淹没追问本身 */
 const FIELD_BUDGET = 2000;
 
-/** 截断并在超长时标注原始长度（用户能判断「还有多少没贴进来」） */
+/** 截断并在超长时标注原始长度（用户能判断「还有多少没贴进来」）；文案走 i18n，英文界面不出现中文 */
 function clip(text: string): string {
     const value = (text ?? '').trim();
     if (!value) return '—';
     if (value.length <= FIELD_BUDGET) return value;
-    return `${value.slice(0, FIELD_BUDGET)}\n…（共 ${value.length} 字符，已截断）`;
+    return `${value.slice(0, FIELD_BUDGET)}\n${i18n.global.t('agentops.forkTruncated', { total: value.length })}`;
 }
 
 /**

@@ -14,6 +14,12 @@ var En = map[i18n.MsgId]string{
 	LogMongoCreateCollection: "Mongo - Create Collection",
 	LogMongoDropCollection:   "Mongo - Drop Collection",
 	LogMongoDropDatabase:     "Mongo - Drop Database",
+	LogMongoCreateIndex:      "Mongo - Create Index",
+	LogMongoDropIndex:        "Mongo - Drop Index",
+	LogMongoBatchUpdate:      "Mongo - Batch Update",
+	LogMongoBatchDelete:      "Mongo - Batch Delete",
+	LogMongoExport:           "Mongo - Export Documents",
+	LogMongoAggregate:        "Mongo - Aggregate",
 
 	ErrMongoInfoExist:               "that connection information already exists",
 	ErrMongoNotFound:                "mongo instance not found",
@@ -49,4 +55,11 @@ var En = map[i18n.MsgId]string{
 
 	ErrMongoCollectionAccessDenied: "access to collection {{.collection}} is denied by policy",
 	ErrMongoScriptUnsupported:      "server-side JavaScript ($where/$function/$accumulator) is not allowed when collection policies are configured",
+	ErrMongoInvalidCode:            "invalid mongo instance code",
+
+	ErrMongoUriEmbeddedCredentials: "the mongo uri must not embed credentials; provide them via auth certs",
+	ErrMongoUriInvalid:             "invalid mongo uri: {{.reason}}",
+	ErrMongoRowFilterUnsupported:   "the collection has a row-level filter policy that cannot be applied safely to this operation (single-collection queries/aggregations only)",
+	ErrMongoRowFilterWriteDenied:   "the collection has a row-level filter policy; writes are not allowed",
+	ErrMongoRowFilterInvalid:       "invalid row-level filter policy (must be a JSON object without script operators); execution denied",
 }

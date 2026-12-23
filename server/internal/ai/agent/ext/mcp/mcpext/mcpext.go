@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"mayfly-go/internal/ai/agent/contributor"
+	"mayfly-go/internal/ai/domain/entity"
 	"mayfly-go/internal/ai/infra/mcpclient"
 	aithools "mayfly-go/internal/ai/tools"
 	"mayfly-go/pkg/logx"
@@ -28,22 +29,8 @@ import (
 // tool search 按该前缀识别可延迟加载的 MCP 工具）
 const ToolNamePrefix = "mcp_"
 
-// ServerConfig MCP 连接配置（由 t_ai_plugin_instance.config 内联配置解析产出）
-type ServerConfig struct {
-	// Id 实例 ID（连接缓存键）
-	Id uint64
-	// Code 实例唯一标识（工具名前缀）
-	Code string
-	// Url MCP 服务器地址（Streamable HTTP / SSE）
-	Url string
-	// Headers 请求头 JSON
-	Headers string
-	// TimeoutSec 请求超时秒数
-	TimeoutSec int
-}
-
 // serverLoader MCP 服务器加载器（application.Init 注入，避免 ext → application 依赖）
-var serverLoader func(ctx context.Context) ([]*ServerConfig, error)
+var serverLoader func(ctx context.Context) ([]*entity.McpServerConfig, error)
 
 // SetServerLoader 注入 MCP 服务器加载器
 //
@@ -51,7 +38,7 @@ var serverLoader func(ctx context.Context) ([]*ServerConfig, error)
 // （首次 AssembleDefault / GetDefaultAgent 之前）—— Tools 贡献在装配期
 // 读取 loader，装配后才注入的 loader 需重置默认 Agent（ResetDefaultAgent）
 // 方可生效
-func SetServerLoader(loader func(ctx context.Context) ([]*ServerConfig, error)) {
+func SetServerLoader(loader func(ctx context.Context) ([]*entity.McpServerConfig, error)) {
 	serverLoader = loader
 }
 
@@ -134,7 +121,7 @@ type connManager struct {
 var connMgr = &connManager{conns: make(map[uint64]*serverConn)}
 
 // toolsOf 同步缓存与当前启用配置并返回全部可用工具（fail-open：单个连接失败跳过）
-func (m *connManager) toolsOf(ctx context.Context, servers []*ServerConfig) []tool.BaseTool {
+func (m *connManager) toolsOf(ctx context.Context, servers []*entity.McpServerConfig) []tool.BaseTool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -150,7 +137,7 @@ func (m *connManager) toolsOf(ctx context.Context, servers []*ServerConfig) []to
 		}
 		// 新增或配置变更：关闭旧连接重建
 		if old, ok := m.conns[server.Id]; ok {
-			old.cli.Close()
+			_ = old.cli.Close()
 			delete(m.conns, server.Id)
 		}
 		conn, err := connectServerTools(ctx, server, fp)
@@ -166,7 +153,7 @@ func (m *connManager) toolsOf(ctx context.Context, servers []*ServerConfig) []to
 	// 停用/删除：关闭并移除失效连接
 	for id, conn := range m.conns {
 		if _, ok := validIds[id]; !ok {
-			conn.cli.Close()
+			_ = conn.cli.Close()
 			delete(m.conns, id)
 			logx.InfofContext(ctx, "[mcp_tools] mcp server '%s' connection closed (disabled or removed)", conn.serverCode)
 		}
@@ -175,7 +162,7 @@ func (m *connManager) toolsOf(ctx context.Context, servers []*ServerConfig) []to
 }
 
 // connectServerTools 连接单个 MCP 服务器并包装其工具
-func connectServerTools(ctx context.Context, server *ServerConfig, fingerprint string) (*serverConn, error) {
+func connectServerTools(ctx context.Context, server *entity.McpServerConfig, fingerprint string) (*serverConn, error) {
 	timeout := time.Duration(server.TimeoutSec) * time.Second
 	cli, err := mcpclient.Connect(ctx, server.Url, parseHeaders(server.Headers), timeout)
 	if err != nil {
@@ -183,7 +170,7 @@ func connectServerTools(ctx context.Context, server *ServerConfig, fingerprint s
 	}
 	toolInfos, err := cli.ListTools(ctx)
 	if err != nil {
-		cli.Close()
+		_ = cli.Close()
 		return nil, err
 	}
 
@@ -227,12 +214,12 @@ var _ tool.InvokableTool = (*mcpInvokableTool)(nil)
 type mcpInvokableTool struct {
 	cli        *mcpclient.Client
 	serverCode string
-	info       mcpclient.ToolInfo
+	info       entity.McpToolInfo
 	// name 贡献给 LLM 的工具名（mcp_{code}_{name}）
 	name string
 }
 
-func newMcpInvokableTool(cli *mcpclient.Client, serverCode string, info mcpclient.ToolInfo) (*mcpInvokableTool, error) {
+func newMcpInvokableTool(cli *mcpclient.Client, serverCode string, info entity.McpToolInfo) (*mcpInvokableTool, error) {
 	// InputSchema 预解析校验（装配期发现非法 schema 即跳过）
 	var js jsonschema.Schema
 	if len(info.InputSchema) > 0 {

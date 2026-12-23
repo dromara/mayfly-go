@@ -17,7 +17,7 @@
             </template>
 
             <template #taskName="{ data }">
-                <span :style="`${data.taskName ? '' : 'color:red'}`">
+                <span :class="{ 'text-destructive-readable': !data.taskName }">
                     {{ data.taskName || $t('db.pleaseSetting') }}
                 </span>
             </template>
@@ -66,7 +66,7 @@
                     <!-- status 可能存在历史非法值（如 0），归一化后展示，避免 [ElSwitch] model-value 警告 -->
                     <el-switch
                         :model-value="data.status === 1 ? 1 : -1"
-                        @change="(val: any) => updStatus(data.id, val)"
+                        @change="(val: string | number | boolean) => updStatus(data.id, val === 1 ? 1 : -1)"
                         inline-prompt
                         :active-text="$t('common.enable')"
                         :inactive-text="$t('common.disable')"
@@ -110,7 +110,7 @@ import {
 import { defineAsyncComponent, onMounted, reactive, ref, toRefs, useTemplateRef } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { DbTransferTaskListVO } from '../types';
-import TagCodePath from '../../component/TagCodePath.vue';
+import { TagCodePath } from '@/views/ops/component/ui';
 
 const DbTransferEdit = defineAsyncComponent(() => import('./DbTransferEdit.vue'));
 const DbTransferFile = defineAsyncComponent(() => import('./DbTransferFile.vue'));
@@ -126,7 +126,9 @@ const perms = {
     run: 'db:transfer:run',
     stop: 'db:transfer:stop',
     verify: 'db:transfer:verify',
-    files: 'db:transfer:files',
+    // 文件面板的列表与下载走同一个码（后端 GET /db/transfers/files/:taskId 即此码）；
+    // 旧值 db:transfer:files 在后端无任何强制点，会让「有下载权」的角色看不到入口
+    files: 'db:transfer:files:down',
 };
 
 const searchItems = [SearchItem.input('name', 'common.name')];
@@ -205,7 +207,7 @@ const transferTablesTip = (checkedKeys?: string) => {
 /** 文件迁移的目标信息：无目标库，按生成 SQL 的方言展示；保留天数非正数时后端不会自动清理文件，故不展示该项 */
 const fileTargetTip = (data: DbTransferTaskListVO) => {
     const dialect = fileTargetDialectName(data.targetFileDbType);
-    if (data.fileSaveDays < 1) return `${t('db.transfer2File')} · ${dialect}`;
+    if (!data.fileSaveDays || data.fileSaveDays < 1) return `${t('db.transfer2File')} · ${dialect}`;
     return `${t('db.transfer2File')} · ${dialect} · ${t('db.fileSaveDays')}: ${data.fileSaveDays}${t('db.day')}`;
 };
 
@@ -249,9 +251,6 @@ const actionColumn = TableColumn.new('action', 'common.operation')
 const dataTableRef = useTemplateRef<InstanceType<typeof DataTable>>('dataTableRef');
 
 const state = reactive({
-    row: {},
-    dbId: 0,
-    db: '',
     /**
      * 选中的数据
      */
@@ -271,12 +270,10 @@ const state = reactive({
     },
     logsDialog: {
         taskId: 0,
-        title: '',
         visible: false,
         running: false,
     },
     filesDialog: {
-        taskId: 0,
         title: '',
         visible: false,
         data: null as DbTransferTaskListVO | null,
@@ -285,17 +282,17 @@ const state = reactive({
 
 const { selectionData, query, editDialog, logsDialog, filesDialog } = toRefs(state);
 
-onMounted(async () => {
+onMounted(() => {
     if (Object.keys(actionBtns).length > 0) {
         columns.value.push(actionColumn);
     }
 });
 
 const search = () => {
-    dataTableRef.value?.search();
+    void dataTableRef.value?.search();
 };
 
-const edit = async (data: DbTransferTaskListVO | false) => {
+const edit = (data: DbTransferTaskListVO | false) => {
     if (!data) {
         state.editDialog.data = null;
         state.editDialog.title = t('db.createDbTransferDialogTitle');
@@ -310,8 +307,13 @@ const stop = async (id: number) => {
     if (!(await useI18nConfirm('db.stopConfirm'))) {
         return;
     }
-    await dbTransferApi.stopDbTransferTask.request({ taskId: id });
-    Msg.operateSuccess();
+    try {
+        await dbTransferApi.stopDbTransferTask.request({ taskId: id });
+        Msg.operateSuccess();
+    } catch {
+        /* 请求层已提示 */
+        return;
+    }
 
     // 停止状态由执行协程异步收尾，单次刷新可能仍读到运行中；持续刷新到当前行确实进入停止态。
     for (let attempt = 0; attempt < 30; attempt++) {
@@ -332,7 +334,6 @@ const onOpenLog = (data: DbTransferTaskListVO, running = false) => {
     // 列表行是任务 VO，主键字段为 id（此前取 data.taskId 得到 undefined，日志接口会按空 taskId 请求）
     state.logsDialog.taskId = data.id;
     state.logsDialog.visible = true;
-    state.logsDialog.title = t('db.log');
     state.logsDialog.running = running || data.runningState === DbTransferRunningStateEnum.Running.value;
 };
 
@@ -345,8 +346,8 @@ const onReRun = async (data: DbTransferTaskListVO) => {
         Msg.operateSuccess();
         // 执行后弹出日志弹窗
         onOpenLog(data, true);
-    } catch (e) {
-        //
+    } catch {
+        /* 请求层已提示 */
     }
     // 延迟2秒执行，后端异步执行
     setTimeout(() => {
@@ -363,15 +364,14 @@ const onVerify = async (data: DbTransferTaskListVO) => {
         Msg.operateSuccess();
         // 校验为异步任务，弹出日志弹窗查看校验报告
         onOpenLog(data, true);
-    } catch (e) {
-        //
+    } catch {
+        /* 请求层已提示 */
     }
 };
 
-const openFiles = async (data: DbTransferTaskListVO) => {
+const openFiles = (data: DbTransferTaskListVO) => {
     state.filesDialog.visible = true;
     state.filesDialog.title = t('db.transferFileManage');
-    state.filesDialog.taskId = data.id;
     state.filesDialog.data = data;
 };
 const updStatus = async (id: number, status: 1 | -1) => {
@@ -379,8 +379,8 @@ const updStatus = async (id: number, status: 1 | -1) => {
         await dbTransferApi.updateDbTransferTaskStatus.request({ taskId: id, status });
         Msg.operateSuccess();
         search();
-    } catch (err) {
-        //
+    } catch {
+        /* 请求层已提示 */
     }
 };
 
@@ -392,8 +392,8 @@ const del = async () => {
         await dbTransferApi.deleteDbTransferTask.request({ taskId: state.selectionData.map((x: DbTransferTaskListVO) => x.id).join(',') });
         Msg.deleteSuccess();
         search();
-    } catch (err) {
-        //
+    } catch {
+        /* 请求层已提示 */
     }
 };
 </script>

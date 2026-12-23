@@ -8,7 +8,7 @@ import (
 
 func TestMachineOpsGuardIsSharedAcrossApps(t *testing.T) {
 	guard := &machineOpsGuardImpl{}
-	key := machineLifecycleKey(42)
+	key := machineLifecycleKey("machine_42")
 	runID, ok := guard.Acquire(key)
 	require.True(t, ok)
 	_, ok = guard.Acquire(key)

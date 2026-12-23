@@ -2,7 +2,6 @@ package application
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -17,7 +16,6 @@ import (
 	"mayfly-go/pkg/logx"
 	"mayfly-go/pkg/model"
 	"mayfly-go/pkg/utils/bytex"
-	"mayfly-go/pkg/utils/collx"
 	"os"
 	"path/filepath"
 	"strings"
@@ -112,9 +110,8 @@ func (m *machineFileAppImpl) GetMachineFile(condition *entity.MachineFile, cols 
 
 // 保存机器文件配置
 func (m *machineFileAppImpl) Save(ctx context.Context, mf *entity.MachineFile) error {
-	_, err := m.machineApp.GetById(mf.MachineId, "Name")
-	if err != nil {
-		return errorx.NewBiz("machine not found")
+	if _, err := m.machineApp.GetLiveByCode(ctx, mf.MachineCode); err != nil {
+		return err
 	}
 
 	if mf.Id != 0 {
@@ -131,16 +128,21 @@ func (m *machineFileAppImpl) ReadDir(ctx context.Context, opParam *dto.MachineFi
 	}
 
 	// 如果是rdp，则直接读取本地文件
-	if opParam.Protocol == entity.MachineProtocolRdp {
+	if opParam.Variant == entity.MachineVariantRdp {
 		path = m.GetRdpFilePath(contextx.GetLoginAccount(ctx), path)
 		dirs, err := os.ReadDir(path)
 		if err != nil {
 			return nil, err
 		}
-		return collx.ArrayMap[fs.DirEntry, fs.FileInfo](dirs, func(val fs.DirEntry) fs.FileInfo {
-			fi, _ := val.Info()
-			return fi
-		}), nil
+		infos := make([]fs.FileInfo, 0, len(dirs))
+		for _, entry := range dirs {
+			fi, err := entry.Info()
+			if err != nil {
+				return nil, err
+			}
+			infos = append(infos, fi)
+		}
+		return infos, nil
 	}
 
 	_, sftpCli, err := m.GetMachineSftpCli(ctx, opParam)
@@ -153,12 +155,15 @@ func (m *machineFileAppImpl) ReadDir(ctx context.Context, opParam *dto.MachineFi
 func (m *machineFileAppImpl) GetDirSize(ctx context.Context, opParam *dto.MachineFileOp) (string, error) {
 	path := opParam.Path
 
-	if opParam.Protocol == entity.MachineProtocolRdp {
+	if opParam.Variant == entity.MachineVariantRdp {
 		dirPath := m.GetRdpFilePath(contextx.GetLoginAccount(ctx), path)
 
 		// 递归计算目录下文件大小
 		var totalSize int64
 		err := filepath.Walk(dirPath, func(path string, info os.FileInfo, err error) error {
+			if err != nil {
+				return err
+			}
 			if info.IsDir() {
 				return nil
 			}
@@ -206,7 +211,7 @@ func (m *machineFileAppImpl) GetDirSize(ctx context.Context, opParam *dto.Machin
 
 func (m *machineFileAppImpl) FileStat(ctx context.Context, opParam *dto.MachineFileOp) (string, error) {
 	path := opParam.Path
-	if opParam.Protocol == entity.MachineProtocolRdp {
+	if opParam.Variant == entity.MachineVariantRdp {
 		path = m.GetRdpFilePath(contextx.GetLoginAccount(ctx), path)
 		stat, err := os.Stat(path)
 		return fmt.Sprintf("%v", stat), err
@@ -230,7 +235,7 @@ func (m *machineFileAppImpl) MkDir(ctx context.Context, opParam *dto.MachineFile
 		path = path + "/"
 	}
 
-	if opParam.Protocol == entity.MachineProtocolRdp {
+	if opParam.Variant == entity.MachineVariantRdp {
 		path = m.GetRdpFilePath(contextx.GetLoginAccount(ctx), path)
 		if err := os.MkdirAll(path, os.ModePerm); err != nil {
 			return nil, fmt.Errorf("create directory failed: %w", err)
@@ -248,7 +253,7 @@ func (m *machineFileAppImpl) MkDir(ctx context.Context, opParam *dto.MachineFile
 
 func (m *machineFileAppImpl) CreateFile(ctx context.Context, opParam *dto.MachineFileOp) (*mcm.MachineInfo, error) {
 	path := opParam.Path
-	if opParam.Protocol == entity.MachineProtocolRdp {
+	if opParam.Variant == entity.MachineVariantRdp {
 		path = m.GetRdpFilePath(contextx.GetLoginAccount(ctx), path)
 		file, err := os.Create(path)
 		if err != nil {
@@ -284,7 +289,7 @@ func (m *machineFileAppImpl) ReadFile(ctx context.Context, opParam *dto.MachineF
 // 写文件内容
 func (m *machineFileAppImpl) WriteFileContent(ctx context.Context, opParam *dto.MachineFileOp, content []byte) (*mcm.MachineInfo, error) {
 	path := opParam.Path
-	if opParam.Protocol == entity.MachineProtocolRdp {
+	if opParam.Variant == entity.MachineVariantRdp {
 		path = m.GetRdpFilePath(contextx.GetLoginAccount(ctx), path)
 		file, err := os.Create(path)
 		if err != nil {
@@ -354,7 +359,7 @@ func (m *machineFileAppImpl) UploadFile(ctx context.Context, opParam *dto.Machin
 		path = path + "/"
 	}
 
-	if opParam.Protocol == entity.MachineProtocolRdp {
+	if opParam.Variant == entity.MachineVariantRdp {
 		written, err := uploadLocalFile(m.GetRdpFilePath(contextx.GetLoginAccount(ctx), path), filename, reader)
 		if err != nil {
 			return written, nil, err
@@ -387,7 +392,7 @@ func (m *machineFileAppImpl) UploadFile(ctx context.Context, opParam *dto.Machin
 
 // 删除文件
 func (m *machineFileAppImpl) RemoveFile(ctx context.Context, opParam *dto.MachineFileOp, path ...string) (*mcm.MachineInfo, error) {
-	if opParam.Protocol == entity.MachineProtocolRdp {
+	if opParam.Variant == entity.MachineVariantRdp {
 		for _, pt := range path {
 			pt = m.GetRdpFilePath(contextx.GetLoginAccount(ctx), pt)
 			if err := os.RemoveAll(pt); err != nil {
@@ -405,11 +410,7 @@ func (m *machineFileAppImpl) RemoveFile(ctx context.Context, opParam *dto.Machin
 	minfo := mcli.Info
 
 	// 优先使用命令删除（速度快），sftp需要递归遍历删除子文件等
-	quotedPaths := make([]string, len(path))
-	for i, p := range path {
-		quotedPaths[i] = shellQuote(p)
-	}
-	cmd := fmt.Sprintf("rm -rf %s", strings.Join(quotedPaths, " "))
+	cmd := fmt.Sprintf("rm -rf %s", quotedShellPaths(path))
 	if _, cmdErr := CheckMachineCmd(ctx, minfo.CodePath, cmd); cmdErr != nil {
 		return nil, cmdErr
 	}
@@ -433,8 +434,25 @@ func (m *machineFileAppImpl) RemoveFile(ctx context.Context, opParam *dto.Machin
 	return minfo, err
 }
 
+// quotedShellPaths 将路径列表逐个做 shell 引用后用空格连接（文件操作命令共用）。
+func quotedShellPaths(path []string) string {
+	quoted := make([]string, len(path))
+	for i, p := range path {
+		quoted[i] = shellQuote(p)
+	}
+	return strings.Join(quoted, " ")
+}
+
+// runCheckedFileCmd 过命令检查后在目标机器执行文件操作命令，返回命令输出；命令检查失败直接返回错误。
+func runCheckedFileCmd(ctx context.Context, mcli *mcm.Cli, cmd string) (string, error) {
+	if _, cmdErr := CheckMachineCmd(ctx, mcli.Info.CodePath, cmd); cmdErr != nil {
+		return "", cmdErr
+	}
+	return mcli.Run(cmd)
+}
+
 func (m *machineFileAppImpl) Copy(ctx context.Context, opParam *dto.MachineFileOp, toPath string, path ...string) (*mcm.MachineInfo, error) {
-	if opParam.Protocol == entity.MachineProtocolRdp {
+	if opParam.Variant == entity.MachineVariantRdp {
 		for _, pt := range path {
 			srcPath := m.GetRdpFilePath(contextx.GetLoginAccount(ctx), pt)
 			targetPath := m.GetRdpFilePath(contextx.GetLoginAccount(ctx), toPath+pt)
@@ -448,15 +466,21 @@ func (m *machineFileAppImpl) Copy(ctx context.Context, opParam *dto.MachineFileO
 			// 创建目标文件
 			destFile, err := os.Create(targetPath)
 			if err != nil {
-				srcFile.Close()
+				_ = srcFile.Close()
 				logx.Errorf("error creating destination file: %v", err)
 				return nil, err
 			}
-			_, err = io.Copy(destFile, srcFile)
-			srcFile.Close()
-			destFile.Close()
-			if err != nil {
-				return nil, fmt.Errorf("copy file failed: %w", err)
+			_, copyErr := io.Copy(destFile, srcFile)
+			srcCloseErr := srcFile.Close()
+			destCloseErr := destFile.Close()
+			if copyErr != nil {
+				return nil, fmt.Errorf("copy file failed: %w", copyErr)
+			}
+			if destCloseErr != nil {
+				return nil, fmt.Errorf("close destination file failed: %w", destCloseErr)
+			}
+			if srcCloseErr != nil {
+				return nil, fmt.Errorf("close source file failed: %w", srcCloseErr)
 			}
 		}
 		return nil, nil
@@ -468,23 +492,16 @@ func (m *machineFileAppImpl) Copy(ctx context.Context, opParam *dto.MachineFileO
 	}
 
 	mi := mcli.Info
-	quotedPaths := make([]string, len(path))
-	for i, p := range path {
-		quotedPaths[i] = shellQuote(p)
-	}
-	cmd := fmt.Sprintf("cp -r %s %s", strings.Join(quotedPaths, " "), shellQuote(toPath))
-	if _, cmdErr := CheckMachineCmd(ctx, mi.CodePath, cmd); cmdErr != nil {
-		return nil, cmdErr
-	}
-	res, err := mcli.Run(cmd)
+	cmd := fmt.Sprintf("cp -r %s %s", quotedShellPaths(path), shellQuote(toPath))
+	res, err := runCheckedFileCmd(ctx, mcli, cmd)
 	if err != nil {
-		return mi, errors.New(res)
+		return mi, errorx.NewBiz(res)
 	}
-	return mi, err
+	return mi, nil
 }
 
 func (m *machineFileAppImpl) Mv(ctx context.Context, opParam *dto.MachineFileOp, toPath string, path ...string) (*mcm.MachineInfo, error) {
-	if opParam.Protocol == entity.MachineProtocolRdp {
+	if opParam.Variant == entity.MachineVariantRdp {
 		for _, pt := range path {
 			// 获取文件名
 			filename := filepath.Base(pt)
@@ -507,24 +524,17 @@ func (m *machineFileAppImpl) Mv(ctx context.Context, opParam *dto.MachineFileOp,
 	}
 
 	mi := mcli.Info
-	quotedPaths := make([]string, len(path))
-	for i, p := range path {
-		quotedPaths[i] = shellQuote(p)
-	}
-	cmd := fmt.Sprintf("mv %s %s", strings.Join(quotedPaths, " "), shellQuote(toPath))
-	if _, cmdErr := CheckMachineCmd(ctx, mi.CodePath, cmd); cmdErr != nil {
-		return nil, cmdErr
-	}
-	res, err := mcli.Run(cmd)
+	cmd := fmt.Sprintf("mv %s %s", quotedShellPaths(path), shellQuote(toPath))
+	res, err := runCheckedFileCmd(ctx, mcli, cmd)
 	if err != nil {
 		return mi, errorx.NewBiz(res)
 	}
-	return mi, err
+	return mi, nil
 }
 
 func (m *machineFileAppImpl) Rename(ctx context.Context, opParam *dto.MachineFileOp, newname string) (*mcm.MachineInfo, error) {
 	oldname := opParam.Path
-	if opParam.Protocol == entity.MachineProtocolRdp {
+	if opParam.Variant == entity.MachineVariantRdp {
 		oldname = m.GetRdpFilePath(contextx.GetLoginAccount(ctx), oldname)
 		newname = m.GetRdpFilePath(contextx.GetLoginAccount(ctx), newname)
 		return nil, os.Rename(oldname, newname)

@@ -3,6 +3,7 @@ package sqlexec
 import (
 	"strings"
 
+	"mayfly-go/internal/db/application/sqlutil"
 	"mayfly-go/internal/db/dbm/sqlparser/tokenizer"
 )
 
@@ -61,8 +62,8 @@ func rowFilterScanTokens(sql string, cfg tokenizer.DialectConfig) (tokens []stri
 				continue
 			}
 		}
-		if isRowFilterIdentStart(c) {
-			for i < n && isRowFilterIdentPart(sql[i]) {
+		if sqlutil.IsIdentStart(c) {
+			for i < n && sqlutil.IsIdentPart(sql[i]) {
 				word.WriteByte(sql[i])
 				i++
 			}
@@ -106,12 +107,4 @@ func rowFilterHasPhrase(tokens []string, i int, phrase ...string) bool {
 		}
 	}
 	return true
-}
-
-func isRowFilterIdentStart(b byte) bool {
-	return b == '_' || b == '$' || (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || b >= 0x80
-}
-
-func isRowFilterIdentPart(b byte) bool {
-	return isRowFilterIdentStart(b) || (b >= '0' && b <= '9')
 }

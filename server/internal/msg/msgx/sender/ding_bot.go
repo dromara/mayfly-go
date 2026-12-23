@@ -5,16 +5,14 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/base64"
-	"errors"
 	"fmt"
+	"net/url"
+	"strings"
+	"time"
+
 	"mayfly-go/internal/msg/msgx"
-	"mayfly-go/pkg/httpx"
 	"mayfly-go/pkg/utils/collx"
 	"mayfly-go/pkg/utils/stringx"
-	"strings"
-
-	"net/url"
-	"time"
 )
 
 type dingBotMsgReq struct {
@@ -33,11 +31,6 @@ type dingBotMsgReq struct {
 	} `json:"at"`
 }
 
-type dingBotMsgResp struct {
-	Code    int    `json:"errcode"`
-	Message string `json:"errmsg"`
-}
-
 // DingBotSender 钉钉机器人消息发送
 type DingBotSender struct{}
 
@@ -47,21 +40,20 @@ func (d DingBotSender) Send(ctx context.Context, channel *msgx.Channel, msg *msg
 	// https://open.dingtalk.com/document/robots/custom-robot-access#title-72m-8ag-pqw
 	msgReq := dingBotMsgReq{}
 
-	params := msg.Params
 	receiver := collx.ArrayMapFilter(msg.Receivers, func(a msgx.Receiver) (string, bool) {
 		return a.Mobile, a.Mobile != ""
 	})
 
+	var receiverText string
 	if len(receiver) > 0 {
 		msgReq.At.AtMobiles = receiver
 		// 替换文本中的receiver，使用@mobile用于@指定用户
-		params[msgx.ReceiverKey] = strings.Join(collx.ArrayMap(receiver, func(a string) string { return "@" + a }), "")
+		receiverText = strings.Join(collx.ArrayMap(receiver, func(a string) string { return "@" + a }), "")
 	} else {
 		msgReq.At.IsAtAll = true
-		params[msgx.ReceiverKey] = ""
 	}
 
-	content, err := stringx.TemplateResolve(msg.Content, params)
+	content, err := stringx.TemplateResolve(msg.Content, withReceiver(msg.Params, receiverText))
 	if err != nil {
 		return err
 	}
@@ -81,18 +73,7 @@ func (d DingBotSender) Send(ctx context.Context, channel *msgx.Channel, msg *msg
 		return err
 	}
 
-	var res dingBotMsgResp
-	err = httpx.NewReq(fmt.Sprintf("%s&timestamp=%d&sign=%s", channel.URL, timestamp, sign)).
-		PostObj(msgReq).
-		BodyTo(&res)
-	if err != nil {
-		return err
-	}
-
-	if res.Code != 0 {
-		return errors.New(res.Message)
-	}
-	return nil
+	return postBotWebhook(fmt.Sprintf("%s&timestamp=%d&sign=%s", channel.URL, timestamp, sign), msgReq)
 }
 
 func (d DingBotSender) sign(secret string, timestamp int64) (string, error) {

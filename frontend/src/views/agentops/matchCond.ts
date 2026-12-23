@@ -12,8 +12,8 @@
 export interface MatchCond {
     /** 资源类型稳定键串（machine/db/...；空=不限定） */
     resourceType?: string;
-    /** 资源 id 白名单（空=不限定） */
-    resourceIds?: number[];
+    /** 资源 code 白名单（空=不限定） */
+    resourceCodes?: string[];
     /** 严重级白名单（P0..P3；空=不限定） */
     severities?: string[];
     /** 指标名白名单（空=不限定） */
@@ -29,7 +29,7 @@ export interface MatchCond {
  */
 const MATCH_FIELDS: ReadonlyArray<{ key: keyof MatchCond; kind: 'scalar' | 'list' }> = [
     { key: 'resourceType', kind: 'scalar' },
-    { key: 'resourceIds', kind: 'list' },
+    { key: 'resourceCodes', kind: 'list' },
     { key: 'severities', kind: 'list' },
     { key: 'metrics', kind: 'list' },
 ];

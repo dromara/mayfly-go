@@ -10,7 +10,7 @@ const PAGE_SIZE = 50;
 
 /** 操作目标：某个实例的某个库 */
 export interface KeyTarget {
-    id: number;
+    code: string;
     db: number;
 }
 
@@ -41,6 +41,10 @@ export function useKeyView(target: () => KeyTarget, currentKey: () => string) {
     const everExisted = ref(false);
 
     const descriptor = computed(() => findView(descriptors.value, view.value));
+    // 会话与请求代际：换 key/重置时递增，在途旧请求的回包一律丢弃，避免上一个 key 的数据串进新视图
+    let session = 0;
+    let metaSeq = 0;
+    let membersSeq = 0;
 
     /**
      * 新增态：本次会话从没存在过的 key，成员区只提供「写入首个成员」的表单，不出现改删入口。
@@ -55,6 +59,25 @@ export function useKeyView(target: () => KeyTarget, currentKey: () => string) {
     const caps = computed<RedisViewCaps>(() => descriptor.value?.caps ?? meta.value?.caps ?? EMPTY_CAPS);
     const hasMore = computed(() => hasMoreMembers(caps.value, cursor.value, loadedCount.value, total.value, !!keyword.value));
 
+    /** 清空会话并作废全部在途请求：切换 key/视角时调用，界面立即回到空态，不残留上一个 key 的数据 */
+    function reset() {
+        session++;
+        metaSeq++;
+        membersSeq++;
+        meta.value = undefined;
+        view.value = '';
+        members.value = [];
+        total.value = 0;
+        cursor.value = '';
+        keyword.value = '';
+        loadedCount.value = 0;
+        loading.value = false;
+        contentLocked.value = false;
+        viewCommand.value = '';
+        ticketRequested.value = false;
+        everExisted.value = false;
+    }
+
     /** 视角描述符与库无关，同一次会话取一次即可 */
     async function loadDescriptors() {
         if (descriptors.value.length) {
@@ -68,8 +91,13 @@ export function useKeyView(target: () => KeyTarget, currentKey: () => string) {
      * key 不存在（新增态）时保留调用方选定的视角，不能把用户刚选的类型冲掉
      */
     async function loadMeta(preferView?: string) {
-        const { id, db } = target();
-        const res = await redisApi.keyMeta.request({ id, db, key: currentKey(), view: preferView ?? view.value });
+        const { code, db } = target();
+        const key = currentKey();
+        const seq = ++metaSeq;
+        const res = await redisApi.keyMeta.request({ code, db, key, view: preferView ?? view.value });
+        if (seq !== metaSeq) {
+            return;
+        }
         meta.value = res;
         if (res?.exists) {
             everExisted.value = true;
@@ -82,18 +110,29 @@ export function useKeyView(target: () => KeyTarget, currentKey: () => string) {
     /** 进入新增态：按选定视角等待首个成员写入 */
     async function startCreate(viewName: string) {
         view.value = viewName;
+        keyword.value = '';
+        contentLocked.value = false;
+        viewCommand.value = '';
+        ticketRequested.value = false;
+        // 作废在途成员请求：新增态不能被上一个 key 的分页回包覆盖
+        membersSeq++;
         members.value = [];
         total.value = 0;
         cursor.value = '';
         loadedCount.value = 0;
-        keyword.value = '';
+        loading.value = false;
         await loadMeta(viewName);
     }
 
     async function loadMembers(reset = false) {
         const key = currentKey();
+        const seq = ++membersSeq;
         if (!key) {
             members.value = [];
+            total.value = 0;
+            cursor.value = '';
+            loadedCount.value = 0;
+            loading.value = false;
             return;
         }
 
@@ -110,8 +149,15 @@ export function useKeyView(target: () => KeyTarget, currentKey: () => string) {
             total.value = 0;
             cursor.value = '';
             loadedCount.value = 0;
+            loading.value = false;
             return;
         }
+
+        const { code, db } = target();
+        const viewName = view.value;
+        const keywordSnapshot = keyword.value;
+        const cursorSnapshot = cursor.value;
+        const offsetSnapshot = loadedCount.value;
 
         loading.value = true;
         contentLocked.value = false;
@@ -119,18 +165,22 @@ export function useKeyView(target: () => KeyTarget, currentKey: () => string) {
             const outcome = await execWithWarnAck(
                 (ackWarn) =>
                     redisApi.keyValues.request({
-                        ...target(),
+                        code,
+                        db,
                         key,
-                        view: view.value,
-                        cursor: cursor.value,
+                        view: viewName,
+                        cursor: cursorSnapshot,
                         // 排名分页以下一页起点为已读取条数，游标分页由 cursor 决定
-                        offset: loadedCount.value,
+                        offset: offsetSnapshot,
                         size: PAGE_SIZE,
-                        keyword: keyword.value,
+                        keyword: keywordSnapshot,
                         ackWarn,
                     }),
                 { ticket: true }
             );
+            if (seq !== membersSeq) {
+                return;
+            }
             if (!outcome.executed) {
                 if (outcome.ticket) {
                     // 操作者在提醒框里选了「提交工单审批」：不给内容，并让宿主直接开提单抽屉
@@ -158,6 +208,9 @@ export function useKeyView(target: () => KeyTarget, currentKey: () => string) {
                 meta.value.size = total.value;
             }
         } catch (error) {
+            if (seq !== membersSeq) {
+                return;
+            }
             // 需审批：内容不能出现在这里，只给出等价命令与提单入口。审批通过后那次读取会真的执行，
             // 结果留在工单详情里（管理员选的就是「审批后才能查看内容」，代价是内容此后对工单参与人可见）
             if (!isNeedWorkTicketError(error)) {
@@ -165,7 +218,9 @@ export function useKeyView(target: () => KeyTarget, currentKey: () => string) {
             }
             lockContent(key);
         } finally {
-            loading.value = false;
+            if (seq === membersSeq) {
+                loading.value = false;
+            }
         }
     }
 
@@ -181,46 +236,63 @@ export function useKeyView(target: () => KeyTarget, currentKey: () => string) {
 
     /** 写操作后回到第一页：中间页在增删后语义不稳定，宁可从头看 */
     async function reload() {
+        const current = session;
         await loadMeta();
+        // 等待期间已换 key/重置：旧 key 的写后刷新不能落到新视图上
+        if (current !== session) {
+            return;
+        }
         await loadMembers(true);
     }
 
     /** 首成员写入成功后 key 即存在，需要把成员区从新增态切回正常读取；false 表示操作者选了「先不执行」 */
     async function saveMember(op: string, args: Record<string, string>, row?: RedisKeyMember | null, ttl?: number) {
+        const { code, db } = target();
+        const key = currentKey();
+        const viewName = view.value;
+        const current = session;
         const { executed } = await execWithWarnAck((ackWarn) =>
-            redisApi.putKeyValue.request({ ...target(), key: currentKey(), view: view.value, op, member: row ?? null, args, ttl, ackWarn })
+            redisApi.putKeyValue.request({ code, db, key, view: viewName, op, member: row ?? null, args, ttl, ackWarn })
         );
         if (!executed) {
             return false;
         }
-        await reload();
+        if (current === session) {
+            await reload();
+        }
         return true;
     }
 
-    /** 设置 key 过期时间（新增 key 时可随首个成员一并设置） */
-    async function saveTtl(ttl: number) {
-        const { executed } = await execWithWarnAck((ackWarn) => redisApi.setKeyTtl.request({ ...target(), key: currentKey(), ttl, ackWarn }));
-        return executed;
-    }
-
     async function deleteMembers(rows: RedisKeyMember[]) {
+        const { code, db } = target();
+        const key = currentKey();
+        const viewName = view.value;
+        const current = session;
         const { executed } = await execWithWarnAck((ackWarn) =>
-            redisApi.putKeyValue.request({ ...target(), key: currentKey(), view: view.value, op: 'delete', members: rows, ackWarn })
+            redisApi.putKeyValue.request({ code, db, key, view: viewName, op: 'delete', members: rows, ackWarn })
         );
         if (!executed) {
             return false;
         }
-        await reload();
+        if (current === session) {
+            await reload();
+        }
         return true;
     }
 
     /** 视角扩展操作；返回 null 表示操作者选了「先不执行」，调用方据此不弹结果框 */
     async function runOp(op: string, args: Record<string, string>) {
-        const outcome = await execWithWarnAck((ackWarn) => redisApi.runKeyOp.request({ ...target(), key: currentKey(), view: view.value, op, args, ackWarn }));
+        const { code, db } = target();
+        const key = currentKey();
+        const viewName = view.value;
+        const current = session;
+        const outcome = await execWithWarnAck((ackWarn) => redisApi.runKeyOp.request({ code, db, key, view: viewName, op, args, ackWarn }));
         if (!outcome.executed) {
             return null;
         }
-        await reload();
+        if (current === session) {
+            await reload();
+        }
         return outcome.result;
     }
 
@@ -228,7 +300,12 @@ export function useKeyView(target: () => KeyTarget, currentKey: () => string) {
         if (!next || next === view.value) {
             return;
         }
+        // 切视角先作废在途成员请求，避免旧视角的分页回包写进新视角
+        membersSeq++;
+        loading.value = false;
         keyword.value = '';
+        contentLocked.value = false;
+        viewCommand.value = '';
         await loadMeta(next);
         await loadMembers(true);
     }
@@ -259,7 +336,7 @@ export function useKeyView(target: () => KeyTarget, currentKey: () => string) {
         loadDescriptors,
         loadMeta,
         startCreate,
-        saveTtl,
+        reset,
         loadMembers,
         reload,
         saveMember,

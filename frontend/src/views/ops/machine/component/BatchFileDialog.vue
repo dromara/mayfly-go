@@ -1,9 +1,9 @@
 <template>
-    <el-dialog v-model="visible" :title="$t('machine.batchFile')" width="720px" :close-on-click-modal="false">
+    <el-dialog v-model="visible" :title="$t('machine.batchFile')" width="720px" :close-on-click-modal="false" destroy-on-close>
         <!-- 已选机器 -->
         <div class="mb-2">
             <div class="mb-1 text-xs text-muted-foreground">{{ $t('machine.batchSelectedMachines') }}({{ machines.length }})</div>
-            <el-tag v-for="m in machines" :key="m.id" class="ml-0.5" size="small">{{ m.name }}</el-tag>
+            <el-tag v-for="m in machines" :key="m.code" class="ml-0.5" size="small">{{ m.name }}</el-tag>
         </div>
 
         <div class="mb-2 flex items-center gap-2">
@@ -54,12 +54,18 @@ import { ref, watch } from 'vue';
 import { formatByteSize } from '@/common/utils/format';
 import { Msg } from '@/hooks/useI18n';
 import { batchFileApi, uploadFileToStore } from '../api';
-import type { BatchFileResult, MachineVO } from '../types';
+import type { BatchFileResult } from '../types';
 import type { UploadFile } from 'element-plus';
+
+/** 批量分发目标的最小字段集（统一资源行 ResourceVO 天然满足） */
+export interface BatchTargetMachine {
+    code: string;
+    name: string;
+}
 
 const props = defineProps({
     /** 已选中的机器列表（打开对话框时由父组件传入） */
-    machines: { type: Array as () => MachineVO[], default: () => [] },
+    machines: { type: Array as () => BatchTargetMachine[], default: () => [] },
 });
 
 const visible = defineModel<boolean>('visible', { default: false });
@@ -87,13 +93,16 @@ const onDispatch = async () => {
     try {
         // 先上传到平台文件服务得到 fileKey，再逐台分发（reader 单次消费，必须落库中转）
         const fileKey = await uploadFileToStore(file.value);
-        results.value = await batchFileApi.dispatch.request({
-            machineIds: props.machines.map((m) => m.id),
-            fileKey,
-            remotePath: remotePath.value,
-        });
+        results.value = await batchFileApi.dispatch.request(
+            {
+                machineCodes: props.machines.map((m) => m.code),
+                fileKey,
+                remotePath: remotePath.value,
+            },
+            { silentError: true }
+        );
     } catch (e) {
-        Msg.error((e as Error).message);
+        Msg.error(e instanceof Error && e.message ? e.message : String(e));
     } finally {
         running.value = false;
     }

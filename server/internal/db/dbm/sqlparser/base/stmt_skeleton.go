@@ -411,23 +411,6 @@ func (l *Lexer) stmtVerbTypeAt(i int) sqlstmt.StmtType {
 }
 
 // dmlTypeAt：索引 i 处若为 DML 写动词（INSERT/UPDATE/DELETE/MERGE INTO）→ StmtType；SELECT/其他 ""
-func (l *Lexer) dmlTypeAt(i int) sqlstmt.StmtType {
-	if i < 0 || i >= l.Length {
-		return ""
-	}
-	tok := l.Tokens[i]
-	switch {
-	case tok.IsKeyword("INSERT"):
-		return sqlstmt.StmtTypeInsert
-	case tok.IsKeyword("UPDATE"):
-		return sqlstmt.StmtTypeUpdate
-	case tok.IsKeyword("DELETE"):
-		return sqlstmt.StmtTypeDelete
-	case isMergeAt(l.Tokens, i):
-		return sqlstmt.StmtTypeMerge
-	}
-	return ""
-}
 
 // isMergeAt：tokens[i] 值为 MERGE 且其后一个为 INTO（大小写不敏感）。
 // 按「值 + 后随 INTO」判定而非登记关键字：MERGE 仅部分方言支持、保留字状态不一，

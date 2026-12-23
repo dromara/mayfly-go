@@ -13,7 +13,7 @@
 </template>
 
 <script lang="ts" setup>
-import { watch, toRefs, reactive, onMounted, onBeforeUnmount, useTemplateRef, Ref } from 'vue';
+import { watch, toRefs, reactive, onMounted, onBeforeUnmount, useTemplateRef } from 'vue';
 // 编辑器功能与语言的注册统一由装配入口负责，勿在此重复按需注册（详见 setup.ts）
 import * as monaco from './setup';
 import './glass.css';
@@ -173,17 +173,19 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
     if (monacoEditorIns) {
+        // editor.dispose() 不会释放它持有的 model；语言切换时新建的 model 必须单独释放，避免 Monaco 内存泄漏
+        const model = monacoEditorIns.getModel();
         monacoEditorIns.dispose();
+        model?.dispose();
     }
-    if (completionItemProvider) {
-        completionItemProvider.dispose();
-    }
+    completionItemProvider?.dispose();
+    completionItemProvider = null;
 });
 
 watch(modelValue, (newValue: string | null | undefined) => {
-    if (!monacoEditorIns.hasTextFocus()) {
+    if (monacoEditorIns && !monacoEditorIns.hasTextFocus()) {
         state.languageMode = props.language ?? 'shell';
-        monacoEditorIns?.setValue(newValue ?? '');
+        monacoEditorIns.setValue(newValue ?? '');
     }
 });
 
@@ -222,19 +224,20 @@ const initMonacoEditorIns = () => {
 };
 
 const changeLanguage = (value: string) => {
+    if (!monacoEditorIns) {
+        return;
+    }
     // 获取当前的文档模型
-    let oldModel = monacoEditorIns.getModel();
+    const oldModel = monacoEditorIns.getModel();
     if (!oldModel) {
         return;
     }
     // 创建一个新的文档模型
-    let newModel = monaco.editor.createModel(oldModel.getValue(), value);
+    const newModel = monaco.editor.createModel(oldModel.getValue(), value);
     // 设置成新的
     monacoEditorIns.setModel(newModel);
     // 销毁旧的模型
-    if (oldModel) {
-        oldModel.dispose();
-    }
+    oldModel.dispose();
 
     registerCompletionItemProvider();
 };

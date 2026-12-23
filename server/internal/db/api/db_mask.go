@@ -9,9 +9,7 @@ import (
 	tagapp "mayfly-go/internal/tag/application"
 	tagentity "mayfly-go/internal/tag/domain/entity"
 	"mayfly-go/pkg/biz"
-	"mayfly-go/pkg/model"
 	"mayfly-go/pkg/req"
-	"mayfly-go/pkg/utils/collx"
 
 	"github.com/spf13/cast"
 )
@@ -24,22 +22,25 @@ type DbMask struct {
 }
 
 func (d *DbMask) ReqConfs() *req.Confs {
+	// 脱敏配置与其它管理页同形，走专用权限码（菜单「数据脱敏」下挂的按钮码）：
+	// db:mask 查看、db:mask:save 保存/启停、db:mask:del 删除。不复用 db:save：后者是数据库
+	// 常规管理能力，带它会顺带获得全局脱敏规则的改配置权；专用码默认不授任何非超管角色。
 	reqs := [...]*req.Conf{
 		// 分页获取脱敏规则
-		req.NewGet("/mask-rules", d.Rules).RequiredPermissionCode("db:save"),
+		req.NewGet("/mask-rules", d.Rules).RequiredPermissionCode("db:mask"),
 		// 保存脱敏规则
-		req.NewPost("/mask-rules", d.SaveRule).Log(req.NewLogSaveI(imsg.LogDbMaskRuleSave)).RequiredPermissionCode("db:save"),
-		req.NewPut("/mask-rules", d.SaveRule).Log(req.NewLogSaveI(imsg.LogDbMaskRuleSave)).RequiredPermissionCode("db:save"),
+		req.NewPost("/mask-rules", d.SaveRule).Log(req.NewLogSaveI(imsg.LogDbMaskRuleSave)).RequiredPermissionCode("db:mask:save"),
+		req.NewPut("/mask-rules", d.SaveRule).Log(req.NewLogSaveI(imsg.LogDbMaskRuleSave)).RequiredPermissionCode("db:mask:save"),
 		// 删除脱敏规则
-		req.NewDelete("/mask-rules/:id", d.DeleteRule).Log(req.NewLogSaveI(imsg.LogDbMaskRuleDelete)).RequiredPermissionCode("db:save"),
+		req.NewDelete("/mask-rules/:id", d.DeleteRule).Log(req.NewLogSaveI(imsg.LogDbMaskRuleDelete)).RequiredPermissionCode("db:mask:del"),
 
 		// 分页获取脱敏列标签
-		req.NewGet("/mask-columns", d.Columns).RequiredPermissionCode("db:save"),
+		req.NewGet("/mask-columns", d.Columns).RequiredPermissionCode("db:mask"),
 		// 保存脱敏列标签
-		req.NewPost("/mask-columns", d.SaveColumn).Log(req.NewLogSaveI(imsg.LogDbMaskTagSave)).RequiredPermissionCode("db:save"),
-		req.NewPut("/mask-columns", d.SaveColumn).Log(req.NewLogSaveI(imsg.LogDbMaskTagSave)).RequiredPermissionCode("db:save"),
+		req.NewPost("/mask-columns", d.SaveColumn).Log(req.NewLogSaveI(imsg.LogDbMaskTagSave)).RequiredPermissionCode("db:mask:save"),
+		req.NewPut("/mask-columns", d.SaveColumn).Log(req.NewLogSaveI(imsg.LogDbMaskTagSave)).RequiredPermissionCode("db:mask:save"),
 		// 删除脱敏列标签
-		req.NewDelete("/mask-columns/:id", d.DeleteColumn).Log(req.NewLogSaveI(imsg.LogDbMaskTagDelete)).RequiredPermissionCode("db:save"),
+		req.NewDelete("/mask-columns/:id", d.DeleteColumn).Log(req.NewLogSaveI(imsg.LogDbMaskTagDelete)).RequiredPermissionCode("db:mask:del"),
 	}
 
 	return req.NewConfs("/dbs", reqs[:]...)
@@ -48,7 +49,6 @@ func (d *DbMask) ReqConfs() *req.Confs {
 // Rules 分页获取脱敏规则
 // @router /api/dbs/mask-rules [get]
 func (d *DbMask) Rules(rc *req.Ctx) {
-	requireAdmin(rc)
 	queryCond := rc.BindQuery[entity.DbMaskRuleQuery]()
 	res, err := d.maskApp.GetRulePageList(queryCond)
 	biz.ErrIsNil(err)
@@ -58,7 +58,6 @@ func (d *DbMask) Rules(rc *req.Ctx) {
 // SaveRule 保存脱敏规则
 // @router /api/dbs/mask-rules [post]
 func (d *DbMask) SaveRule(rc *req.Ctx) {
-	requireAdmin(rc)
 	form := rc.BindJson[form.DbMaskRuleForm]()
 	rc.ReqParam = form
 
@@ -79,7 +78,6 @@ func (d *DbMask) SaveRule(rc *req.Ctx) {
 // DeleteRule 删除脱敏规则
 // @router /api/dbs/mask-rules/:id [delete]
 func (d *DbMask) DeleteRule(rc *req.Ctx) {
-	requireAdmin(rc)
 	id := cast.ToUint64(rc.PathParam("id"))
 	biz.IsTrue(id > 0, "id error")
 	rc.ReqParam = id
@@ -90,42 +88,31 @@ func (d *DbMask) DeleteRule(rc *req.Ctx) {
 // @router /api/dbs/mask-columns [get]
 func (d *DbMask) Columns(rc *req.Ctx) {
 	queryCond := rc.BindQuery[entity.DbMaskColumnQuery]()
-	if queryCond.InstanceId > 0 {
-		assertInstanceResourceAccess(rc, d.instanceApp, queryCond.InstanceId)
+	if queryCond.InstanceCode != "" {
+		assertInstanceResourceAccess(rc, d.instanceApp, queryCond.InstanceCode)
 	} else {
-		instanceIds, err := d.accessibleInstanceIds(rc.GetLoginAccount().Id)
-		biz.ErrIsNil(err)
-		queryCond.AccessibleInstanceIds = instanceIds
+		queryCond.AccessibleInstanceCodes = d.accessibleInstanceCodes(rc.GetLoginAccount().Id)
 	}
 	res, err := d.maskApp.GetTagPageList(queryCond)
 	biz.ErrIsNil(err)
 	rc.ResData = res
 }
 
-// accessibleInstanceIds 返回当前账号可访问的数据库实例 id，供跨实例列表在分页前收窄范围。
-func (d *DbMask) accessibleInstanceIds(accountId uint64) ([]uint64, error) {
+// accessibleInstanceCodes 返回当前账号可访问的数据库实例 code，供跨实例列表在分页前收窄范围。
+func (d *DbMask) accessibleInstanceCodes(accountId uint64) []string {
 	codes := d.tagApp.GetAccountResourceCodes(accountId, "", tagentity.TagTypeDbInstance)
 	if len(codes) == 0 {
-		return []uint64{}, nil
+		return []string{}
 	}
-
-	ids := make([]uint64, 0, len(codes))
-	for pageNum := 1; ; pageNum++ {
-		res, err := d.instanceApp.GetPageList(&entity.DbInstanceQuery{
-			PageParam: model.PageParam{PageNum: pageNum, PageSize: model.MaxPageSize},
-			Codes:     codes,
-		})
-		if err != nil {
-			return nil, err
-		}
-		for _, instance := range res.List {
-			ids = append(ids, instance.Id)
-		}
-		if len(res.List) < model.MaxPageSize {
-			break
+	seen := make(map[string]bool, len(codes))
+	deduped := make([]string, 0, len(codes))
+	for _, code := range codes {
+		if !seen[code] {
+			seen[code] = true
+			deduped = append(deduped, code)
 		}
 	}
-	return collx.ArrayDeduplicate(ids), nil
+	return deduped
 }
 
 // SaveColumn 保存脱敏列标签
@@ -135,39 +122,40 @@ func (d *DbMask) SaveColumn(rc *req.Ctx) {
 	rc.ReqParam = form
 
 	tag := &entity.DbMaskColumn{
-		InstanceId: form.InstanceId,
-		DbCode:     form.DbCode,
-		DbName:     form.DbName,
-		MatchTable: form.TableName,
-		ColumnName: form.ColumnName,
-		Action:     form.Action,
-		RuleId:     form.RuleId,
-		Algorithm:  form.Algorithm,
-		Params:     form.Params,
-		Remark:     form.Remark,
+		InstanceCode: form.InstanceCode,
+		DbCode:       form.DbCode,
+		DbName:       form.DbName,
+		MatchTable:   form.TableName,
+		ColumnName:   form.ColumnName,
+		Action:       form.Action,
+		RuleId:       form.RuleId,
+		Algorithm:    form.Algorithm,
+		Params:       form.Params,
+		Remark:       form.Remark,
 	}
 	tag.Id = form.Id
 	d.resolveColumnDb(tag)
-	assertInstanceResourceAccess(rc, d.instanceApp, tag.InstanceId)
+	assertInstanceResourceAccess(rc, d.instanceApp, tag.InstanceCode)
 	if tag.Id > 0 {
 		existing, err := d.maskApp.GetTagById(tag.Id)
 		biz.ErrIsNil(err)
-		biz.IsTrue(existing != nil && existing.InstanceId == tag.InstanceId, "mask column tag does not belong to this instance")
+		biz.IsTrue(existing != nil && existing.InstanceCode == tag.InstanceCode, "mask column tag does not belong to this instance")
 	}
 	biz.ErrIsNil(d.maskApp.SaveTag(rc.MetaCtx, tag))
 }
 
-// resolveColumnDb 以稳定 code 为数据库标签身份并派生实例 id；实例级通配标签仍使用 instanceId。
+// resolveColumnDb 以稳定 code 为数据库标签身份并派生实例 code；实例级通配标签仍使用 instanceCode。
 func (d *DbMask) resolveColumnDb(tag *entity.DbMaskColumn) {
 	if tag.DbCode != "" {
-		db := &entity.Db{}
-		biz.ErrIsNil(d.dbApp.GetByCond(model.NewCond().Eq("code", tag.DbCode).Dest(db)))
-		tag.InstanceId = db.InstanceId
+		db, err := d.dbApp.GetByCode(tag.DbCode)
+		biz.ErrIsNil(err)
+		biz.IsTrue(db != nil, "db not found")
+		tag.InstanceCode = db.InstanceCode
 		biz.IsTrue(maskColumnDbNameMatches(db, tag.DbName), "db code does not match db name")
 		return
 	}
 	if tag.DbName == "" {
-		biz.IsTrue(tag.InstanceId > 0, "instance id is required")
+		biz.NotEmpty(tag.InstanceCode, "instance code is required")
 		return
 	}
 	biz.IsTrue(false, "db code is required")
@@ -185,7 +173,7 @@ func (d *DbMask) DeleteColumn(rc *req.Ctx) {
 	tag, err := d.maskApp.GetTagById(id)
 	biz.ErrIsNil(err)
 	biz.IsTrue(tag != nil, "mask column tag not found")
-	assertInstanceResourceAccess(rc, d.instanceApp, tag.InstanceId)
+	assertInstanceResourceAccess(rc, d.instanceApp, tag.InstanceCode)
 	rc.ReqParam = id
 	biz.ErrIsNil(d.maskApp.DeleteTag(rc.MetaCtx, id))
 }

@@ -258,6 +258,9 @@ describe('tree/useLazyTree 懒加载水合层', () => {
         collapseNode('a1');
         expect(getNode('a-child')).toBeUndefined();
         expect(getNode('a1')!.children?.[0].key).toBe('a1__loading');
+        // 占位的 parentKey 必填：按类型筛选时占位可见性「跟随父节点」靠它（缺了会被滤掉，
+        // 连带 el-tree-v2 把父节点的展开箭头强隐）
+        expect(getNode('a1')!.children?.[0].parentKey).toBe('a1');
         expect(getNode('b-child')?.parentKey).toBe('b1');
 
         // 再展开重新水合，索引恢复

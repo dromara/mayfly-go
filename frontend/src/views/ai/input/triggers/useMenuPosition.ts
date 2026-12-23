@@ -78,6 +78,8 @@ export function useMenuPosition() {
         }).then(({ x, y }) => {
             if (!menuEl.isConnected) return; // 等待期间被关闭/换新，不再回写旧节点
             style.value = { left: `${x}px`, top: `${y}px` };
+        }).catch(() => {
+            // 浮层已卸载/测量失败：静默跳过，不产生未处理拒绝
         });
     };
 
@@ -96,11 +98,12 @@ export function useMenuPosition() {
     const start = (coordsGetter: () => CaretCoords, menuGetter: () => HTMLElement | null | undefined) => {
         getCoords = coordsGetter;
         getMenuEl = menuGetter;
+        // 先清旧订阅再绑定新节点，避免连续 open 时残留旧监听/观测器
+        stopTracking();
         const menuEl = getMenuEl();
         if (!menuEl) return;
 
         reposition();
-        stopTracking();
         window.addEventListener('scroll', reposition, true);
         window.addEventListener('resize', reposition);
         resizeObserver = new ResizeObserver(reposition);

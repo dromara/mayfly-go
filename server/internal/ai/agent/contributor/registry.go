@@ -280,9 +280,7 @@ func (r *Registry) BuildTools(ctx context.Context, tc *ToolContributionContext) 
 				logx.InfofContext(ctx, "[contributor] tool %s overridden by contributor %s (was index %d)", ti.Name, c.Id(), i)
 				ordered[i] = t
 				// 覆盖时同步更新 deferred 状态（新贡献者的声明覆盖旧）
-				if _, wasDeferred := deferredNames[ti.Name]; wasDeferred {
-					delete(deferredNames, ti.Name)
-				}
+				delete(deferredNames, ti.Name)
 				if contribDeferred != nil {
 					if _, ok := contribDeferred[ti.Name]; ok {
 						deferredNames[ti.Name] = struct{}{}

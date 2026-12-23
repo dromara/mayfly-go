@@ -1,6 +1,7 @@
 package persistence
 
 import (
+	"context"
 	"mayfly-go/internal/alert/domain/entity"
 	"mayfly-go/internal/alert/domain/repository"
 	"mayfly-go/pkg/base"
@@ -15,6 +16,16 @@ var _ repository.AlertInhibition = (*alertInhibitionRepoImpl)(nil)
 
 func newAlertInhibitionRepo() repository.AlertInhibition {
 	return &alertInhibitionRepoImpl{}
+}
+
+// alertInhibitionColumns 整表单覆盖式更新的列清单
+var alertInhibitionColumns = []string{
+	"name", "status", "remark", "source_match", "target_match", "equal",
+	"update_time", "modifier_id", "modifier",
+}
+
+func (r *alertInhibitionRepoImpl) UpdateAllColumns(ctx context.Context, inhibition *entity.AlertInhibition) error {
+	return r.UpdateById(ctx, inhibition, alertInhibitionColumns...)
 }
 
 func (r *alertInhibitionRepoImpl) GetAlertInhibitionList(condition *entity.AlertInhibitionQuery, orderBy ...string) (*model.PageResult[*entity.AlertInhibition], error) {

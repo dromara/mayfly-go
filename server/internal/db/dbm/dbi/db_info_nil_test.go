@@ -14,7 +14,7 @@ import (
 
 func TestDbInfoWithoutPoolReturnsErrorInsteadOfPanicking(t *testing.T) {
 	// db 字段刻意留空，等价于「连接被关闭 / 从未建立」的实例
-	info := &DbInfo{Id: 7, Name: "closed-instance", Type: "mysql"}
+	info := &DbInfo{InstanceCode: "db_inst_7", Name: "closed-instance", Type: "mysql"}
 
 	t.Run("QueryContext", func(t *testing.T) {
 		cols, rows, err := info.QueryContext(context.Background(), "SHOW MASTER STATUS")

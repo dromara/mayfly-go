@@ -7,7 +7,6 @@ import (
 	"mayfly-go/internal/tag/domain/entity"
 	"mayfly-go/internal/tag/domain/repository"
 	"mayfly-go/internal/tag/imsg"
-	"mayfly-go/internal/tag/infra/cache"
 	"mayfly-go/pkg/base"
 	"mayfly-go/pkg/contextx"
 	"mayfly-go/pkg/errorx"
@@ -46,8 +45,8 @@ type TagTreeReader interface {
 	// 根据标签类型和标签code获取对应的标签路径列表
 	ListTagPathByTypeAndCode(resourceType int8, resourceCode string) []string
 
-	// ListResourceTagByCode 根据资源code获取资源关联的标签
-	ListResourceTagByCode(resourceCode string) []*entity.ResourceTag
+	// ListTagPathsByResources 批量获取多个资源（资源类型 -> code 集合）的标签路径；查询失败按 fail-closed 返回空分组
+	ListTagPathsByResources(ctx context.Context, resources map[int8][]string) map[int8]map[string][]string
 
 	// GetAccountResourceCodes 获取账号可操作的指定类型资源code集合
 	//   - tagPath 标签路径过滤条件，可为空
@@ -108,6 +107,12 @@ type tagTreeAppImpl struct {
 var _ TagTree = (*tagTreeAppImpl)(nil)
 
 func (p *tagTreeAppImpl) SaveTag(ctx context.Context, pid uint64, tag *entity.TagTree) error {
+	// 名称必填不能只靠前端 required：直连接口传空 body 会在资源树上落出一个无名的标签树/团队，
+	// 既污染所有人的树，又因为没名字而无法判定它属于谁
+	if strings.TrimSpace(tag.Name) == "" {
+		return errorx.NewBizI(ctx, imsg.ErrTagNameEmpty)
+	}
+
 	// 新建资源树节点信息
 	if tag.Id == 0 {
 		tag.Code = stringx.RandLower(12)
@@ -244,12 +249,12 @@ func (p *tagTreeAppImpl) SaveResourceTag(ctx context.Context, param *dto.SaveRes
 		// 资源标签已变更，失效涉及资源的标签路径短缓存
 		for _, addCodePath := range addCodePaths {
 			if t := newCodePath2Tag[addCodePath]; t != nil {
-				cache.DelResourceTagPaths(int8(t.Type), t.Code)
+				delResourceTagPaths(int8(t.Type), t.Code)
 			}
 		}
 		for _, delCodePath := range delCodePaths {
 			if t := oldCodePath2Tag[delCodePath]; t != nil {
-				cache.DelResourceTagPaths(int8(t.Type), t.Code)
+				delResourceTagPaths(int8(t.Type), t.Code)
 			}
 		}
 		return nil
@@ -339,7 +344,7 @@ func (p *tagTreeAppImpl) ChangeParentTag(ctx context.Context, tagType entity.Tag
 				return err
 			}
 			// 路径已变更，失效该资源的标签路径短缓存
-			cache.DelResourceTagPaths(int8(tag.Type), tag.Code)
+			delResourceTagPaths(int8(tag.Type), tag.Code)
 		}
 		return nil
 	})
@@ -396,11 +401,11 @@ func (p *tagTreeAppImpl) DeleteTagByParam(ctx context.Context, param *dto.DelRes
 
 	// 失效被删除资源标签的路径短缓存（含子标签自身的类型与编码）
 	for _, resourceTag := range resourceTags {
-		cache.DelResourceTagPaths(int8(resourceTag.Type), resourceTag.Code)
+		delResourceTagPaths(int8(resourceTag.Type), resourceTag.Code)
 	}
 	for _, resourceTag := range resourceTags {
 		for _, child := range childrenTagsCache[resourceTag.CodePath] {
-			cache.DelResourceTagPaths(int8(child.Type), child.Code)
+			delResourceTagPaths(int8(child.Type), child.Code)
 		}
 	}
 	return nil
@@ -492,7 +497,7 @@ func (p *tagTreeAppImpl) GetAccountTags(accountId uint64, query *entity.TagTreeQ
 func (p *tagTreeAppImpl) ListTagPathByTypeAndCode(resourceType int8, resourceCode string) []string {
 	// 该方法在每次资源操作鉴权（CanAccessByCode）时都会调用，加短 TTL 缓存减少 DB 往返，
 	// 资源标签变更时已主动失效
-	if paths, err := cache.GetResourceTagPaths(resourceType, resourceCode); err == nil {
+	if paths, err := getResourceTagPaths(resourceType, resourceCode); err == nil {
 		return paths
 	}
 	trs, err := p.ListByCond(&entity.TagTree{Type: entity.TagType(resourceType), Code: resourceCode})
@@ -504,26 +509,14 @@ func (p *tagTreeAppImpl) ListTagPathByTypeAndCode(resourceType int8, resourceCod
 	paths := collx.ArrayMap(trs, func(tr *entity.TagTree) string {
 		return tr.CodePath
 	})
-	if err := cache.SaveResourceTagPaths(resourceType, resourceCode, paths); err != nil {
+	if err := saveResourceTagPaths(resourceType, resourceCode, paths); err != nil {
 		logx.Errorf("ListTagPathByTypeAndCode[%d-%s] save cache error: %v", resourceType, resourceCode, err)
 	}
 	return paths
 }
 
-func (p *tagTreeAppImpl) ListResourceTagByCode(resourceCode string) []*entity.ResourceTag {
-	// 获取资源code关联的标签列表信息
-	var tagResources []*entity.TagTree
-	if err := p.ListByQuery(&entity.TagTreeQuery{Codes: collx.AsArray(resourceCode)}, &tagResources); err != nil {
-		logx.Errorf("ListResourceTagByCode[%s] error: %v", resourceCode, err)
-		return nil
-	}
-	return collx.ArrayMap(tagResources, func(tt *entity.TagTree) *entity.ResourceTag {
-		return &entity.ResourceTag{TagId: tt.Id, CodePath: string(entity.CodePath(tt.CodePath).GetTag())}
-	})
-}
-
 func (p *tagTreeAppImpl) ListTagByAccountId(accountId uint64) []string {
-	tagPaths, err := cache.GetAccountTagPaths(accountId)
+	tagPaths, err := getAccountTagPaths(accountId)
 	if err != nil {
 		tagPaths, err = p.tagTreeRelateApp.GetTagPathsByAccountId(accountId)
 		if err != nil {
@@ -532,7 +525,9 @@ func (p *tagTreeAppImpl) ListTagByAccountId(accountId uint64) []string {
 			logx.Errorf("failed to list accessible tag paths for account %d: %v", accountId, err)
 			return nil
 		}
-		cache.SaveAccountTagPaths(accountId, tagPaths)
+		if err := saveAccountTagPaths(accountId, tagPaths); err != nil {
+			logx.Warnf("ListTagByAccountId[%d] save cache error: %v", accountId, err)
+		}
 	}
 	return tagPaths
 }

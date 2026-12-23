@@ -41,7 +41,8 @@ export async function formatSql(sql: string, language: SqlFormatterLanguage): Pr
         const { format } = await loadFormatter();
         return format(sql, { language });
     } catch (e: unknown) {
-        console.error('[db] format sql failed:', e);
+        // 降级返回原文；仅开发态记录原因，避免生产控制台噪音
+        if (import.meta.env.DEV) console.warn('[db] format sql failed:', e);
         return sql;
     }
 }

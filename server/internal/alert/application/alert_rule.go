@@ -9,13 +9,12 @@ import (
 	"mayfly-go/internal/alert/imsg"
 	labelapp "mayfly-go/internal/label/application"
 	labelentity "mayfly-go/internal/label/domain/entity"
+	resourceapp "mayfly-go/internal/resource/application"
 	tagapp "mayfly-go/internal/tag/application"
 	tagentity "mayfly-go/internal/tag/domain/entity"
 	"mayfly-go/pkg/base"
 	"mayfly-go/pkg/errorx"
-	"mayfly-go/pkg/logx"
 	"mayfly-go/pkg/model"
-	"strconv"
 	"strings"
 )
 
@@ -91,38 +90,21 @@ func (a *alertRuleAppImpl) SaveAlertRule(ctx context.Context, rule *entity.Alert
 		}
 	}
 
-	// 标签路径模式：建立标签关联记录（与计划任务保持一致）
+	// 标签路径模式：建立标签关联记录（与计划任务保持一致）。
+	// 范围已由 validateRuleScope 校验为合法非空 JSON 字符串数组，此处可直接解析
 	if rule.ScopeType == entity.AlertScopeTagPath {
 		var paths []string
-		if err := json.Unmarshal([]byte(rule.ScopeValue), &paths); err == nil && len(paths) > 0 {
-			logx.Debugf("[alert] SaveAlertRule: rule[%d] calling RelateTag with %d paths: %v", rule.Id, len(paths), paths)
-			if err := a.tagTreeRelateApp.RelateTag(ctx, tagentity.TagRelateTypeAlertRule, rule.Id, paths...); err != nil {
-				logx.Errorf("[alert] SaveAlertRule: rule[%d] RelateTag error: %s", rule.Id, err.Error())
-				return err
-			}
-			logx.Debugf("[alert] SaveAlertRule: rule[%d] RelateTag success", rule.Id)
-		} else {
-			logx.Warnf("[alert] SaveAlertRule: rule[%d] no valid paths in scopeValue=%s, err=%v", rule.Id, rule.ScopeValue, err)
+		if err := json.Unmarshal([]byte(rule.ScopeValue), &paths); err != nil {
+			return errorx.NewBizI(ctx, imsg.ErrRuleScopeValueInvalid, "value", rule.ScopeValue)
+		}
+		if err := a.tagTreeRelateApp.RelateTag(ctx, tagentity.TagRelateTypeAlertRule, rule.Id, paths...); err != nil {
+			return err
 		}
 	}
 
-	// 保存标签绑定到 t_label_binding 表
-	if rule.Labels != "" && rule.Labels != "{}" {
-		var labels map[string]string
-		if err := json.Unmarshal([]byte(rule.Labels), &labels); err == nil && len(labels) > 0 {
-			logx.Debugf("[alert] SaveAlertRule: rule[%d] saving %d label bindings", rule.Id, len(labels))
-			if err := a.labelBindingApp.SaveBindingsByLabels(ctx, labelentity.LabelTargetAlertRule, rule.Id, labels); err != nil {
-				logx.Errorf("[alert] SaveAlertRule: rule[%d] SaveBindingsByLabels error: %s", rule.Id, err.Error())
-				return err
-			}
-			logx.Debugf("[alert] SaveAlertRule: rule[%d] label bindings saved", rule.Id)
-		}
-	} else {
-		// 清空标签绑定
-		if err := a.labelBindingApp.DeleteByTarget(ctx, labelentity.LabelTargetAlertRule, rule.Id); err != nil {
-			logx.Errorf("[alert] SaveAlertRule: rule[%d] DeleteByTarget error: %s", rule.Id, err.Error())
-			return err
-		}
+	// 全量覆盖标签绑定：SaveBindingsByLabels 对空集（含 "{}"）自动清空旧绑定
+	if err := saveTargetLabelBindings(ctx, a.labelBindingApp, labelentity.LabelTargetAlertRule, labelTargetCode(rule.Id), rule.Labels); err != nil {
+		return err
 	}
 
 	return nil
@@ -141,13 +123,19 @@ func (a *alertRuleAppImpl) DeleteAlertRule(ctx context.Context, id uint64) error
 		return err
 	}
 	// 清理标签绑定记录
-	if err := a.labelBindingApp.DeleteByTarget(ctx, labelentity.LabelTargetAlertRule, id); err != nil {
+	if err := a.labelBindingApp.DeleteByTarget(ctx, labelentity.LabelTargetAlertRule, labelTargetCode(id)); err != nil {
 		return err
 	}
 	return a.DeleteById(ctx, id)
 }
 
 func (a *alertRuleAppImpl) ChangeStatus(ctx context.Context, id uint64, status int8) error {
+	if status != entity.AlertRuleStatusEnable && status != entity.AlertRuleStatusDisable {
+		return errorx.NewBizI(ctx, imsg.ErrRuleStatusInvalid)
+	}
+	if _, err := a.GetById(id); err != nil {
+		return errorx.NewBizI(ctx, imsg.ErrRuleNotFound, "id", id)
+	}
 	rule := new(entity.AlertRule)
 	rule.Id = id
 	rule.Status = status
@@ -230,11 +218,12 @@ func validateScopeValue(ctx context.Context, resourceType int8, scopeType entity
 
 	switch scopeType {
 	case entity.AlertScopeResource:
-		id, err := strconv.ParseUint(scopeValue, 10, 64)
-		if err != nil || id == 0 {
+		// 资源 code 格式判定与资源模块同源（单一真源在 resource/application）：两处各写一份
+		// 会在长度/字符集调整时静默分叉（规则能存但资源保存不认，或反之）
+		if !resourceapp.ValidResourceCode(scopeValue) {
 			return errorx.NewBizI(ctx, imsg.ErrRuleScopeValueInvalid, "value", scopeValue)
 		}
-		if !service.ResourceExists(resourceType, id) {
+		if !service.ResourceExists(resourceType, scopeValue) {
 			return errorx.NewBizI(ctx, imsg.ErrRuleScopeValueInvalid, "value", scopeValue)
 		}
 	case entity.AlertScopeTagPath:
@@ -325,6 +314,15 @@ func validateRuleAdvanced(ctx context.Context, rule *entity.AlertRule) error {
 		if nc.GroupWait < 0 || nc.GroupInterval < 0 || nc.RepeatInterval < 0 {
 			return errorx.NewBizI(ctx, imsg.ErrRuleCountInvalid)
 		}
+	}
+
+	// 标签必须为合法 JSON key-value 对象；空值归一为合法 JSON，避免 DB JSON 列报错
+	labels, err := parseLabelBindingJSON(rule.Labels)
+	if err != nil {
+		return errorx.NewBizI(ctx, imsg.ErrRuleLabelsInvalid)
+	}
+	if len(labels) == 0 {
+		rule.Labels = "{}"
 	}
 	return nil
 }

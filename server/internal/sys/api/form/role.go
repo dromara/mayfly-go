@@ -1,9 +1,11 @@
 package form
 
+import "mayfly-go/pkg/model"
+
 // 分配角色资源表单信息
 type RoleResourceForm struct {
-	Id          uint64 `json:"id"`
-	ResourceIds string `json:"resourceIds"`
+	Id          model.Uint64 `json:"id"`
+	ResourceIds string       `json:"resourceIds"`
 }
 
 // 保存角色信息表单
@@ -17,7 +19,7 @@ type RoleForm struct {
 
 // 账号分配角色表单
 type AccountRoleForm struct {
-	Id         uint64 `json:"id" binding:"required"`
-	RoleId     uint64 `json:"roleId" binding:"required"`
-	RelateType int    `json:"relateType" binding:"required"`
+	Id         model.Uint64 `json:"id" binding:"required"`
+	RoleId     model.Uint64 `json:"roleId" binding:"required"`
+	RelateType int          `json:"relateType" binding:"required"`
 }

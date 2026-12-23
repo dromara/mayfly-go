@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"mayfly-go/pkg/errorx"
 	"mayfly-go/pkg/logx"
 	"mayfly-go/pkg/rediscli"
 	"mayfly-go/pkg/utils/stringx"
@@ -24,6 +25,10 @@ const (
 	// runGuardLockDuration 分布式锁 TTL。IsCurrentRun 每次检查都会按 runId 原子续租，
 	// 因此它同时是“最长无检查点租约”与故障自愈上限，而不是任务总时长上限。
 	runGuardLockDuration = 2 * time.Hour
+
+	// runGuardStopWaitTimeout 等待执行体退出的默认上限；runGuardStopPollInterval 轮询运行态间隔
+	runGuardStopWaitTimeout  = 10 * time.Second
+	runGuardStopPollInterval = 50 * time.Millisecond
 )
 
 type runLease struct {
@@ -354,6 +359,37 @@ func (g *RunGuard[T]) ClearStopRequest(taskId T, runId string) error {
 func (g *RunGuard[T]) IsRunning(taskId T) (bool, error) {
 	_, found, err := g.CurrentRunId(taskId)
 	return found, err
+}
+
+// RequestStopAndWait 请求停止并等待执行体退出（运行态释放），最长等待 runGuardStopWaitTimeout。
+//
+// 停止信号与互斥锁是两个通道：RequestStop 只表达「请停下」，真正停下的是执行体在
+// 批次边界读到停止标记后自行退出并释放锁。这里等待锁被释放，避免旧执行还在写库时
+// 任务已被删除。taskLabel 用于错误消息中的任务类别标识（如 "data sync task"）。
+func (g *RunGuard[T]) RequestStopAndWait(ctx context.Context, taskId T, taskLabel string) error {
+	if err := g.RequestStop(taskId); err != nil {
+		return fmt.Errorf("request stop for %s [%v] failed: %w", taskLabel, taskId, err)
+	}
+	deadline := time.NewTimer(runGuardStopWaitTimeout)
+	defer deadline.Stop()
+	ticker := time.NewTicker(runGuardStopPollInterval)
+	defer ticker.Stop()
+	for {
+		running, err := g.IsRunning(taskId)
+		if err != nil {
+			return fmt.Errorf("cannot confirm %s [%v] stopped: %w", taskLabel, taskId, err)
+		}
+		if !running {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-deadline.C:
+			return errorx.NewBizf("%s [%v] did not stop in time", taskLabel, taskId)
+		case <-ticker.C:
+		}
+	}
 }
 
 func casDel(ctx context.Context, cli *redis.Client, key, expected string) (bool, error) {

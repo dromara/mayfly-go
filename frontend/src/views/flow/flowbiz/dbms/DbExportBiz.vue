@@ -22,7 +22,7 @@
 </template>
 
 <script lang="ts" setup>
-import { computed, reactive } from 'vue';
+import { computed } from 'vue';
 import { useI18n } from 'vue-i18n';
 import config from '@/common/config';
 import { joinClientParams } from '@/common/request';
@@ -30,37 +30,37 @@ import { joinClientParams } from '@/common/request';
 const props = defineProps({
     procinst: {
         type: [Object],
-        default: () => {},
+        default: () => ({}),
     },
 });
 
 const { t, te } = useI18n();
 
-const form = reactive<{ dbId: number; dbName: string; tables: string[]; dumpType: string; reason: string }>({
-    dbId: 0,
-    dbName: '',
-    tables: [],
-    dumpType: '3',
-    reason: '',
+// bizForm 是前端自持的 JSON blob：解析失败只说明这张工单不是本组件认识的形态，
+// 按空表单渲染即可，不能在详情页抛错；随 procinst 变化重算，抽屉复用时不会回显旧单
+const form = computed<{ dbCode: string; dbName: string; tables: string[]; dumpType: string; reason: string }>(() => {
+    let parsed: Record<string, any> = {};
+    try {
+        const raw = JSON.parse(props.procinst?.bizForm || '{}');
+        if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+            parsed = raw;
+        }
+    } catch {
+        // 保持空表单
+    }
+    return {
+        dbCode: String(parsed.dbCode ?? ''),
+        dbName: String(parsed.dbName ?? ''),
+        tables: Array.isArray(parsed.tables) ? parsed.tables : [],
+        dumpType: String(parsed.dumpType ?? '3'),
+        reason: String(parsed.reason ?? ''),
+    };
 });
 
-// bizForm 是前端自持的 JSON blob：解析失败只说明这张工单不是本组件认识的形态，
-// 按空表单渲染即可，不能在详情页抛错
-try {
-    const parsed = JSON.parse(props.procinst?.bizForm || '{}');
-    form.dbId = Number(parsed.dbId ?? 0);
-    form.dbName = String(parsed.dbName ?? '');
-    form.tables = Array.isArray(parsed.tables) ? parsed.tables : [];
-    form.dumpType = String(parsed.dumpType ?? '3');
-    form.reason = String(parsed.reason ?? '');
-} catch {
-    // 保持空表单
-}
-
-const approved = computed(() => Number(props.procinst?.status) === 2 && form.dbId > 0);
+const approved = computed(() => Number(props.procinst?.status) === 2 && !!form.value.dbCode);
 
 const dumpTypeLabel = computed(() => {
-    const key = `flow.exportDumpType${form.dumpType}`;
+    const key = `flow.exportDumpType${form.value.dumpType}`;
     return te(key) ? t(key) : '-';
 });
 
@@ -69,9 +69,9 @@ const dumpTypeLabel = computed(() => {
  * 且 token 由查询参数携带——与即席导出同一套下载方式
  */
 function download() {
-    const url = `${config.baseApiUrl}/dbs/${form.dbId}/export-tickets/${props.procinst.id}/download?db=${encodeURIComponent(
-        form.dbName,
+    const url = `${config.baseApiUrl}/dbs/${form.value.dbCode}/export-tickets/${props.procinst.id}/download?db=${encodeURIComponent(
+        form.value.dbName,
     )}&${joinClientParams()}`;
-    window.open(url, '_blank');
+    window.open(url, '_blank', 'noopener,noreferrer');
 }
 </script>

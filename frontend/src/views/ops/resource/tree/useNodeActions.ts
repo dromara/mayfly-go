@@ -1,6 +1,6 @@
 import { resolveNodeActions, type TreeCommand } from './commands';
 import { nodeDisplayLabel } from './filter';
-import type { TreeApi, TreeNode } from './types';
+import type { TreeApi } from './types';
 
 /** 树外驱动节点动作时需要的选中节点视图 */
 export interface NodeActionView {
@@ -35,7 +35,7 @@ export function resolveActionView(tree: TreeApi, key: string): NodeActionView | 
     if (!key) {
         return null;
     }
-    const node = tree.getNode(key) as TreeNode | null;
+    const node = tree.getNode(key);
     if (!node) {
         return null;
     }

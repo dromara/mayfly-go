@@ -1,17 +1,5 @@
 package form
 
-import "mayfly-go/pkg/model"
-
-type ContainerSave struct {
-	model.ExtraData
-
-	Id           uint64   `json:"id"`
-	Addr         string   `json:"addr" binding:"required"`
-	Name         string   `json:"name" binding:"required"`
-	Remark       string   `json:"remark"`
-	TagCodePaths []string `json:"tagCodePaths" binding:"required"`
-}
-
 type ContainerOp struct {
 	ContainerId string `json:"containerId" binding:"required"`
 }

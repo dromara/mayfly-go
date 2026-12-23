@@ -5,7 +5,7 @@ import type { IndexConfig, IndexTemplateItem } from './types';
 
 // 字段类型分组定义
 export const fieldTypeGroups: Record<string, { label: string; value: number }[]> = {
-    向量: [
+    vector: [
         { label: 'FloatVector', value: 101 },
         { label: 'BinaryVector', value: 100 },
         { label: 'Float16Vector', value: 102 },
@@ -13,7 +13,7 @@ export const fieldTypeGroups: Record<string, { label: string; value: number }[]>
         { label: 'SparseFloatVector', value: 104 },
         { label: 'Int8Vector', value: 105 },
     ],
-    '数字 & 布尔': [
+    numericBool: [
         { label: 'Int8', value: 2 },
         { label: 'Int16', value: 3 },
         { label: 'Int32', value: 4 },
@@ -22,15 +22,42 @@ export const fieldTypeGroups: Record<string, { label: string; value: number }[]>
         { label: 'Double', value: 11 },
         { label: 'Bool', value: 1 },
     ],
-    'VarChar & JSON': [
+    varcharJson: [
         { label: 'VarChar', value: 21 },
         { label: 'JSON', value: 23 },
     ],
-    数组: [{ label: 'Array', value: 22 }],
-    其他: [
+    array: [{ label: 'Array', value: 22 }],
+    other: [
         { label: 'Geometry', value: 24 },
         { label: 'Timestamptz', value: 26 },
     ],
+};
+
+/** 字段类型分类列表（顺序即 UI 展示顺序，文案由 milvus.fieldTypeCategory.<category> 提供） */
+export const fieldTypeCategories = Object.keys(fieldTypeGroups);
+
+/**
+ * Milvus 一致性级别（与后端 entity.ConsistencyLevel / commonpb 枚举同源）：
+ * Strong=0, Session=1, Bounded=2, Eventually=3
+ */
+export const ConsistencyLevels = ['Strong', 'Session', 'Bounded', 'Eventually'] as const;
+export type ConsistencyLevelName = (typeof ConsistencyLevels)[number];
+/** Milvus 默认一致性级别（entity.DefaultConsistencyLevel = Bounded） */
+export const DEFAULT_CONSISTENCY_LEVEL: ConsistencyLevelName = 'Bounded';
+export const ConsistencyLevelCode: Record<ConsistencyLevelName, number> = {
+    Strong: 0,
+    Session: 1,
+    Bounded: 2,
+    Eventually: 3,
+};
+/** 按枚举值取一致性级别名称，越界/缺省回落 Bounded */
+export const consistencyNameOf = (code?: number): ConsistencyLevelName => {
+    const name = typeof code === 'number' ? ConsistencyLevels[code] : undefined;
+    return name ?? DEFAULT_CONSISTENCY_LEVEL;
+};
+/** 按名称取枚举值（容错未知名称） */
+export const consistencyCodeOf = (name: string): number => {
+    return (ConsistencyLevelCode as Record<string, number | undefined>)[name] ?? ConsistencyLevelCode[DEFAULT_CONSISTENCY_LEVEL];
 };
 
 // 数据类型常量映射
@@ -59,69 +86,69 @@ export const DataTypeMap = {
 export const IndexTemplates = {
     // 通用向量索引参数
     vectorCommon: {
-        AUTOINDEX: { label: 'AUTOINDEX', group: '自动索引', params: {} },
-        FLAT: { label: 'FLAT', group: '内存索引', params: {} },
-        IVF_FLAT: { label: 'IVF_FLAT', group: '内存索引', params: { nlist: 1024 } },
-        IVF_SQ8: { label: 'IVF_SQ8', group: '内存索引', params: { nlist: 1024 } },
-        IVF_PQ: { label: 'IVF_PQ', group: '内存索引', params: { nlist: 1024, m: 0, nbits: 8 } },
-        IVF_RABITQ: { label: 'IVF_RABITQ', group: '内存索引', params: { nlist: 1024 } },
-        HNSW: { label: 'HNSW', group: '内存索引', params: { M: 16, efConstruction: 200 } },
-        HNSW_SQ: { label: 'HNSW_SQ', group: '内存索引', params: { M: 16, efConstruction: 200 } },
-        HNSW_PQ: { label: 'HNSW_PQ', group: '内存索引', params: { M: 16, efConstruction: 200, m: 0, nbits: 8 } },
-        HNSW_PRQ: { label: 'HNSW_PRQ', group: '内存索引', params: { M: 16, efConstruction: 200, m: 0, nbits: 8 } },
-        SCANN: { label: 'SCANN', group: '内存索引', params: { nlist: 1024 } },
-        DISKANN: { label: 'DISKANN', group: '磁盘索引', params: {} },
-        AISAQ: { label: 'AISAQ', group: '磁盘索引', params: {} },
-        GPU_CAGRA: { label: 'GPU_CAGRA', group: 'GPU索引', params: {} },
-        GPU_IVF_FLAT: { label: 'GPU_IVF_FLAT', group: 'GPU索引', params: { nlist: 1024 } },
-        GPU_IVF_PQ: { label: 'GPU_IVF_PQ', group: 'GPU索引', params: { nlist: 1024, m: 0, nbits: 8 } },
+        AUTOINDEX: { label: 'AUTOINDEX', group: 'auto', params: {} },
+        FLAT: { label: 'FLAT', group: 'memory', params: {} },
+        IVF_FLAT: { label: 'IVF_FLAT', group: 'memory', params: { nlist: 1024 } },
+        IVF_SQ8: { label: 'IVF_SQ8', group: 'memory', params: { nlist: 1024 } },
+        IVF_PQ: { label: 'IVF_PQ', group: 'memory', params: { nlist: 1024, m: 0, nbits: 8 } },
+        IVF_RABITQ: { label: 'IVF_RABITQ', group: 'memory', params: { nlist: 1024 } },
+        HNSW: { label: 'HNSW', group: 'memory', params: { M: 16, efConstruction: 200 } },
+        HNSW_SQ: { label: 'HNSW_SQ', group: 'memory', params: { M: 16, efConstruction: 200 } },
+        HNSW_PQ: { label: 'HNSW_PQ', group: 'memory', params: { M: 16, efConstruction: 200, m: 0, nbits: 8 } },
+        HNSW_PRQ: { label: 'HNSW_PRQ', group: 'memory', params: { M: 16, efConstruction: 200, m: 0, nbits: 8 } },
+        SCANN: { label: 'SCANN', group: 'memory', params: { nlist: 1024 } },
+        DISKANN: { label: 'DISKANN', group: 'disk', params: {} },
+        AISAQ: { label: 'AISAQ', group: 'disk', params: {} },
+        GPU_CAGRA: { label: 'GPU_CAGRA', group: 'gpu', params: {} },
+        GPU_IVF_FLAT: { label: 'GPU_IVF_FLAT', group: 'gpu', params: { nlist: 1024 } },
+        GPU_IVF_PQ: { label: 'GPU_IVF_PQ', group: 'gpu', params: { nlist: 1024, m: 0, nbits: 8 } },
     },
     // BinaryVector 索引
     binaryVector: {
-        AUTOINDEX: { label: 'AUTOINDEX', group: '自动索引', params: {} },
-        BIN_FLAT: { label: 'BIN_FLAT', group: '内存索引', params: {} },
-        BIN_IVF_FLAT: { label: 'BIN_IVF_FLAT', group: '内存索引', params: { nlist: 1024 } },
-        IVF_RABITQ: { label: 'IVF_RABITQ', group: '内存索引', params: { nlist: 1024 } },
+        AUTOINDEX: { label: 'AUTOINDEX', group: 'auto', params: {} },
+        BIN_FLAT: { label: 'BIN_FLAT', group: 'memory', params: {} },
+        BIN_IVF_FLAT: { label: 'BIN_IVF_FLAT', group: 'memory', params: { nlist: 1024 } },
+        IVF_RABITQ: { label: 'IVF_RABITQ', group: 'memory', params: { nlist: 1024 } },
     },
     // SparseFloatVector 索引
     sparseVector: {
-        AUTOINDEX: { label: 'AUTOINDEX', group: '自动索引', params: {} },
-        SPARSE_INVERTED_INDEX: { label: 'SPARSE_INVERTED_INDEX', group: '内存索引', params: { drop_ratio_build: 0.0 } },
+        AUTOINDEX: { label: 'AUTOINDEX', group: 'auto', params: {} },
+        SPARSE_INVERTED_INDEX: { label: 'SPARSE_INVERTED_INDEX', group: 'memory', params: { drop_ratio_build: 0.0 } },
     },
     // 标量索引
     scalarInverted: {
-        AUTOINDEX: { label: 'AUTOINDEX', group: '自动索引', params: {} },
-        INVERTED: { label: 'INVERTED', group: '标量索引', params: {} },
+        AUTOINDEX: { label: 'AUTOINDEX', group: 'auto', params: {} },
+        INVERTED: { label: 'INVERTED', group: 'scalar', params: {} },
     },
     scalarSorted: {
-        AUTOINDEX: { label: 'AUTOINDEX', group: '自动索引', params: {} },
-        INVERTED: { label: 'INVERTED', group: '标量索引', params: {} },
-        STL_SORT: { label: 'STL_SORT', group: '标量索引', params: {} },
+        AUTOINDEX: { label: 'AUTOINDEX', group: 'auto', params: {} },
+        INVERTED: { label: 'INVERTED', group: 'scalar', params: {} },
+        STL_SORT: { label: 'STL_SORT', group: 'scalar', params: {} },
     },
     scalarBitmap: {
-        AUTOINDEX: { label: 'AUTOINDEX', group: '自动索引', params: {} },
-        BITMAP: { label: 'BITMAP', group: '标量索引(推荐)', params: {} },
-        INVERTED: { label: 'INVERTED', group: '标量索引', params: {} },
+        AUTOINDEX: { label: 'AUTOINDEX', group: 'auto', params: {} },
+        BITMAP: { label: 'BITMAP', group: 'scalarRecommended', params: {} },
+        INVERTED: { label: 'INVERTED', group: 'scalar', params: {} },
     },
     varcharScalar: {
-        AUTOINDEX: { label: 'AUTOINDEX', group: '自动索引', params: {} },
-        INVERTED: { label: 'INVERTED', group: '标量索引', params: {} },
-        NGRAM: { label: 'NGRAM', group: '标量索引', params: {} },
-        BITMAP: { label: 'BITMAP', group: '标量索引', params: {} },
-        Trie: { label: 'Trie', group: '标量索引', params: {} },
+        AUTOINDEX: { label: 'AUTOINDEX', group: 'auto', params: {} },
+        INVERTED: { label: 'INVERTED', group: 'scalar', params: {} },
+        NGRAM: { label: 'NGRAM', group: 'scalar', params: {} },
+        BITMAP: { label: 'BITMAP', group: 'scalar', params: {} },
+        Trie: { label: 'Trie', group: 'scalar', params: {} },
     },
 } as const;
 
 // 辅助函数：创建向量索引配置
 const createVectorIndexConfig = (indexes: Record<string, IndexTemplateItem>, metrics: string[]): IndexConfig => ({
-    category: '向量索引',
+    category: 'vector',
     indexes,
     metrics,
 });
 
 // 辅助函数：创建标量索引配置
 const createScalarIndexConfig = (indexes: Record<string, IndexTemplateItem>): IndexConfig => ({
-    category: '标量索引',
+    category: 'scalar',
     indexes,
     metrics: [],
 });

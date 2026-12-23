@@ -40,19 +40,19 @@ func (d *DbSession) ReqConfs() *req.Confs {
 		req.NewPost("/cancel-exec", d.CancelExec).Log(req.NewLogSaveI(imsg.LogDbCancelExec)),
 
 		// 慢查询聚合：读 performance_schema / pg_stat_statements 的统计，不执行任何用户语句
-		req.NewGet("/:dbId/slow-queries", d.SlowQueries).RequiredPermissionCode("db:session:list"),
+		req.NewGet("/:dbCode/slow-queries", d.SlowQueries).RequiredPermissionCode("db:session:list"),
 
 		// 账号盘点：只读，列出实例账号与高危标志（不做任何 GRANT / CREATE USER）
-		req.NewGet("/:dbId/accounts", d.Accounts).RequiredPermissionCode("db:session:list"),
+		req.NewGet("/:dbCode/accounts", d.Accounts).RequiredPermissionCode("db:session:list"),
 
 		// 恢复能力：PITR 前提（binlog / WAL 归档）是否具备，不具备时给原因
-		req.NewGet("/:dbId/recovery-readiness", d.RecoveryReadiness).RequiredPermissionCode("db:session:list"),
+		req.NewGet("/:dbCode/recovery-readiness", d.RecoveryReadiness).RequiredPermissionCode("db:session:list"),
 
 		// 指标趋势：读平台自己的采样表，不连库（库不可达时历史曲线仍可看）
-		req.NewGet("/:dbId/metrics", d.Metrics).RequiredPermissionCode("db:session:list"),
+		req.NewGet("/:dbCode/metrics", d.Metrics).RequiredPermissionCode("db:session:list"),
 
 		// 锁等待链：只读系统视图
-		req.NewGet("/:dbId/lock-waits", d.LockWaits).RequiredPermissionCode("db:session:list"),
+		req.NewGet("/:dbCode/lock-waits", d.LockWaits).RequiredPermissionCode("db:session:list"),
 
 		// 执行计划：只读分析（实现写死不带 ANALYZE，看计划不会改动数据），与执行期同一套语句切割口径
 		req.NewPost("/sql-explain", d.ExplainSQL).Log(req.NewLogSaveI(imsg.LogDbExplainPlan)).RequiredPermissionCode("db:sqlscript:run"),
@@ -66,18 +66,18 @@ func (d *DbSession) ReqConfs() *req.Confs {
 // 权限取「能执行SQL脚本」这一档：看计划是执行前的一步，没执行权限的人拿它做调优探测无意义；
 // 且后端只用不带 ANALYZE 的 EXPLAIN，本入口不会因为「看一下」而改数据
 func (d *DbSession) ExplainSQL(rc *req.Ctx) {
-	dbId, dbName, sqls := rcBindSqlAnalysis(rc)
+	dbCode, dbName, sqls := rcBindSqlAnalysis(rc)
 
-	d.accessibleConn(rc, dbId, dbName)
-	plans, err := d.dbApp.Explain(rc.MetaCtx, dbId, dbName, sqls)
+	d.accessibleConn(rc, dbCode, dbName)
+	plans, err := d.dbApp.Explain(rc.MetaCtx, dbCode, dbName, sqls)
 	biz.ErrIsNil(err)
 	rc.ResData = plans
 }
 
 // rcBindSqlAnalysis 解析只读分析入参：把 sql 原文与已切割的 sqls 合并成一批语句
-func rcBindSqlAnalysis(rc *req.Ctx) (uint64, string, []string) {
+func rcBindSqlAnalysis(rc *req.Ctx) (string, string, []string) {
 	reqForm := rc.BindJson[form.DbSqlAnalysisForm]()
-	dbId := reqForm.Id
+	dbCode := reqForm.DbCode
 	dbName := reqForm.Db
 	// 允许两种给法：整段脚本（sql）或已分好的语句数组（sqls）；切分统一由后端按目标库方言完成
 	sqls := reqForm.SQLs
@@ -85,42 +85,50 @@ func rcBindSqlAnalysis(rc *req.Ctx) (uint64, string, []string) {
 		sqls = append(sqls, reqForm.SQL)
 	}
 	biz.IsTrue(len(sqls) > 0, "sqls cannot be empty")
-	rc.ReqParam = collx.Kvs("dbId", dbId, "db", dbName, "statementCount", len(sqls))
-	return dbId, dbName, sqls
+	rc.ReqParam = collx.Kvs("dbCode", dbCode, "db", dbName, "statementCount", len(sqls))
+	return dbCode, dbName, sqls
 }
 
 // accessibleConn 取连接并校验资源可达性：会话与分析类入口都不能仅凭实例/库 id 就能看到别人的库
-func (d *DbSession) accessibleConn(rc *req.Ctx, dbId uint64, dbName string) *dbi.DbConn {
-	dbConn, err := d.dbApp.GetDbConn(rc.MetaCtx, dbId, dbName)
+func (d *DbSession) accessibleConn(rc *req.Ctx, dbCode string, dbName string) *dbi.DbConn {
+	dbConn, err := d.dbApp.GetDbConn(rc.MetaCtx, dbCode, dbName)
 	biz.ErrIsNil(err)
 	biz.ErrIsNilAppendErr(d.accessApp.CheckByPaths(rc.MetaCtx, rc.GetLoginAccount().Id, dbConn.Info.CodePath...), "%s")
 	return dbConn
 }
 
 func (d *DbSession) Sessions(rc *req.Ctx) {
-	// 该路由挂在 /dbs/sessions 下（无 :dbId 路径参数），库信息一律按查询参数取
-	dbId := cast.ToUint64(rc.Query("dbId"))
-	biz.IsTrue(dbId > 0, "dbId error")
+	// 该路由挂在 /dbs/sessions 下（无 :dbCode 路径参数），库信息一律按查询参数取
+	dbCode := rc.Query("dbCode")
+	biz.NotEmpty(dbCode, "dbCode error")
 	dbName := rc.Query("db")
 	biz.NotEmpty(dbName, "db cannot be empty")
 
-	d.accessibleConn(rc, dbId, dbName)
+	d.accessibleConn(rc, dbCode, dbName)
 
-	sessions, err := d.dbApp.ListSessions(rc.MetaCtx, dbId, dbName)
-	biz.ErrIsNilAppendErr(err, "list database sessions failed: %s")
+	sessions, err := d.dbApp.ListSessions(rc.MetaCtx, dbCode, dbName)
+	if err != nil {
+		// 已带业务码的错误（如方言不支持会话内省 CodeSessionsUnsupported）原样上抛：
+		// 包前缀会把它降级成普通 400 并丢码，前端就无法区分「不支持」与「查询失败」
+		var bizErr *errorx.BizError
+		if errors.As(err, &bizErr) {
+			panic(bizErr)
+		}
+		biz.ErrIsNilAppendErrI(rc.MetaCtx, err, imsg.ErrSessionsListFailed)
+	}
 	rc.ResData = sessions
 }
 
 func (d *DbSession) CancelSession(rc *req.Ctx) {
 	reqForm := rc.BindJson[form.DbSessionCancelForm]()
-	dbId := reqForm.Id
+	dbCode := reqForm.DbCode
 	dbName := reqForm.Db
 	sessionId := reqForm.SessionId
 	biz.NotEmpty(sessionId, "sessionId cannot be empty")
-	rc.ReqParam = collx.Kvs("dbId", dbId, "db", dbName, "sessionId", sessionId)
+	rc.ReqParam = collx.Kvs("dbCode", dbCode, "db", dbName, "sessionId", sessionId)
 
-	d.accessibleConn(rc, dbId, dbName)
-	biz.ErrIsNil(d.dbApp.CancelSession(rc.MetaCtx, dbId, dbName, sessionId))
+	d.accessibleConn(rc, dbCode, dbName)
+	biz.ErrIsNil(d.dbApp.CancelSession(rc.MetaCtx, dbCode, dbName, sessionId))
 }
 
 // CancelExec 中断一次仍在执行的交互式执行。
@@ -146,48 +154,48 @@ func (d *DbSession) CancelExec(rc *req.Ctx) {
 }
 
 // SlowQueries 实例级慢查询聚合（按累计耗时降序）
-// @router /api/dbs/:dbId/slow-queries [get]
+// @router /api/dbs/:dbCode/slow-queries [get]
 func (d *DbSession) SlowQueries(rc *req.Ctx) {
-	dbId, dbName := getDbId(rc), rc.Query("db")
-	d.accessibleConn(rc, dbId, dbName)
-	queries, err := d.dbApp.SlowQueries(rc.MetaCtx, dbId, dbName, cast.ToInt(rc.Query("limit")))
+	dbCode, dbName := getDbCode(rc), rc.Query("db")
+	d.accessibleConn(rc, dbCode, dbName)
+	queries, err := d.dbApp.SlowQueries(rc.MetaCtx, dbCode, dbName, cast.ToInt(rc.Query("limit")))
 	biz.ErrIsNil(err)
 	rc.ResData = queries
 }
 
 // LockWaits 实例级锁等待链（等待方 → 阻塞方）
-// @router /api/dbs/:dbId/lock-waits [get]
+// @router /api/dbs/:dbCode/lock-waits [get]
 func (d *DbSession) LockWaits(rc *req.Ctx) {
-	dbId, dbName := getDbId(rc), rc.Query("db")
-	d.accessibleConn(rc, dbId, dbName)
-	waits, err := d.dbApp.LockWaits(rc.MetaCtx, dbId, dbName)
+	dbCode, dbName := getDbCode(rc), rc.Query("db")
+	d.accessibleConn(rc, dbCode, dbName)
+	waits, err := d.dbApp.LockWaits(rc.MetaCtx, dbCode, dbName)
 	biz.ErrIsNil(err)
 	rc.ResData = waits
 }
 
 // Metrics 实例指标趋势（来自平台采样表，不连接目标库）
-// @router /api/dbs/:dbId/metrics [get]
+// @router /api/dbs/:dbCode/metrics [get]
 func (d *DbSession) Metrics(rc *req.Ctx) {
-	dbId := getDbId(rc)
-	dbEntity := assertDbResourceAccess(rc, d.dbApp, dbId)
-	biz.IsTrue(dbEntity.InstanceId > 0, "db instance not found")
-	series, err := application.GetDbMetricApp().Series(rc.MetaCtx, dbEntity.InstanceId, rc.Query("metric"), cast.ToInt(rc.Query("minutes")))
+	dbCode := getDbCode(rc)
+	dbEntity := assertDbResourceAccess(rc, d.dbApp, dbCode)
+	biz.NotEmpty(dbEntity.InstanceCode, "db instance not found")
+	series, err := application.GetDbMetricApp().Series(rc.MetaCtx, dbEntity.InstanceCode, rc.Query("metric"), cast.ToInt(rc.Query("minutes")))
 	biz.ErrIsNil(err)
 	rc.ResData = series
 }
 
 // RecoveryReadiness 时间点恢复前提探测（只读，不做任何恢复动作）
-// @router /api/dbs/:dbId/recovery-readiness [get]
+// @router /api/dbs/:dbCode/recovery-readiness [get]
 func (d *DbSession) RecoveryReadiness(rc *req.Ctx) {
-	readiness, err := application.GetRecoveryApp().Readiness(rc.MetaCtx, getDbId(rc), rc.Query("db"))
+	readiness, err := application.GetRecoveryApp().Readiness(rc.MetaCtx, getDbCode(rc), rc.Query("db"))
 	biz.ErrIsNil(err)
 	rc.ResData = readiness
 }
 
 // Accounts 实例账号盘点（只读）
-// @router /api/dbs/:dbId/accounts [get]
+// @router /api/dbs/:dbCode/accounts [get]
 func (d *DbSession) Accounts(rc *req.Ctx) {
-	overview, err := application.GetAccountsApp().Overview(rc.MetaCtx, getDbId(rc), rc.Query("db"))
+	overview, err := application.GetAccountsApp().Overview(rc.MetaCtx, getDbCode(rc), rc.Query("db"))
 	biz.ErrIsNil(err)
 	rc.ResData = overview
 }

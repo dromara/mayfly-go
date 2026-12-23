@@ -11,6 +11,7 @@ const (
 
 	MsgIndex    = "common.index"
 	MsgName     = "common.name"
+	MsgCode     = "common.code"
 	MsgType     = "common.type"
 	MsgAddress  = "common.address"
 	MsgMode     = "common.mode"
@@ -463,6 +464,7 @@ const (
 	MsgSshMkdirLong   = "ssh.mkdir_long"
 	MsgSshMkdirOk     = "ssh.mkdir_ok"
 	MsgSshTouchShort  = "ssh.touch_short"
+	MsgSshTouchLong   = "ssh.touch_long"
 	MsgSshTouchOk     = "ssh.touch_ok"
 	MsgSshStatShort   = "ssh.stat_short"
 	MsgSshOpFailed    = "ssh.op_failed"

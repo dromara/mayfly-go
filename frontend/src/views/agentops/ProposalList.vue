@@ -188,9 +188,19 @@ const openRunReplay = (row: AgentProposal) => openRunDetail(row.runId);
 
 // 枚举文案统一走 common/Enum 的 enumLabel（颜色走 enumTagType），不再各页写一份
 
+let detailReqSeq = 0;
 const openDetail = async (row: AgentProposal) => {
-    state.detail.data = await agentProposalApi.detail.request({ id: row.id });
-    state.detail.visible = true;
+    const seq = ++detailReqSeq;
+    try {
+        const data = await agentProposalApi.detail.request({ id: row.id });
+        if (seq !== detailReqSeq) {
+            return;
+        }
+        state.detail.data = data ?? null;
+        state.detail.visible = true;
+    } catch {
+        // 失败提示已由请求层统一 toast
+    }
 };
 
 /**
@@ -202,20 +212,20 @@ const deleteProposal = async (row?: AgentProposal) => {
     if (targets.length < 1) {
         return;
     }
+    if (!(await useI18nDeleteConfirm(targets.map((x) => x.title).join('、')))) {
+        return;
+    }
     try {
-        if (!(await useI18nDeleteConfirm(targets.map((x) => x.title).join('、')))) {
-            return;
-        }
         await agentProposalApi.del.request({ ids: targets.map((x) => x.id).join(',') });
         Msg.deleteSuccess();
         search();
-    } catch (err) {
-        // 取消删除
+    } catch {
+        // 失败提示已由请求层统一 toast
     }
 };
 
 const search = () => {
-    dataTableRef.value?.search();
+    void dataTableRef.value?.search();
 };
 </script>
 

@@ -11,19 +11,43 @@ import type { FormInstance } from 'element-plus';
 import { computed, inject, provide, ref, type InjectionKey, type Ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { milvusApi } from '../../api';
-import { DataTypeMap, fieldTypeGroups, IndexConfigByDataType, VectorTypes } from '../collection/constants';
-import type { ApiCollection, ApiField, CollectionField, DynamicFieldIndex, FieldIndexParams, IndexConfig } from '../collection/types';
+import { buildAlterPayload, buildCreatePayload, validateFieldsForSubmit } from '../collection/collectionPayload';
+import { DEFAULT_CONSISTENCY_LEVEL, DataTypeMap, consistencyNameOf } from '../collection/constants';
+import type { ApiCollection, CollectionField, DynamicFieldIndex } from '../collection/types';
+import {
+    canBePrimaryKey,
+    cloneCollectionField,
+    findIndexTemplate,
+    formatFieldType,
+    getFieldIndexConfig,
+    getIndexesByGroup,
+    getMetricOptions,
+    isArrayType,
+    isClockType,
+    isGeometryType,
+    isInt64Type,
+    isVarCharType,
+    isVectorType,
+    supportsIndex,
+    transformApiFieldToForm,
+    uniqueFieldName,
+} from './collectionFieldMeta';
 
 export interface UseCollectionFormOptions {
-    milvusId: number;
+    milvusCode: string;
     mode?: 'create' | 'edit' | 'copy';
     editData?: ApiCollection | null;
     visible: Ref<boolean>;
     onSuccess: () => void;
 }
 
+interface SubmitResult {
+    kind: 'alter' | 'create';
+    data: Record<string, unknown>;
+}
+
 export function useCollectionForm(options: UseCollectionFormOptions) {
-    const { milvusId, visible, onSuccess } = options;
+    const { milvusCode, visible, onSuccess } = options;
     // 使用闭包捕获 props 值（mode/editData 在 drawer 打开期间不变）
     const getMode = () => options.mode;
     const getEditData = () => options.editData;
@@ -32,10 +56,12 @@ export function useCollectionForm(options: UseCollectionFormOptions) {
 
     const formRef = ref<FormInstance>();
     const loading = ref(false);
+    // 同步提交/预览锁：校验是异步的，在 loading 置位前拦住连点（不触发按钮转圈）
+    let submitting = false;
     const activeTab = ref('properties');
     const selectedFieldIndex = ref<number>(-1);
     const fieldTypePopoverVisible = ref(false);
-    const selectedCategory = ref<string>('向量');
+    const selectedCategory = ref<string>('vector');
     const dynamicFieldEnabled = ref(false);
 
     // 动态字段
@@ -51,7 +77,7 @@ export function useCollectionForm(options: UseCollectionFormOptions) {
         name: '',
         description: '',
         shardsNum: 1,
-        consistency_level: 'Bounded',
+        consistency_level: DEFAULT_CONSISTENCY_LEVEL,
         fields: [] as CollectionField[],
     });
 
@@ -88,73 +114,10 @@ export function useCollectionForm(options: UseCollectionFormOptions) {
         return null;
     });
 
-    // ---- 类型判断辅助函数 ----
-
-    const isVectorType = (type: number) => VectorTypes.has(type);
-    const isGeometryType = (type: number) => type === DataTypeMap.Geometry;
-    const isClockType = (type: number) => type === DataTypeMap.Timestamptz;
-    const isArrayType = (type: number) => type === DataTypeMap.Array;
-    const isVarCharType = (type: number) => type === DataTypeMap.VarChar;
-    const isInt64Type = (type: number) => type === DataTypeMap.Int64;
-    const canBePrimaryKey = (type: number) => type === DataTypeMap.Int64 || type === DataTypeMap.VarChar;
-
-    // 获取类型名称
-    const getTypeName = (type: number): string => {
-        const entry = Object.entries(fieldTypeGroups)
-            .flatMap(([_, types]) => types)
-            .find((t) => t.value === type);
-        return entry?.label || String(type);
-    };
-
-    // 格式化字段类型显示
-    const formatFieldType = (field: CollectionField) => {
-        const typeName = getTypeName(field.dataType);
-        if (isVectorType(field.dataType) && field.dim) {
-            return `${typeName}(${field.dim})`;
-        }
-        if (isArrayType(field.dataType) && field.elementType) {
-            return `Array<${getTypeName(field.elementType)}>`;
-        }
-        return typeName;
-    };
-
     // ---- 索引相关 ----
 
     const getPrimaryKeyField = () => {
         return form.value.fields.find((f) => f.isPrimaryKey);
-    };
-
-    // 获取字段类型支持的索引配置
-    const getFieldIndexConfig = (dataType: number): IndexConfig | null => {
-        return (IndexConfigByDataType as Record<number, IndexConfig>)[dataType] || null;
-    };
-
-    // 判断字段是否支持索引
-    const supportsIndex = (dataType: number) => {
-        return !!getFieldIndexConfig(dataType);
-    };
-
-    // 按组组织索引类型
-    const getIndexesByGroup = (dataType: number) => {
-        const config = getFieldIndexConfig(dataType);
-        if (!config) return {};
-
-        const groups: Record<string, { value: string; label: string }[]> = {};
-        for (const [key, index] of Object.entries(config.indexes)) {
-            const group = index.group;
-            if (!groups[group]) {
-                groups[group] = [];
-            }
-            groups[group].push({ value: key, label: index.label });
-        }
-        return groups;
-    };
-
-    // 获取度量类型选项
-    const getMetricOptions = (dataType: number) => {
-        const config = getFieldIndexConfig(dataType);
-        if (!config) return [];
-        return config.metrics || [];
     };
 
     // 添加索引到字段
@@ -177,6 +140,52 @@ export function useCollectionForm(options: UseCollectionFormOptions) {
         field.indexParams = {};
     };
 
+    // 切换索引类型：按新索引类型的模板重置参数，度量类型不在选项内时同步回落首个
+    const handleIndexTypeChange = (field: CollectionField | null) => {
+        if (!field) return;
+        const template = findIndexTemplate(field.dataType, field.indexType);
+        const metrics = getMetricOptions(field.dataType);
+        if (metrics.length > 0) {
+            field.metricType = metrics.includes(field.metricType || '') ? field.metricType : metrics[0];
+        } else {
+            field.metricType = undefined;
+        }
+        if (template) {
+            field.indexParams = { ...template.params };
+        }
+    };
+
+    // 切换字段类型：同步清理不再适用的主键/维度/长度/数组配置与索引配置
+    const handleDataTypeChange = (field: CollectionField | null) => {
+        if (!field) return;
+        if (!canBePrimaryKey(field.dataType)) {
+            field.isPrimaryKey = false;
+            field.autoID = false;
+        } else if (!isInt64Type(field.dataType)) {
+            field.autoID = false;
+        }
+        if (isVectorType(field.dataType)) {
+            if (!field.dim) field.dim = 768;
+        } else {
+            field.dim = undefined;
+        }
+        if (isVarCharType(field.dataType)) {
+            if (!field.maxLength) field.maxLength = 65535;
+        } else {
+            field.maxLength = undefined;
+        }
+        if (isArrayType(field.dataType)) {
+            if (!field.elementType) field.elementType = DataTypeMap.Int64;
+            if (!field.maxCapacity) field.maxCapacity = 1024;
+        } else {
+            field.elementType = undefined;
+            field.maxCapacity = undefined;
+        }
+        if (field.indexType && !findIndexTemplate(field.dataType, field.indexType)) {
+            handleRemoveIndex(field);
+        }
+    };
+
     // ---- 动态字段操作 ----
 
     const selectDynamicField = () => {
@@ -187,10 +196,14 @@ export function useCollectionForm(options: UseCollectionFormOptions) {
     // 动态字段开关切换
     const handleDynamicFieldToggle = (val: boolean) => {
         if (val) {
-            // 启用动态字段
-            if (!dynamicField.value.indexes || dynamicField.value.indexes.length === 0) {
+            if (!dynamicField.value.indexes) {
                 dynamicField.value.indexes = [];
             }
+            return;
+        }
+        // 关闭动态字段后不能继续停留在动态字段编辑态
+        if (selectedFieldIndex.value === -2) {
+            selectedFieldIndex.value = -1;
         }
     };
 
@@ -235,29 +248,24 @@ export function useCollectionForm(options: UseCollectionFormOptions) {
 
     // 添加字段
     const handleAddField = (dataType: number, name?: string) => {
-        const isVector = isVectorType(dataType);
-        if (name) {
-            // 如果名字存在，则添加后缀_1
-            const existField = form.value.fields.find((f) => f.name === name);
-            if (existField) {
-                name = `${name}_${form.value.fields.filter((f) => f.name === name).length}`;
-            }
-        }
-
         if (!dataType) return;
-        const fieldIndex = form.value.fields.length + 1;
-        const newField = {
-            name: name || `field${fieldIndex}`,
+        const isVector = isVectorType(dataType);
+        const isFirst = form.value.fields.length === 0;
+        const isAutoPrimary = isFirst && isInt64Type(dataType);
+        const baseName = isAutoPrimary ? 'id' : name || `field${form.value.fields.length + 1}`;
+        const newField: CollectionField = {
+            name: uniqueFieldName(form.value.fields, baseName),
             dataType: dataType,
-            isPrimaryKey: false,
-            autoID: false,
+            isPrimaryKey: isAutoPrimary,
+            autoID: isAutoPrimary,
             description: '',
             dim: isVector ? 768 : undefined,
             elementType: isArrayType(dataType) ? DataTypeMap.Int64 : undefined,
             isDynamic: false,
             isPartitionKey: false,
             isClusteringKey: false,
-            nullable: false,
+            // 编辑模式新增字段 Milvus 要求必须为 nullable，默认勾选减少提交失败
+            nullable: getMode() === 'edit',
             mmap: false,
             defaultValue: '',
             maxLength: isVarCharType(dataType) ? 65535 : undefined,
@@ -268,13 +276,6 @@ export function useCollectionForm(options: UseCollectionFormOptions) {
             indexParams: {},
         };
 
-        // 如果是第一个字段且是 Int64，自动设为主键和自增
-        if (form.value.fields.length === 0 && isInt64Type(dataType)) {
-            newField.name = 'id';
-            newField.isPrimaryKey = true;
-            newField.autoID = true;
-        }
-
         form.value.fields.push(newField);
         selectedFieldIndex.value = form.value.fields.length - 1;
         activeTab.value = 'properties';
@@ -283,51 +284,27 @@ export function useCollectionForm(options: UseCollectionFormOptions) {
     // 删除字段
     const handleDeleteField = (index: number) => {
         const field = form.value.fields[index];
+        if (!field) return;
         if (field.isPrimaryKey && field.autoID) {
             Msg.warning('milvus.cannotDeletePrimaryKey');
             return;
         }
         form.value.fields.splice(index, 1);
-        if (selectedFieldIndex.value >= form.value.fields.length) {
-            selectedFieldIndex.value = form.value.fields.length - 1;
+        if (selectedFieldIndex.value === index) {
+            selectedFieldIndex.value = Math.min(index, form.value.fields.length - 1);
+        } else if (selectedFieldIndex.value > index) {
+            // 删除的是当前选中字段之前的项，选中下标需同步前移
+            selectedFieldIndex.value -= 1;
         }
     };
 
+    // 复制字段：完整保留字段类型/维度/长度/索引等配置并生成唯一字段名
     const handleCopyField = (index: number) => {
         const field = form.value.fields[index];
-
-        // 匹配字段名的基础部分和序号(如 field5_1 -> baseName="field5_", num=1)
-        const match = field.name.match(/^(.+?)(\d+)$/);
-
-        let baseName: string;
-        let startNum: number;
-
-        if (match) {
-            baseName = match[1]; // 如 "field5_" 或 "field"
-            startNum = parseInt(match[2]); // 如 1 或 2
-        } else {
-            baseName = field.name + '_';
-            startNum = 0;
-        }
-
-        // 在所有字段中查找相同基础名称的最大序号
-        let maxNum = startNum;
-        const escapedBaseName = baseName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-        const regex = new RegExp(`^${escapedBaseName}(\\d+)$`);
-
-        form.value.fields.forEach((f) => {
-            const m = f.name.match(regex);
-            if (m) {
-                const num = parseInt(m[1]);
-                if (num > maxNum) {
-                    maxNum = num;
-                }
-            }
-        });
-
-        // 使用最大序号+1作为新字段名
-        const newName = baseName + (maxNum + 1);
-        handleAddField(field.dataType, newName);
+        if (!field) return;
+        form.value.fields.push(cloneCollectionField(field, form.value.fields));
+        selectedFieldIndex.value = form.value.fields.length - 1;
+        activeTab.value = 'properties';
     };
 
     // 选择字段类型
@@ -339,290 +316,87 @@ export function useCollectionForm(options: UseCollectionFormOptions) {
     // ---- 表单提交 ----
 
     const handleClose = () => {
+        if (loading.value || submitting) return;
         visible.value = false;
     };
 
-    const getFormData = async () => {
-        await formRef.value?.validate();
-        if (form.value.fields.length === 0) {
-            Msg.warning('milvus.addFieldRequired');
-            return '';
+    const getFormData = async (): Promise<SubmitResult | null> => {
+        if (!formRef.value) return null;
+        const valid = await Promise.resolve(formRef.value.validate())
+            .then(() => true)
+            .catch(() => false);
+        if (!valid) return null;
+        if (!form.value.name.trim()) {
+            Msg.warning('common.pleaseInput', { label: t('common.name') });
+            return null;
         }
-
-        // 检查是否有主键
-        if (!getPrimaryKeyField()) {
-            Msg.warning('milvus.primaryKeyRequired');
-            return '';
+        const isAlter = getMode() === 'edit';
+        const issue = validateFieldsForSubmit(form.value.fields, dynamicFieldEnabled.value, dynamicField.value.indexes, isAlter);
+        if (issue) {
+            Msg.warning(issue.key, issue.params);
+            return null;
         }
-
-        // 检查所有向量字段是否都有索引
-        const vectorFieldsWithoutIndex = form.value.fields.filter((field) => isVectorType(field.dataType) && !field.indexType);
-        if (vectorFieldsWithoutIndex.length > 0) {
-            const fieldNames = vectorFieldsWithoutIndex.map((f) => f.name).join('、');
-            Msg.warning('milvus.vectorFieldIndexRequired', { fields: fieldNames });
-            return '';
-        }
-
-        // 构建提交数据
-        const fieldsData = form.value.fields.map((field) => {
-            const fieldData: Record<string, unknown> = {
-                name: field.name,
-                dataType: field.dataType,
-                isPrimaryKey: field.isPrimaryKey,
-                autoID: field.autoID,
-                description: field.description,
-                isDynamic: field.isDynamic,
-                isPartitionKey: field.isPartitionKey,
-                isClusteringKey: field.isClusteringKey,
-                nullable: field.nullable,
-                mmap: field.mmap,
-            };
-
-            // 向量类型添加 dim
-            if (isVectorType(field.dataType) && field.dim) {
-                fieldData.dim = field.dim;
-            }
-
-            // VarChar 类型添加 maxLength
-            if (isVarCharType(field.dataType) && field.maxLength) {
-                fieldData.maxLength = field.maxLength;
-            }
-
-            // Array 类型添加 elementType 和 maxCapacity
-            if (isArrayType(field.dataType)) {
-                fieldData.elementType = field.elementType;
-                fieldData.maxCapacity = field.maxCapacity;
-            }
-
-            // 如果设置了 defaultValue
-            if (field.defaultValue) {
-                fieldData.defaultValue = field.defaultValue;
-            }
-
-            // 如果有索引配置
-            if (field.indexType && supportsIndex(field.dataType)) {
-                fieldData.indexParams = {
-                    index_type: field.indexType,
-                    ...(field.metricType && { metric_type: field.metricType }),
-                    ...field.indexParams,
-                };
-            }
-
-            // 清空空值
-            let obj: Record<string, unknown> = {};
-            for (const prop in fieldData) {
-                if (fieldData[prop] !== undefined && fieldData[prop] !== '' && fieldData[prop] !== null) {
-                    obj[prop] = fieldData[prop];
-                }
-            }
-            return obj;
-        });
-
-        // 添加动态字段
-        if (dynamicFieldEnabled.value && dynamicField.value.indexes && dynamicField.value.indexes.length > 0) {
-            const dynamicFieldData: Record<string, unknown> = {
-                name: '$meta',
-                dataType: DataTypeMap.JSON,
-                isDynamic: true,
-                indexes: dynamicField.value.indexes.map((idx) => {
-                    const idxData: Record<string, unknown> = {
-                        index_name: idx.indexName || '',
-                        index_type: idx.indexType,
-                    };
-                    // 动态字段索引特有参数
-                    if (idx.json_path) idxData.json_path = idx.json_path;
-                    if (idx.json_cast_type) idxData.json_cast_type = idx.json_cast_type;
-                    if (idx.json_cast_function) idxData.json_cast_function = idx.json_cast_function;
-                    if (idx.field_name) idxData.field_name = idx.field_name;
-                    // 清理空值
-                    const cleanIdx: Record<string, unknown> = {};
-                    for (const prop in idxData) {
-                        if (idxData[prop] !== undefined && idxData[prop] !== '' && idxData[prop] !== null) {
-                            cleanIdx[prop] = idxData[prop];
-                        }
-                    }
-                    return cleanIdx;
-                }),
-            };
-            fieldsData.push(dynamicFieldData);
-        }
-
-        const submitData = {
+        const base = {
             name: form.value.name,
+            originalName: originalName.value,
             description: form.value.description,
             shardsNum: form.value.shardsNum,
-            consistency_level: form.value.consistency_level,
-            fields: fieldsData,
+            consistencyLevel: form.value.consistency_level,
         };
-
-        return submitData;
+        if (isAlter) {
+            return { kind: 'alter', data: buildAlterPayload(base, form.value.fields) };
+        }
+        return {
+            kind: 'create',
+            data: buildCreatePayload(base, form.value.fields, dynamicFieldEnabled.value, dynamicField.value.indexes),
+        };
     };
 
     // 提交表单
     const handleSubmit = async () => {
+        if (submitting || loading.value) return;
+        submitting = true;
         try {
-            const submitData = await getFormData();
-            if (!submitData) {
-                return;
-            }
+            const result = await getFormData();
+            if (!result) return;
             loading.value = true;
-
-            if (getMode() === 'edit') {
-                // 编辑模式：调用修改接口，提交所有可修改的字段
-                const alterData: Record<string, unknown> = {};
-
-                // 1. 重命名：如果名称发生变化
-                if (form.value.name !== originalName.value) {
-                    alterData.newName = form.value.name;
-                }
-
-                // 2. 描述
-                if (submitData.description !== undefined) {
-                    alterData.description = submitData.description;
-                }
-
-                // 3. 一致性级别
-                if (submitData.consistency_level !== undefined) {
-                    // 将字符串一致性级别转换为数字
-                    const consistencyMap: Record<string, number> = {
-                        Strong: 0,
-                        Bounded: 1,
-                        Session: 2,
-                        Eventually: 3,
-                    };
-                    alterData.consistency_level = consistencyMap[submitData.consistency_level] ?? 1;
-                }
-
-                // 4. 新增字段：只提交非只读（新添加）的字段
-                const newFields = form.value.fields.filter((f) => !f.readonly);
-                if (newFields.length > 0) {
-                    alterData.fields = newFields.map((f) => ({
-                        name: f.name,
-                        data_type: f.dataType,
-                        is_primary_key: f.isPrimaryKey || false,
-                        auto_id: f.autoID || false,
-                        description: f.description || '',
-                        dim: f.dim,
-                        nullable: f.nullable || false,
-                        element_type: f.elementType,
-                        is_dynamic: f.isDynamic || false,
-                        is_partition_key: f.isPartitionKey || false,
-                        is_clustering_key: f.isClusteringKey || false,
-                        max_length: f.maxLength,
-                        max_capacity: f.maxCapacity,
-                        type_params: f.typeParams || {},
-                        index_params: f.indexParams || {},
-                    }));
-                }
-
-                await milvusApi.alterCollection(milvusId, originalName.value, alterData);
+            if (result.kind === 'alter') {
+                await milvusApi.alterCollection(milvusCode, originalName.value, result.data);
                 Msg.success('milvus.updatedSuccess');
             } else {
-                // 创建/复制模式：调用创建接口
-                await milvusApi.createCollection(milvusId, submitData);
+                await milvusApi.createCollection(milvusCode, result.data);
                 Msg.success('milvus.createdSuccess');
             }
             visible.value = false;
             onSuccess();
+        } catch {
+            // 失败提示已由请求层统一 toast
         } finally {
+            submitting = false;
             loading.value = false;
         }
     };
 
     const handlePreview = async () => {
-        const submitData = await getFormData();
-        if (!submitData) {
-            return;
+        if (submitting || loading.value) return;
+        submitting = true;
+        try {
+            const result = await getFormData();
+            if (!result) return;
+            MonacoEditorBox({
+                content: JSON.stringify(result.data, null, 2),
+                title: t('milvus.jsonPreview'),
+                language: 'json',
+                canChangeLang: false,
+                useDrawer: true,
+                options: { wordWrap: 'on', tabSize: 2, readOnly: true }, // 自动换行
+            });
+        } finally {
+            submitting = false;
         }
-        MonacoEditorBox({
-            content: JSON.stringify(submitData, null, 2),
-            title: 'JSON预览',
-            language: 'json',
-            canChangeLang: false,
-            useDrawer: true,
-            options: { wordWrap: 'on', tabSize: 2, readOnly: true }, // 自动换行
-        });
     };
 
     // ---- 数据转换与初始化 ----
-
-    // 转换 API 返回的字段数据为表单格式
-    const transformApiFieldToForm = (f: ApiField): CollectionField => {
-        const dim = f.TypeParams?.dim ? parseInt(f.TypeParams.dim) : undefined;
-        const maxLength = f.TypeParams?.max_length ? parseInt(f.TypeParams.max_length) : undefined;
-
-        // 解析索引信息
-        let indexType: string | undefined = undefined;
-        let metricType: string | undefined = undefined;
-        let indexParams: FieldIndexParams | undefined = undefined;
-
-        // 优先从 IndexParams 中解析（后端 DescribeCollection 返回的结构）
-        if (f.IndexParams && Object.keys(f.IndexParams).length > 0) {
-            const ip = f.IndexParams;
-            indexType = ip.index_type || ip.indexType;
-            metricType = ip.metric_type || ip.metricType;
-
-            // 解析 params 字段（可能是 JSON 字符串）
-            let paramsObj: Record<string, unknown> = {};
-            if (ip.params) {
-                try {
-                    paramsObj = typeof ip.params === 'string' ? JSON.parse(ip.params) : ip.params;
-                } catch (e) {
-                    console.warn('Failed to parse index params:', e);
-                }
-            }
-
-            // 提取其他参数（如 mmap.enabled, nlist 等）
-            for (const key in ip) {
-                if (['index_type', 'indexType', 'metric_type', 'metricType', 'params'].includes(key)) continue;
-
-                const value = ip[key];
-                // 尝试转换为数字
-                const numValue = Number(value);
-                paramsObj[key] = isNaN(numValue) ? value : numValue;
-            }
-
-            if (Object.keys(paramsObj).length > 0) {
-                indexParams = paramsObj;
-            }
-        } else if (f.Indexes && f.Indexes.length > 0) {
-            // 兼容旧格式：从 Indexes 数组中获取
-            const index = f.Indexes[0];
-            indexType = index.IndexType || index.index_type;
-            metricType = index.MetricType || index.metric_type;
-
-            const params = index.Params || index.indexParams || {};
-            indexParams = {};
-            for (const key in params) {
-                const value = params[key];
-                const numValue = Number(value);
-                indexParams[key] = isNaN(numValue) ? value : numValue;
-            }
-        }
-
-        return {
-            name: f.Name || '',
-            dataType: f.DataType ?? 0,
-            isPrimaryKey: f.PrimaryKey || false,
-            autoID: f.AutoID || false,
-            description: f.Description || '',
-            isDynamic: f.IsDynamic || false,
-            isPartitionKey: f.IsPartitionKey || false,
-            isClusteringKey: f.IsClusteringKey || false,
-            nullable: f.Nullable || false,
-            mmap: false,
-            defaultValue: f.DefaultValue || '',
-            dim: dim,
-            maxLength: maxLength,
-            elementType: f.ElementType,
-            maxCapacity: undefined,
-            readonly: false,
-            // 索引信息
-            indexType: indexType,
-            metricType: metricType,
-            indexParams: indexParams ?? {},
-        };
-    };
 
     // 重置表单
     const resetForm = () => {
@@ -630,9 +404,10 @@ export function useCollectionForm(options: UseCollectionFormOptions) {
             name: '',
             description: '',
             shardsNum: 1,
-            consistency_level: 'Bounded',
+            consistency_level: DEFAULT_CONSISTENCY_LEVEL,
             fields: [],
         };
+        originalName.value = '';
         selectedFieldIndex.value = -1;
         activeTab.value = 'properties';
         dynamicFieldEnabled.value = false;
@@ -660,37 +435,25 @@ export function useCollectionForm(options: UseCollectionFormOptions) {
         // 抽屉停在关闭态（TypeError: Cannot read properties of undefined）
         Object.assign(form.value, defaults);
         const editData = getEditData();
+        const mode = getMode();
 
-        if (getMode() === 'edit' && editData) {
-            // 编辑模式：填充现有数据
-            const schema: NonNullable<ApiCollection['Schema']> = editData.Schema || editData.schema || {};
-            // 记录原始名称
-            originalName.value = editData.Name || editData.name || '';
-            Object.assign(target, {
-                name: editData.Name || editData.name || '',
-                description: schema.Description || editData.description || '',
-                shardsNum: editData.ShardNum || 1,
-                consistency_level: ['Bounded', 'Strong', 'Session', 'Eventually'][editData.ConsistencyLevel ?? 0] || 'Bounded',
-                fields: (schema.Fields || []).map((f) => ({
-                    ...transformApiFieldToForm(f),
-                    readonly: true, // 编辑模式下现有字段只读
-                })),
-            });
-            // 处理动态字段
-            if (schema.EnableDynamicField) {
-                dynamicFieldEnabled.value = true;
-            }
-        } else if (getMode() === 'copy' && editData) {
-            // 复制模式：填充数据，表名加 _copy 后缀
+        if ((mode === 'edit' || mode === 'copy') && editData) {
             const schema: NonNullable<ApiCollection['Schema']> = editData.Schema || editData.schema || {};
             const srcName = editData.Name || editData.name || '';
-            const copyName = srcName ? `${srcName}_copy` : '';
+            const isCopy = mode === 'copy';
+            if (!isCopy) {
+                originalName.value = srcName;
+            }
             Object.assign(target, {
-                name: copyName,
+                name: isCopy ? (srcName ? `${srcName}_copy` : '') : srcName,
                 description: schema.Description || editData.description || '',
                 shardsNum: editData.ShardNum || 1,
-                consistency_level: ['Bounded', 'Strong', 'Session', 'Eventually'][editData.ConsistencyLevel ?? 0] || 'Bounded',
-                fields: (schema.Fields || []).map((f) => transformApiFieldToForm(f)),
+                consistency_level: consistencyNameOf(editData.ConsistencyLevel),
+                fields: (schema.Fields || []).map((f) => ({
+                    ...transformApiFieldToForm(f),
+                    // 编辑模式下现有字段只读；复制模式可编辑
+                    readonly: !isCopy,
+                })),
             });
             // 处理动态字段
             if (schema.EnableDynamicField) {
@@ -737,6 +500,8 @@ export function useCollectionForm(options: UseCollectionFormOptions) {
         getMetricOptions,
         handleAddIndex,
         handleRemoveIndex,
+        handleIndexTypeChange,
+        handleDataTypeChange,
         // dynamic field ops
         selectDynamicField,
         handleDynamicFieldToggle,

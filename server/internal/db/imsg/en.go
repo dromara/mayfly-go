@@ -218,4 +218,16 @@ var En = map[i18n.MsgId]string{
 	LogDbCopyTable:                   "DB - Copy Table",
 	ErrRowFilterUnsupported:          "row-level policy is configured but this statement cannot be safely rewritten (only single-table SELECT is supported; UPDATE/DELETE, subqueries, joins and CTEs are rejected)",
 	ErrViewReadDeniedByRule:          "a table this view depends on has column or row access policies (or the view definition cannot be resolved), so the mapping between view columns and base columns cannot be determined statically; access to the view is denied. Query the base table directly with explicit allowed columns instead",
+
+	ErrDbTlsMaterialInvalid:           "the TLS certificate material is malformed, please upload it again",
+	ErrDbTlsModeUnsupported:           "unsupported TLS mode [{{.mode}}]",
+	ErrDbTypeUnsupported:              "unsupported database type [{{.variant}}]",
+	ErrDbTlsModeNotSupportedByDialect: "database type [{{.variant}}] does not support TLS mode [{{.mode}}]",
+	ErrDbInstanceHasDatabases:         "this instance still has databases configured, please delete them first",
+
+	ErrSessionsUnsupported: "the current database type does not support listing active sessions",
+	ErrSessionsListFailed:  "failed to list active sessions: %s",
+
+	ErrSyncFullRefreshBidirConflict: "full refresh replaces all target rows, so it cannot be combined with bidirectional conflict resolution; turn off bidirectional sync or use incremental merge mode instead",
+	ErrSyncReconcileWithFilter:      "delete reconciliation requires the complete source set, so it cannot be combined with a filter condition: filtered-out rows would be treated as surplus on the target side and deleted",
 }

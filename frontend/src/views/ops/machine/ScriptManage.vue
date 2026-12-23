@@ -69,10 +69,10 @@
                 ref="terminal"
                 :cmd="terminalDialog.cmd"
                 :socket-url="getMachineTerminalSocketUrl(props.authCertName ?? '')"
-                :machine-id="machineId ?? undefined"
+                :machine-code="machineCode ?? undefined"
                 :auth-cert-name="props.authCertName"
                 :file-id="0"
-                :protocol="1"
+                :variant="'ssh'"
             />
         </el-dialog>
 
@@ -80,7 +80,7 @@
             v-model:visible="editDialog.visible"
             v-model:data="editDialog.data"
             :title="editDialog.title"
-            v-model:machineId="editDialog.machineId"
+            v-model:machineCode="editDialog.machineCode"
             :isCommon="state.query.type == ScriptTypeEnum.Public.value"
             @submitSuccess="submitSuccess"
         />
@@ -96,7 +96,7 @@ import { SearchItem, OptionsApi } from '@/components/data-table/SearchForm';
 import { Msg, useI18nCreateTitle, useI18nDeleteConfirm, useI18nEditTitle } from '@/hooks/useI18n';
 import { defineAsyncComponent, nextTick, onMounted, reactive, ref, toRefs, watch } from 'vue';
 import { getMachineTerminalSocketUrl, machineApi } from './api';
-import { ScriptResultEnum, ScriptTypeEnum } from './enums';
+import { COMMON_SCRIPT_MACHINE_CODE, COMMON_SCRIPT_PATH_TOKEN, ScriptResultEnum, ScriptTypeEnum } from './enums';
 import type { MachineScriptVO } from './types';
 
 const ScriptEdit = defineAsyncComponent(() => import('./ScriptEdit.vue'));
@@ -108,7 +108,7 @@ const props = defineProps({
 });
 
 const dialogVisible = defineModel<boolean>('visible', { default: false });
-const machineId = defineModel<number | null>('machineId');
+const machineCode = defineModel<string | null>('machineCode');
 
 const emit = defineEmits(['cancel']);
 
@@ -151,7 +151,7 @@ const state = reactive({
             .alignCenter(),
     ],
     query: {
-        machineId: null as number | null,
+        machineCode: null as string | null,
         type: ScriptTypeEnum.Private.value as number,
         pageNum: 1,
         pageSize: 6,
@@ -160,7 +160,7 @@ const state = reactive({
         visible: false,
         data: null as MachineScriptVO | null,
         title: '',
-        machineId: 9999999 as number | undefined,
+        machineCode: undefined as string | undefined,
     },
     scriptParamsDialog: {
         script: null as MachineScriptVO | null,
@@ -181,26 +181,29 @@ const state = reactive({
 
 const { columns, selectionData, query, editDialog, scriptParamsDialog, resultDialog, terminalDialog } = toRefs(state);
 
-const getScripts = async () => {
-    dataTableRef.value?.search();
+const getScripts = () => {
+    void dataTableRef.value?.search();
 };
 
 const checkScriptType = (query: Record<string, unknown>) => {
     if (!query.type) {
-        query.machineId = machineId.value;
+        query.machineCode = machineCode.value;
         query.type = ScriptTypeEnum.Private.value;
     } else {
-        query.machineId = query.type == ScriptTypeEnum.Private.value ? machineId.value : 9999999;
+        query.machineCode = query.type == ScriptTypeEnum.Private.value ? machineCode.value : COMMON_SCRIPT_PATH_TOKEN;
     }
 
     return query;
 };
 
 const runScript = async (script: MachineScriptVO) => {
+    // 每次执行前清掉上一次的参数，避免无参脚本带上一个脚本遗留的参数
+    state.scriptParamsDialog.params = {};
+    state.scriptParamsDialog.schema = null;
     // 如果存在参数定义，则弹窗输入参数后执行
     if (script.params) {
         try {
-            const parsed = JSON.parse(script.params);
+            const parsed: unknown = JSON.parse(script.params);
             state.scriptParamsDialog.schema = isJsonFormSchema(parsed) && parsed.fields.length > 0 ? parsed : null;
         } catch {
             state.scriptParamsDialog.schema = null;
@@ -212,7 +215,11 @@ const runScript = async (script: MachineScriptVO) => {
         }
     }
 
-    run(script);
+    try {
+        await run(script);
+    } catch {
+        // 请求层已提示失败
+    }
 };
 
 // 有参数的脚本执行函数（form 为 AutoFormDialog confirm 事件回传的表单数据）
@@ -230,9 +237,8 @@ const run = async (script: MachineScriptVO) => {
     // 如果脚本类型为有结果类型，则显示结果信息
     if (script.type == ScriptResultEnum.Result.value || noResult) {
         const res = await machineApi.runScript.request({
-            machineId: machineId.value,
-            acName: props.authCertName,
-            scriptId: script.id,
+            acName: props.authCertName ?? '',
+            scriptId: script.id ?? 0,
             params: JSON.stringify(state.scriptParamsDialog.params),
         });
 
@@ -260,13 +266,9 @@ const run = async (script: MachineScriptVO) => {
  * 解析 {{.param}} 形式模板字符串
  */
 function templateResolve(template: string, param: Record<string, unknown>) {
-    return template.replace(/\{{.\w+\}}/g, (word) => {
-        const key = word.substring(3, word.length - 2);
+    return template.replace(/\{\{\.(\w+)\}\}/g, (_word, key: string) => {
         const value = param[key];
-        if (value != null || value != undefined) {
-            return String(value);
-        }
-        return '';
+        return value == null ? '' : String(value);
     });
 }
 
@@ -275,7 +277,7 @@ const closeTerminal = () => {
 };
 
 const editScript = (data: MachineScriptVO | null) => {
-    state.editDialog.machineId = machineId.value ?? undefined;
+    state.editDialog.machineCode = machineCode.value ?? undefined;
     state.editDialog.data = data;
     if (data) {
         state.editDialog.title = useI18nEditTitle('machine.script');
@@ -293,12 +295,15 @@ const deleteRow = async (rows: MachineScriptVO[]) => {
     if (!(await useI18nDeleteConfirm(rows.map((x: MachineScriptVO) => x.name).join('、')))) {
         return;
     }
-    await machineApi.deleteScript.request({
-        machineId: machineId.value,
-        scriptId: rows.map((x: MachineScriptVO) => x.id).join(','),
-    });
-    Msg.deleteSuccess();
-    getScripts();
+    try {
+        await machineApi.deleteScript.request({
+            scriptId: rows.map((x: MachineScriptVO) => x.id).join(','),
+        });
+        Msg.deleteSuccess();
+        getScripts();
+    } catch {
+        // 请求层已提示失败，保留当前列表
+    }
 };
 
 /**
@@ -306,16 +311,13 @@ const deleteRow = async (rows: MachineScriptVO[]) => {
  */
 const handleClose = () => {
     dialogVisible.value = false;
-    machineId.value = null;
+    machineCode.value = null;
     emit('cancel');
     state.query.type = ScriptTypeEnum.Private.value;
     state.scriptParamsDialog.schema = null;
 };
 
 onMounted(() => {
-    nextTick(getScripts);
+    void nextTick(getScripts);
 });
 </script>
-<style>
-
-</style>

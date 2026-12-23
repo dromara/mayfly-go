@@ -1,8 +1,6 @@
 package mssql
 
 import (
-	"context"
-	"errors"
 	"fmt"
 	"strings"
 
@@ -93,29 +91,9 @@ func (md *MssqlDialect) CopyTable(copy *dbi.DbCopyTable) error {
 // IDENTITY_INSERT 是会话级开关，而连接来自连接池、跨 Exec 可能落到不同连接，
 // 必须在同一 *sql.Conn 上执行；无论写入成败都要关闭开关，避免会话状态泄漏给后续请求。
 func (md *MssqlDialect) execWithIdentityInsert(tableRef, insertSQL string) error {
-	conn, err := md.di.GetDb().Conn(context.Background())
-	if err != nil {
-		return err
-	}
-	defer func() {
-		if closeErr := conn.Close(); closeErr != nil {
-			logx.Errorf("close mssql connection failed: %v", closeErr)
-		}
-	}()
-	ctx := context.Background()
 	onSQL := "SET IDENTITY_INSERT " + tableRef + " ON"
 	offSQL := "SET IDENTITY_INSERT " + tableRef + " OFF"
-	if _, err := conn.ExecContext(ctx, onSQL); err != nil {
-		return err
-	}
-	_, insertErr := conn.ExecContext(ctx, insertSQL)
-	if _, offErr := conn.ExecContext(ctx, offSQL); offErr != nil {
-		if insertErr != nil {
-			return errors.Join(insertErr, offErr)
-		}
-		return offErr
-	}
-	return insertErr
+	return dbi.ExecWithIdentityInsert(md.di, onSQL, insertSQL, offSQL)
 }
 
 func (md *MssqlDialect) CopyTableDDL(tableName string, newTableName string) (string, error) {

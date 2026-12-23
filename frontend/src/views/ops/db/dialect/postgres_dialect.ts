@@ -204,6 +204,17 @@ export const GAUSS_TYPE_LIST: SqlColumnType[] = [
 
 const replaceFunctions: EditorCompletionItem[] = [];
 
+/** PG 支持的索引访问方法（服务端 USING 仅接受这些名字，未知值不写以免生成非法 SQL） */
+const PG_INDEX_METHODS = new Set(['btree', 'hash', 'gist', 'gin', 'spgist', 'brin']);
+
+/** 索引创建语句（建表与修改共用）；USING 仅写出 PG 认可的访问方法 */
+function buildPgCreateIndexSql(quote: (name: string) => string, dbTable: string, a: IndexDefinition): string {
+    const cols = a.columnNames.map((c: string) => quote(c)).join(',');
+    const method = (a.indexType || '').toLowerCase();
+    const using = PG_INDEX_METHODS.has(method) ? ` USING ${method}` : '';
+    return `CREATE ${a.unique ? 'UNIQUE ' : ''}INDEX ${quote(a.indexName)} ON ${dbTable}${using} (${cols})`;
+}
+
 let pgDialectInfo: DialectInfo;
 let pgCompletions: EditorCompletion;
 
@@ -258,7 +269,7 @@ export class PostgresqlDialect extends SchemaDialectBase {
             icon: 'icon db/postgres',
             defaultPort: 5432,
             formatSqlDialect: 'postgresql',
-            columnTypes: PG_TYPE_LIST.sort((a, b) => a.udtName.localeCompare(b.udtName)),
+            columnTypes: [...PG_TYPE_LIST].sort((a, b) => a.udtName.localeCompare(b.udtName)),
         };
         return pgDialectInfo;
     }
@@ -298,7 +309,7 @@ export class PostgresqlDialect extends SchemaDialectBase {
     }
 
     getPageSql(pageNum: number, limit: number) {
-        return ` OFFSET ${(pageNum - 1) * limit} LIMIT ${limit};`;
+        return ` OFFSET ${(pageNum - 1) * limit} LIMIT ${limit}`;
     }
 
     getPreviewSql(sql: string, limit = 1): string {
@@ -328,6 +339,7 @@ export class PostgresqlDialect extends SchemaDialectBase {
     // ==================== PG 特有的 DDL 方法（基类无法覆盖的差异） ====================
 
     getCreateTableSql(data: TableEditContext): string {
+        const dbTable = buildSchemaTable(this.quoteIdentifier, data.db, data.tableName);
         let createSql = '';
         let tableCommentSql = '';
         let columCommentSql = '';
@@ -342,15 +354,15 @@ export class PostgresqlDialect extends SchemaDialectBase {
             }
             // 列注释
             if (item.comment) {
-                columCommentSql += `COMMENT ON COLUMN ${this.quoteIdentifier(data.tableName)}.${this.quoteIdentifier(item.name)} IS '${QuoteEscape(item.comment)}';`;
+                columCommentSql += `COMMENT ON COLUMN ${dbTable}.${this.quoteIdentifier(item.name)} IS '${QuoteEscape(item.comment)}';`;
             }
         });
-        // 建表
+        // 建表（必须带 schema 限定，否则会建到 search_path 的首个 schema 而非目标 schema）
         const pkClause = pks.length > 0 ? `,\n  PRIMARY KEY (${pks.join(',')})` : '';
-        createSql = `CREATE TABLE ${this.quoteIdentifier(data.tableName)} (\n  ${fields.join(',\n  ')}${pkClause}\n);`;
+        createSql = `CREATE TABLE ${dbTable} (\n  ${fields.join(',\n  ')}${pkClause}\n);`;
         // 表注释
         if (data.tableComment) {
-            tableCommentSql = `COMMENT ON TABLE ${this.quoteIdentifier(data.tableName)} IS '${QuoteEscape(data.tableComment)}';`;
+            tableCommentSql = `COMMENT ON TABLE ${dbTable} IS '${QuoteEscape(data.tableComment)}';`;
         }
 
         return createSql + tableCommentSql + columCommentSql;
@@ -361,8 +373,7 @@ export class PostgresqlDialect extends SchemaDialectBase {
         let schema = extractSchema(tableData.db);
         let sql: string[] = [];
         tableData.indexes.res.forEach((a: IndexDefinition) => {
-            let colArr = a.columnNames.map((c: string) => this.quoteIdentifier(c));
-            sql.push(`CREATE ${a.unique ? 'UNIQUE ' : ''}INDEX ${this.quoteIdentifier(a.indexName)} ON ${dbTable} (${colArr.join(',')})`);
+            sql.push(buildPgCreateIndexSql(this.quoteIdentifier, dbTable, a));
             if (a.indexComment) {
                 const idxRef = schema ? `${this.quoteIdentifier(schema)}.${this.quoteIdentifier(a.indexName)}` : this.quoteIdentifier(a.indexName);
                 sql.push(`COMMENT ON INDEX ${idxRef} IS '${QuoteEscape(a.indexComment)}'`);
@@ -407,20 +418,19 @@ export class PostgresqlDialect extends SchemaDialectBase {
 
         if (changeData.upd.length > 0) {
             changeData.upd.forEach((a) => {
-                let cmtSql = `COMMENT ON COLUMN ${dbTable}.${this.quoteIdentifier(a.name)} IS '${QuoteEscape(a.comment)}';`;
-                if (a.comment && a.oldName === a.name) {
-                    commentSql += cmtSql;
-                }
+                const renamed = !!a.oldName && a.name !== a.oldName;
+                const old = tableData.fields.oldFields.find((f) => f.name === (a.oldName || a.name));
                 // 修改了字段名
-                if (a.oldName !== a.name) {
+                if (renamed) {
                     renameSql += `ALTER TABLE ${dbTable} RENAME COLUMN ${this.quoteIdentifier(a.oldName!)} TO ${this.quoteIdentifier(a.name)};`;
-                    if (a.comment) {
-                        commentSql += cmtSql;
-                    }
+                }
+                // 注释发生变化才下发（清空时用 IS NULL 撤销，否则旧注释会一直残留）
+                if ((old?.comment ?? '') !== (a.comment ?? '')) {
+                    const cmtVal = a.comment ? `'${QuoteEscape(a.comment)}'` : 'NULL';
+                    commentSql += `COMMENT ON COLUMN ${dbTable}.${this.quoteIdentifier(a.name)} IS ${cmtVal};`;
                 }
                 // 如果有原名以原名为准
-                let name = a.oldName && a.name !== a.oldName ? a.oldName : a.name;
-                const old = tableData.fields.oldFields.find((f) => f.name === (a.oldName || a.name));
+                let name = renamed ? a.oldName! : a.name;
                 // pg 的 NOT NULL 是列属性、TYPE 子句不会连带改写它，故三类变更必须分别下发，
                 // 否则「只改可空/只改默认值」的编辑不会出现在 SQL 里，保存后界面显示成功但库没变
                 if (!old || this.typeChanged(old, a)) {
@@ -503,8 +513,7 @@ export class PostgresqlDialect extends SchemaDialectBase {
 
             if (addIndexes.length > 0) {
                 addIndexes.forEach((a) => {
-                    let colArr = a.columnNames.map((c: string) => this.quoteIdentifier(c));
-                    sql.push(`CREATE ${a.unique ? 'UNIQUE ' : ''}INDEX ${this.quoteIdentifier(a.indexName)} ON ${dbTable} (${colArr.join(',')})`);
+                    sql.push(buildPgCreateIndexSql(this.quoteIdentifier, dbTable, a));
                     if (a.indexComment) {
                         const idxRef = schema ? `${this.quoteIdentifier(schema)}.${this.quoteIdentifier(a.indexName)}` : this.quoteIdentifier(a.indexName);
                         sql.push(`COMMENT ON INDEX ${idxRef} IS '${QuoteEscape(a.indexComment)}'`);
@@ -522,7 +531,8 @@ export class PostgresqlDialect extends SchemaDialectBase {
         let sql = '';
         if (tableData.tableComment != tableData.oldTableComment) {
             let dbTable = `${this.quoteIdentifier(schema)}.${this.quoteIdentifier(tableData.oldTableName)}`;
-            sql = `COMMENT ON TABLE ${dbTable} IS '${QuoteEscape(tableData.tableComment)}';`;
+            const comment = tableData.tableComment ? `'${QuoteEscape(tableData.tableComment)}'` : 'NULL';
+            sql = `COMMENT ON TABLE ${dbTable} IS ${comment};`;
         }
         if (tableData.tableName != tableData.oldTableName) {
             let dbTable = `${this.quoteIdentifier(schema)}.${this.quoteIdentifier(tableData.oldTableName)}`;

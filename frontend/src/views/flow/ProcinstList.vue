@@ -5,7 +5,6 @@
             :page-api="procinstApi.list"
             :search-items="searchItems"
             v-model:query-form="query"
-            v-model:selection-data="selectionData"
             :columns="columns"
         >
             <template #empty>
@@ -52,7 +51,7 @@ import ProcinstDetail from './ProcinstDetail.vue';
 import ProcinstRescheduleDialog from './components/ProcinstRescheduleDialog.vue';
 import { procinstApi } from './api';
 import { FlowBizType, ProcinstBizStatus, ProcinstStatus } from './enums';
-import type { Procinst, ProcInstStartForm } from './types';
+import type { FlowBizForm, Procinst, ProcInstStartForm } from './types';
 
 const { t } = useI18n();
 
@@ -135,10 +134,6 @@ const emptyProcInstForm: ProcInstStartForm = { bizType: '', procdefId: 0, status
 
 const state = reactive({
     /**
-     * 选中的数据
-     */
-    selectionData: [],
-    /**
      * 查询条件
      */
     query: {
@@ -161,7 +156,7 @@ const state = reactive({
     },
 });
 
-const { selectionData, query, procinstDetail, procinstEdit } = toRefs(state);
+const { query, procinstDetail, procinstEdit } = toRefs(state);
 
 const search = async () => {
     dataTableRef.value?.search();
@@ -179,9 +174,13 @@ onActivated(() => {
 });
 
 const procinstCancel = async (data: Procinst) => {
-    await procinstApi.cancel.request({ id: data.id });
-    Msg.operateSuccess();
-    search();
+    try {
+        await procinstApi.cancel.request({ id: data.id });
+        Msg.operateSuccess();
+        search();
+    } catch {
+        // 失败提示由请求层统一 toast
+    }
 };
 
 // 定时执行改期/取消：仅对「已批准、待执行」工单开放（按钮已按状态隐藏）；改期表单收敛到共享组件
@@ -194,9 +193,13 @@ const openReschedule = (data: Procinst) => {
 };
 
 const procinstCancelExec = async (data: Procinst) => {
-    await procinstApi.cancelExec.request({ id: data.id });
-    Msg.operateSuccess();
-    search();
+    try {
+        await procinstApi.cancelExec.request({ id: data.id });
+        Msg.operateSuccess();
+        search();
+    } catch {
+        // 失败提示由请求层统一 toast
+    }
 };
 
 const showProcinst = (data: Procinst) => {
@@ -205,11 +208,25 @@ const showProcinst = (data: Procinst) => {
     state.procinstDetail.visible = true;
 };
 
+const isFlowBizForm = (v: unknown): v is FlowBizForm => !!v && typeof v === 'object' && !Array.isArray(v);
+
+const parseBizForm = (raw: string | null | undefined): FlowBizForm => {
+    if (!raw) {
+        return {};
+    }
+    try {
+        const parsed: unknown = JSON.parse(raw);
+        return isFlowBizForm(parsed) ? parsed : {};
+    } catch {
+        return {};
+    }
+};
+
 const startProcInst = (procinst: Procinst | null = null) => {
     state.procinstEdit.title = t('flow.startProcess');
     if (procinst) {
-        // 表单态：bizForm 由实例存储的 JSON 串解析为对象，其余字段直接沿用
-        state.procinstEdit.procinst = { ...procinst, bizForm: JSON.parse(procinst.bizForm || '{}') };
+        // 表单态：bizForm 由实例存储的 JSON 串解析为对象，其余字段直接沿用；坏数据降级为空表
+        state.procinstEdit.procinst = { ...procinst, bizForm: parseBizForm(procinst.bizForm) };
     } else {
         state.procinstEdit.procinst = {
             bizType: FlowBizType.DbSqlExec.value,
@@ -232,6 +249,3 @@ const valChange = () => {
     search();
 };
 </script>
-<style>
-
-</style>

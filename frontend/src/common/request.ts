@@ -1,4 +1,4 @@
-import { useApiFetch } from '../hooks/useRequest';
+import { useApiFetch, type RequestOptions } from '../hooks/useRequest';
 import Api from './Api';
 import config from './config';
 import { getClientId, getToken } from './utils/storage';
@@ -71,9 +71,22 @@ export const WARN_ACK_CODE = 4002;
  */
 export const EXEC_JUST_FINISHED_CODE = 4003;
 
+/**
+ * 资源定义已变更（保存/测试请求携带的 schemaVersion 过期）的响应码，
+ * 与后端 resource/api.CodeSchemaOutdated 一致。
+ *
+ * 调用方据此刷新表单/列表：按文案匹配在切换语言或改提示语后会静默失效
+ */
+export const SCHEMA_OUTDATED_CODE = 4004;
+
 /** 该错误是否是「需要操作者确认策略提醒」 */
 export function isWarnAckError(error: unknown): boolean {
     return isErrorCode(error, WARN_ACK_CODE);
+}
+
+/** 该错误是否是「资源定义已变更，需刷新后重试」 */
+export function isSchemaOutdatedError(error: unknown): boolean {
+    return isErrorCode(error, SCHEMA_OUTDATED_CODE);
 }
 
 /**
@@ -105,9 +118,9 @@ async function request<T = unknown>(
     method: string,
     url: string,
     params: Record<string, unknown> | object | null = null,
-    options: Record<string, unknown> = {}
+    options: RequestOptions = {}
 ): Promise<T> {
-    const { execute, data } = useApiFetch(Api.create<T>(url, method) as any, params, options);
+    const { execute, data } = useApiFetch<T>(Api.create<T>(url, method), params, options);
     await execute();
     return data.value as T;
 }
@@ -119,19 +132,19 @@ async function request<T = unknown>(
  * @param {Object} url   uri
  * @param {Object} params 参数
  */
-function get<T = unknown>(url: string, params: Record<string, unknown> | object | null = null, options: Record<string, unknown> = {}): Promise<T> {
+function get<T = unknown>(url: string, params: Record<string, unknown> | object | null = null, options: RequestOptions = {}): Promise<T> {
     return request<T>('get', url, params, options);
 }
 
-function post<T = unknown>(url: string, params: Record<string, unknown> | object | null = null, options: Record<string, unknown> = {}): Promise<T> {
+function post<T = unknown>(url: string, params: Record<string, unknown> | object | null = null, options: RequestOptions = {}): Promise<T> {
     return request<T>('post', url, params, options);
 }
 
-function put<T = unknown>(url: string, params: Record<string, unknown> | object | null = null, options: Record<string, unknown> = {}): Promise<T> {
+function put<T = unknown>(url: string, params: Record<string, unknown> | object | null = null, options: RequestOptions = {}): Promise<T> {
     return request<T>('put', url, params, options);
 }
 
-function del<T = unknown>(url: string, params: Record<string, unknown> | object | null = null, options: Record<string, unknown> = {}): Promise<T> {
+function del<T = unknown>(url: string, params: Record<string, unknown> | object | null = null, options: RequestOptions = {}): Promise<T> {
     return request<T>('delete', url, params, options);
 }
 

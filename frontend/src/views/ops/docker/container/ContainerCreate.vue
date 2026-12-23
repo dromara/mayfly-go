@@ -35,7 +35,7 @@
 
                     <el-table-column :label="$t('docker.protocol')" min-width="50">
                         <template #default="{ row }">
-                            <el-select v-model="row.protocol" style="width: 100%" :placeholder="$t('container.serverExample')">
+                            <el-select v-model="row.protocol" class="w-full" :placeholder="$t('container.serverExample')">
                                 <el-option label="tcp" value="tcp" />
                                 <el-option label="udp" value="udp" />
                             </el-select>
@@ -110,7 +110,7 @@
         <template #nanoCpus="{ form }">
             <el-input v-model.number="form.nanoCpus">
                 <template #append>
-                    <div style="width: 35px">{{ $t('docker.core') }}</div>
+                    <div class="w-[35px]">{{ $t('docker.core') }}</div>
                 </template>
             </el-input>
         </template>
@@ -118,14 +118,14 @@
         <!-- 内存限制 -->
         <template #memory="{ form }">
             <el-input v-model.number="form.memory">
-                <template #append><div style="width: 35px">GB</div></template>
+                <template #append><div class="w-[35px]">GB</div></template>
             </el-input>
         </template>
 
         <!-- 共享内存 -->
         <template #shmSize="{ form }">
             <el-input v-model.number="form.shmSize">
-                <template #append><div style="width: 35px">GB</div></template>
+                <template #append><div class="w-[35px]">GB</div></template>
             </el-input>
         </template>
 
@@ -193,8 +193,8 @@ import { dockerApi } from '../api';
 import type { DockerImageItem } from '../types';
 
 const props = defineProps({
-    id: {
-        type: Number,
+    code: {
+        type: String,
         required: true,
     },
 });
@@ -207,7 +207,7 @@ const defaultForm = {
     exposedPorts: [] as { hostPort: number; containerPort: string; protocol: string }[],
     networkMode: 'default',
     volumes: [] as { hostDir: string; mode: string; containerDir: string }[],
-    devices: [] as { driver: string; count: number; device: string }[],
+    devices: [] as { driver: string; count: number; capabilities: string[]; deviceIds: string[] }[],
     capAdd: [] as string[],
     tty: false,
     openStdin: false,
@@ -238,7 +238,7 @@ const items = computed<AutoFormItem[]>(() => [
     { prop: 'name', label: 'common.name', required: true },
     { prop: 'image', label: 'docker.image', type: 'custom', tooltip: 'docker.imageTips', rules: [Rules.requiredSelect('docker.image')] },
     { prop: 'forcePull', label: 'docker.forcePull', type: 'switch', tooltip: 'docker.forcePullTips' },
-    { prop: 'cmdStr', label: 'Command' },
+    { prop: 'cmdStr', label: 'docker.command' },
     { prop: 'exposedPorts', label: 'docker.port', type: 'custom' },
     { prop: 'volumes', label: 'docker.mount', type: 'custom' },
     {
@@ -246,11 +246,12 @@ const items = computed<AutoFormItem[]>(() => [
         label: 'docker.networkMode',
         type: 'select',
         props: { filterable: true, allowCreate: true },
+        // 网络模式是协议标识，按原值展示（raw 避免撞到同名文案 key）
         options: [
-            { label: 'default', value: 'default' },
-            { label: 'host', value: 'host' },
-            { label: 'bridge', value: 'bridge' },
-            { label: 'none', value: 'none' },
+            { label: 'default', value: 'default', raw: true },
+            { label: 'host', value: 'host', raw: true },
+            { label: 'bridge', value: 'bridge', raw: true },
+            { label: 'none', value: 'none', raw: true },
         ],
     },
     { prop: 'otherOptions', label: 'docker.otherOption', type: 'custom' },
@@ -276,7 +277,7 @@ const items = computed<AutoFormItem[]>(() => [
     },
     { prop: 'shmSize', label: 'docker.shmSize', type: 'custom' },
     { prop: 'devices', label: 'docker.device', type: 'custom' },
-    { prop: 'capAdd', label: 'capAdd', type: 'tags' },
+    { prop: 'capAdd', label: 'docker.capAdd', type: 'tags' },
     { prop: 'labelsStr', label: 'docker.tag', type: 'textarea', rows: 3, placeholder: 'docker.tagTips' },
     { prop: 'envsStr', label: 'docker.envParam', type: 'textarea', rows: 3, placeholder: 'docker.envParamTips' },
 ]);
@@ -291,11 +292,12 @@ const editData = deepClone(defaultForm);
 const { onOpened, requireForm } = useAutoFormModel<ContainerCreateForm>();
 const internalForm = computed(requireForm);
 
+// submitForm 以 ref 形式传入：useApi 接受 MaybeRef，执行时才取值（边改边提交拿到最新表单）
 const { execute: createExec } = dockerApi.containerCreate.useApi(submitForm);
 
-watch(dialogVisible, async (val) => {
+watch(dialogVisible, (val) => {
     if (val) {
-        init();
+        void init();
     }
 });
 
@@ -305,10 +307,18 @@ const runtimeSelect = computed(() => {
 
 const init = async () => {
     submitForm.value = {};
-    dockerApi.info.request({ id: props.id }).then((res) => {
-        state.dockerInfo = res;
-    });
-    state.images = await dockerApi.images.request({ id: props.id });
+    try {
+        // 信息与镜像并行拉取：任一失败不阻断另一请求，失败提示由请求层统一 toast
+        dockerApi.info
+            .request({ code: props.code })
+            .then((res) => {
+                state.dockerInfo = res ?? {};
+            })
+            .catch(() => undefined);
+        state.images = (await dockerApi.images.request({ code: props.code })) ?? [];
+    } catch {
+        // 失败提示由请求层统一弹出：兜住拒绝，避免打开弹窗即产生未处理异常
+    }
 };
 
 const handlePortsAdd = () => {
@@ -338,12 +348,7 @@ const handleVolumesDelete = (index: number) => {
 };
 
 const handleDevicesAdd = () => {
-    let item = {
-        driver: '',
-        count: 0,
-        device: '',
-    };
-    internalForm.value.devices.push(item);
+    internalForm.value.devices.push({ driver: '', count: 0, capabilities: [], deviceIds: [] });
 };
 
 const handleDevicesDelete = (index: number) => {
@@ -354,7 +359,6 @@ const handleDevicesDelete = (index: number) => {
 const btnOk = async () => {
     const form = requireForm();
     submitForm.value = { ...form };
-    submitForm.value.id = props.id;
 
     if (submitForm.value.exposedPorts) {
         submitForm.value.exposedPorts = form.exposedPorts.map((item) => {

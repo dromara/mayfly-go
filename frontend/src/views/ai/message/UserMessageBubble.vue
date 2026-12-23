@@ -25,7 +25,7 @@
                 <XIcon class="size-3" />
                 {{ t('common.cancel') }}
             </Button>
-            <Button size="sm" class="h-7 rounded-lg px-2.5 text-xs" :disabled="!editValue.trim()" @mousedown.prevent @click="sendEdit">
+            <Button size="sm" class="h-7 rounded-lg px-2.5 text-xs" :disabled="!hasEditableContent" @mousedown.prevent @click="sendEdit">
                 <ArrowUpIcon class="size-3" />
                 {{ t('ai.chat.send') }}
             </Button>
@@ -74,7 +74,7 @@
  * UserMessageBubble：Bubble(muted) + 纯文本 + 附件列表
  * 编辑模式：原地复用提示词编辑器（芯片可保形回显），Enter 发送 / Esc 取消 / 点击外部取消
  */
-import { ArrowUpIcon } from '@lucide/vue';
+import { ArrowUpIcon, XIcon } from '@lucide/vue';
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { Button } from '@/components/ui/button';
@@ -170,6 +170,11 @@ const editEditor = ref<InstanceType<typeof PromptEditor> | null>(null);
 const editValue = ref('');
 const editSegments = ref<ChipSegment[]>([]);
 
+/** 可重发判定：纯芯片消息的文本形态可能为空（标签为空），但芯片段本身即有内容 */
+const hasEditableContent = computed(
+    () => editValue.value.trim().length > 0 || editSegments.value.some((s) => s.type !== 'input_text')
+);
+
 // 进入编辑态：把段序列灌回编辑器（芯片保持可点可删的引用状态），聚焦并把光标放到末尾
 watch(
     () => props.isEditing,
@@ -182,13 +187,14 @@ watch(
             editEditor.value?.focus();
             editContainer.value?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
         });
-    }
+    },
+    // 挂载时即处于编辑态也要回填内容（否则编辑器空白，保存会覆盖原文）
+    { immediate: true }
 );
 
 const sendEdit = () => {
-    const trimmed = editValue.value.trim();
-    if (!trimmed) return;
-    emit('edit-send', trimmed, editSegments.value);
+    if (!hasEditableContent.value) return;
+    emit('edit-send', editValue.value.trim(), editSegments.value);
 };
 
 /**

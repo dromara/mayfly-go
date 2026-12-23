@@ -20,8 +20,8 @@ import (
 )
 
 type KafkaConn struct {
-	Id   string
-	Info *KafkaInfo
+	PoolKey string
+	Info    *KafkaInfo
 
 	Configs []kgo.Opt
 	Client  *kgo.Client
@@ -44,7 +44,7 @@ func (kc *KafkaConn) Close() error {
 		cli := kc.Client
 		kc.Client = nil
 		if err := pool.BoundedClose(func() error { cli.Close(); return nil }); err != nil {
-			logx.Errorf("close kafka client [%s] failed: %v", kc.Id, err)
+			logx.Errorf("close kafka client [%s] failed: %v", kc.PoolKey, err)
 			closeErr = err
 		}
 	}
@@ -53,7 +53,7 @@ func (kc *KafkaConn) Close() error {
 		ac := kc.Ac
 		kc.Ac = nil
 		if err := pool.BoundedClose(func() error { ac.Close(); return nil }); err != nil {
-			logx.Errorf("close kafka admin client [%s] failed: %v", kc.Id, err)
+			logx.Errorf("close kafka admin client [%s] failed: %v", kc.PoolKey, err)
 			if closeErr == nil {
 				closeErr = err
 			}
@@ -255,7 +255,7 @@ func (kc *KafkaConn) ConsumeMessage(ctx context.Context, param *ConsumeMessagePa
 	}
 
 	// 获取或创建带缓存的消费者组客户端
-	cl, err := GetOrCreateConsumerGroupClient(ctx, kc.Info.Id, param.Group, kc.Info, consumeOpts)
+	cl, err := GetOrCreateConsumerGroupClient(ctx, kc.Info.Code, param.Group, kc.Info, consumeOpts)
 	if err != nil {
 		return nil, err
 	}

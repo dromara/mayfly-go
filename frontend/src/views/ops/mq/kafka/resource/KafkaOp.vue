@@ -1,37 +1,35 @@
 <template>
     <div class="kafka-op h-full">
         <el-tabs v-model="activeTab" class="h-full flex flex-col" @tab-click="handleTabClick" v-loading="loading">
-            <el-tab-pane :label="$t('mq.kafka.nodeManage')" name="node">
-                <node-manage v-show="activeTab === 'node'" :kafka-id="kafkaId" />
+            <el-tab-pane :label="$t('mq.kafka.nodeManage')" name="node" lazy>
+                <node-manage v-show="activeTab === 'node'" :kafka-code="kafkaCode" />
             </el-tab-pane>
-            <el-tab-pane :label="$t('mq.kafka.topicManage')" name="topic">
+            <el-tab-pane :label="$t('mq.kafka.topicManage')" name="topic" lazy>
                 <topic-manage
                     v-show="activeTab === 'topic'"
-                    :kafka-id="kafkaId"
+                    :kafka-code="kafkaCode"
                     :topics="topics"
-                    :groups="groups"
                     :loading="loading"
                     @produce="handleProduceMessage"
                     @consume="handleConsumeMessage"
                     @refresh="loadData"
                 />
             </el-tab-pane>
-            <el-tab-pane :label="$t('mq.kafka.produceMessage')" name="produce">
-                <produce-message v-show="activeTab === 'produce'" :kafka-id="kafkaId" :default-topic="selectedTopic" :topics="topicNames" />
+            <el-tab-pane :label="$t('mq.kafka.produceMessage')" name="produce" lazy>
+                <produce-message v-show="activeTab === 'produce'" :kafka-code="kafkaCode" :default-topic="selectedTopic" :topics="topicNames" />
             </el-tab-pane>
-            <el-tab-pane :label="$t('mq.kafka.consumeMessage')" name="consume">
-                <consume-message v-show="activeTab === 'consume'" :kafka-id="kafkaId" :default-topic="selectedTopic" :topics="topicNames" :groups="groups" />
+            <el-tab-pane :label="$t('mq.kafka.consumeMessage')" name="consume" lazy>
+                <consume-message v-show="activeTab === 'consume'" :kafka-code="kafkaCode" :default-topic="selectedTopic" :topics="topicNames" :groups="groups" />
             </el-tab-pane>
-            <el-tab-pane :label="$t('mq.kafka.consumerGroup')" name="group">
-                <consumer-group v-show="activeTab === 'group'" :kafka-id="kafkaId" :groups="groups" :loading="loading" @refresh="loadData" />
+            <el-tab-pane :label="$t('mq.kafka.consumerGroup')" name="group" lazy>
+                <consumer-group v-show="activeTab === 'group'" :kafka-code="kafkaCode" :groups="groups" :loading="loading" @refresh="loadData" />
             </el-tab-pane>
         </el-tabs>
     </div>
 </template>
 
 <script lang="ts" setup>
-import { Msg } from '@/hooks/useI18n';
-import { computed, defineAsyncComponent, onMounted, ref } from 'vue';
+import { computed, defineAsyncComponent, ref } from 'vue';
 import { mqApi } from '../../api';
 import type { KafkaGroup, KafkaTopicView } from '../../types';
 
@@ -42,12 +40,12 @@ const ConsumeMessage = defineAsyncComponent(() => import('../component/ConsumeMe
 const ConsumerGroup = defineAsyncComponent(() => import('../component/ConsumerGroup.vue'));
 
 const props = defineProps<{
-    kafkaId?: number;
+    kafkaCode?: string;
     tabKey?: string;
 }>();
 
 const activeTab = ref('node');
-const kafkaId = ref<number>(props.kafkaId || 0);
+const kafkaCode = ref<string>(props.kafkaCode || '');
 const selectedTopic = ref<string>('');
 const loading = ref(false);
 const topics = ref<KafkaTopicView[]>([]);
@@ -57,19 +55,23 @@ const groups = ref<KafkaGroup[]>([]);
 const topicNames = computed(() => topics.value.map((item) => item.name));
 
 const initKafka = (params: Record<string, unknown>) => {
-    kafkaId.value = Number(params.id);
+    kafkaCode.value = (params.code as string) || '';
     selectedTopic.value = '';
-    loadData();
+    void loadData();
 };
 
+let loadSeq = 0;
 const loadData = async () => {
-    if (!kafkaId.value) return;
+    if (!kafkaCode.value) return;
+    const seq = ++loadSeq;
     loading.value = true;
     try {
+        const code = kafkaCode.value;
         const [topicsRes, groupsRes] = await Promise.all([
-            mqApi.kafkaTopicList.request({ id: kafkaId.value }),
-            mqApi.kafkaGetGroups.request({ id: kafkaId.value }),
+            mqApi.kafkaTopicList.request({ code }),
+            mqApi.kafkaGetGroups.request({ code }),
         ]);
+        if (seq !== loadSeq) return;
         // 转换 topics 数据格式
         topics.value = (topicsRes || []).map(
             (topic) =>
@@ -79,14 +81,16 @@ const loadData = async () => {
                     replicationFactor: topic.replication_factor || 0,
                     partitions: topic.partitions || [],
                     isInternal: topic.IsInternal,
-                    status: topic.Err === '' ? 'HEALTHY' : `ERROR：${topic.Err}`,
+                    status: topic.Err ? `Error: ${topic.Err}` : 'HEALTHY',
                 }) as KafkaTopicView
         );
         groups.value = groupsRes || [];
-    } catch (error: unknown) {
-        Msg.error((error instanceof Error ? error.message : String(error)) || 'common.requestFail');
+    } catch {
+        // 失败提示已由请求层统一 toast
     } finally {
-        loading.value = false;
+        if (seq === loadSeq) {
+            loading.value = false;
+        }
     }
 };
 
@@ -110,13 +114,15 @@ const handleConsumeMessage = (topic: string) => {
 defineExpose({
     initKafka,
     onRefresh: () => {
-        initKafka({ id: kafkaId.value });
+        initKafka({ code: kafkaCode.value });
     },
     onClose: () => {
-        kafkaId.value = 0;
+        loadSeq++;
+        kafkaCode.value = '';
         selectedTopic.value = '';
         topics.value = [];
         groups.value = [];
+        loading.value = false;
     },
 });
 </script>

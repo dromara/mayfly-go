@@ -7,12 +7,12 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
-// GetDbConnId：dbId为0（未持久化的临时连接）必须返回空id，避免与其他池key冲突。
+// GetDbConnId：dbCode 为空（未持久化的临时连接）必须返回空id，避免与其他池key冲突。
 // db 入参是库位 locator（可为 `库/schema`），locator 本身即 (库, schema) 唯一身份。
 func TestGetDbConnId(t *testing.T) {
-	assert.Equal(t, "", GetDbConnId(0, "mydb"))
-	assert.Equal(t, "db-5:mydb", GetDbConnId(5, "mydb"))
-	assert.Equal(t, "db-5:mydb/public", GetDbConnId(5, "mydb/public"))
+	assert.Equal(t, "", GetDbConnId("", "fp", "mydb"))
+	assert.Equal(t, "db:dbname_5:fp:mydb", GetDbConnId("dbname_5", "fp", "mydb"))
+	assert.Equal(t, "db:dbname_5:fp:mydb/public", GetDbConnId("dbname_5", "fp", "mydb/public"))
 }
 
 // fakeTunnelOpener 记录每次建立请求的 spec 并返回固定的本地可拨地址
@@ -40,15 +40,15 @@ func TestDbInfo_dialTunnel(t *testing.T) {
 	assert.Empty(t, opener.got)
 
 	// 配置中转：目标地址改写为通道本地地址，原始地址被记录进 RemoteAddr
-	di := &DbInfo{Host: "10.0.0.1", Port: 3306, SshTunnelMachineId: 7}
+	di := &DbInfo{Host: "10.0.0.1", Port: 3306, SshTunnelMachineCode: "machine_7"}
 	tun, err = di.dialTunnel(context.Background())
 	assert.NoError(t, err)
 	assert.NotNil(t, tun)
 	assert.Equal(t, "127.0.0.1", di.Host)
 	assert.Equal(t, 33306, di.Port)
 	assert.Equal(t, "10.0.0.1:3306", di.RemoteAddr)
-	// opener 收到的是「中转机id + 原始地址」，而非改写后的本地地址
-	assert.Equal(t, TunnelSpec{MachineId: 7, RemoteAddr: "10.0.0.1:3306"}, opener.got[0])
+	// opener 收到的是「中转机code + 原始地址」，而非改写后的本地地址
+	assert.Equal(t, TunnelSpec{MachineCode: "machine_7", RemoteAddr: "10.0.0.1:3306"}, opener.got[0])
 
 	// 二次进入不得把已被改写的本地地址当作原始地址覆盖（否则隧道重建会连错目标）
 	_, _ = di.dialTunnel(context.Background())

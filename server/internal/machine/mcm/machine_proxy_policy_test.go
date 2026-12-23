@@ -20,7 +20,7 @@ func TestShouldUseProxy(t *testing.T) {
 		Ip:               "127.0.0.1",
 		Port:             2222,
 		Proxy:            proxy,
-		SshTunnelMachine: &MachineInfo{Id: 2, Ip: "10.0.0.2", Port: 22},
+		SshTunnelMachine: &MachineInfo{Code: "machine_tunnel", Ip: "10.0.0.2", Port: 22},
 	}
 	if tunneled.shouldUseProxy() {
 		t.Fatal("跳板/隧道目标机不应叠加代理")

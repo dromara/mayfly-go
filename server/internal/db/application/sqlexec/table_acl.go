@@ -37,7 +37,7 @@ import (
 // 拿不到「判定谁能不能看」的能力——配置入口一旦能调闸门，权限边界就多一条自证的路。
 type TableAclAdmin interface {
 	// ListByDb 某库的全部表级规则（界面展示）
-	ListByDb(ctx context.Context, dbId uint64) ([]*dto.TableAclVO, error)
+	ListByDb(ctx context.Context, dbCode string) ([]*dto.TableAclVO, error)
 
 	// GetTableAcl 按 id 取一条表级规则（归属校验用），不是表级规则时返回 nil
 	GetTableAcl(ctx context.Context, id uint64) (*dto.TableAclVO, error)
@@ -54,44 +54,44 @@ type TableAclAdmin interface {
 // 只含「判定与裁剪」，不含任何写入口：执行链注入它，就不可能在链路中间改规则。
 type TableAclGate interface {
 	// AssertColumnsAllowed 判定语句显式引用的列是否可访问，命中保护名单返回业务错误
-	AssertColumnsAllowed(ctx context.Context, dbId uint64, tables []string, refs []ColumnRef) error
+	AssertColumnsAllowed(ctx context.Context, dbCode string, tables []string, refs []ColumnRef) error
 
 	// AssertExportAllowed 导出场景：显式列按列判；星号（会带上全部列）要求整表可读。
 	// cfg 为目标方言词法能力表，用于列引用文本兜底扫描的引号/注释边界判定。
-	AssertExportAllowed(ctx context.Context, dbId uint64, tables []string, stmt sqlstmt.Stmt, cfg tokenizer.DialectConfig) error
+	AssertExportAllowed(ctx context.Context, dbCode string, tables []string, stmt sqlstmt.Stmt, cfg tokenizer.DialectConfig) error
 
 	// AssertWholeTableAllowed 产物级场景（整表导出/复制/整列采样）：
 	// 表上存在当前账号无权的列即拒绝——这类产物不能静默裁剪，少一列比报错更危险
-	AssertWholeTableAllowed(ctx context.Context, dbId uint64, tables []string) error
+	AssertWholeTableAllowed(ctx context.Context, dbCode string, tables []string) error
 
 	// DeniedColumns 当前账号在这些表上无权看到的列名集合（小写），供结果集裁剪使用。
 	// 无列清单时仅在可完整枚举时返回集合；白名单/通配/正则等不可枚举情形返回 ErrNamesNotEnumerable。
-	DeniedColumns(ctx context.Context, dbId uint64, tables []string) (map[string]struct{}, error)
+	DeniedColumns(ctx context.Context, dbCode string, tables []string) (map[string]struct{}, error)
 	// DeniedColumnNames 带列清单的列级拒绝集合（精确到「表.列」，支持通配模式）。
 	// 已知列名的出口（数据字典/敏感扫描/列元数据/审计脱敏）必须用它：
 	// DeniedColumns 枚举不出通配模式的列名。
-	DeniedColumnNames(ctx context.Context, dbId uint64, tables, columns []string) (map[string]struct{}, error)
+	DeniedColumnNames(ctx context.Context, dbCode string, tables, columns []string) (map[string]struct{}, error)
 
 	// TrimDeniedColumns 从结果集裁掉无权列（`SELECT *` 的兜底）
-	TrimDeniedColumns(ctx context.Context, dbId uint64, tables []string, cols []*dbi.QueryColumn, rows []map[string]any) ([]*dbi.QueryColumn, []map[string]any, error)
+	TrimDeniedColumns(ctx context.Context, dbCode string, tables []string, cols []*dbi.QueryColumn, rows []map[string]any) ([]*dbi.QueryColumn, []map[string]any, error)
 
 	// HasRules 该库是否配置了任一保护面（db.table / db.column 对象策略）。
 	// 调用方据此决定要不要为这一步付解析/视图展开开销。
-	HasRules(ctx context.Context, dbId uint64) (bool, error)
+	HasRules(ctx context.Context, dbCode string) (bool, error)
 
 	// AssertTablesAllowed 判定这些表当前账号是否可访问，命中保护名单返回业务错误
-	AssertTablesAllowed(ctx context.Context, dbId uint64, tables []string) error
+	AssertTablesAllowed(ctx context.Context, dbCode string, tables []string) error
 
 	// VisibleTables 过滤出当前账号「可见」的表（表清单 / 资源树 / SQL 补全）
-	VisibleTables(ctx context.Context, dbId uint64, tables []string) ([]string, error)
+	VisibleTables(ctx context.Context, dbCode string, tables []string) ([]string, error)
 
 	// AssertStatementAllowed 语句级入口：表判定 + 不可解析语句的盲区处理
-	AssertStatementAllowed(ctx context.Context, dbId uint64, tables []string, resolvable bool, refs []ColumnRef) error
+	AssertStatementAllowed(ctx context.Context, dbCode string, tables []string, resolvable bool, refs []ColumnRef) error
 
 	// RowFilters 这些表命中的行级谓词（db.row）；无法安全改写的调用方必须拒绝执行
-	RowFilters(ctx context.Context, dbId uint64, tables []string) (map[string][]string, error)
+	RowFilters(ctx context.Context, dbCode string, tables []string) (map[string][]string, error)
 	// HasRowRules 该库是否配置了任一行级谓词（不可解析语句的 fail-closed 依据）
-	HasRowRules(ctx context.Context, dbId uint64) (bool, error)
+	HasRowRules(ctx context.Context, dbCode string) (bool, error)
 }
 
 // 同一份实现同时满足三个窄接口：数据面与配置面共用一份作用域缓存，
@@ -110,7 +110,7 @@ type tableAclAppImpl struct {
 	tagApp    tagPathReader             `inject:"T"`
 
 	scopeMu    sync.RWMutex
-	scopeCache map[uint64]cachedPolicyScope
+	scopeCache map[string]cachedPolicyScope
 
 	// viewCache 每库视图名清单的短 TTL 缓存（展开依赖时复用，见 view_scope.go）
 	viewCacheMu sync.Mutex
@@ -152,14 +152,14 @@ func errAclNotReady() error {
 //
 // 抽成显式函数而不是在调用点直接调 AssertWholeTableAllowed：它是「任何导出形态
 // （含仅结构）都必须先过」的硬边界，写成单点后源码顺序守卫才有明确锚点。
-func AssertDumpTablesAllowed(ctx context.Context, acl TableAclGate, dbId uint64, tables []string) error {
+func AssertDumpTablesAllowed(ctx context.Context, acl TableAclGate, dbCode string, tables []string) error {
 	if acl == nil {
 		return errAclNotReady()
 	}
-	if err := acl.AssertTablesAllowed(ctx, dbId, tables); err != nil {
+	if err := acl.AssertTablesAllowed(ctx, dbCode, tables); err != nil {
 		return err
 	}
-	return acl.AssertWholeTableAllowed(ctx, dbId, tables)
+	return acl.AssertWholeTableAllowed(ctx, dbCode, tables)
 }
 
 // aclIdentifierTrim 标识符两侧可剥离的空白与引用符集合。
@@ -235,43 +235,13 @@ func NormalizeColumnObject(name string) string {
 }
 
 // ListByDb 某库的表级规则
-func (a *tableAclAppImpl) ListByDb(ctx context.Context, dbId uint64) ([]*dto.TableAclVO, error) {
-	db, err := a.dbRepo.GetById(dbId, "code")
-	if err != nil {
-		return nil, err
-	}
-	if db == nil || db.Code == "" {
-		return []*dto.TableAclVO{}, nil
-	}
-	records, err := a.policyApp.ListByScope(ctx, int8(tagentity.TagTypeDb), db.Code, AccessKindDbTable)
-	if err != nil {
-		return nil, err
-	}
-	res := make([]*dto.TableAclVO, 0, len(records))
-	for _, record := range records {
-		res = append(res, toTableAclVO(dbId, record))
-	}
-	return res, nil
+func (a *tableAclAppImpl) ListByDb(ctx context.Context, dbCode string) ([]*dto.TableAclVO, error) {
+	return listAclByScope(ctx, a.dbRepo, a.policyApp, dbCode, AccessKindDbTable, toTableAclVO)
 }
 
 // GetTableAcl 按 id 取一条表级规则
 func (a *tableAclAppImpl) GetTableAcl(ctx context.Context, id uint64) (*dto.TableAclVO, error) {
-	record, err := a.policyApp.GetById(id)
-	if err != nil {
-		return nil, err
-	}
-	if record == nil || record.ObjectKind != AccessKindDbTable {
-		return nil, nil
-	}
-	db, err := a.dbRepo.GetByCode(record.ScopeRef)
-	if err != nil {
-		return nil, err
-	}
-	dbId := uint64(0)
-	if db != nil {
-		dbId = db.Id
-	}
-	return toTableAclVO(dbId, record), nil
+	return getAclByID(ctx, a.dbRepo, a.policyApp, id, AccessKindDbTable, toTableAclVO)
 }
 
 // SaveAcl 保存表级规则：同一库同一张表只保留一条（旧的 ACL 语义）
@@ -292,44 +262,24 @@ func (a *tableAclAppImpl) SaveAcl(ctx context.Context, acl *dto.TableAclVO) erro
 	if table == "" {
 		return errorx.NewBiz("table name cannot be empty")
 	}
-	db, err := a.dbRepo.GetById(acl.DbId, "code")
+	dbCode, err := a.getAclDbCode(acl.DbCode)
 	if err != nil {
 		return err
 	}
-	if db == nil || db.Code == "" {
-		return errorx.NewBiz("db not found")
+	if err := a.ensureAclBelongs(acl.Id, AccessKindDbTable, dbCode, "table acl rule does not belong to this db"); err != nil {
+		return err
 	}
-	// 更新时先校验归属：策略表现在同时承载 mongo/es 等其它种类，
-	// 只凭 id 直接写会把别的资源/别的库的规则改掉。
-	if acl.Id != 0 {
-		existing, err := a.policyApp.GetById(acl.Id)
-		if err != nil {
-			return err
-		}
-		if existing == nil || existing.ObjectKind != AccessKindDbTable || existing.ScopeRef != db.Code {
-			return errorx.NewBiz("table acl rule does not belong to this db")
-		}
-	}
-	// 同一库同一张表只保留一条。顺序必须是「先保存新规则，再清理冲突旧规则」：
-	// 先删后写会在校验或写库失败时把已有保护静默摘掉；写成功后再清理，最多短暂并存，
-	// 且 deny-overrides 语义下并存不会造成漏放。
-	// 更新分支同样要清冲突记录，否则改表名会留下两条等价规则。
-	records, err := a.policyApp.ListByScope(ctx, int8(tagentity.TagTypeDb), db.Code, AccessKindDbTable)
+	records, err := a.policyApp.ListByScope(ctx, int8(tagentity.TagTypeDb), dbCode, AccessKindDbTable)
 	if err != nil {
 		return err
 	}
-	if err := a.policyApp.Save(ctx, aclPolicyRecord(acl.Id, db.Code, AccessKindDbTable, accessentity.PatternFields{"table": table}, effect, acl.RoleIds, acl.Remark)); err != nil {
+	pattern := accessentity.PatternFields{"table": table}
+	if err := a.policyApp.Save(ctx, aclPolicyRecord(acl.Id, dbCode, AccessKindDbTable, pattern, effect, acl.RoleIds, acl.Remark)); err != nil {
 		return err
 	}
-	for _, record := range records {
-		if record.Id == acl.Id || !tablePatternMatches(record, table) {
-			continue
-		}
-		if err := a.policyApp.Delete(ctx, record.Id); err != nil {
-			return err
-		}
-	}
-	return nil
+	return a.cleanupAclConflicts(ctx, records, acl.Id, func(record *accessentity.PolicyRecord) bool {
+		return tablePatternMatches(record, table)
+	})
 }
 
 // tablePatternMatches 旧模式是否与已归一化的表名指向同一张表。
@@ -344,25 +294,18 @@ func tablePatternMatches(record *accessentity.PolicyRecord, table string) bool {
 
 // DeleteAcl 删除表级规则
 func (a *tableAclAppImpl) DeleteAcl(ctx context.Context, id uint64) error {
-	record, err := a.policyApp.GetById(id)
-	if err != nil {
-		return err
-	}
-	if record == nil || record.ObjectKind != AccessKindDbTable {
-		return nil
-	}
-	return a.policyApp.Delete(ctx, id)
+	return deleteAclByID(ctx, a.policyApp, id, AccessKindDbTable)
 }
 
 // HasRules 该库是否配置了任一保护面
-func (a *tableAclAppImpl) HasRules(ctx context.Context, dbId uint64) (bool, error) {
-	if dbId == 0 {
+func (a *tableAclAppImpl) HasRules(ctx context.Context, dbCode string) (bool, error) {
+	if dbCode == "" {
 		return false, nil
 	}
 	if a.accessApp == nil || a.dbRepo == nil {
 		return false, errAclNotReady()
 	}
-	scope, err := a.policyScope(ctx, dbId)
+	scope, err := a.policyScope(ctx, dbCode)
 	if err != nil {
 		return false, err
 	}
@@ -370,14 +313,14 @@ func (a *tableAclAppImpl) HasRules(ctx context.Context, dbId uint64) (bool, erro
 }
 
 // RowFilters 行级谓词：表名 → 谓词列表（db.row 策略）
-func (a *tableAclAppImpl) RowFilters(ctx context.Context, dbId uint64, tables []string) (map[string][]string, error) {
-	if dbId == 0 || len(tables) == 0 {
+func (a *tableAclAppImpl) RowFilters(ctx context.Context, dbCode string, tables []string) (map[string][]string, error) {
+	if dbCode == "" || len(tables) == 0 {
 		return nil, nil
 	}
 	if a.accessApp == nil {
 		return nil, errAclNotReady()
 	}
-	scope, err := a.policyScope(ctx, dbId)
+	scope, err := a.policyScope(ctx, dbCode)
 	if err != nil {
 		return nil, err
 	}
@@ -387,14 +330,14 @@ func (a *tableAclAppImpl) RowFilters(ctx context.Context, dbId uint64, tables []
 }
 
 // HasRowRules 该库是否存在行级谓词
-func (a *tableAclAppImpl) HasRowRules(ctx context.Context, dbId uint64) (bool, error) {
-	if dbId == 0 {
+func (a *tableAclAppImpl) HasRowRules(ctx context.Context, dbCode string) (bool, error) {
+	if dbCode == "" {
 		return false, nil
 	}
 	if a.accessApp == nil {
 		return false, errAclNotReady()
 	}
-	scope, err := a.policyScope(ctx, dbId)
+	scope, err := a.policyScope(ctx, dbCode)
 	if err != nil {
 		return false, err
 	}
@@ -402,14 +345,14 @@ func (a *tableAclAppImpl) HasRowRules(ctx context.Context, dbId uint64) (bool, e
 }
 
 // AssertTablesAllowed 表级判定：任一表被拒绝即整体拒绝
-func (a *tableAclAppImpl) AssertTablesAllowed(ctx context.Context, dbId uint64, tables []string) error {
-	if dbId == 0 || len(tables) == 0 {
+func (a *tableAclAppImpl) AssertTablesAllowed(ctx context.Context, dbCode string, tables []string) error {
+	if dbCode == "" || len(tables) == 0 {
 		return nil
 	}
 	if a.accessApp == nil {
 		return errAclNotReady()
 	}
-	scope, err := a.policyScope(ctx, dbId)
+	scope, err := a.policyScope(ctx, dbCode)
 	if err != nil {
 		return err
 	}
@@ -434,14 +377,14 @@ func (a *tableAclAppImpl) AssertTablesAllowed(ctx context.Context, dbId uint64, 
 }
 
 // VisibleTables 过滤不可见的表（拒绝的表继续出现在清单里会让人写出必然被拒的语句）
-func (a *tableAclAppImpl) VisibleTables(ctx context.Context, dbId uint64, tables []string) ([]string, error) {
-	if dbId == 0 || len(tables) == 0 {
+func (a *tableAclAppImpl) VisibleTables(ctx context.Context, dbCode string, tables []string) ([]string, error) {
+	if dbCode == "" || len(tables) == 0 {
 		return tables, nil
 	}
 	if a.accessApp == nil {
 		return nil, errAclNotReady()
 	}
-	scope, err := a.policyScope(ctx, dbId)
+	scope, err := a.policyScope(ctx, dbCode)
 	if err != nil {
 		return nil, err
 	}
@@ -475,22 +418,22 @@ func (a *tableAclAppImpl) VisibleTables(ctx context.Context, dbId uint64, tables
 // 表引用不可静态确定（resolvable=false）时放行执行：否则 PL/SQL 块、CTE、表函数等
 // 日常形态会被整库挡死。但判定不放空——清单里看得见的部分照常判，盲区里的被保护列
 // 由出口侧按列名兜底遮盖（DeniedPolicyColumns / DeniedColumns）。
-func (a *tableAclAppImpl) AssertStatementAllowed(ctx context.Context, dbId uint64, tables []string, resolvable bool, refs []ColumnRef) error {
-	if dbId == 0 {
+func (a *tableAclAppImpl) AssertStatementAllowed(ctx context.Context, dbCode string, tables []string, resolvable bool, refs []ColumnRef) error {
+	if dbCode == "" {
 		return nil
 	}
-	protected, err := a.HasRules(ctx, dbId)
+	protected, err := a.HasRules(ctx, dbCode)
 	if err != nil {
 		// 规则读不出来不能当成「没有规则」：那正是保护被摘掉的路径
 		return err
 	}
 	if !resolvable && protected {
-		logx.WarnfContext(ctx, "table acl: table references cannot be statically determined; allowing with name-based column masking (dbId=%d)", dbId)
+		logx.WarnfContext(ctx, "table acl: table references cannot be statically determined; allowing with name-based column masking (dbCode=%s)", dbCode)
 	}
-	if err := a.AssertTablesAllowed(ctx, dbId, tables); err != nil {
+	if err := a.AssertTablesAllowed(ctx, dbCode, tables); err != nil {
 		return err
 	}
-	return a.AssertColumnsAllowed(ctx, dbId, tables, refs)
+	return a.AssertColumnsAllowed(ctx, dbCode, tables, refs)
 }
 
 // aclPolicyRecord 构造策略记录：编码作用域 + exact 匹配 + 角色/全员主体。
@@ -527,14 +470,14 @@ func aclSubjectRoles(record *accessentity.PolicyRecord) []uint64 {
 	return roleIds
 }
 
-func toTableAclVO(dbId uint64, record *accessentity.PolicyRecord) *dto.TableAclVO {
+func toTableAclVO(dbCode string, record *accessentity.PolicyRecord) *dto.TableAclVO {
 	effect := dto.AclEffectDeny
 	if record.Effect == accessentity.EffectAllow {
 		effect = dto.AclEffectAllow
 	}
 	return &dto.TableAclVO{
 		Id:      record.Id,
-		DbId:    dbId,
+		DbCode:  dbCode,
 		Table:   record.Pattern.Get("table"),
 		Effect:  effect,
 		RoleIds: aclSubjectRoles(record),
@@ -542,10 +485,10 @@ func toTableAclVO(dbId uint64, record *accessentity.PolicyRecord) *dto.TableAclV
 	}
 }
 
-func toColumnAclVO(dbId uint64, record *accessentity.PolicyRecord) *dto.ColumnAclVO {
+func toColumnAclVO(dbCode string, record *accessentity.PolicyRecord) *dto.ColumnAclVO {
 	return &dto.ColumnAclVO{
 		Id:      record.Id,
-		DbId:    dbId,
+		DbCode:  dbCode,
 		Table:   record.Pattern.Get("table"),
 		Column:  record.Pattern.Get("column"),
 		RoleIds: aclSubjectRoles(record),

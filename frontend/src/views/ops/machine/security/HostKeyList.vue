@@ -49,10 +49,12 @@ const onRevoke = async (data: MachineHostKeyVO) => {
     if (!(await useI18nConfirm('machine.revokeTrustConfirm', { addr: data.hostAddr }))) {
         return;
     }
-    await hostKeyApi.del.request({ ids: data.id });
-    Msg.deleteSuccess();
-    dataTableRef.value?.search();
+    try {
+        await hostKeyApi.del.request({ ids: data.id });
+        Msg.deleteSuccess();
+        await dataTableRef.value?.search();
+    } catch {
+        // 失败已由统一请求层提示
+    }
 };
 </script>
-
-<style></style>

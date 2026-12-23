@@ -1,6 +1,7 @@
 package persistence
 
 import (
+	"context"
 	"mayfly-go/internal/alert/domain/entity"
 	"mayfly-go/internal/alert/domain/repository"
 	"mayfly-go/pkg/base"
@@ -17,16 +18,18 @@ func newAlertNotifyPolicyRepo() repository.AlertNotifyPolicy {
 	return &alertNotifyPolicyRepoImpl{}
 }
 
-func (r *alertNotifyPolicyRepoImpl) GetAlertNotifyPolicyList(condition *entity.AlertNotifyPolicyQuery, orderBy ...string) (*model.PageResult[*entity.AlertNotifyPolicy], error) {
-	qd := model.NewCond().
-		Like("name", condition.Name).
-		Eq("status", condition.Status)
+// alertNotifyPolicyColumns 整表单覆盖式更新的列清单（MatchLabels 为 gorm:"-" 瞬态字段不在其中）
+var alertNotifyPolicyColumns = []string{
+	"name", "status", "channel_ids", "receiver_ids", "repeat_interval", "remark",
+	"update_time", "modifier_id", "modifier",
+}
 
-	keyword := condition.Keyword
-	if keyword != "" {
-		keyword = "%" + keyword + "%"
-		qd.And("name like ? or remark like ?", keyword, keyword)
-	}
+func (r *alertNotifyPolicyRepoImpl) UpdateAllColumns(ctx context.Context, policy *entity.AlertNotifyPolicy) error {
+	return r.UpdateById(ctx, policy, alertNotifyPolicyColumns...)
+}
+
+func (r *alertNotifyPolicyRepoImpl) GetAlertNotifyPolicyList(condition *entity.AlertNotifyPolicyQuery, orderBy ...string) (*model.PageResult[*entity.AlertNotifyPolicy], error) {
+	qd := alertListCond(condition.Name, condition.Status, condition.Keyword)
 	return r.PageByCond(qd, condition.PageParam)
 }
 

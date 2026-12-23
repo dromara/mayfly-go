@@ -63,7 +63,7 @@ import { getInterruptComponent } from '../../interrupt';
 import { getInterruptHandler } from '../../registries/interruptRegistry';
 import type { InterruptEvent } from '../../protocol/types';
 import type { InterruptActionEvent, InterruptActionHandler } from '../../interrupt/types';
-import { InterruptResumeStatus, ToolCallStatus, isInterruptDecided, RESUME_STATUS_BADGES, FALLBACK_RESUME_BADGE } from '../../registries/statuses';
+import { ToolCallStatus, isInterruptDecided, resumeStatusBadge } from '../../registries/statuses';
 import CollapsibleSection from '../CollapsibleSection.vue';
 import { formatDurationMs } from '@/common/utils/format';
 import { useReadonlyTranscript } from '../renderMode';
@@ -105,11 +105,11 @@ const remarkText = computed(() => {
 });
 
 /** 匹配当前工具调用的待处理中断（ToolCallEntry.interrupt）
+ *  同一 toolCallId 可能存在多条中断（前一条已决策、后一条待决策），必须按未决策过滤后再取；
  *  已决策的中断不再渲染待审批表单（决策状态已双写到 part） */
 const pendingInterrupt = computed(() => {
     if (!props.pendingInterrupts?.length || !props.toolCallId) return undefined;
-    const found = props.pendingInterrupts.find((i) => i.toolCallId === props.toolCallId);
-    return found && !isInterruptDecided(found.status) ? found : undefined;
+    return props.pendingInterrupts.find((i) => i.toolCallId === props.toolCallId && !isInterruptDecided(i.status));
 });
 
 /** 中断操作回调（向上冒泡） */
@@ -134,7 +134,7 @@ const DOT_CLASSES: Record<string, string> = {
     [ToolCallStatus.Failed]: 'bg-destructive',
     [ToolCallStatus.Cancelled]: 'bg-muted-foreground/40',
 };
-const statusDotClass = computed(() => DOT_CLASSES[props.status]);
+const statusDotClass = computed(() => (Object.hasOwn(DOT_CLASSES, props.status) ? DOT_CLASSES[props.status] : undefined));
 
 /** 解析决议徽章（handler 覆盖 → 通用配置 → 未知状态归入 cancelled 灰色） */
 function resumeBadgeOf(status: string, interruptType?: string) {
@@ -142,7 +142,7 @@ function resumeBadgeOf(status: string, interruptType?: string) {
     const override = handler?.getResumeBadge?.(status, t);
     if (override) return { class: override.badgeClass, label: override.label };
     // 配置表由 registries/statuses 单点维护：工具行与中断卡片共用同一份，不再两处不同粒度
-    const config = RESUME_STATUS_BADGES[status] ?? FALLBACK_RESUME_BADGE;
+    const config = resumeStatusBadge(status);
     return { class: config.class, label: t(config.labelKey) };
 }
 
@@ -162,7 +162,7 @@ const decidedBadge = computed(() => {
 
 /** 耗时展示统一走公共 formatDurationMs（<1s 用 ms，1 分钟内用秒，跨分 Xm Ys） */
 const durationText = computed(() => {
-    if (!props.durationMs) return '';
+    if (props.durationMs == null) return '';
     return formatDurationMs(props.durationMs);
 });
 </script>

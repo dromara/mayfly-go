@@ -37,15 +37,15 @@ const BaselineDriftDetailMax = 900
 // SchemaBaseline 表结构基线用例
 type SchemaBaseline interface {
 	// List 返回某个库的基线行
-	List(ctx context.Context, dbId uint64, dbName string) ([]*entity.DbSchemaBaseline, error)
+	List(ctx context.Context, dbCode string, dbName string) ([]*entity.DbSchemaBaseline, error)
 	// Save 建立或刷新基线：以当前结构为准，覆盖旧基线并清掉已不存在的表
-	Save(ctx context.Context, dbId uint64, dbName string, tables []string) (*BaselineSaveResult, error)
+	Save(ctx context.Context, dbCode string, dbName string, tables []string) (*BaselineSaveResult, error)
 	// Delete 删除某个库的基线
-	Delete(ctx context.Context, dbId uint64, dbName string) error
+	Delete(ctx context.Context, dbCode string, dbName string) error
 	// Check 比对当前结构与基线，写回漂移状态；notify 为真时把新发生的漂移推给基线创建者
-	Check(ctx context.Context, dbId uint64, dbName string, notify bool) (*DriftResult, error)
+	Check(ctx context.Context, dbCode string, dbName string, notify bool) (*DriftResult, error)
 	// ListByDb 读取某库的基线行（告警评估器统计漂移表数用）
-	ListByDb(dbId uint64, dbName string) ([]*entity.DbSchemaBaseline, error)
+	ListByDb(dbCode string, dbName string) ([]*entity.DbSchemaBaseline, error)
 	// CheckAll 巡检所有已建立基线的库（定时任务入口）
 	CheckAll(ctx context.Context)
 }
@@ -64,7 +64,7 @@ type DriftedTable struct {
 
 // DriftResult 一次漂移比对的结果
 type DriftResult struct {
-	DbId          uint64         `json:"dbId"`
+	DbCode        string         `json:"dbCode"`
 	Db            string         `json:"db"`
 	CheckedAt     *time.Time     `json:"checkedAt"`
 	DriftedTables []DriftedTable `json:"driftedTables"`
@@ -74,11 +74,11 @@ type DriftResult struct {
 	ReceiverId uint64 `json:"-"`
 }
 
-// DbGetter 基线用例依赖的窄接口：按主键取库实体（建基线时补 InstanceId 用）。
+// DbGetter 基线用例依赖的窄接口：按库 code 取库实体（建基线时补 InstanceCode 用）。
 //
 // 由消费者定义（Go 惯例），主包的 dbAppImpl 天然满足，避免子包反向 import 主包造成循环。
 type DbGetter interface {
-	GetById(id uint64, cols ...string) (*entity.Db, error)
+	GetByCode(code string) (*entity.Db, error)
 }
 
 type SchemaBaselineAppImpl struct {
@@ -108,17 +108,17 @@ func InitDriftCron() {
 }
 
 // ListByDb 供告警评估器读取某库的基线行
-func (s *SchemaBaselineAppImpl) ListByDb(dbId uint64, dbName string) ([]*entity.DbSchemaBaseline, error) {
-	return s.baselineRepo.ListByDb(dbId, dbName)
+func (s *SchemaBaselineAppImpl) ListByDb(dbCode string, dbName string) ([]*entity.DbSchemaBaseline, error) {
+	return s.baselineRepo.ListByDb(dbCode, dbName)
 }
 
-func (s *SchemaBaselineAppImpl) List(ctx context.Context, dbId uint64, dbName string) ([]*entity.DbSchemaBaseline, error) {
-	return s.baselineRepo.ListByDb(dbId, strings.TrimSpace(dbName))
+func (s *SchemaBaselineAppImpl) List(ctx context.Context, dbCode string, dbName string) ([]*entity.DbSchemaBaseline, error) {
+	return s.baselineRepo.ListByDb(dbCode, strings.TrimSpace(dbName))
 }
 
-func (s *SchemaBaselineAppImpl) Save(ctx context.Context, dbId uint64, dbName string, tables []string) (*BaselineSaveResult, error) {
+func (s *SchemaBaselineAppImpl) Save(ctx context.Context, dbCode string, dbName string, tables []string) (*BaselineSaveResult, error) {
 	dbName = strings.TrimSpace(dbName)
-	snapshots, note, err := s.schemaDiff.Snapshot(ctx, dbId, dbName, tables)
+	snapshots, note, err := s.schemaDiff.Snapshot(ctx, dbCode, dbName, tables)
 	if err != nil {
 		return nil, err
 	}
@@ -126,11 +126,14 @@ func (s *SchemaBaselineAppImpl) Save(ctx context.Context, dbId uint64, dbName st
 		return nil, errorx.NewBizI(ctx, imsg.ErrSchemaBaselineEmpty)
 	}
 
-	db, err := s.dbApp.GetById(dbId)
+	db, err := s.dbApp.GetByCode(dbCode)
 	if err != nil {
+		return nil, err
+	}
+	if db == nil {
 		return nil, errorx.NewBiz("database not found")
 	}
-	existing, err := s.existingByTable(ctx, dbId, dbName)
+	existing, err := s.existingByTable(ctx, dbCode, dbName)
 	if err != nil {
 		return nil, err
 	}
@@ -143,13 +146,13 @@ func (s *SchemaBaselineAppImpl) Save(ctx context.Context, dbId uint64, dbName st
 			table := strings.ToLower(snapshot.Name)
 			row, found := existing[table]
 			if !found {
-				row = &entity.DbSchemaBaseline{DbId: dbId, Db: dbName, Table: table}
+				row = &entity.DbSchemaBaseline{DbCode: dbCode, Db: dbName, Table: table}
 				row.CreateTime = &now
 				if account := contextx.GetLoginAccount(txCtx); account != nil {
 					row.CreatorId = cast.ToUint64(account.Id)
 				}
 			}
-			row.InstanceId = db.InstanceId
+			row.InstanceCode = db.InstanceCode
 			row.ScopeAll = scopeAll
 			row.Fingerprint = summary.Fingerprint
 			row.ColumnCount = summary.ColumnCount
@@ -188,13 +191,13 @@ func (s *SchemaBaselineAppImpl) Save(ctx context.Context, dbId uint64, dbName st
 	return &BaselineSaveResult{Tables: len(snapshots), Note: note}, nil
 }
 
-func (s *SchemaBaselineAppImpl) Delete(ctx context.Context, dbId uint64, dbName string) error {
-	return s.baselineRepo.DeleteByDb(ctx, dbId, strings.TrimSpace(dbName))
+func (s *SchemaBaselineAppImpl) Delete(ctx context.Context, dbCode string, dbName string) error {
+	return s.baselineRepo.DeleteByDb(ctx, dbCode, strings.TrimSpace(dbName))
 }
 
-func (s *SchemaBaselineAppImpl) Check(ctx context.Context, dbId uint64, dbName string, notify bool) (*DriftResult, error) {
+func (s *SchemaBaselineAppImpl) Check(ctx context.Context, dbCode string, dbName string, notify bool) (*DriftResult, error) {
 	dbName = strings.TrimSpace(dbName)
-	baselines, err := s.baselineRepo.ListByDb(dbId, dbName)
+	baselines, err := s.baselineRepo.ListByDb(dbCode, dbName)
 	if err != nil {
 		return nil, err
 	}
@@ -210,13 +213,13 @@ func (s *SchemaBaselineAppImpl) Check(ctx context.Context, dbId uint64, dbName s
 			scope = append(scope, baseline.Table)
 		}
 	}
-	snapshots, note, err := s.schemaDiff.Snapshot(ctx, dbId, dbName, scope)
+	snapshots, note, err := s.schemaDiff.Snapshot(ctx, dbCode, dbName, scope)
 	if err != nil {
 		return nil, err
 	}
 
 	now := time.Now()
-	result := &DriftResult{DbId: dbId, Db: dbName, CheckedAt: &now, Note: note, ReceiverId: baselines[0].CreatorId}
+	result := &DriftResult{DbCode: dbCode, Db: dbName, CheckedAt: &now, Note: note, ReceiverId: baselines[0].CreatorId}
 	byTable := make(map[string]*entity.DbSchemaBaseline, len(baselines))
 	for _, baseline := range baselines {
 		byTable[baseline.Table] = baseline
@@ -229,7 +232,7 @@ func (s *SchemaBaselineAppImpl) Check(ctx context.Context, dbId uint64, dbName s
 		baseline := byTable[table]
 		if baseline == nil {
 			// 基线里没有这张表：建基线之后新增的表，同样是漂移的一种，不能因为「没得比」就跳过
-			baseline = &entity.DbSchemaBaseline{DbId: dbId, Db: dbName, Table: table, InstanceId: baselines[0].InstanceId}
+			baseline = &entity.DbSchemaBaseline{DbCode: dbCode, Db: dbName, Table: table, InstanceCode: baselines[0].InstanceCode}
 			baseline.CreateTime = &now
 			baseline.CreatorId = receiverId
 		}
@@ -276,7 +279,7 @@ func (s *SchemaBaselineAppImpl) Check(ctx context.Context, dbId uint64, dbName s
 	}
 
 	if notify && newlyDrifted > 0 {
-		s.notifyDrift(ctx, dbId, dbName, result)
+		s.notifyDrift(ctx, dbCode, dbName, result)
 	}
 	return result, nil
 }
@@ -309,7 +312,7 @@ func (s *SchemaBaselineAppImpl) CheckAll(ctx context.Context) {
 	}
 	seen := make(map[string]bool, len(keys))
 	for _, key := range keys {
-		idKey := fmt.Sprintf("%d|%s", key.DbId, key.Db)
+		idKey := fmt.Sprintf("%s|%s", key.DbCode, key.Db)
 		if seen[idKey] {
 			continue
 		}
@@ -317,16 +320,16 @@ func (s *SchemaBaselineAppImpl) CheckAll(ctx context.Context) {
 		// 巡检必须按基线创建者的身份重建登录上下文：Snapshot 的角色 ACL 对无身份请求
 		// 会按「证明不了有权」拒绝，Background 会让带角色规则的库每轮巡检都静默失败。
 		checkCtx := contextx.WithLoginAccount(ctx, &model.LoginAccount{Id: key.CreatorId, Username: key.Creator})
-		if _, driftErr := s.Check(checkCtx, key.DbId, key.Db, true); driftErr != nil {
+		if _, driftErr := s.Check(checkCtx, key.DbCode, key.Db, true); driftErr != nil {
 			// 单个库连不上/权限变化不该拖垮整轮巡检，但必须留下日志：静默跳过等于这一轮没跑
-			logx.WarnfContext(ctx, "schema drift cron: failed to check db [%d/%s]: %s", key.DbId, key.Db, driftErr.Error())
+			logx.WarnfContext(ctx, "schema drift cron: failed to check db [%s/%s]: %s", key.DbCode, key.Db, driftErr.Error())
 		}
 	}
 }
 
 // notifyDrift 推送漂移通知。只推「本轮新发生的漂移」：每轮都推同一批就会把通知变成噪声，
 // 而噪声的下场是被人关掉整个通知类型
-func (s *SchemaBaselineAppImpl) notifyDrift(ctx context.Context, dbId uint64, dbName string, result *DriftResult) {
+func (s *SchemaBaselineAppImpl) notifyDrift(ctx context.Context, dbCode string, dbName string, result *DriftResult) {
 	if result.ReceiverId == 0 || len(result.DriftedTables) == 0 {
 		return
 	}
@@ -335,12 +338,12 @@ func (s *SchemaBaselineAppImpl) notifyDrift(ctx context.Context, dbId uint64, db
 		lines = append(lines, fmt.Sprintf("%s: %s", drifted.Table, drifted.Detail))
 	}
 	global.EventBus.Publish(ctx, event.EventTopicMsgTmplSend,
-		msgdto.DbSchemaDriftEvent(dbId, dbName, strings.Join(lines, "; "), len(result.DriftedTables), result.ReceiverId))
+		msgdto.DbSchemaDriftEvent(dbCode, dbName, strings.Join(lines, "; "), len(result.DriftedTables), result.ReceiverId))
 }
 
 // existingByTable 取该库现有基线行，按表名索引；读取失败时返回空表（当作全新建立）
-func (s *SchemaBaselineAppImpl) existingByTable(ctx context.Context, dbId uint64, dbName string) (map[string]*entity.DbSchemaBaseline, error) {
-	rows, err := s.baselineRepo.ListByDb(dbId, dbName)
+func (s *SchemaBaselineAppImpl) existingByTable(ctx context.Context, dbCode string, dbName string) (map[string]*entity.DbSchemaBaseline, error) {
+	rows, err := s.baselineRepo.ListByDb(dbCode, dbName)
 	if err != nil {
 		return nil, err
 	}

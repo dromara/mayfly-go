@@ -24,26 +24,26 @@ const (
 
 // SSHSession SSH 终端会话
 type SSHSession struct {
-	conn      *websocket.Conn
-	serverURL string
-	token     string
-	machineId uint64
-	authCert  string
-	cols      int
-	rows      int
-	done      chan struct{}
+	conn        *websocket.Conn
+	serverURL   string
+	token       string
+	machineCode string
+	authCert    string
+	cols        int
+	rows        int
+	done        chan struct{}
 }
 
 // NewSSHSession 创建新的 SSH 终端会话
-func NewSSHSession(serverURL, token, authCert string, machineId uint64) *SSHSession {
+func NewSSHSession(serverURL, token, authCert, machineCode string) *SSHSession {
 	return &SSHSession{
-		serverURL: serverURL,
-		token:     token,
-		machineId: machineId,
-		authCert:  authCert,
-		cols:      80,
-		rows:      24,
-		done:      make(chan struct{}),
+		serverURL:   serverURL,
+		token:       token,
+		machineCode: machineCode,
+		authCert:    authCert,
+		cols:        80,
+		rows:        24,
+		done:        make(chan struct{}),
 	}
 }
 
@@ -291,11 +291,6 @@ func GetAuthCertName(machine map[string]interface{}) string {
 				}
 			}
 		}
-	}
-
-	// 如果没有 authCerts，尝试使用 id 作为备用
-	if id, ok := machine["id"]; ok {
-		return fmt.Sprintf("%v", id)
 	}
 
 	return ""

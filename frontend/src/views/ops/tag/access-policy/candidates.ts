@@ -1,9 +1,11 @@
+import { hasPerm } from '@/components/auth/auth';
 import { dbApi } from '@/views/ops/db/api';
 import { DbInst } from '@/views/ops/db/db';
+import { DbGetDbNamesMode } from '@/views/ops/db/enums';
 import { mongoApi } from '@/views/ops/mongo/api';
 import { TagResourceTypeEnum } from '@/common/commonEnum';
+import { listResourcesByTag } from '@/views/ops/resource';
 import { fetchScopeTree, scopeTreeType, type ScopeTreeNode } from './scopeTree';
-import type { Mongo } from '@/views/ops/mongo/types';
 
 /**
  * 对象名候选清单的来源实现。
@@ -22,14 +24,14 @@ export interface CandidateTarget {
 }
 
 export interface DbTarget extends CandidateTarget {
-    /** 库记录 id（t_db 主键） */
-    dbId: number;
+    /** 库资源编码（t_db.code） */
+    dbCode: string;
     /** 物理库名：t-infos / c-metadata 的 db 参数必须是真实库名，不是资源展示名 */
     db: string;
 }
 
 export interface MongoTarget extends CandidateTarget {
-    mongoId: number;
+    mongoCode: string;
 }
 
 /** 一条候选对象：value 是落库/试算的规范对象名，comment 只用于下拉里的次要说明（如表备注） */
@@ -129,7 +131,7 @@ async function resourceCodesUnderScopes(scopeRefs: string[], targetType: number)
 const dbTargetsCache = new Map<string, DbTarget[]>();
 const dbTargetsPending = new Map<string, Promise<DbTarget[]>>();
 const mongoTargetsCache = new Map<string, MongoTarget[]>();
-let mongoListTask: Promise<Mongo[]> | null = null;
+const mongoTargetsPending = new Map<string, Promise<MongoTarget[]>>();
 
 /** 库资源编码 → 可取数的目标（一个库资源可能配置了多个物理库，各自一个目标） */
 async function resolveDbTargets(dbCode: string): Promise<DbTarget[]> {
@@ -141,15 +143,22 @@ async function resolveDbTargets(dbCode: string): Promise<DbTarget[]> {
     if (pending) {
         return pending;
     }
-    const task = (async () => {
+    let task: Promise<DbTarget[]>;
+    task = (async () => {
         // 库记录 id 是内部主键，不允许让运维手填：由稳定 code 反查（/dbs 支持 code 过滤）
         const page = await dbApi.dbs.request({ code: dbCode, pageNum: 1, pageSize: 10 });
         const db = (page.list || []).find((item) => item.code === dbCode);
         if (!db) {
             return [];
         }
+        // 「实时获取库名」走 /instances/databases/:ac（受 db:base 权限码保护）：只被授予授权策略
+        // 权限（无 db:base）的账号不能发这个请求，否则 501 会被全局请求层当作未授权跳 401，把
+        // 编辑策略弹窗踢走。候选取数只是编辑增强，缺码时该目标降级为不可取数（仍可手输）。
+        if (db.getDatabaseMode !== DbGetDbNamesMode.Assign.value && !hasPerm('db:base')) {
+            return [];
+        }
         const names = await DbInst.getDbNames(db);
-        const targets: DbTarget[] = (names || []).map((name) => ({ key: `${db.id}:${name}`, label: `${db.name}.${name}`, dbId: db.id, db: name }));
+        const targets: DbTarget[] = (names || []).map((name) => ({ key: `${db.code}:${name}`, label: `${db.name}.${name}`, dbCode: db.code, db: name }));
         return targets.sort((a, b) => a.db.localeCompare(b.db));
     })()
         .then((targets) => {
@@ -158,32 +167,43 @@ async function resolveDbTargets(dbCode: string): Promise<DbTarget[]> {
             }
             return targets;
         })
-        .finally(() => dbTargetsPending.delete(dbCode));
+        .finally(() => {
+            // clearCandidateCaches 后同编码可能已发起新请求：只清自己的 pending，避免旧请求误删新占位
+            if (dbTargetsPending.get(dbCode) === task) {
+                dbTargetsPending.delete(dbCode);
+            }
+        });
     dbTargetsPending.set(dbCode, task);
     return task;
 }
 
-/** mongo 实例编码 → 目标（实例 id 由列表按 code 反查，编码才是稳定身份） */
+/** mongo 实例编码 → 目标（统一资源模型：code 即稳定身份） */
 async function resolveMongoTargets(mongoCode: string): Promise<MongoTarget[]> {
     const cached = mongoTargetsCache.get(mongoCode);
     if (cached) {
         return cached;
     }
-    if (!mongoListTask) {
-        mongoListTask = mongoApi.mongoList.request({ pageNum: 1, pageSize: 500 }).then((page) => page.list || []);
-        // 失败不保留在途 Promise（等待方已拿到同一个 rejection）：否则一次报错会让本会话永远拿不到实例清单
-        mongoListTask.catch(() => {
-            mongoListTask = null;
-        });
+    const pending = mongoTargetsPending.get(mongoCode);
+    if (pending) {
+        return pending;
     }
-    const list = await mongoListTask;
-    const instance = list.find((item) => item.code === mongoCode);
-    if (!instance) {
-        return [];
-    }
-    const targets: MongoTarget[] = [{ key: String(instance.id), label: instance.name || mongoCode, mongoId: instance.id }];
-    mongoTargetsCache.set(mongoCode, targets);
-    return targets;
+    let task: Promise<MongoTarget[]>;
+    task = (async () => {
+        const list = await listResourcesByTag(MONGO_NODE_TYPE, '');
+        const instance = list.find((item) => item.code === mongoCode);
+        if (!instance) {
+            return [];
+        }
+        const targets: MongoTarget[] = [{ key: instance.code, label: instance.name || mongoCode, mongoCode: instance.code }];
+        mongoTargetsCache.set(mongoCode, targets);
+        return targets;
+    })().finally(() => {
+        if (mongoTargetsPending.get(mongoCode) === task) {
+            mongoTargetsPending.delete(mongoCode);
+        }
+    });
+    mongoTargetsPending.set(mongoCode, task);
+    return task;
 }
 
 async function targetsByType(scopeRefs: string[], type: number, resolve: (code: string) => Promise<CandidateTarget[]>): Promise<CandidateTarget[]> {
@@ -228,7 +248,7 @@ const CANDIDATE_LIMIT = 500;
 
 /** 取库下的表名与表备注（备注仅作下拉展示，不进入保存的模式字段） */
 async function listTables(target: DbTarget): Promise<CandidateOption[]> {
-    const tables = await dbApi.tableInfos.request({ id: target.dbId, db: target.db, limit: CANDIDATE_LIMIT, offset: 0 });
+    const tables = await dbApi.tableInfos.request({ dbCode: target.dbCode, db: target.db, limit: CANDIDATE_LIMIT, offset: 0 });
     return (tables || []).map((table) => {
         const comment = (table.tableComment || '').trim();
         return comment ? { value: table.tableName, comment } : { value: table.tableName };
@@ -240,12 +260,12 @@ async function listColumns(target: DbTarget, table?: string): Promise<CandidateO
     if (!table) {
         return [];
     }
-    const columns = await dbApi.columnMetadata.request({ id: target.dbId, db: target.db, tableName: table });
+    const columns = await dbApi.columnMetadata.request({ dbCode: target.dbCode, db: target.db, tableName: table });
     return (columns || []).map((column) => ({ value: column.columnName }));
 }
 
 async function listDatabases(target: MongoTarget): Promise<CandidateOption[]> {
-    const databases = await mongoApi.databases.request({ id: target.mongoId });
+    const databases = await mongoApi.databases.request({ code: target.mongoCode });
     return (databases || []).map((database) => ({ value: database.name }));
 }
 
@@ -253,7 +273,7 @@ async function listCollections(target: MongoTarget, database?: string): Promise<
     if (!database) {
         return [];
     }
-    const collections = await mongoApi.collections.request({ id: target.mongoId, database });
+    const collections = await mongoApi.collections.request({ code: target.mongoCode, database });
     return (collections || []).map((collection) => ({ value: collection.name }));
 }
 
@@ -292,5 +312,5 @@ export function clearCandidateCaches() {
     dbTargetsCache.clear();
     dbTargetsPending.clear();
     mongoTargetsCache.clear();
-    mongoListTask = null;
+    mongoTargetsPending.clear();
 }

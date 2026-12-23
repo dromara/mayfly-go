@@ -95,6 +95,12 @@ var envBindings = []envBinding{
 		c.DB.Dialect = starter.DialectSQLite
 		return nil
 	}},
+	// DB_DIALECT 显式声明元数据库方言（mysql/sqlite/postgres）。放在地址类绑定之后：
+	// docker 既定语义是 DB_HOST 隐含 mysql，要经 DB_HOST 连 postgres 时由本项覆盖。
+	{"MAYFLY_DB_DIALECT", func(c *Config, v string) error {
+		c.DB.Dialect = starter.DbDialect(v)
+		return nil
+	}},
 	{"MAYFLY_AES_KEY", func(c *Config, v string) error { c.Aes.Key = v; return nil }},
 	{"MAYFLY_JWT_KEY", func(c *Config, v string) error { c.Jwt.Key = v; return nil }},
 }
@@ -105,6 +111,21 @@ var envBindings = []envBinding{
 func (c *Config) ReplaceOsEnv() error {
 	if os.Getenv("MAYFLY_DB_HOST") != "" && os.Getenv("MAYFLY_SQLITE_PATH") != "" {
 		return errors.New("环境变量 [MAYFLY_DB_HOST] 与 [MAYFLY_SQLITE_PATH] 不能同时设置（方言冲突）")
+	}
+	if v := os.Getenv("MAYFLY_DB_DIALECT"); v != "" {
+		switch starter.DbDialect(v) {
+		case starter.DialectMySQL, starter.DialectSQLite, starter.DialectPostgres:
+		default:
+			return fmt.Errorf("环境变量 [MAYFLY_DB_DIALECT] 配置错误: 需为 mysql/sqlite/postgres 之一，当前为 %q", v)
+		}
+		// 显式方言与地址类变量必须指向同一种数据库：比如声明 postgres 却只给了 SQLITE_PATH，
+		// 地址会被当成 pg 主机去连接，报错难归因；声明 sqlite 却给 DB_HOST 同理
+		if v == string(starter.DialectSQLite) && os.Getenv("MAYFLY_DB_HOST") != "" {
+			return errors.New("环境变量 [MAYFLY_DB_DIALECT] 为 sqlite，不能与 [MAYFLY_DB_HOST] 同时设置（方言冲突）")
+		}
+		if v != string(starter.DialectSQLite) && os.Getenv("MAYFLY_SQLITE_PATH") != "" {
+			return errors.New("环境变量 [MAYFLY_DB_DIALECT] 非 sqlite，不能与 [MAYFLY_SQLITE_PATH] 同时设置（方言冲突）")
+		}
 	}
 	for _, b := range envBindings {
 		v := os.Getenv(b.name)

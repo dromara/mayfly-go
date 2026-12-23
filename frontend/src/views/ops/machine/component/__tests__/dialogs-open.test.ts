@@ -18,7 +18,15 @@ import type { Component } from 'vue';
 vi.mock('@/views/ops/machine/api', () => {
     const anyMethod = () => ({ request: () => Promise.resolve({ list: [], total: 0, data: [] }) });
     const anyApi = () => new Proxy({}, { get: () => anyMethod() });
-    const base: Record<string | symbol, unknown> = { uploadFileToStore: () => Promise.resolve('file-key') };
+    const base: Record<string | symbol, unknown> = {
+        uploadFileToStore: () => Promise.resolve('file-key'),
+        // 健康总览挂载即取数（overlay 形态下 EP 弹层不派发 open，靠 immediate watch），
+        // 返回值必须是数组：dialog 里直接 .filter，泛化桩返回 {list,total} 会让它抛 TypeError
+        metricApi: {
+            healthOverview: { request: () => Promise.resolve([{ machineCode: 'm1', name: 'm1', status: 1, priority: -1, triaged: true, hits: null, cpuUsage: 1, memUsage: 2, diskUsage: 3 }]) },
+            range: { request: () => Promise.resolve([]) },
+        },
+    };
     return new Proxy(base, { get: (t, p) => (p in t ? t[p] : anyApi()) });
 });
 vi.mock('@/common/request', () => ({ default: { request: vi.fn().mockResolvedValue({}) } }));
@@ -68,11 +76,15 @@ describe('machine 对话框 visible=true 时应渲染 el-dialog 内容', () => {
         const C = (await import('../MachineHealthDialog.vue')).default;
         await mountDialog(C);
         expect(document.body.textContent).toContain('machine.healthOverview');
+        // 挂载即取数：曾经只 watch(visible) 无 immediate，overlay 以可见态挂载时永不触发，
+        // 弹窗显示「暂无数据」而接口其实有数据（用户看到的就是「点了没内容」）
+        await flushPromises();
+        expect(document.body.textContent).toContain('m1');
     });
 
     it('磁盘分析 DiskAnalyzeDialog', async () => {
         const C = (await import('../DiskAnalyzeDialog.vue')).default;
-        await mountDialog(C, { machineId: 1, machineName: 'm1' });
+        await mountDialog(C, { machineCode: 1, machineName: 'm1' });
         expect(document.body.textContent).toContain('machine.diskAnalyze');
     });
 });

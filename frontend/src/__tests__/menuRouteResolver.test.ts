@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { URL_404 } from '@/router/staticRouter';
-import { MenuRoute, MenuRouteProblem, backEndRouterConverter, normalizeMenuRoutes, reportMenuRouteProblems } from '@/router/menuRouteResolver';
+import { MenuRoute, MenuRouteProblem, backEndRouterConverter, collectMenuCodes, normalizeMenuRoutes, reportMenuRouteProblems } from '@/router/menuRouteResolver';
 
 /** 造一个已注册到组件的叶子菜单 */
 function page(path: string, routeName: string): MenuRoute {
@@ -205,5 +205,22 @@ describe('接线：路由初始化真的调了兜底与上报', () => {
 
     it('归一化结果上报而不是自吞', () => {
         expect(source).toMatch(/reportMenuRouteProblems\(problems\)/);
+    });
+});
+
+describe('菜单 code 提取', () => {
+    it('递归收集树中非空 code，忽略无 code 节点', () => {
+        const menus = [
+            { code: '/home', children: [] },
+            { code: '/my-resource', children: [{ code: 'machine:base', children: [{ code: null }] }, { children: [{ code: 'machine:terminal' }] }] },
+        ];
+
+        expect(collectMenuCodes(menus)).toEqual(['/home', '/my-resource', 'machine:base', 'machine:terminal']);
+        expect(collectMenuCodes(undefined)).toEqual([]);
+    });
+
+    it('dynamicRouter 把菜单 code 写入 userInfo 供入口判定兜底', () => {
+        const source = readFileSync(join(import.meta.dirname, '..', 'router', 'dynamicRouter.ts'), 'utf8');
+        expect(source).toMatch(/useUserInfo\(\)\.userInfo\.menuCodes = collectMenuCodes\(menuRoute\)/);
     });
 });

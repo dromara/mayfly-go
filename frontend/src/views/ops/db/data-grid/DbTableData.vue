@@ -121,6 +121,7 @@
 <script lang="ts" setup>
 import { copyToClipboard } from '@/common/utils/string';
 import { Contextmenu, ContextmenuItem } from '@/components/contextmenu';
+import { buildRowContextmenuItems, buildStrategyContextmenuItems } from './model/rowContextmenu';
 import SvgIcon from '@/components/svg-icon/index.vue';
 import { VirtualTable } from '@/components/virtual-table';
 import type { VirtualTableColumn } from '@/components/virtual-table/adapters';
@@ -136,8 +137,8 @@ import { isBinaryColumnType } from '../widgets/binaryValue';
 import DbTableDataForm from './DbTableDataForm.vue';
 import DbTableRowDetail from './DbTableRowDetail.vue';
 import DbTableDataHeader from './DbTableDataHeader.vue';
-import type { ColumnSort, SortAction } from './sortModel';
-import { applySort } from './sortModel';
+import type { ColumnSort, SortAction } from './model/sortModel';
+import { applySort } from './model/sortModel';
 import { useTableSelection } from './composables/useTableSelection';
 import { useTableEdit } from './composables/useTableEdit';
 import { useTableExport } from './composables/useTableExport';
@@ -161,8 +162,8 @@ const emits = defineEmits<{
 }>();
 
 const props = defineProps({
-    dbId: {
-        type: Number,
+    dbCode: {
+        type: String,
         required: true,
     },
     db: {
@@ -238,7 +239,7 @@ const { pause, resume } = useIntervalFn(() => {
 }, 100);
 
 const state = reactive({
-    dbId: 0,
+    dbCode: '',
     dbType: '',
     db: '',
     table: '',
@@ -284,77 +285,48 @@ const {
     cancelUpdateFields: doCancelUpdate,
     clearEditState,
 } = useTableEdit({
-    dbId: () => state.dbId,
+    dbCode: () => state.dbCode,
     db: () => state.db,
     table: () => state.table,
     readonly: () => props.readonly,
 });
 
 const { executeStrategy, exportByKey, getExportStrategies, getGenStrategies } = useTableExport({
-    dbId: () => state.dbId,
+    dbCode: () => state.dbCode,
     db: () => state.db,
     table: () => state.table,
     datas: () => state.datas,
     columns: () => state.columns,
 });
 
-// 右键菜单项
-const cmDataCopyCell = new ContextmenuItem('copyValue', 'common.copy')
-    .withIcon('CopyDocument')
-    .withOnClick(async (data: { rowData: Record<string, unknown>; column: { key: string } }) => {
-        await copyToClipboard(data.rowData[data.column.key] as string);
-    })
-    .withHideFunc(() => selectionRowsMap.value.size > 1);
+// 右键菜单项（构造收口到 rowContextmenu.ts：复制/删除/表单/详情四项，只依赖注入的取值与回调）
+const { cmDataCopyCell, cmDataDel, cmFormView, cmRowDetail } = buildRowContextmenuItems({
+    selectionCount: () => selectionRowsMap.value.size,
+    table: () => state.table,
+    readonly: () => props.readonly,
+    onCopyCell: async (rowData, key) => {
+        await copyToClipboard(rowData[key] == null ? '' : String(rowData[key]));
+    },
+    onDelete: () => onDeleteData(),
+    onFormView: () => onEditRowData(),
+    onRowDetail: (rowData) => openRowDetail(rowData),
+});
 
-const cmDataDel = new ContextmenuItem('deleteData', 'common.delete')
-    .withIcon('delete')
-    .withOnClick(() => onDeleteData())
-    .withHideFunc(() => state.table === '' || props.readonly);
-
-const cmFormView = new ContextmenuItem('formView', 'db.formView')
-    .withIcon('Document')
-    .withOnClick(() => onEditRowData())
-    .withHideFunc(() => state.table === '' || props.readonly);
-
-// 行详情取菜单触发时的那一行（而不是选中集）：多选时菜单仍可用，但详情只能是一行
-const cmRowDetail = new ContextmenuItem('rowDetail', 'db.rowDetail')
-    .withIcon('Grid')
-    .withOnClick((data: { rowData: Record<string, unknown> }) => openRowDetail(data.rowData))
-    .withHideFunc(() => selectionRowsMap.value.size > 1);
-
-/** 把导出策略翻译为菜单项：文案/图标/权限/可见性全部取自策略自描述，本组件不认识任何具体格式 */
-const toStrategyMenuItem = (strategy: TableExportStrategy, onClick: () => void) => {
-    const item = new ContextmenuItem(strategy.key, strategy.labelI18nKey).withOnClick(onClick);
-    if (strategy.icon) {
-        item.withIcon(strategy.icon);
-    }
-    if (strategy.permission) {
-        item.withPermission(strategy.permission);
-    }
-    if (strategy.requireTable) {
-        item.withHideFunc(() => state.table === '');
-    }
-    return item;
-};
-
-/** 生成类策略：对选中行执行，把返回的文本展示到弹窗 */
-const onGenStrategy = async (strategy: TableExportStrategy) => {
-    const txt = await executeStrategy(strategy, Array.from(selectionRowsMap.value.values()));
-    if (typeof txt !== 'string') {
-        return;
-    }
-    state.genTxtDialog.title = strategy.resultTitle ?? t(strategy.labelI18nKey);
-    state.genTxtDialog.txt = txt;
-    state.genTxtDialog.visible = true;
-};
-
-const cmDataGen = new ContextmenuItem('gen', 'db.gen')
-    .withIcon('tickets')
-    .withChildren(getGenStrategies().map((s) => toStrategyMenuItem(s, () => onGenStrategy(s))));
-
-const cmDataExport = new ContextmenuItem('export', 'db.export')
-    .withIcon('Download')
-    .withChildren(getExportStrategies().map((s) => toStrategyMenuItem(s, () => exportByKey(s.key))));
+// 生成/导出策略菜单项（同样收口到 rowContextmenu.ts：文案/图标/权限/可见性全部取自策略自描述）
+const { cmDataGen, cmDataExport } = buildStrategyContextmenuItems({
+    selectionRows: () => Array.from(selectionRowsMap.value.values()),
+    table: () => state.table,
+    genStrategies: () => getGenStrategies(),
+    exportStrategies: () => getExportStrategies(),
+    executeStrategy: (strategy, rows) => executeStrategy(strategy, rows),
+    exportByKey: (key) => exportByKey(key),
+    openGenDialog: (title, txt) => {
+        state.genTxtDialog.title = title;
+        state.genTxtDialog.txt = txt;
+        state.genTxtDialog.visible = true;
+    },
+    labelOf: (key) => t(key),
+});
 
 // ==================== 计算属性 ====================
 
@@ -404,7 +376,7 @@ watch(
 // ==================== 生命周期 ====================
 
 onMounted(() => {
-    state.dbId = props.dbId;
+    state.dbCode = props.dbCode;
     state.dbType = getNowDbInst().type;
     dbDialect = getDbDialect(state.dbType);
     state.db = props.db;
@@ -474,14 +446,8 @@ const setTableColumns = (columns: TableColumnDef[]) => {
 
 // ==================== 加载控制 ====================
 
-const startLoading = () => {
-    state.execTime = 0;
-    resume();
-};
-
-const endLoading = () => {
-    pause();
-};
+const startLoading = () => { state.execTime = 0; resume(); };
+const endLoading = () => pause();
 
 // ==================== 滚动处理 ====================
 
@@ -552,6 +518,7 @@ const onDeleteData = async () => {
 
 const onEditRowData = () => {
     const selectionDatas = Array.from(selectionRowsMap.value.values());
+    if (!selectionDatas.length) return;
     if (selectionDatas.length > 1) {
         Msg.warning('db.onlySelectOneData');
         return;
@@ -573,18 +540,17 @@ function openRowDetail(rowData: Record<string, unknown>) {
 }
 
 const submitUpdateFields = async () => {
-    await doSubmitUpdate(() => changeUpdatedField());
+    try {
+        await doSubmitUpdate(() => changeUpdatedField());
+    } catch {
+        // 生成更新 SQL 所需的元数据请求失败由请求层 toast，吞掉避免未处理的 Promise rejection
+    }
 };
 
-const cancelUpdateFields = () => {
-    doCancelUpdate(() => changeUpdatedField());
-};
+const cancelUpdateFields = () => doCancelUpdate(() => changeUpdatedField());
+const changeUpdatedField = () => { emits('changeUpdatedField', hasUpdatedFields.value); };
 
-const changeUpdatedField = () => {
-    emits('changeUpdatedField', hasUpdatedFields.value);
-};
-
-const getNowDbInst = () => DbInst.getInst(state.dbId);
+const getNowDbInst = () => DbInst.getInst(state.dbCode);
 
 // ==================== 公开 API ====================
 

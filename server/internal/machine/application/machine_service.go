@@ -25,8 +25,8 @@ type MachineServiceInfo struct {
 
 // MachineService 提供 Linux systemd 服务生命周期管理，不持久化远端运行态。
 type MachineService interface {
-	List(ctx context.Context, machineId uint64) ([]*MachineServiceInfo, error)
-	Action(ctx context.Context, machineId uint64, serviceName, action string) (*MachineServiceInfo, error)
+	List(ctx context.Context, machineCode string) ([]*MachineServiceInfo, error)
+	Action(ctx context.Context, machineCode string, serviceName, action string) (*MachineServiceInfo, error)
 }
 
 type machineServiceImpl struct {
@@ -36,11 +36,11 @@ type machineServiceImpl struct {
 
 var _ MachineService = (*machineServiceImpl)(nil)
 
-func (m *machineServiceImpl) List(ctx context.Context, machineId uint64) ([]*MachineServiceInfo, error) {
-	if err := m.machineAccess.CheckDefaultById(ctx, machineId); err != nil {
+func (m *machineServiceImpl) List(ctx context.Context, machineCode string) ([]*MachineServiceInfo, error) {
+	if err := m.machineAccess.CheckDefaultByCode(ctx, machineCode); err != nil {
 		return nil, err
 	}
-	cli, err := m.machineApp.GetCli(ctx, machineId)
+	cli, err := m.machineApp.GetCliByCode(ctx, machineCode)
 	if err != nil {
 		return nil, err
 	}
@@ -68,7 +68,7 @@ func (m *machineServiceImpl) List(ctx context.Context, machineId uint64) ([]*Mac
 	return services, nil
 }
 
-func (m *machineServiceImpl) Action(ctx context.Context, machineId uint64, serviceName, action string) (*MachineServiceInfo, error) {
+func (m *machineServiceImpl) Action(ctx context.Context, machineCode string, serviceName, action string) (*MachineServiceInfo, error) {
 	if !machineServiceNamePattern.MatchString(serviceName) {
 		return nil, errorx.NewBiz("invalid systemd service name")
 	}
@@ -78,10 +78,10 @@ func (m *machineServiceImpl) Action(ctx context.Context, machineId uint64, servi
 		return nil, errorx.NewBizf("unsupported systemd service action: %s", action)
 	}
 
-	if err := m.machineAccess.CheckDefaultById(ctx, machineId); err != nil {
+	if err := m.machineAccess.CheckDefaultByCode(ctx, machineCode); err != nil {
 		return nil, err
 	}
-	cli, err := m.machineApp.GetCli(ctx, machineId)
+	cli, err := m.machineApp.GetCliByCode(ctx, machineCode)
 	if err != nil {
 		return nil, err
 	}

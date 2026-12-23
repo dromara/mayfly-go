@@ -13,7 +13,7 @@ import type { SqlCompletionContext } from './types';
  *
  * @param model 编辑器模型
  * @param position 光标位置
- * @param dbId 数据库实例 id
+ * @param dbCode 数据库资源编码（t_db.code）
  * @param db 当前库名
  * @param dbs 可切换的所有库名
  * @param dbType 数据库类型
@@ -21,12 +21,12 @@ import type { SqlCompletionContext } from './types';
 export async function buildCompletionContext(
     model: editor.ITextModel,
     position: Position,
-    dbId: number,
+    dbCode: string,
     db: string,
     dbs: string[] = [],
     dbType: string
 ): Promise<SqlCompletionContext> {
-    const dbInst = await DbInst.getInstA(dbId);
+    const dbInst = await DbInst.getInstA(dbCode);
     const dialect = getDbDialect(dbType);
     // 词法特征（切割语义、引用符）统一取自方言能力声明，避免多处平行查表
     const capabilities = getDialectCapabilities(dialect);

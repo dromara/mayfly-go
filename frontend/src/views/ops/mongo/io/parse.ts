@@ -6,6 +6,7 @@
  *
  * 解析全部在浏览器完成，出错行带定位信息，让用户改文件而不是猜哪一行没进去。
  */
+import { isPlainObject } from '../docview/extjson';
 
 /** 出错定位的说明：NDJSON 按下标给行号，JSON 数组形态给元素下标 +1 */
 export interface ImportIssue {
@@ -16,10 +17,6 @@ export interface ImportIssue {
 export interface ParsedImport {
     docs: Record<string, unknown>[];
     issues: ImportIssue[];
-}
-
-function isDoc(value: unknown): value is Record<string, unknown> {
-    return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 /**
@@ -40,7 +37,7 @@ export function parseImportText(text: string): ParsedImport {
             const docs: Record<string, unknown>[] = [];
             const issues: ImportIssue[] = [];
             value.forEach((item, index) => {
-                if (isDoc(item)) {
+                if (isPlainObject(item)) {
                     docs.push(item);
                     return;
                 }
@@ -48,7 +45,7 @@ export function parseImportText(text: string): ParsedImport {
             });
             return { docs, issues };
         }
-        if (isDoc(value)) {
+        if (isPlainObject(value)) {
             return { docs: [value], issues: [] };
         }
         return { docs: [], issues: [{ at: 1, reason: 'notObject' }] };
@@ -69,7 +66,7 @@ export function parseImportText(text: string): ParsedImport {
             issues.push({ at: index + 1, reason: 'invalidJson' });
             return;
         }
-        if (!isDoc(value)) {
+        if (!isPlainObject(value)) {
             issues.push({ at: index + 1, reason: 'notObject' });
             return;
         }

@@ -34,10 +34,10 @@ func (f *fakeTermRepo) Insert(_ context.Context, e *entity.DbAiTerm) error {
 	return nil
 }
 
-func (f *fakeTermRepo) ListByDb(dbId uint64) ([]*entity.DbAiTerm, error) {
+func (f *fakeTermRepo) ListByDb(dbCode string) ([]*entity.DbAiTerm, error) {
 	out := make([]*entity.DbAiTerm, 0, len(f.items))
 	for _, item := range f.items {
-		if item.DbId == dbId {
+		if item.DbCode == dbCode {
 			out = append(out, item)
 		}
 	}
@@ -166,7 +166,7 @@ func (p *countingPort) Complete(ctx context.Context, req *textgen.Request) (stri
 // 只断言「结果看起来对」抓不到第 2 条，必须断言模型调用次数与分数与门槛的大小关系。
 func TestGlossaryHitFeedsConfidencePassWithoutClaimingFullCoverage(t *testing.T) {
 	terms, repo := newTermApp()
-	repo.items = []*entity.DbAiTerm{{DbId: 1, Schema: "demo", Term: "用户订单", Tables: []string{"t_user"}}}
+	repo.items = []*entity.DbAiTerm{{DbCode: "db_1", Schema: "demo", Term: "用户订单", Tables: []string{"t_user"}}}
 	repo.nextId = 1
 
 	run := newTestRun(t, nil, nil)
@@ -264,7 +264,7 @@ func TestSaveTermUpsertsAndKeepsAuditColumns(t *testing.T) {
 	ctx := context.Background()
 	app, repo := newTermApp()
 
-	if err := app.SaveTerm(ctx, &entity.DbAiTerm{DbId: 7, Schema: "demo", Term: " 实例 ", Tables: []string{" t_db_instance ", "", "t_es_instance"}}); err != nil {
+	if err := app.SaveTerm(ctx, &entity.DbAiTerm{DbCode: "db_7", Schema: "demo", Term: " 实例 ", Tables: []string{" t_db_instance ", "", "t_es_instance"}}); err != nil {
 		t.Fatalf("save: %v", err)
 	}
 	if len(repo.items) != 1 || repo.items[0].Term != "实例" {
@@ -275,7 +275,7 @@ func TestSaveTermUpsertsAndKeepsAuditColumns(t *testing.T) {
 	}
 
 	// 大小写与首尾空白不同的同名条目走更新：插两行会让「哪条生效」取决于查询顺序
-	if err := app.SaveTerm(ctx, &entity.DbAiTerm{DbId: 7, Schema: "DEMO", Term: "实例", Details: "只算未删除的"}); err != nil {
+	if err := app.SaveTerm(ctx, &entity.DbAiTerm{DbCode: "db_7", Schema: "DEMO", Term: "实例", Details: "只算未删除的"}); err != nil {
 		t.Fatalf("upsert: %v", err)
 	}
 	if len(repo.items) != 1 {
@@ -292,7 +292,7 @@ func TestSaveTermUpsertsAndKeepsAuditColumns(t *testing.T) {
 	}
 
 	// 别的库同名是另一条口径，不能覆盖
-	if err := app.SaveTerm(ctx, &entity.DbAiTerm{DbId: 9, Schema: "demo", Term: "实例"}); err != nil {
+	if err := app.SaveTerm(ctx, &entity.DbAiTerm{DbCode: "db_9", Schema: "demo", Term: "实例"}); err != nil {
 		t.Fatalf("save other db: %v", err)
 	}
 	if len(repo.items) != 2 {
@@ -300,7 +300,7 @@ func TestSaveTermUpsertsAndKeepsAuditColumns(t *testing.T) {
 	}
 
 	// 术语为空必须失败：空术语会让「描述命中」判定退化成空前缀匹配
-	if err := app.SaveTerm(ctx, &entity.DbAiTerm{DbId: 7, Term: "   "}); err == nil {
+	if err := app.SaveTerm(ctx, &entity.DbAiTerm{DbCode: "db_7", Term: "   "}); err == nil {
 		t.Fatal("a blank term must be rejected")
 	}
 }
@@ -310,18 +310,18 @@ func TestSaveTermRejectsBeyondLimit(t *testing.T) {
 	ctx := context.Background()
 	app, repo := newTermApp()
 	for index := 0; index < maxTermsPerDb; index++ {
-		if err := app.SaveTerm(ctx, &entity.DbAiTerm{DbId: 7, Term: string(rune('a'+index%26)) + strings.Repeat("x", index/26+1)}); err != nil {
+		if err := app.SaveTerm(ctx, &entity.DbAiTerm{DbCode: "db_7", Term: string(rune('a'+index%26)) + strings.Repeat("x", index/26+1)}); err != nil {
 			t.Fatalf("fill %d: %v", index, err)
 		}
 	}
 	if len(repo.items) != maxTermsPerDb {
 		t.Fatalf("fixture wrong, got %d", len(repo.items))
 	}
-	if err := app.SaveTerm(ctx, &entity.DbAiTerm{DbId: 7, Term: "再来一条"}); err == nil {
+	if err := app.SaveTerm(ctx, &entity.DbAiTerm{DbCode: "db_7", Term: "再来一条"}); err == nil {
 		t.Fatal("exceeding the glossary limit must be rejected")
 	}
 	// 另一个库不受影响：上限是按库的，不是全局的
-	if err := app.SaveTerm(ctx, &entity.DbAiTerm{DbId: 8, Term: "再来一条"}); err != nil {
+	if err := app.SaveTerm(ctx, &entity.DbAiTerm{DbCode: "db_8", Term: "再来一条"}); err != nil {
 		t.Fatalf("another db must still accept entries: %v", err)
 	}
 }
@@ -330,23 +330,23 @@ func TestSaveTermRejectsBeyondLimit(t *testing.T) {
 func TestDeleteTermRejectsForeignId(t *testing.T) {
 	ctx := context.Background()
 	app, repo := newTermApp()
-	if err := app.SaveTerm(ctx, &entity.DbAiTerm{DbId: 7, Term: "实例"}); err != nil {
+	if err := app.SaveTerm(ctx, &entity.DbAiTerm{DbCode: "db_7", Term: "实例"}); err != nil {
 		t.Fatalf("save: %v", err)
 	}
 	id := repo.items[0].Id
-	if err := app.DeleteTerm(ctx, 9, id); err == nil {
+	if err := app.DeleteTerm(ctx, "db_9", id); err == nil {
 		t.Fatal("deleting another db's entry must fail")
 	}
 	if len(repo.items) != 1 {
 		t.Fatal("a rejected delete must not touch the row")
 	}
-	if err := app.DeleteTerm(ctx, 7, id); err != nil {
+	if err := app.DeleteTerm(ctx, "db_7", id); err != nil {
 		t.Fatalf("delete: %v", err)
 	}
 	if len(repo.items) != 0 {
 		t.Fatalf("entry must be gone, got %d", len(repo.items))
 	}
-	if err := app.DeleteTerm(ctx, 7, id); err == nil {
+	if err := app.DeleteTerm(ctx, "db_7", id); err == nil {
 		t.Fatal("deleting twice must report not-found instead of a silent success")
 	}
 }
@@ -356,16 +356,16 @@ func TestListForSchemaIncludesSharedEntries(t *testing.T) {
 	ctx := context.Background()
 	app, _ := newTermApp()
 	entries := []*entity.DbAiTerm{
-		{DbId: 7, Schema: "demo", Term: "本库"},
-		{DbId: 7, Schema: "", Term: "共用"},
-		{DbId: 7, Schema: "other", Term: "别库"},
+		{DbCode: "db_7", Schema: "demo", Term: "本库"},
+		{DbCode: "db_7", Schema: "", Term: "共用"},
+		{DbCode: "db_7", Schema: "other", Term: "别库"},
 	}
 	for _, item := range entries {
 		if err := app.SaveTerm(ctx, item); err != nil {
 			t.Fatalf("seed: %v", err)
 		}
 	}
-	got, err := app.ListForSchema(ctx, 7, "DEMO")
+	got, err := app.ListForSchema(ctx, "db_7", "DEMO")
 	if err != nil {
 		t.Fatalf("list: %v", err)
 	}

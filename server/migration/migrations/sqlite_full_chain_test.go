@@ -85,6 +85,40 @@ func TestV1_12MigrationsAreRerunnable(t *testing.T) {
 	}
 }
 
+// 完整迁移链必须在真实 PostgreSQL 上跑通（全新装）。
+//
+//	运行：MAYFLY_IT_MIGRATION_POSTGRES_DSN='host=127.0.0.1 port=5432 user=postgres password=postgres dbname=postgres sslmode=disable' \
+//	      go test ./migration/migrations/ -run TestFullMigrationChainOnPostgres
+//
+// DSN 指向维护库即可（需建库权限）；测试在进程独占的随机临时库里跑，结束即删库
+func TestFullMigrationChainOnPostgres(t *testing.T) {
+	adminDSN := os.Getenv(migtest.ItPostgresDSNEnv)
+	if adminDSN == "" {
+		t.Skipf("set %s to run the full migration chain against a real postgres", migtest.ItPostgresDSNEnv)
+	}
+
+	db, drop := migtest.OpenPostgresTempDB(t, adminDSN)
+	defer drop()
+
+	ms := migtest.Concat(All()...)
+	m := migtest.NewChainMigrator(db, ms)
+	require.NoError(t, m.Migrate())
+
+	migtest.RequireChainArtifacts(t, db, len(ms))
+
+	// 与 mysql 全链测试同口径：v1.12 批次的迁移函数体直调重跑必须幂等
+	// （initdb 是建库批，只在全新库跑一次，不参与重跑口径）
+	for _, migration := range v112.Migrations() {
+		require.NoError(t, migration.Migrate(db), "migration %s 重复执行必须幂等", migration.ID)
+	}
+
+	// gormigrate 层面二次执行：已记账的迁移全部跳过
+	require.NoError(t, m.Migrate())
+	var migrationCount int64
+	require.NoError(t, db.Table("migrations").Count(&migrationCount).Error)
+	require.Equal(t, int64(len(ms)), migrationCount, "重复执行不得产生新的迁移记账")
+}
+
 // 完整迁移链必须在真实 MySQL 上跑通。MySQL 的 DDL 逐条隐式提交、事务无法整体回滚，
 // 失败重试只能靠迁移函数体自身的幂等查重，这里一并直调重跑验证。
 //

@@ -35,7 +35,7 @@ const AutoFormStub = defineComponent({
 
 const mountProbe = () =>
     mount(ProbeManage, {
-        props: { visible: true, machineId: 7, machineName: 'aliyun' },
+        props: { visible: true, machineCode: 'machine_7', machineName: 'aliyun' },
         global: {
             mocks: { $t: (key: string) => key },
             directives: { auth: {} },
@@ -68,7 +68,7 @@ describe('ProbeManage', () => {
         await flushPromises();
         expect(wrapper.find('.probe-form-stub').exists()).toBe(true);
         const form = wrapper.findComponent(AutoFormStub);
-        expect(form.props('data')).toMatchObject({ machineId: 7, type: 1, intervalSeconds: 60, timeoutSeconds: 5, enabled: 1 });
+        expect(form.props('data')).toMatchObject({ machineCode: 'machine_7', type: 1, intervalSeconds: 60, timeoutSeconds: 5, enabled: 1 });
         expect(form.props('items').map((item: { prop: string }) => item.prop)).toEqual(
             expect.arrayContaining(['name', 'type', 'target', 'port', 'intervalSeconds', 'timeoutSeconds', 'notifyTmplCode'])
         );
@@ -94,6 +94,6 @@ describe('ProbeManage', () => {
         await flushPromises();
         const table = wrapper.findComponent(DataTableStub);
         expect(tableSearch).toHaveBeenCalledOnce();
-        expect(table.props('beforeQueryFn')({ pageNum: 1 })).toMatchObject({ pageNum: 1, machineId: 7 });
+        expect(table.props('beforeQueryFn')({ pageNum: 1 })).toMatchObject({ pageNum: 1, machineCode: 'machine_7' });
     });
 });

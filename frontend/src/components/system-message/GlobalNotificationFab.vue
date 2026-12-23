@@ -17,10 +17,10 @@
         <Transition name="slide-fade">
             <div
                 v-if="isPanelVisible"
-                class="absolute bottom-[50px] right-0 w-[420px] max-h-[500px] bg-white dark:bg-gray-800 rounded-lg shadow-2xl overflow-hidden z-[var(--z-floating-panel)]"
+                class="absolute bottom-[50px] right-0 w-[420px] max-h-[500px] bg-[var(--el-bg-color)] rounded-lg shadow-2xl overflow-hidden z-[var(--z-floating-panel)]"
             >
-                <div class="flex justify-between items-center p-3 bg-gray-50 dark:bg-gray-900 border-b border-gray-200 dark:border-gray-700">
-                    <h3 class="m-0 text-base font-semibold text-gray-800 dark:text-gray-200">{{ $t('components.sysmsg.notifications.title') }}</h3>
+                <div class="flex justify-between items-center p-3 bg-[var(--el-fill-color-light)] border-b border-[var(--el-border-color-lighter)]">
+                    <h3 class="m-0 text-base font-semibold text-[var(--el-text-color-primary)]">{{ $t('components.sysmsg.notifications.title') }}</h3>
                     <el-button size="small" text @click="isPanelVisible = false">
                         <SvgIcon name="Close" />
                     </el-button>
@@ -33,10 +33,10 @@
                             <div
                                 v-for="task in allTasks"
                                 :key="task.id"
-                                class="p-2 bg-gray-50 dark:bg-gray-900 rounded border border-gray-200 dark:border-gray-700"
+                                class="min-w-0 overflow-hidden p-2 bg-[var(--el-fill-color-light)] rounded border border-[var(--el-border-color-lighter)]"
                             >
                                 <!-- 显示通知标题 -->
-                                <div class="mb-2 text-sm font-medium text-gray-700 dark:text-gray-300">{{ translateTitle(task.options.title) }}</div>
+                                <div class="mb-2 text-sm font-medium text-[var(--el-text-color-regular)]">{{ translateTitle(task.options.title) }}</div>
                                 <!-- 直接渲染原有组件 -->
                                 <component :is="task.component" v-bind="task.componentProps" />
                             </div>

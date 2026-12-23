@@ -1,7 +1,9 @@
 import { getRootContributor } from './tree/registry';
 import type { NodeVisibilityFilter } from './tree/filter';
 import { ERROR_KIND, type TreeNodeData } from './tree/types';
-import { getResourceConfigs } from './resourceRegistry';
+import { TagResourceTypeEnum } from '@/common/commonEnum';
+import { tagApi } from '@/views/ops/tag/api';
+import type { TagTreeNode } from '@/views/ops/tag/types';
 
 /**
  * 标签层的资源取数策略（标签节点 loadChildren 的实现）。
@@ -12,6 +14,12 @@ import { getResourceConfigs } from './resourceRegistry';
  * 三件事都在这里，且都不认识任何具体资产 kind（新增一类资产无需改动本文件）：
  * ① 标签展开的按类型并发取数；② 可筛选类型清单的推导；③ 类型筛选谓词的工厂。
  */
+
+/**
+ * 标签层节点 kind：标签骨架（flatten）与标签贡献者（resource.ts）共用同一常量，
+ * 避免字面量 'tag' 两处各写一份（改一处另一处静默分叉）
+ */
+export const TAG_NODE_KIND = 'tag';
 
 /**
  * 标签下按资源类型并发取回根资源，合并为一层平铺结果（无「机器/数据库」类型分组中间层）。
@@ -41,33 +49,10 @@ export async function loadTagResources(tagPath: string, resourceTypes: (number |
     return rows;
 }
 
-/** 可筛选的资源类型选项（值即资源根节点 kind） */
-export interface ResourceTypeOption {
-    /** 资源根节点 kind：筛选判定按它比对 */
-    kind: string;
-    /** i18n key */
-    label: string;
-    icon?: { name: string; color?: string };
-}
-
-/**
- * 推导「可按哪几类筛选」= 注册了资源模块（带 manager 文案与图标）且声明了根贡献者的那些。
- *
- * 顺序取资源注册表的 order（与右侧资源管理页签同源），保证两处对「类型顺序」只有一个真源。
- * 没有根贡献者的类型不进选项——它在树上根本不占一层，选了也筛不出东西。
- */
-export function deriveTypeOptions(): ResourceTypeOption[] {
-    return getResourceConfigs().flatMap((conf) => {
-        const kind = getRootContributor(conf.resourceType)?.kind;
-        const manager = conf.manager?.componentConf;
-        return kind && manager ? [{ kind, label: manager.name, icon: manager.icon }] : [];
-    });
-}
+const isRecord = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object';
 
 /** 祖先上溯深度护栏：树最深为 标签→实例→库→菜单→表（≤6 层），异常父子环不应把过滤变成死循环 */
 const MAX_ANCESTOR_DEPTH = 12;
-
-const isRecord = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object';
 
 /**
  * 生成「只看某一类资源」的视图级判定（与文本命中 AND 组合，作用于引擎过滤、计数与行序三处）。
@@ -76,6 +61,9 @@ const isRecord = (value: unknown): value is Record<string, unknown> => !!value &
  * - 标签层看骨架声明的 `params.resourceTypes`：未展开的标签自身 kind 是 'tag'，
  *   若也按「自身/祖先等于所选类型」判定，它会被引擎整批隐藏，选完类型树就空了；
  * - 资源层按 parentKey 上溯，命中所选根 kind 即通过，其下属行（凭证/库/表）随父可见。
+ *
+ * 谓词只描述业务节点（资产）：懒加载占位/重试行的可见性由树容器统一处理
+ * （filter.withPlaceholderFollow 让占位跟随父节点），本工厂不感知伪节点。
  */
 export function createTypeFilter(
     rootKind: string,
@@ -100,3 +88,49 @@ export function createTypeFilter(
         return false;
     };
 }
+
+/** 标签树节点形状直接复用标签模块的 VO（本模块只读 type/code/codePath/name/children） */
+type TagTreeData = TagTreeNode;
+
+/**
+ * 递归拍平标签树并重写 name 为完整路径，转为统一 TreeNodeData 骨架（标签层内存即建，资源层按需取数）：
+ * - 标签层级存在资源子节点时保留该层级，并把它包含的资源类型（首次出现序）记在 params 上，
+ *   供展开标签时按类型路由到各资源根贡献者（资源行本身不预构，要取数才有）
+ * - 纯标签子层级被拍平，其下资源子树作为独立标签层级平铺到结果中
+ */
+const flatten = (node: TagTreeData, namePath: string[], result: TreeNodeData[]) => {
+    const currentNamePath = [...namePath, node.name];
+
+    if (node.type !== TagResourceTypeEnum.Tag.value) {
+        return;
+    }
+
+    const children = node.children || [];
+    const resourceChildren = children.filter((child) => child.type !== TagResourceTypeEnum.Tag.value);
+    if (resourceChildren.length > 0) {
+        result.push({
+            key: node.codePath,
+            kind: TAG_NODE_KIND,
+            label: currentNamePath.join('/'),
+            params: { resourceTypes: distinctResourceTypes(resourceChildren) },
+        });
+    }
+
+    // 纯标签子层级继续向下递归拍平
+    children.filter((child) => child.type === TagResourceTypeEnum.Tag.value).forEach((child) => flatten(child, currentNamePath, result));
+};
+
+/** 标签下出现过的资源类型（去重、保留首次出现顺序）：即标签展开时的取数与合并顺序 */
+const distinctResourceTypes = (resourceChildren: TagTreeData[]): (number | string)[] => [...new Set(resourceChildren.map((child) => child.type))];
+
+export const loadResourceTags = async (resourceType: (number | string)[]): Promise<TreeNodeData[]> => {
+    const tags = await tagApi.getTagTrees.request({
+        type: resourceType.join(','),
+    });
+
+    const result: TreeNodeData[] = [];
+    for (const tree of tags) {
+        flatten(tree, [], result);
+    }
+    return result;
+};

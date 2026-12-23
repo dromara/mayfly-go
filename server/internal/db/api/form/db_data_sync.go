@@ -12,7 +12,7 @@ type DataSyncTaskForm struct {
 	SyncMode entity.DataSyncMode `json:"syncMode"`
 
 	// 源数据库信息
-	SrcDbId     int64  `binding:"required" json:"srcDbId"`
+	SrcDbCode   string `binding:"required" json:"srcDbCode"`
 	SrcDbName   string `binding:"required" json:"srcDbName"`
 	DataSQL     string `binding:"required" json:"dataSql"`
 	PageSize    int    `binding:"required" json:"pageSize"`
@@ -40,7 +40,7 @@ type DataSyncTaskForm struct {
 	CountWriteSplit *bool `json:"countWriteSplit"`
 
 	// 目标数据库信息
-	TargetDbId        int64  `binding:"required" json:"targetDbId"`
+	TargetDbCode      string `binding:"required" json:"targetDbCode"`
 	TargetDbName      string `binding:"required" json:"targetDbName"`
 	TargetTableName   string `binding:"required" json:"targetTableName"`
 	FieldMap          string `binding:"required" json:"fieldMap"`

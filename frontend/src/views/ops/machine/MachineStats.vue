@@ -33,8 +33,8 @@
 
         <el-row :gutter="20">
             <el-col :lg="8" :md="8">
-                <span style="font-size: var(--font-size-lg); font-weight: 700">{{ $t('machine.disk') }}</span>
-                <el-table :data="stats.fSInfos" stripe max-height="250" style="width: 100%" border>
+                <span class="stats-section-title">{{ $t('machine.disk') }}</span>
+                <el-table :data="stats.fSInfos" stripe max-height="250" class="w-full" border>
                     <el-table-column prop="mountPoint" :label="$t('machine.mountPoint')" min-width="100" show-overflow-tooltip> </el-table-column>
                     <el-table-column :label="$t('machine.available')" min-width="70" show-overflow-tooltip>
                         <template #default="scope">
@@ -50,8 +50,8 @@
             </el-col>
 
             <el-col :lg="16" :md="16">
-                <span style="font-size: var(--font-size-lg); font-weight: 700">{{ $t('machine.networkCard') }}</span>
-                <el-table :data="netInter" stripe max-height="250" style="width: 100%" border>
+                <span class="stats-section-title">{{ $t('machine.networkCard') }}</span>
+                <el-table :data="netInter" stripe max-height="250" class="w-full" border>
                     <el-table-column prop="name" :label="$t('machine.networkCard')" min-width="120" show-overflow-tooltip></el-table-column>
                     <el-table-column prop="ipv4" label="IPv4" min-width="130" show-overflow-tooltip> </el-table-column>
                     <el-table-column prop="ipv6" label="IPv6" min-width="130" show-overflow-tooltip> </el-table-column>
@@ -71,7 +71,7 @@
 
         <el-divider />
         <div class="mb-2 flex items-center justify-between">
-            <span style="font-size: var(--font-size-lg); font-weight: 700">{{ $t('machine.metricTrend') }}</span>
+            <span class="stats-section-title">{{ $t('machine.metricTrend') }}</span>
             <el-radio-group v-model="state.trendRange" size="small" @change="loadTrend">
                 <el-radio-button value="1h">{{ $t('machine.last1h') }}</el-radio-button>
                 <el-radio-button value="24h">{{ $t('machine.last24h') }}</el-radio-button>
@@ -109,7 +109,7 @@ const props = defineProps({
 const emit = defineEmits(['cancel']);
 
 const visible = defineModel<boolean>('visible', { default: false });
-const machineId = defineModel<number | null>('machineId');
+const machineCode = defineModel<string | null>('machineCode');
 
 const state = reactive({
     stats: {} as MachineStats,
@@ -123,18 +123,36 @@ const state = reactive({
 
 const { stats, netInter } = toRefs(state);
 
+let statsSeq = 0;
+let trendSeq = 0;
+
 const setStats = async () => {
-    state.stats = await machineApi.stats.request({ id: machineId.value });
+    if (!machineCode.value) {
+        return;
+    }
+    const seq = ++statsSeq;
+    try {
+        const res = await machineApi.stats.request({ machineCode: machineCode.value });
+        if (seq !== statsSeq) return;
+        state.stats = res;
+    } catch {
+        // 失败已由统一请求层提示；保留上一次数据
+    }
 };
 
 watch(
-    visible,
-    async (val) => {
-        if (val) {
-            await setStats();
-            initCharts();
-            loadTrend();
+    [visible, machineCode],
+    async ([val]) => {
+        if (!val) {
+            // 弹窗关闭后丢弃在途响应，避免迟到结果写入已关闭视图
+            statsSeq++;
+            trendSeq++;
+            return;
         }
+        if (!machineCode.value) return;
+        await setStats();
+        initCharts();
+        void loadTrend();
     },
     { immediate: true }
 );
@@ -142,7 +160,7 @@ watch(
 const onRefresh = async () => {
     await setStats();
     initCharts();
-    loadTrend();
+    void loadTrend();
 };
 
 // 趋势时间范围（毫秒）
@@ -150,10 +168,19 @@ const RANGE_MS: Record<string, number> = { '1h': 3600_000, '24h': 86_400_000, '7
 
 // 加载指标历史并渲染趋势图
 const loadTrend = async () => {
+    if (!machineCode.value) {
+        return;
+    }
+    const seq = ++trendSeq;
     const end = Date.now();
     const start = end - (RANGE_MS[state.trendRange] ?? RANGE_MS['24h']);
-    const list = (await metricApi.range.request({ id: machineId.value as number, start, end })) || [];
-    renderTrend(list);
+    try {
+        const list = (await metricApi.range.request({ machineCode: machineCode.value, start, end })) || [];
+        if (seq !== trendSeq) return;
+        renderTrend(list);
+    } catch {
+        // 失败已由统一请求层提示；保留上一次趋势图
+    }
 };
 
 const renderTrend = (list: MachineMetric[]) => {
@@ -216,8 +243,54 @@ const renderTrend = (list: MachineMetric[]) => {
     };
 };
 
+/** 内存/CPU 饼图共用：环形样式与图例定位同源，仅标题、名称与数值格式化不同 */
+const createPieOption = (name: string, data: { name: string; value: number }[], valueFormatter: (value: unknown) => string): ECOption => ({
+    title: {
+        text: name,
+        textStyle: { fontSize: 15 },
+    },
+    tooltip: {
+        trigger: 'item',
+        valueFormatter,
+    },
+    legend: {
+        top: '15%',
+        orient: 'vertical',
+        left: 'left',
+        textStyle: { fontSize: 12 },
+    },
+    series: [
+        {
+            name,
+            type: 'pie',
+            radius: ['30%', '60%'], // 饼图内圈和外圈大小
+            center: ['60%', '50%'], // 饼图位置，0: 左右；1: 上下
+            avoidLabelOverlap: false,
+            label: {
+                show: false,
+                position: 'center',
+            },
+            emphasis: {
+                label: {
+                    show: true,
+                    fontSize: '15',
+                    fontWeight: 'bold',
+                },
+            },
+            labelLine: {
+                show: false,
+            },
+            data,
+        },
+    ],
+});
+
 const initMemStats = () => {
-    const mem = state.stats.memInfo;
+    const mem = state.stats?.memInfo;
+    if (!mem) {
+        state.memOption = {};
+        return;
+    }
     const data = [
         { name: t('machine.available'), value: mem.available },
         {
@@ -225,52 +298,15 @@ const initMemStats = () => {
             value: mem.total - mem.available,
         },
     ];
-
-    const option: ECOption = {
-        title: {
-            text: t('machine.memory'),
-            textStyle: { fontSize: 15 },
-        },
-        tooltip: {
-            trigger: 'item',
-            valueFormatter: (val) => formatByteSize(Number(val)),
-        },
-        legend: {
-            top: '15%',
-            orient: 'vertical',
-            left: 'left',
-            textStyle: { fontSize: 12 },
-        },
-        series: [
-            {
-                name: t('machine.memory'),
-                type: 'pie',
-                radius: ['30%', '60%'], // 饼图内圈和外圈大小
-                center: ['60%', '50%'], // 饼图位置，0: 左右；1: 上下
-                avoidLabelOverlap: false,
-                label: {
-                    show: false,
-                    position: 'center',
-                },
-                emphasis: {
-                    label: {
-                        show: true,
-                        fontSize: '15',
-                        fontWeight: 'bold',
-                    },
-                },
-                labelLine: {
-                    show: false,
-                },
-                data: data,
-            },
-        ],
-    };
-    state.memOption = option;
+    state.memOption = createPieOption(t('machine.memory'), data, (val) => formatByteSize(Number(val)));
 };
 
 const initCpuStats = () => {
-    const cpu = state.stats.cpu;
+    const cpu = state.stats?.cpu;
+    if (!cpu) {
+        state.cpuOption = {};
+        return;
+    }
     const data = [
         { name: 'Idle', value: cpu.idle },
         {
@@ -286,48 +322,7 @@ const initCpuStats = () => {
             value: cpu.user,
         },
     ];
-
-    const option: ECOption = {
-        title: {
-            text: t('machine.cpuUsageRate'),
-            textStyle: { fontSize: 15 },
-        },
-        tooltip: {
-            trigger: 'item',
-            valueFormatter: (value) => `${value}%`,
-        },
-        legend: {
-            top: '15%',
-            orient: 'vertical',
-            left: 'left',
-            textStyle: { fontSize: 12 },
-        },
-        series: [
-            {
-                name: 'CPU',
-                type: 'pie',
-                radius: ['30%', '60%'], // 饼图内圈和外圈大小
-                center: ['60%', '50%'], // 饼图位置，0: 左右；1: 上下
-                avoidLabelOverlap: false,
-                label: {
-                    show: false,
-                    position: 'center',
-                },
-                emphasis: {
-                    label: {
-                        show: true,
-                        fontSize: '15',
-                        fontWeight: 'bold',
-                    },
-                },
-                labelLine: {
-                    show: false,
-                },
-                data: data,
-            },
-        ],
-    };
-    state.cpuOption = option;
+    state.cpuOption = createPieOption(t('machine.cpuUsageRate'), data, (value) => `${Number(value)}%`);
 };
 
 const initCharts = () => {
@@ -339,16 +334,8 @@ const initCharts = () => {
 };
 
 const parseNetInter = () => {
-    state.netInter = [];
-    const netInter = state.stats.netIntf;
-    const keys = Object.keys(netInter);
-    const values = Object.values(netInter);
-    for (let i = 0; i < values.length; i++) {
-        let value: MachineNetIntfInfo & { name?: string } = values[i];
-        // 将网卡名称赋值新属性值name
-        value.name = keys[i];
-        state.netInter.push(value as MachineNetIntfInfo & { name: string });
-    }
+    const netInter = state.stats?.netIntf ?? {};
+    state.netInter = Object.entries(netInter).map(([name, info]) => ({ ...info, name }));
 };
 
 const cancel = () => {
@@ -356,6 +343,9 @@ const cancel = () => {
     emit('cancel');
 };
 </script>
-<style>
-
+<style scoped>
+.stats-section-title {
+    font-size: var(--font-size-lg);
+    font-weight: 700;
+}
 </style>

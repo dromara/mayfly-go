@@ -12,8 +12,5 @@ import { Rules } from '@/common/rule';
 import { useI18n } from 'vue-i18n';
 
 const { t } = useI18n();
-const extra = defineModel<any>('extra', { default: () => ({}) });
+const extra = defineModel<{ secret?: string }>('extra', { default: () => ({}) });
 </script>
-<style>
-
-</style>

@@ -8,15 +8,11 @@
 
 <script lang="ts" setup>
 import { formatByteSize } from '@/common/utils/format';
-import TreeNodeRow from '@/views/ops/resource/tree/TreeNodeRow.vue';
-import type { TreeNode } from '@/views/ops/resource/tree/types';
+import { TreeNodeRow } from '@/views/ops/resource/ui';
+import type { TreeNode } from '@/views/ops/resource';
 
 defineProps<{
     data: TreeNode;
     showActions?: boolean;
 }>();
 </script>
-
-<style>
-
-</style>

@@ -56,28 +56,6 @@ func mustStop[T comparable](t *testing.T, g *RunGuard[T], id T, runId string) bo
 	return stopped
 }
 
-func TestCasDel_MatchingValue(t *testing.T) {
-	key := fmt.Sprintf("mayfly:lock:ittest-casdel-match-%d", time.Now().UnixNano())
-	defer rediscli.GetCli().Del(ctx, key)
-	require.NoError(t, rediscli.GetCli().Set(ctx, key, "abc123", 0).Err())
-	assert.True(t, rediscli.CasDel(key, "abc123"))
-	exists, _ := rediscli.GetCli().Exists(ctx, key).Result()
-	assert.Equal(t, int64(0), exists)
-}
-
-func TestCasDel_NonMatchingValue(t *testing.T) {
-	key := fmt.Sprintf("mayfly:lock:ittest-casdel-nomatch-%d", time.Now().UnixNano())
-	defer rediscli.GetCli().Del(ctx, key)
-	require.NoError(t, rediscli.GetCli().Set(ctx, key, "abc123", 0).Err())
-	assert.False(t, rediscli.CasDel(key, "xyz789"))
-	exists, _ := rediscli.GetCli().Exists(ctx, key).Result()
-	assert.Equal(t, int64(1), exists)
-}
-
-func TestCasDel_NonExistentKey(t *testing.T) {
-	assert.False(t, rediscli.CasDel(fmt.Sprintf("mayfly:lock:ittest-casdel-noexist-%d", time.Now().UnixNano()), "any"))
-}
-
 func TestRunGuard_Redis_AcquireReleaseCycle(t *testing.T) {
 	g := &RunGuard[uint64]{}
 	key := "mayfly:run-guard:42"

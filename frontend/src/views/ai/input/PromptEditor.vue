@@ -148,7 +148,14 @@ const onBodyClick = (e: MouseEvent) => {
     prompt.focus();
 };
 
-defineExpose({ focus: () => prompt.focus('end'), clear: () => prompt.clear() });
+defineExpose({
+    focus: () => prompt.focus('end'),
+    clear: () => {
+        prompt.clear();
+        // 导入/外部清空后同步受控值，避免父表单仍持有旧内容
+        emitChange();
+    },
+});
 </script>
 
 <style scoped>

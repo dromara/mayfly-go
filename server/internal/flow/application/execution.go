@@ -52,15 +52,19 @@ func (e *executionAppImpl) Init() {
 
 	const subId = "ExecutionApp"
 
-	flowEventBus.Subscribe(EventTopicFlowProcinstCreate, subId, func(ctx context.Context, event *eventbus.Event[any]) error {
+	if err := flowEventBus.Subscribe(EventTopicFlowProcinstCreate, subId, func(ctx context.Context, event *eventbus.Event[any]) error {
 		procinst := event.Val.(*entity.Procinst)
 		return e.CreateExecution(ctx, procinst)
-	})
+	}); err != nil {
+		logx.Errorf("subscribe flow procinst create event failed: %v", err)
+	}
 
-	flowEventBus.Subscribe(EventTopicFlowProcinstCancel, subId, func(ctx context.Context, event *eventbus.Event[any]) error {
+	if err := flowEventBus.Subscribe(EventTopicFlowProcinstCancel, subId, func(ctx context.Context, event *eventbus.Event[any]) error {
 		procinstId := event.Val.(uint64)
 		return e.CancelExecution(ctx, procinstId)
-	})
+	}); err != nil {
+		logx.Errorf("subscribe flow procinst cancel event failed: %v", err)
+	}
 
 }
 

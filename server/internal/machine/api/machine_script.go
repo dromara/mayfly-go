@@ -26,14 +26,15 @@ type MachineScript struct {
 
 func (ms *MachineScript) ReqConfs() *req.Confs {
 	reqs := [...]*req.Conf{
-		// 获取指定机器脚本列表
-		req.NewGet(":machineId/scripts", ms.MachineScripts).RequiredPermissionCode("machine:script"),
+		// 获取指定机器脚本列表（公共脚本以路径占位 token 传入）
+		req.NewGet(":machineCode/scripts", ms.MachineScripts).RequiredPermissionCode("machine:script"),
 
 		req.NewGet("/scripts/categorys", ms.MachineScriptCategorys),
 
-		req.NewPost(":machineId/scripts", ms.SaveMachineScript).Log(req.NewLogSave("机器-保存脚本")).RequiredPermissionCode("machine:script:save"),
+		// 公共脚本（不绑定机器）的保存/删除：统一走无机器路径，避免空 code 落进路径占位
+		req.NewPost("/scripts", ms.SaveMachineScript).Log(req.NewLogSave("机器-保存脚本")).RequiredPermissionCode("machine:script:save"),
 
-		req.NewDelete(":machineId/scripts/:scriptId", ms.DeleteMachineScript).Log(req.NewLogSave("机器-删除脚本")).RequiredPermissionCode("machine:script:del"),
+		req.NewDelete("/scripts/:scriptId", ms.DeleteMachineScript).Log(req.NewLogSave("机器-删除脚本")).RequiredPermissionCode("machine:script:del"),
 
 		req.NewGet("scripts/:scriptId/:ac/run", ms.RunMachineScript).Log(req.NewLogSave("机器-执行脚本")).RequiredPermissionCode("machine:script:run"),
 	}
@@ -41,16 +42,27 @@ func (ms *MachineScript) ReqConfs() *req.Confs {
 	return req.NewConfs("machines", reqs[:]...)
 }
 
-func (m *MachineScript) checkScriptMachineAccess(ctx context.Context, machineId uint64) error {
-	if machineId == application.Common_Script_Machine_Id {
+func (m *MachineScript) checkScriptMachineAccess(ctx context.Context, machineCode string) error {
+	if machineCode == application.CommonScriptMachineCode {
 		return nil
 	}
-	return m.machineAccess.CheckById(ctx, machineId)
+	return m.machineAccess.CheckByCode(ctx, machineCode)
+}
+
+// normalizeScriptMachineCode 公共脚本路径占位 token 归一为公共脚本机器 code
+func normalizeScriptMachineCode(machineCode string) string {
+	if machineCode == application.CommonScriptPathToken {
+		return application.CommonScriptMachineCode
+	}
+	return machineCode
 }
 
 func (m *MachineScript) MachineScripts(rc *req.Ctx) {
-	condition := &entity.MachineScript{MachineId: GetMachineId(rc), Category: rc.Query("category")}
-	biz.ErrIsNil(m.checkScriptMachineAccess(rc.MetaCtx, condition.MachineId))
+	condition := &entity.MachineScript{
+		MachineCode: normalizeScriptMachineCode(GetMachineCode(rc)),
+		Category:    rc.Query("category"),
+	}
+	biz.ErrIsNil(m.checkScriptMachineAccess(rc.MetaCtx, condition.MachineCode))
 	res, err := m.machineScriptApp.GetPageList(condition, rc.GetPageParam())
 	biz.ErrIsNil(err)
 	rc.ResData = model.PageResultConv[*entity.MachineScript, *vo.MachineScriptVO](res)
@@ -64,14 +76,15 @@ func (m *MachineScript) MachineScriptCategorys(rc *req.Ctx) {
 
 func (m *MachineScript) SaveMachineScript(rc *req.Ctx) {
 	form, machineScript := rc.BindJsonAndCopyTo[form.MachineScriptForm, entity.MachineScript]()
+	machineScript.MachineCode = normalizeScriptMachineCode(machineScript.MachineCode)
 
 	rc.ReqParam = form
-	biz.ErrIsNil(m.checkScriptMachineAccess(rc.MetaCtx, machineScript.MachineId))
+	biz.ErrIsNil(m.checkScriptMachineAccess(rc.MetaCtx, machineScript.MachineCode))
 	if machineScript.Id != 0 {
 		oldScript, err := m.machineScriptApp.GetById(machineScript.Id)
 		biz.ErrIsNil(err, "script not found")
-		biz.ErrIsNil(m.checkScriptMachineAccess(rc.MetaCtx, oldScript.MachineId))
-		biz.IsTrue(oldScript.MachineId == machineScript.MachineId, "script machine cannot be changed")
+		biz.ErrIsNil(m.checkScriptMachineAccess(rc.MetaCtx, oldScript.MachineCode))
+		biz.IsTrue(oldScript.MachineCode == machineScript.MachineCode, "script machine cannot be changed")
 	}
 	biz.ErrIsNil(m.machineScriptApp.Save(rc.MetaCtx, machineScript))
 }
@@ -84,17 +97,15 @@ func (m *MachineScript) DeleteMachineScript(rc *req.Ctx) {
 	for _, v := range ids {
 		script, err := m.machineScriptApp.GetById(cast.ToUint64(v))
 		biz.ErrIsNil(err, "script not found")
-		if script.MachineId != application.Common_Script_Machine_Id {
-			biz.ErrIsNil(m.checkScriptMachineAccess(rc.MetaCtx, script.MachineId))
-		}
-		m.machineScriptApp.Delete(rc.MetaCtx, script.Id)
+		biz.ErrIsNil(m.checkScriptMachineAccess(rc.MetaCtx, script.MachineCode))
+		biz.ErrIsNil(m.machineScriptApp.Delete(rc.MetaCtx, script.Id))
 	}
 }
 
 func (m *MachineScript) RunMachineScript(rc *req.Ctx) {
 	scriptId := GetMachineScriptId(rc)
 	ac := GetMachineAc(rc)
-	ms, err := m.machineScriptApp.GetById(scriptId, "MachineId", "Name", "Script")
+	ms, err := m.machineScriptApp.GetById(scriptId, "MachineCode", "Name", "Script")
 	biz.ErrIsNil(err, "script not found")
 
 	script := ms.Script
@@ -109,7 +120,7 @@ func (m *MachineScript) RunMachineScript(rc *req.Ctx) {
 	cli, err := m.machineApp.GetCliByAc(rc.MetaCtx, ac)
 	biz.ErrIsNilAppendErr(err, "connection error: %s")
 
-	if ms.MachineId != application.Common_Script_Machine_Id && ms.MachineId != cli.Info.Id {
+	if ms.MachineCode != application.CommonScriptMachineCode && ms.MachineCode != cli.Info.Code {
 		biz.IsTrue(false, "script does not belong to the target machine")
 	}
 

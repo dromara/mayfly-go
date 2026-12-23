@@ -64,7 +64,7 @@ export interface AlertEventVO extends BaseModel {
     ruleName: string;
     priority: number;
     resourceType: number;
-    resourceId: number;
+    resourceCode: string;
     resourceName: string;
     status: number;
     metric: string;
@@ -116,7 +116,7 @@ export interface AlertRuleQuery {
 export interface AlertEventQuery {
     ruleId?: number;
     resourceType?: number;
-    resourceId?: number;
+    resourceCode?: string;
     status?: number;
     priority?: number;
     keyword?: string;

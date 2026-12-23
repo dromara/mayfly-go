@@ -222,6 +222,12 @@ body,
   color: var(--el-text-color-regular);
 }
 
+/* 启停状态开关（资源列表行内 / 编辑抽屉共用）：成功/危险可读档，明暗成对 */
+.app-status-switch {
+  --el-switch-on-color: var(--app-color-success-readable);
+  --el-switch-off-color: var(--app-color-danger-readable);
+}
+
 /* 全局滚动条（统一样式：细条、圆角、透明轨道、主题 token，
    对齐 shadcn scroll-area 的 bg-border 基准；窄屏宽度收窄见本文件 scrollbar 段 */
 * {
@@ -948,6 +954,18 @@ html:not(.dark) .el-button--primary.is-plain {
   /* EP secondary #909399 白底仅 3.08:1，而全站描述/标签/空态文案大量落在这一档；
      单源提至 meta 可读档（层级靠字号/字重表达，不靠压浅）。玻璃模式有自己的墨色覆盖，不受影响 */
   --el-text-color-secondary: var(--app-text-meta);
+  /* 占位符同属要读的文本（技能规范：placeholder 也需 4.5:1）：EP 默认 #a8abb2 白底仅 2.3:1，
+     单源提到 meta 档；输入态用户自己写的字不受影响 */
+  --el-text-color-placeholder: var(--app-text-meta);
+}
+
+/* 分页当前页码/激活页签文字：EP 默认直接吃 --el-color-primary（白底 2.78:1）。
+   在组件作用域换可读档变量，不改 --el-color-primary 本体（实底按钮/进度条等仍用原色）；
+   暗色下 --app-color-primary-readable 等于 --el-color-primary，无需另分支 */
+.el-pagination .el-pager li.is-active,
+.el-pagination .el-pager li.active,
+.el-tabs__item.is-active {
+  color: var(--app-color-primary-readable);
 }
 
 html.dark {
@@ -960,6 +978,8 @@ html.dark {
      与亮色一样必须成对定义，否则暗色沿用亮色灰会得到深字压深底 */
   --app-text-meta: #a8adb5;
   --el-text-color-secondary: var(--app-text-meta);
+  /* 暗色占位符同步吃暗色 meta 档（深底 7.40:1），与亮色成对，不得沿用亮色灰 */
+  --el-text-color-placeholder: var(--app-text-meta);
   --app-menu-text: #b2b2b2;
   --app-menu-surface: #1f1f1f;
   --app-menu-hover-bg: #2c2c2c;

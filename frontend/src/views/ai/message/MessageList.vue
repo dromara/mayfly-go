@@ -233,13 +233,39 @@ function findTopVisibleAnchor(viewport: HTMLElement): { id: string; offset: numb
 
 /** 恢复期间抑制锚点保存：defaultScroll 按底的 scroll 不得覆盖恢复目标 */
 let restoring = false;
+/** 恢复链代际：切会话/卸载时递增，旧 rAF 回调自行作废 */
+let restoreSeq = 0;
+let restoreRafId = 0;
+
+const cancelRestore = () => {
+    restoreSeq++;
+    if (restoreRafId) {
+        cancelAnimationFrame(restoreRafId);
+        restoreRafId = 0;
+    }
+    restoring = false;
+};
+
+const scheduleRestoreFrame = (seq: number, fn: () => void) => {
+    restoreRafId = requestAnimationFrame(() => {
+        if (seq !== restoreSeq) return;
+        fn();
+    });
+};
 
 watch(
     () => props.conversationId,
     () => {
+        // 取消上一会话仍在进行的双帧/重试恢复链，避免旧链拖住新会话的锚点保存或被误写
+        cancelRestore();
+        if (continueCheckTimer) {
+            clearTimeout(continueCheckTimer);
+            continueCheckTimer = null;
+        }
         restoring = true;
+        const seq = restoreSeq;
         // 双帧延迟：等引擎 defaultScroll（贴底）先落位，再锚定覆盖
-        requestAnimationFrame(() => requestAnimationFrame(() => tryRestore()));
+        scheduleRestoreFrame(seq, () => scheduleRestoreFrame(seq, () => tryRestore(seq)));
     },
     { immediate: true }
 );
@@ -247,7 +273,8 @@ watch(
 /** 消息可能异步到达（分页/重载），元素未注册时按帧重试（MAX_RETRY_FRAMES） */
 const MAX_RETRY_FRAMES = 90;
 
-function tryRestore(frame = 0) {
+function tryRestore(seq: number, frame = 0) {
+    if (seq !== restoreSeq) return;
     const anchor = props.scrollAnchor;
     const viewport = viewportEl;
     if (!anchor || !viewport || props.messages.length === 0) {
@@ -256,23 +283,33 @@ function tryRestore(frame = 0) {
             scrollToEnd();
             restoring = false;
         } else {
-            requestAnimationFrame(() => tryRestore(frame + 1));
+            scheduleRestoreFrame(seq, () => tryRestore(seq, frame + 1));
         }
         return;
     }
     // align:'start' + scrollMargin=保存的视口内偏移一步完成「锚定消息 + 消息内深度」定位
     const ok = scrollToMessage(anchor.id, { align: 'start', scrollMargin: anchor.offset, behavior: 'auto' });
     if (ok) {
-        requestAnimationFrame(() => {
+        scheduleRestoreFrame(seq, () => {
             restoring = false;
         });
     } else if (frame < MAX_RETRY_FRAMES) {
-        requestAnimationFrame(() => tryRestore(frame + 1));
+        scheduleRestoreFrame(seq, () => tryRestore(seq, frame + 1));
     } else {
         scrollToEnd();
         restoring = false;
     }
 }
+
+onBeforeUnmount(() => {
+    cancelRestore();
+    if (continueCheckTimer) {
+        clearTimeout(continueCheckTimer);
+        continueCheckTimer = null;
+    }
+    cancelAnimationFrame(anchorSaveRafId);
+    viewportEl = null;
+});
 </script>
 
 <style scoped>

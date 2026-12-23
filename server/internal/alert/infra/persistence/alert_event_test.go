@@ -35,10 +35,10 @@ func setupAlertEventDb(t *testing.T) *gorm.DB {
 	return db
 }
 
-func newFiringEvent(ruleId, resourceId uint64) *entity.AlertEvent {
+func newFiringEvent(ruleId uint64, resourceCode string) *entity.AlertEvent {
 	event := &entity.AlertEvent{
 		RuleId:       ruleId,
-		ResourceId:   resourceId,
+		ResourceCode: resourceCode,
 		ResourceType: 1,
 		Priority:     1,
 		Status:       entity.AlertEventStatusFiring,
@@ -55,7 +55,7 @@ func TestCreateIfNotActiveInsertsOnceAndReportsExisting(t *testing.T) {
 	repo := &alertEventRepoImpl{}
 	ctx := context.Background()
 
-	created, existed, err := repo.CreateIfNotActive(ctx, newFiringEvent(1, 100))
+	created, existed, err := repo.CreateIfNotActive(ctx, newFiringEvent(1, "res-100"))
 	if err != nil {
 		t.Fatalf("first create failed: %v", err)
 	}
@@ -66,7 +66,7 @@ func TestCreateIfNotActiveInsertsOnceAndReportsExisting(t *testing.T) {
 		t.Fatal("created event has no id")
 	}
 
-	second, existed, err := repo.CreateIfNotActive(ctx, newFiringEvent(1, 100))
+	second, existed, err := repo.CreateIfNotActive(ctx, newFiringEvent(1, "res-100"))
 	if err != nil {
 		t.Fatalf("second create failed: %v", err)
 	}
@@ -96,13 +96,13 @@ func TestCreateIfNotActiveBlocksWhenGuardHeld(t *testing.T) {
 	repo := &alertEventRepoImpl{}
 	ctx := context.Background()
 
-	key := activeEventGuardKey(2, 200)
+	key := activeEventGuardKey(2, "res-200")
 	if !activeEventGuard.Acquire(key) {
 		t.Fatal("failed to acquire the guard in the test setup")
 	}
 
 	start := time.Now()
-	_, _, err := repo.CreateIfNotActive(ctx, newFiringEvent(2, 200))
+	_, _, err := repo.CreateIfNotActive(ctx, newFiringEvent(2, "res-200"))
 	waited := time.Since(start)
 
 	activeEventGuard.Release(key)
@@ -129,10 +129,10 @@ func TestCreateIfNotActiveReleasesGuard(t *testing.T) {
 	repo := &alertEventRepoImpl{}
 	ctx := context.Background()
 
-	if _, _, err := repo.CreateIfNotActive(ctx, newFiringEvent(3, 300)); err != nil {
+	if _, _, err := repo.CreateIfNotActive(ctx, newFiringEvent(3, "res-300")); err != nil {
 		t.Fatalf("create failed: %v", err)
 	}
-	key := activeEventGuardKey(3, 300)
+	key := activeEventGuardKey(3, "res-300")
 	if !activeEventGuard.Acquire(key) {
 		t.Fatal("the guard was not released after CreateIfNotActive returned")
 	}
@@ -145,16 +145,16 @@ func TestCreateIfNotActiveIsolatedPerResource(t *testing.T) {
 	repo := &alertEventRepoImpl{}
 	ctx := context.Background()
 
-	if _, _, err := repo.CreateIfNotActive(ctx, newFiringEvent(4, 400)); err != nil {
+	if _, _, err := repo.CreateIfNotActive(ctx, newFiringEvent(4, "res-400")); err != nil {
 		t.Fatalf("create for first resource failed: %v", err)
 	}
 	// 第一条资源仍被持有锁时，第二条资源必须照常创建
-	if !activeEventGuard.Acquire(activeEventGuardKey(4, 400)) {
+	if !activeEventGuard.Acquire(activeEventGuardKey(4, "res-400")) {
 		t.Fatal("setup acquire failed")
 	}
-	defer activeEventGuard.Release(activeEventGuardKey(4, 400))
+	defer activeEventGuard.Release(activeEventGuardKey(4, "res-400"))
 
-	if _, _, err := repo.CreateIfNotActive(ctx, newFiringEvent(4, 401)); err != nil {
+	if _, _, err := repo.CreateIfNotActive(ctx, newFiringEvent(4, "res-401")); err != nil {
 		t.Fatalf("create for a different resource was blocked: %v", err)
 	}
 	var count int64

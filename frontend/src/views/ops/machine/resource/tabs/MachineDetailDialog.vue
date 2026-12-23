@@ -1,22 +1,22 @@
 <template>
     <el-dialog v-model="dialogVisible" :title="$t('common.detail')" width="600px" :destroy-on-close="true">
         <el-descriptions v-loading="loading" :column="3" border label-width="90">
-            <el-descriptions-item :span="1" label="ID">{{ machineDetail.id }}</el-descriptions-item>
             <el-descriptions-item :span="1" :label="$t('common.code')">{{ machineDetail.code }}</el-descriptions-item>
             <el-descriptions-item :span="1" :label="$t('common.name')">{{ machineDetail.name }}</el-descriptions-item>
+            <el-descriptions-item :span="1" :label="$t('machine.protocol')">{{ machineDetail.variant }}</el-descriptions-item>
 
             <el-descriptions-item :span="3" :label="$t('tag.relateTag')"><TagCodePath :code="machineDetail.code" /></el-descriptions-item>
 
-            <el-descriptions-item :span="2" label="IP">{{ machineDetail.ip }}</el-descriptions-item>
+            <el-descriptions-item :span="2" label="IP">{{ machineDetail.host }}</el-descriptions-item>
             <el-descriptions-item :span="1" :label="$t('machine.port')">{{ machineDetail.port }}</el-descriptions-item>
 
             <el-descriptions-item :span="3" :label="$t('common.remark')">{{ machineDetail.remark }}</el-descriptions-item>
 
-            <el-descriptions-item :span="1.5" :label="$t('machine.sshTunnel')">
-                {{ machineDetail.sshTunnelMachineId > 0 ? $t('common.yes') : $t('common.no') }}
+            <el-descriptions-item :span="1" :label="$t('machine.sshTunnel')">
+                {{ machineDetail.sshTunnelMachineCode ? $t('common.yes') : $t('common.no') }}
             </el-descriptions-item>
-            <el-descriptions-item :span="1.5" :label="$t('machine.terminalPlayback')">
-                {{ machineDetail.enableRecorder == 1 ? $t('common.yes') : $t('common.no') }}
+            <el-descriptions-item :span="2" :label="$t('machine.terminalPlayback')">
+                {{ (machineDetail.extra?.enableRecorder ?? machineDetail.enableRecorder) == 1 ? $t('common.yes') : $t('common.no') }}
             </el-descriptions-item>
 
             <el-descriptions-item :span="2" :label="$t('common.createTime')">{{ formatDate(machineDetail.createTime) }} </el-descriptions-item>
@@ -30,10 +30,11 @@
 
 <script lang="ts" setup>
 import { formatDate } from '@/common/utils/format';
-import TagCodePath from '@/views/ops/component/TagCodePath.vue';
+import { TagCodePath } from '@/views/ops/component/ui';
 import { ref, watch } from 'vue';
-import { machineApi } from '../../api';
+import { resourceApi } from '@/views/ops/resource';
 import type { MachineVO } from '../../types';
+import type { ResourceVO } from '@/views/ops/resource';
 
 const props = defineProps({
     code: {
@@ -44,22 +45,25 @@ const props = defineProps({
 
 const dialogVisible = defineModel<boolean>('visible', { default: false });
 const loading = ref(false);
-const machineDetail = ref<MachineVO>({} as MachineVO);
+const machineDetail = ref<ResourceVO & Partial<MachineVO>>({} as ResourceVO & Partial<MachineVO>);
+
+let detailSeq = 0;
 
 const getMachineDetail = async () => {
+    const seq = ++detailSeq;
     try {
-        machineDetail.value = {} as MachineVO;
+        machineDetail.value = {} as ResourceVO & Partial<MachineVO>;
         loading.value = true;
-        const res = await machineApi.list.request({
-            code: props.code,
-        });
-        if (res.total == 0) {
-            return;
+        const detail = await resourceApi.detail.request({ code: props.code });
+        if (seq === detailSeq) {
+            machineDetail.value = detail;
         }
-
-        machineDetail.value = res.list?.[0] ?? ({} as MachineVO);
+    } catch {
+        // 失败原因由统一请求层 toast，避免未处理的 Promise rejection
     } finally {
-        loading.value = false;
+        if (seq === detailSeq) {
+            loading.value = false;
+        }
     }
 };
 
@@ -68,7 +72,7 @@ watch(
     dialogVisible,
     (val: boolean) => {
         if (val) {
-            getMachineDetail();
+            void getMachineDetail();
         }
     },
     { immediate: true }

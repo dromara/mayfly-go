@@ -14,9 +14,9 @@ vi.mock('@/common/request', () => ({
     joinClientParams: () => 'token=t&clientId=c',
 }));
 
-import { exportQueryResult, resolveFilename, type QueryExportParam } from '../queryExport';
+import { QUERY_EXPORT_FORMATS, exportQueryResult, resolveFilename, stripGzipSuffix, type QueryExportParam } from '../queryExport';
 
-const param: QueryExportParam = { dbId: 1, db: 'mayfly_go', sql: 'select 1', format: 'csv' };
+const param: QueryExportParam = { dbCode: 'db_1', db: 'mayfly_go', sql: 'select 1', format: 'csv' };
 
 /** 造一个响应：content-type 决定走下载还是走错误分支 */
 function response(init: { status?: number; contentType: string; json?: unknown; body?: Blob }, headers?: Record<string, string>) {
@@ -43,6 +43,13 @@ function gzipBlob(parts: BlobPart[]): Blob {
 const CSV_GZ = new Uint8Array([
     31, 139, 8, 0, 0, 0, 0, 0, 0, 19, 75, 212, 73, 226, 50, 212, 49, 226, 2, 0, 123, 7, 151, 10, 8, 0, 0, 0,
 ]);
+
+/** gzip 打包的假 xlsx 字节：xlsx 落盘前必须解掉下载流的 gzip 外壳 */
+const GZIPPED_XLSX = new Uint8Array([
+    31, 139, 8, 0, 97, 221, 40, 107, 2, 255, 11, 240, 102, 102, 73, 75, 204, 78, 213, 173, 200, 41, 174, 208, 45, 72, 172, 204,
+    201, 79, 76, 1, 0, 218, 75, 213, 225, 21, 0, 0, 0,
+]);
+const XLSX_PAYLOAD = 'PK\u0003\u0004fake-xlsx-payload';
 
 describe('queryExport', () => {
     let saved: string[] = [];
@@ -147,6 +154,69 @@ describe('queryExport', () => {
 
         expect(await exportQueryResult(param)).toBe(false);
         expect(errors).toHaveBeenCalledWith('db.exportSendFailed', { detail: 'Failed to fetch' });
+    });
+
+    it('xlsx 导出解掉下载流的 gzip 外壳并按 .xlsx 落盘：.xlsx.gz 交给 Excel 打不开', async () => {
+        vi.stubGlobal(
+            'fetch',
+            vi.fn(async () =>
+                response(
+                    { contentType: 'application/octet-stream', body: new Blob([GZIPPED_XLSX]) },
+                    { 'content-disposition': 'attachment; filename=mayfly_go-20261008.xlsx.gz' }
+                )
+            )
+        );
+
+        expect(await exportQueryResult({ ...param, format: 'xlsx' })).toBe(true);
+        expect(saved).toEqual(['mayfly_go-20261008.xlsx']);
+        expect(errors).not.toHaveBeenCalled();
+        const savedBlob = createObjectUrl.mock.calls[0][0] as Blob;
+        expect(new TextDecoder().decode(await savedBlob.arrayBuffer())).toBe(XLSX_PAYLOAD);
+    });
+
+    it('xlsx 流的 gzip 解不开（中途失败混进流尾）时同样不落盘', async () => {
+        vi.stubGlobal(
+            'fetch',
+            vi.fn(async () =>
+                response(
+                    { contentType: 'application/octet-stream', body: gzipBlob(['{"code":500,"msg":"xlsx 中途失败"}']) },
+                    { 'content-disposition': 'attachment; filename=half.xlsx.gz' }
+                )
+            )
+        );
+
+        expect(await exportQueryResult({ ...param, format: 'xlsx' })).toBe(false);
+        expect(saved).toHaveLength(0);
+        expect(errors).toHaveBeenCalledWith('db.exportIncomplete', expect.objectContaining({ detail: expect.stringContaining('xlsx 中途失败') }));
+    });
+
+    it('响应体读取失败时不抛异常也不落盘：调用方按 boolean 收尾', async () => {
+        vi.stubGlobal(
+            'fetch',
+            vi.fn(async () => ({
+                ok: true,
+                status: 200,
+                headers: { get: (name: string) => (name.toLowerCase() === 'content-type' ? 'application/octet-stream' : null) },
+                blob: async () => {
+                    throw new Error('stream broken');
+                },
+            }))
+        );
+
+        expect(await exportQueryResult(param)).toBe(false);
+        expect(saved).toHaveLength(0);
+        expect(createObjectUrl).not.toHaveBeenCalled();
+        expect(errors).toHaveBeenCalledWith('db.exportFailed');
+    });
+
+    it('可选格式清单单一真源：Excel/CSV/JSON 均带 i18n 文案键', () => {
+        expect(QUERY_EXPORT_FORMATS.map((item) => item.format)).toEqual(['xlsx', 'csv', 'json']);
+        expect(QUERY_EXPORT_FORMATS.map((item) => item.labelKey)).toEqual(['db.exportExcel', 'db.exportCsv', 'db.exportJson']);
+    });
+
+    it('stripGzipSuffix 只去掉结尾 .gz，其它文件名原样保留', () => {
+        expect(stripGzipSuffix('mayfly-20261008.xlsx.gz')).toBe('mayfly-20261008.xlsx');
+        expect(stripGzipSuffix('mayfly-20261008.xlsx')).toBe('mayfly-20261008.xlsx');
     });
 
     it('没有响应头时也要给出文件名：无文件名的下载会让用户不知道拿到了什么', () => {

@@ -21,6 +21,7 @@ import (
 	"mayfly-go/pkg/base"
 	"mayfly-go/pkg/contextx"
 	"mayfly-go/pkg/errorx"
+	"mayfly-go/pkg/gox"
 	"mayfly-go/pkg/ioc"
 	"mayfly-go/pkg/logx"
 	"mayfly-go/pkg/model"
@@ -49,8 +50,6 @@ const (
 const (
 	defaultMetricSampleMinutes = 5
 	defaultMetricRetainDays    = 7
-	// metricTickSeconds 调度器的最小节拍：配置变更无需重启，靠节拍内判断是否到期
-	metricTickSeconds = 60
 )
 
 // metricSampleInterval 当前生效的采样周期（配置 <=0 时用默认值）
@@ -94,7 +93,7 @@ type DbMetricApp interface {
 	SampleAll(ctx context.Context) (int, error)
 
 	// Series 取某实例某指标最近 minutes 分钟的趋势
-	Series(ctx context.Context, instanceId uint64, metric string, minutes int) (*MetricSeries, error)
+	Series(ctx context.Context, instanceCode string, metric string, minutes int) (*MetricSeries, error)
 
 	// TimerSample 注册周期采样任务
 	TimerSample()
@@ -125,12 +124,12 @@ var metricNames = map[string]bool{
 //   - 会话不可内省（方言无能力/库侧拒绝）：不写连接数与等锁数，否则图表显示 0 条连接；
 //   - 没配证书：不写 tls_cert_days，0 会被读成「今天到期」；
 //   - 没建过基线：不写漂移数，0 会被读成「结构很稳定」。
-func metricSamplesFromHealth(instanceId uint64, health *dbi.DbHealth, at time.Time) []*entity.DbMetricSample {
+func metricSamplesFromHealth(instanceCode string, health *dbi.DbHealth, at time.Time) []*entity.DbMetricSample {
 	if health == nil {
 		return nil
 	}
 	appendSample := func(list []*entity.DbMetricSample, metric string, value float64) []*entity.DbMetricSample {
-		return append(list, &entity.DbMetricSample{InstanceId: instanceId, Metric: metric, Value: value, SampleTime: at})
+		return append(list, &entity.DbMetricSample{InstanceCode: instanceCode, Metric: metric, Value: value, SampleTime: at})
 	}
 
 	samples := make([]*entity.DbMetricSample, 0, 6)
@@ -177,20 +176,20 @@ func metricSamplesFromHealth(instanceId uint64, health *dbi.DbHealth, at time.Ti
 
 // SampleAll 对所有实例采样一轮
 func (a *dbMetricAppImpl) SampleAll(ctx context.Context) (int, error) {
-	instances, err := a.instanceApp.ListByCond(model.NewCond())
+	instances, err := a.instanceApp.ListAll(ctx)
 	if err != nil {
 		return 0, err
 	}
 	samples := make([]*entity.DbMetricSample, 0, len(instances)*4)
 	now := time.Now()
 	for _, instance := range instances {
-		health, healthErr := a.instanceApp.Health(ctx, instance.Id)
+		health, healthErr := a.instanceApp.Health(ctx, instance.Code)
 		if healthErr != nil {
 			// 单实例失败不中断整轮：一台库的凭证坏了不该让其他库没有曲线
-			logx.WarnfContext(ctx, "sample db instance [%d] health failed: %s", instance.Id, healthErr.Error())
+			logx.WarnfContext(ctx, "sample db instance [%s] health failed: %s", instance.Code, healthErr.Error())
 			continue
 		}
-		samples = append(samples, metricSamplesFromHealth(instance.Id, health, now)...)
+		samples = append(samples, metricSamplesFromHealth(instance.Code, health, now)...)
 	}
 	if len(samples) == 0 {
 		return 0, nil
@@ -206,14 +205,14 @@ func (a *dbMetricAppImpl) SampleAll(ctx context.Context) (int, error) {
 }
 
 // Series 取趋势
-func (a *dbMetricAppImpl) Series(ctx context.Context, instanceId uint64, metric string, minutes int) (*MetricSeries, error) {
+func (a *dbMetricAppImpl) Series(ctx context.Context, instanceCode string, metric string, minutes int) (*MetricSeries, error) {
 	if !metricNames[metric] {
 		return nil, errorx.NewBizI(ctx, imsg.ErrMetricUnsupported, "metric", metric)
 	}
 	if minutes <= 0 || minutes > int(metricRetention().Hours()*60) {
 		minutes = 60
 	}
-	rows, err := a.Repo.Series(instanceId, metric, time.Now().Add(-time.Duration(minutes)*time.Minute))
+	rows, err := a.Repo.Series(instanceCode, metric, time.Now().Add(-time.Duration(minutes)*time.Minute))
 	if err != nil {
 		return nil, err
 	}
@@ -238,12 +237,12 @@ func (a *dbMetricAppImpl) Series(ctx context.Context, instanceId uint64, metric 
 // TimerSample 周期采样 + 过期清理
 func (a *dbMetricAppImpl) TimerSample() {
 	// 启动先采一轮：否则刚部署后 5 分钟内趋势页签永远是空的，看起来像功能坏了
-	go func() {
+	gox.Go(func() {
 		// 不带登录账号：系统内部任务的权限校验按约定直接放行
 		if _, err := a.SampleAll(context.Background()); err != nil {
 			logx.Warnf("initial db metric sampling failed: %s", err.Error())
 		}
-	}()
+	})
 
 	// 调度固定 1 分钟一跳，是否真正采样由「距上次采样是否已过配置周期」决定：
 	// 这样把周期从 5 分钟改成 1 分钟、或从 5 改成 30，都不需要重启进程才生效

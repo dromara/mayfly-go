@@ -51,7 +51,6 @@ export default {
         // 告警事件
         alertEvent: '告警事件',
         ruleId: '规则ID',
-        resourceId: '资源ID',
         metricName: '触发指标',
         currentValue: '当前值',
         thresholdDesc: '阈值描述',
@@ -173,8 +172,7 @@ export default {
         ruleNameRequired: '请输入规则名称',
         conditionRequired: '请至少添加一个告警条件',
         scopeValueRequired: '请填写资源范围',
-        resourceIdPlaceholder: '请输入资源ID',
-        scopeResourceInvalid: '指定资源模式下资源 ID 必须是数字',
+        scopeResourceKept: '该规则限定到单个资源（{code}）；如需按标签生效，直接勾选标签路径即可切换',
         labelsInvalidJson: '标签必须是不包含嵌套的 JSON 对象，如 [env:prod]',
         matchLabelsInvalidJson: '匹配标签必须是 JSON 对象，如 [env:prod]',
         labelKeyPlaceholder: '标签键',

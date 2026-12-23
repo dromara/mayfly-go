@@ -24,18 +24,26 @@ export const Rules = {
 
     accountUsername: {
         pattern: /^[a-zA-Z0-9_.@:-]{5,16}$/,
-        message: i18n.global.t('system.account.usernamePatternErrMsg'),
+        // message 延迟求值：模块顶层求值会把文案固定在启动时的语言上，切换语言后不生效
+        get message() {
+            return i18n.global.t('system.account.usernamePatternErrMsg');
+        },
         trigger: 'blur',
     },
     accountPassword: {
         pattern: /^(?=.*[A-Za-z])(?=.*\d)(?=.*[`~!@#$%^&*()_+<>?:"{},.\/\\;'[\]])[A-Za-z\d`~!@#$%^&*()_+<>?:"{},.\/\\;'[\]]{8,}$/,
-        message: i18n.global.t('login.passwordRuleTip'),
+        get message() {
+            return i18n.global.t('login.passwordRuleTip');
+        },
         trigger: 'blur',
     },
 
     resourceCode: {
-        pattern: /^[a-zA-Z0-9_\-.:]{1,32}$/g,
-        message: i18n.global.t('system.menu.resourceCodePatternErrMsg'),
+        // 不能带 g 标志：带 g 的 RegExp.test 会推进 lastIndex，连续校验相同时会误判失败
+        pattern: /^[a-zA-Z0-9_\-.:]{1,32}$/,
+        get message() {
+            return i18n.global.t('system.menu.resourceCodePatternErrMsg');
+        },
         trigger: 'blur',
     },
 };

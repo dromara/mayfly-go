@@ -35,7 +35,7 @@ const SQL_LANGUAGE = 'sql';
  *                      返回 null 表示该编辑器未登记，跳过补全。
  */
 export function registerDbCompletionItemProvider(
-    resolveParams: (editorUri: string) => { dbId: number; db: string; dbs: string[] | undefined; dbType: string } | null
+    resolveParams: (editorUri: string) => { dbCode: string; db: string; dbs: string[] | undefined; dbType: string } | null
 ) {
     // 方言切割语义按 dbType 缓存：避免每次按键补全都重新查注册表并构造能力对象
     const splitOptionsCache = new Map<string, ReturnType<typeof getSqlSplitOptions>>();
@@ -62,22 +62,32 @@ export function registerDbCompletionItemProvider(
                 return { suggestions: [] };
             }
 
-            const ctx = await buildCompletionContext(model, position, params.dbId, params.db, params.dbs ?? [], params.dbType);
+            try {
+                const ctx = await buildCompletionContext(model, position, params.dbCode, params.db, params.dbs ?? [], params.dbType);
 
-            // 贡献者链：命中专属场景（exclusive）时提前收敛，仅返回该结果
-            // 链为模块级稳定数组（注册表维护），此处遍历不产生额外分配
-            let suggestions: languages.CompletionItem[] = [];
-            for (const contributor of createDefaultContributors()) {
-                const result = await contributor.contribute(ctx);
-                if (!result) {
-                    continue;
+                // 贡献者链：命中专属场景（exclusive）时提前收敛，仅返回该结果
+                // 链为模块级稳定数组（注册表维护），此处遍历不产生额外分配
+                let suggestions: languages.CompletionItem[] = [];
+                for (const contributor of createDefaultContributors()) {
+                    try {
+                        const result = await contributor.contribute(ctx);
+                        if (!result) {
+                            continue;
+                        }
+                        if (result.exclusive) {
+                            return { suggestions: result.suggestions };
+                        }
+                        suggestions.push(...result.suggestions);
+                    } catch {
+                        // 单类建议失败不拖垮整条链：其余贡献者照常给出候选
+                        continue;
+                    }
                 }
-                if (result.exclusive) {
-                    return { suggestions: result.suggestions };
-                }
-                suggestions.push(...result.suggestions);
+                return { suggestions };
+            } catch {
+                // 补全属辅助路径：上下文构建失败（如库实例已删）静默降级为无建议
+                return { suggestions: [] };
             }
-            return { suggestions };
         },
     });
 }

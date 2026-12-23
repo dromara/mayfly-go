@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applySort, buildOrderByClause, sortOrderIndex, type ColumnSort } from '../sortModel';
+import { applySort, buildOrderByClause, sortOrderIndex, type ColumnSort } from '../model/sortModel';
 
 /**
  * 有序多列排序模型的守卫

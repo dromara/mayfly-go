@@ -6,15 +6,11 @@ import (
 	"math"
 	"mayfly-go/internal/alert/domain/entity"
 	"mayfly-go/internal/alert/domain/service"
-	pkgconsts "mayfly-go/internal/pkg/consts"
-	opsevent "mayfly-go/internal/pkg/event"
 	tagapp "mayfly-go/internal/tag/application"
-	"mayfly-go/pkg/global"
 	"mayfly-go/pkg/gox"
 	"mayfly-go/pkg/logx"
 	"mayfly-go/pkg/taskx"
 	"sort"
-	"strconv"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -46,11 +42,11 @@ const (
 	groupFlushLockDuration = 60 * time.Second
 )
 
-// groupKey 分组键：rule_id + resource_id。
+// groupKey 分组键：rule_id + resource_code。
 // 按标签分组已迁移至通知策略层（AlertNotifyPolicy 标签路由），分组维度收敛为规则+资源
 type groupKey struct {
-	RuleId     uint64
-	ResourceId uint64
+	RuleId       uint64
+	ResourceCode string
 }
 
 // pendingGroup 待发送的告警分组
@@ -94,6 +90,10 @@ type alertEngineAppImpl struct {
 	// 评估自旋守卫：调度粒度可能细于单次 evaluateAll 耗时（evalSem 满时派发循环会阻塞），
 	// 而 cron 不会跳过仍在运行的任务，无守卫会让多轮评估叠加、重复扫描规则表
 	evalRunning atomic.Bool
+
+	// 分组刷新自旋守卫：通知发送（最长 30s/事件）可能超过冲击周期，避免两轮 flushGroups 重叠时
+	// 基于同一份 group.LastNotify 快照重复发送通知
+	flushRunning atomic.Bool
 
 	// 活跃事件缓存：每个评估周期刷新一次，避免 checkInhibition 重复查 DB
 	activeEventsMu    sync.Mutex
@@ -216,74 +216,70 @@ func (a *alertEngineAppImpl) evaluateRule(rule *entity.AlertRule) {
 	}
 
 	ctx := context.Background()
-	// 通过标签 code 查询资源 ID 的函数
-	queryResourceIds := func(codes []string) []uint64 {
-		return evaluator.ResourceIdsByCodes(codes)
-	}
-	resourceIds := expandResourceScope(ctx, a.tagTreeRelateApp, a.tagTreeApp, rule.ResourceType, rule.Id, rule.ScopeType, rule.ScopeValue, queryResourceIds)
-	logx.Debugf("[alert] evaluateRule: rule[%d] expanded %d resources from scopeType=%d scopeValue=%s", rule.Id, len(resourceIds), rule.ScopeType, rule.ScopeValue)
-	for _, rid := range resourceIds {
+	resourceCodes := expandResourceScope(ctx, a.tagTreeRelateApp, a.tagTreeApp, rule.ResourceType, rule.Id, rule.ScopeType, rule.ScopeValue)
+	logx.Debugf("[alert] evaluateRule: rule[%d] expanded %d resources from scopeType=%d scopeValue=%s", rule.Id, len(resourceCodes), rule.ScopeType, rule.ScopeValue)
+	for _, code := range resourceCodes {
 		// 静默检查
-		if a.silenceApp.IsSilenced(ctx, rule, rid) {
-			logx.Debugf("[alert] evaluateRule: rule[%d] resource[%d] is silenced", rule.Id, rid)
+		if a.silenceApp.IsSilenced(ctx, rule, code) {
+			logx.Debugf("[alert] evaluateRule: rule[%d] resource[%s] is silenced", rule.Id, code)
 			continue
 		}
 
-		result, err := evaluator.Evaluate(ctx, &service.EvalParam{Rule: rule, ResourceId: rid})
+		result, err := evaluator.Evaluate(ctx, &service.EvalParam{Rule: rule, ResourceCode: code})
 		if err != nil {
-			logx.Errorf("[alert] eval rule[%d] resource[%d] error: %s", rule.Id, rid, err.Error())
+			logx.Errorf("[alert] eval rule[%d] resource[%s] error: %s", rule.Id, code, err.Error())
 			continue
 		}
-		logx.Debugf("[alert] evaluateRule: rule[%d] resource[%d] evaluated=%v triggered=%v", rule.Id, rid, result.Evaluated, result.Triggered)
+		logx.Debugf("[alert] evaluateRule: rule[%d] resource[%s] evaluated=%v triggered=%v", rule.Id, code, result.Evaluated, result.Triggered)
 		// 本次判定不可靠（指标取不到且结论为未触发）：跳过状态迁移，
 		// 既不能触发告警，也不能据此把进行中的告警误判为"已恢复"
 		if !result.Evaluated {
-			logx.Warnf("[alert] rule[%d] resource[%d] evaluation unreliable, skip state transition", rule.Id, rid)
+			logx.Warnf("[alert] rule[%d] resource[%s] evaluation unreliable, skip state transition", rule.Id, code)
 			continue
 		}
-		a.handleEvalResult(ctx, rule, rid, evaluator, result)
+		a.handleEvalResult(ctx, rule, code, evaluator, result)
 	}
 }
 
 // breachCounterKey 生成越界计数器 key
-func breachCounterKey(ruleId, resourceId uint64) string {
-	return fmt.Sprintf("breach:%d:%d", ruleId, resourceId)
+func breachCounterKey(ruleId uint64, resourceCode string) string {
+	return fmt.Sprintf("breach:%d:%s", ruleId, resourceCode)
 }
 
 // recoverCounterKey 生成恢复计数器 key
-func recoverCounterKey(ruleId, resourceId uint64) string {
-	return fmt.Sprintf("recover:%d:%d", ruleId, resourceId)
+func recoverCounterKey(ruleId uint64, resourceCode string) string {
+	return fmt.Sprintf("recover:%d:%s", ruleId, resourceCode)
 }
 
 // handleEvalResult 处理评估结果（告警状态机核心）
-func (a *alertEngineAppImpl) handleEvalResult(ctx context.Context, rule *entity.AlertRule, rid uint64, evaluator service.AlertEvaluator, result *service.EvalResult) {
+func (a *alertEngineAppImpl) handleEvalResult(ctx context.Context, rule *entity.AlertRule, resourceCode string, evaluator service.AlertEvaluator, result *service.EvalResult) {
 	breached := result.Triggered
-	active, err := a.eventApp.FindActive(ctx, rule.Id, rid)
+	active, err := a.eventApp.FindActive(ctx, rule.Id, resourceCode)
 	if err != nil {
-		logx.Errorf("[alert] find active event error: rule[%d] resource[%d] %s", rule.Id, rid, err.Error())
+		logx.Errorf("[alert] find active event error: rule[%d] resource[%s] %s", rule.Id, resourceCode, err.Error())
 		return
 	}
 
 	if breached {
 		// 越界：重置恢复计数器
-		a.counter.Reset(recoverCounterKey(rule.Id, rid))
+		a.counter.Reset(recoverCounterKey(rule.Id, resourceCode))
 
 		// 新越界周期：记录首次越界时间并重置越界计数器。
 		// 必须把首次越界时间同步到局部变量 firstBreach，否则下方 Duration 判断会拿
 		// 零值时间做差（time.Since(零值) 为巨大正值），导致首次越界即满足 Duration，
 		// 使持续时间防抖完全失效。
-		firstBreach := a.breachTracker.GetFirstBreach(rule.Id, rid)
+		firstBreach := a.breachTracker.GetFirstBreach(rule.Id, resourceCode)
 		if firstBreach.IsZero() {
 			firstBreach = time.Now()
-			a.counter.Reset(breachCounterKey(rule.Id, rid))
+			a.counter.Reset(breachCounterKey(rule.Id, resourceCode))
 		}
 		// 每个越界周期都续写首次越界时间以刷新缓存 TTL：
 		// 若仅在活跃事件期间续期，Duration 大于 TTL 的规则会在等待中丢失首次越界时间
 		// 并重新开始计时，导致告警永远无法满足 Duration 条件
-		a.breachTracker.SetFirstBreach(rule.Id, rid, firstBreach)
+		a.breachTracker.SetFirstBreach(rule.Id, resourceCode, firstBreach)
 
 		// 累加越界计数器（每次评估都递增，保证 Duration 和 TriggerCount 独立判断）
-		consecutiveBreaches := a.counter.Incr(breachCounterKey(rule.Id, rid))
+		consecutiveBreaches := a.counter.Incr(breachCounterKey(rule.Id, resourceCode))
 
 		// Duration 防抖：持续越界时间需达到阈值
 		maxDuration := a.getMaxDurationForResult(rule, result)
@@ -301,11 +297,11 @@ func (a *alertEngineAppImpl) handleEvalResult(ctx context.Context, rule *entity.
 		}
 
 		metric, currentValue, threshold := a.getTriggeredInfo(result)
-		resourceName := evaluator.ResourceName(rid)
+		resourceName := evaluator.ResourceName(resourceCode)
 
 		if active == nil {
 			// 原子创建，防止并发重复创建
-			created, exists, err := a.eventApp.CreateFiringEvent(ctx, rule, rid, resourceName, metric, currentValue, threshold)
+			created, exists, err := a.eventApp.CreateFiringEvent(ctx, rule, resourceCode, resourceName, metric, currentValue, threshold)
 			if err != nil {
 				logx.Errorf("[alert] create firing event error: %s", err.Error())
 				return
@@ -336,8 +332,8 @@ func (a *alertEngineAppImpl) handleEvalResult(ctx context.Context, rule *entity.
 		}
 	} else {
 		// 未越界：重置越界计数器和 Duration 追踪
-		a.breachTracker.DelFirstBreach(rule.Id, rid)
-		a.counter.Reset(breachCounterKey(rule.Id, rid))
+		a.breachTracker.DelFirstBreach(rule.Id, resourceCode)
+		a.counter.Reset(breachCounterKey(rule.Id, resourceCode))
 
 		if active != nil {
 			// RecoveryCount 防抖：连续恢复次数需达到阈值
@@ -345,13 +341,13 @@ func (a *alertEngineAppImpl) handleEvalResult(ctx context.Context, rule *entity.
 			if recoveryCount <= 0 {
 				recoveryCount = 1
 			}
-			consecutiveRecovers := a.counter.Incr(recoverCounterKey(rule.Id, rid))
+			consecutiveRecovers := a.counter.Incr(recoverCounterKey(rule.Id, resourceCode))
 			if consecutiveRecovers < int64(recoveryCount) {
 				return
 			}
 
 			// 恢复计数器复位
-			a.counter.Reset(recoverCounterKey(rule.Id, rid))
+			a.counter.Reset(recoverCounterKey(rule.Id, resourceCode))
 
 			if err := a.eventApp.Recover(ctx, active); err != nil {
 				logx.Errorf("[alert] recover event error: %s", err.Error())
@@ -446,24 +442,48 @@ func (a *alertEngineAppImpl) addToGroup(rule *entity.AlertRule, event *entity.Al
 	group.Events = append(group.Events, event)
 }
 
-// computeGroupKey 计算分组键：按 rule_id + resource_id 分组。
+// computeGroupKey 计算分组键：按 rule_id + resource_code 分组。
 // 分组标签（GroupByLabels）已迁移至通知策略层，此处不再处理。
 func (a *alertEngineAppImpl) computeGroupKey(rule *entity.AlertRule, event *entity.AlertEvent) groupKey {
 	return groupKey{
-		RuleId:     rule.Id,
-		ResourceId: event.ResourceId,
+		RuleId:       rule.Id,
+		ResourceCode: event.ResourceCode,
 	}
 }
 
 // flushGroups 刷新分组缓冲，发送满足条件的通知
 func (a *alertEngineAppImpl) flushGroups() {
+	if !a.flushRunning.CompareAndSwap(false, true) {
+		logx.Debugf("[alert] flushGroups skipped: previous round still running")
+		return
+	}
+	defer a.flushRunning.Store(false)
+
+	type notifyTask struct {
+		key   groupKey
+		group *pendingGroup
+	}
+
 	a.mu.Lock()
 	// 收集需要发送的分组，释放锁后再发送，避免阻塞其他操作
-	var toNotify []*pendingGroup
+	var toNotify []notifyTask
 
 	now := time.Now()
 	logx.Debugf("[alert] flushGroups: checking %d pending groups", len(a.pendingGroups))
 	for key, group := range a.pendingGroups {
+		// 先清理已恢复或已关闭的事件；无剩余事件则直接移除分组，不进入通知队列
+		var remaining []*entity.AlertEvent
+		for _, e := range group.Events {
+			if e.Status == entity.AlertEventStatusFiring || e.Status == entity.AlertEventStatusAcknowledged {
+				remaining = append(remaining, e)
+			}
+		}
+		group.Events = remaining
+		if len(group.Events) == 0 {
+			delete(a.pendingGroups, key)
+			continue
+		}
+
 		groupWait := a.getGroupWait(group.Rule)
 		groupInterval := a.getGroupInterval(group.Rule)
 
@@ -473,53 +493,57 @@ func (a *alertEngineAppImpl) flushGroups() {
 			elapsed := now.Sub(group.FirstFire)
 			if elapsed >= time.Duration(groupWait)*time.Second {
 				shouldNotify = true
-				logx.Debugf("[alert] flushGroups: group[rule=%d,res=%d] first fire elapsed %v >= groupWait %ds, should notify", key.RuleId, key.ResourceId, elapsed, groupWait)
+				logx.Debugf("[alert] flushGroups: group[rule=%d,res=%s] first fire elapsed %v >= groupWait %ds, should notify", key.RuleId, key.ResourceCode, elapsed, groupWait)
 			} else {
-				logx.Debugf("[alert] flushGroups: group[rule=%d,res=%d] first fire elapsed %v < groupWait %ds, waiting", key.RuleId, key.ResourceId, elapsed, groupWait)
+				logx.Debugf("[alert] flushGroups: group[rule=%d,res=%s] first fire elapsed %v < groupWait %ds, waiting", key.RuleId, key.ResourceCode, elapsed, groupWait)
 			}
 		} else {
 			// 后续通知：等待 GroupInterval
 			elapsed := now.Sub(group.LastNotify)
 			if elapsed >= time.Duration(groupInterval)*time.Second {
 				shouldNotify = true
-				logx.Debugf("[alert] flushGroups: group[rule=%d,res=%d] last notify elapsed %v >= groupInterval %ds, should notify", key.RuleId, key.ResourceId, elapsed, groupInterval)
+				logx.Debugf("[alert] flushGroups: group[rule=%d,res=%s] last notify elapsed %v >= groupInterval %ds, should notify", key.RuleId, key.ResourceCode, elapsed, groupInterval)
 			} else {
-				logx.Debugf("[alert] flushGroups: group[rule=%d,res=%d] last notify elapsed %v < groupInterval %ds, waiting", key.RuleId, key.ResourceId, elapsed, groupInterval)
+				logx.Debugf("[alert] flushGroups: group[rule=%d,res=%s] last notify elapsed %v < groupInterval %ds, waiting", key.RuleId, key.ResourceCode, elapsed, groupInterval)
 			}
 		}
 
 		if shouldNotify {
-			toNotify = append(toNotify, group)
-			// 注意：不在这里更新 group.LastNotify，等 sendGroupNotification 实际发送后再更新
-			// 避免事件因 RepeatInterval 被跳过时，group.LastNotify 已更新导致下次等待过久
-		}
-
-		// 清理已恢复或已关闭的事件
-		var remaining []*entity.AlertEvent
-		for _, e := range group.Events {
-			if e.Status == entity.AlertEventStatusFiring || e.Status == entity.AlertEventStatusAcknowledged {
-				remaining = append(remaining, e)
-			}
-		}
-		group.Events = remaining
-
-		if len(group.Events) == 0 {
-			delete(a.pendingGroups, key)
+			// 注意：不在这里更新 group.LastNotify，等 sendGroupNotification 实际发送后再更新；
+			// 锁外发送只读事件切片快照，避免与 addToGroup 并发修改 group.Events，
+			// 也避免事件因 RepeatInterval 被跳过时 group.LastNotify 已更新导致下次等待过久
+			toNotify = append(toNotify, notifyTask{
+				key: key,
+				group: &pendingGroup{
+					Events:     append([]*entity.AlertEvent(nil), group.Events...),
+					Rule:       group.Rule,
+					FirstFire:  group.FirstFire,
+					LastNotify: group.LastNotify,
+				},
+			})
 		}
 	}
 	a.mu.Unlock()
 
 	logx.Debugf("[alert] flushGroups: %d groups to notify", len(toNotify))
-	// 在锁外发送通知
-	for _, group := range toNotify {
-		a.sendGroupNotification(group)
+	// 在锁外发送通知，发送成功后回写对应分组的 LastNotify
+	for _, task := range toNotify {
+		if !a.sendGroupNotification(task.group) {
+			continue
+		}
+		a.mu.Lock()
+		if live, ok := a.pendingGroups[task.key]; ok {
+			live.LastNotify = task.group.LastNotify
+		}
+		a.mu.Unlock()
 	}
 }
 
-// sendGroupNotification 发送分组通知
-func (a *alertEngineAppImpl) sendGroupNotification(group *pendingGroup) {
+// sendGroupNotification 发送分组通知，返回是否有事件实际发送成功。
+// group 可以是锁外使用的快照（flushGroups 传入），事件对象本身在发送成功后原地累加通知计数
+func (a *alertEngineAppImpl) sendGroupNotification(group *pendingGroup) bool {
 	if len(group.Events) == 0 {
-		return
+		return false
 	}
 	repeatInterval := a.getRepeatInterval(group.Rule)
 	now := time.Now()
@@ -582,59 +606,7 @@ func (a *alertEngineAppImpl) sendGroupNotification(group *pendingGroup) {
 	if notified {
 		group.LastNotify = now
 	}
-}
-
-// publishOpsTrigger 把已成功通知的告警事件归一化为中立 OpsTriggerEvent 并发布到全局事件总线。
-//
-// fail-open：Publish 本身无返回值、订阅方（agentops）异步消费；此处再以 recover 兜底，确保
-// 归一化/发布的任何异常都不会回流影响告警通知主链路。维持依赖不变式——alert 不依赖
-// ai/agentops，仅经 internal/pkg/event 中立契约 + global.EventBus 与之解耦通信。
-func (a *alertEngineAppImpl) publishOpsTrigger(ev *entity.AlertEvent) {
-	// 恢复语义统一走 gox.Recover（本包其余异步派发同此）：自写 recover 会让「是否记日志、
-	// 日志格式」在各调用点漂移；回调里补上事件 id，否则只能看到一条笼统的 panic
-	defer gox.Recover(func(err error) {
-		logx.Errorf("[alert] publish ops trigger event failed (ignored): event[%d] %v", ev.Id, err)
-	})
-
-	// OccurredAt 取最近触发时间：同一事件再次越限（LastTriggerTime 前移）即视为新事件、可再派生，
-	// 未前移则被上游新鲜度闸门拦下不会重复通知（也就不会重复发布）
-	occurredAt := ev.LastTriggerTime.Unix()
-	if ev.LastTriggerTime.IsZero() {
-		occurredAt = time.Now().Unix()
-	}
-	evt := &opsevent.OpsTriggerEvent{
-		Source:       opsevent.OpsTriggerSourceAlert,
-		SourceRef:    strconv.FormatUint(ev.Id, 10),
-		ResourceType: opsTriggerResourceType(ev.ResourceType),
-		ResourceId:   ev.ResourceId,
-		ResourceName: ev.ResourceName,
-		Severity:     ev.Priority.Code(),
-		Metric:       ev.Metric,
-		Value:        ev.CurrentValue,
-		OccurredAt:   occurredAt,
-		Payload: map[string]any{
-			"ruleId":       ev.RuleId,
-			"ruleName":     ev.RuleName,
-			"threshold":    ev.Threshold,
-			"labels":       ev.Labels,
-			"status":       int8(ev.Status),
-			"triggerCount": ev.TriggerCount,
-		},
-	}
-	global.EventBus.Publish(context.Background(), opsevent.EventTopicOpsTrigger, evt)
-	logx.Debugf("[alert] published ops trigger event: event[%d] resource=%s/%d severity=%s", ev.Id, evt.ResourceType, ev.ResourceId, evt.Severity)
-}
-
-// opsTriggerResourceType 把告警资源类型枚举映射为中立事件里的资源类型字符串（供触发器匹配/诊断上下文）。
-//
-// 键名唯一真源在 consts.resourceTypeKeys（与 AI 工具入参说明、资源可见面判定同源），本函数不再自写 switch。
-// 未登记键名的类型（凭证/库名等非资源主体）回退为数值串，保证信息不丢失；新增「可被触发器按类型
-// 匹配」的资源类型时必须去那张表登记，否则这里的数字串与触发器条件里的类型名永远对不上
-func opsTriggerResourceType(rt int8) string {
-	if key, ok := pkgconsts.ResourceTypeKey(rt); ok {
-		return key
-	}
-	return strconv.Itoa(int(rt))
+	return notified
 }
 
 // listPoliciesWithLabels 获取启用通知策略列表（带 TTL 缓存，已回填各策略 MatchLabels）。

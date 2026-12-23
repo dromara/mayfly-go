@@ -84,10 +84,10 @@ type fakeReader struct {
 	byKey map[string]*dbi.DbConn
 }
 
-func (f fakeReader) GetDbConn(_ context.Context, dbId uint64, dbName string) (*dbi.DbConn, error) {
-	conn, ok := f.byKey[fmt.Sprintf("%d/%s", dbId, dbName)]
+func (f fakeReader) GetDbConn(_ context.Context, dbCode string, dbName string) (*dbi.DbConn, error) {
+	conn, ok := f.byKey[fmt.Sprintf("%s/%s", dbCode, dbName)]
 	if !ok {
-		return nil, fmt.Errorf("no such db in the test fixture: %d/%s", dbId, dbName)
+		return nil, fmt.Errorf("no such db in the test fixture: %s/%s", dbCode, dbName)
 	}
 	return conn, nil
 }
@@ -101,20 +101,20 @@ type allowAllTableAcl struct {
 	sqlexec.TableAclGate
 }
 
-func (allowAllTableAcl) AssertTablesAllowed(context.Context, uint64, []string) error { return nil }
+func (allowAllTableAcl) AssertTablesAllowed(context.Context, string, []string) error { return nil }
 
 func app(conn *dbi.DbConn) *SchemaDiffAppImpl {
 	return &SchemaDiffAppImpl{dbApp: fakeReader{byKey: map[string]*dbi.DbConn{
-		"1/a": conn, "2/b": conn,
+		"db_1/a": conn, "db_2/b": conn,
 	}}, tableAcl: allowAllTableAcl{}}
 }
 
 // runDiff 用同一个连接充当两侧（同库不同名以便按名取到连接）
 func runDiff(t *testing.T, src, dst *dbi.DbConn, tables []string) (*Result, error) {
 	t.Helper()
-	reader := fakeReader{byKey: map[string]*dbi.DbConn{"1/a": src, "2/b": dst}}
+	reader := fakeReader{byKey: map[string]*dbi.DbConn{"db_1/a": src, "db_2/b": dst}}
 	svc := &SchemaDiffAppImpl{dbApp: reader, tableAcl: allowAllTableAcl{}}
-	return svc.Diff(context.Background(), &DiffReq{SrcDbId: 1, SrcDb: "a", DstDbId: 2, DstDb: "b", Tables: tables})
+	return svc.Diff(context.Background(), &DiffReq{SrcDbCode: "db_1", SrcDb: "a", DstDbCode: "db_2", DstDb: "b", Tables: tables})
 }
 
 func tableDiffOf(t *testing.T, result *Result, name string) *TableDiff {
@@ -263,8 +263,8 @@ func TestITSchemaDiffRejectsSameDb(t *testing.T) {
 	conn := mustConn(t, "mysql", "same")
 	defer conn.Close()
 
-	svc := &SchemaDiffAppImpl{dbApp: fakeReader{byKey: map[string]*dbi.DbConn{"1/a": conn}}, tableAcl: allowAllTableAcl{}}
-	_, err := svc.Diff(context.Background(), &DiffReq{SrcDbId: 1, SrcDb: "a", DstDbId: 1, DstDb: "a"})
+	svc := &SchemaDiffAppImpl{dbApp: fakeReader{byKey: map[string]*dbi.DbConn{"db_1/a": conn}}, tableAcl: allowAllTableAcl{}}
+	_, err := svc.Diff(context.Background(), &DiffReq{SrcDbCode: "db_1", SrcDb: "a", DstDbCode: "db_1", DstDb: "a"})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "两个不同的库")
 }
@@ -314,6 +314,6 @@ func TestITSchemaDiffEmptyTableList(t *testing.T) {
 	defer src.Close()
 
 	svc := app(src)
-	_, err := svc.Diff(context.Background(), &DiffReq{SrcDbId: 1, SrcDb: "a", DstDbId: 2, DstDb: "b", Tables: []string{"   "}})
+	_, err := svc.Diff(context.Background(), &DiffReq{SrcDbCode: "db_1", SrcDb: "a", DstDbCode: "db_2", DstDb: "b", Tables: []string{"   "}})
 	require.Error(t, err, "空表清单必须报错，不能当成「比过了」")
 }

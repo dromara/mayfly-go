@@ -396,7 +396,10 @@ func InterruptParamCompletion(ctx context.Context, toolDesc string, args any, re
 // ResumeParamCompletion 恢复参数完善
 func ResumeParamCompletion(ctx context.Context, args any) (bool, error) {
 	// 首先检查是否有参数补全过的中断消息，并从中提取参数值进行恢复
-	messages, _ := session.DefaultSessionStore.GetMessage(ctx, &session.MessageQuery{MessageType: string(InterruptTypeParamCompletion), ToolCallId: compose.GetToolCallID(ctx)})
+	messages, msgErr := session.DefaultSessionStore.GetMessage(ctx, &session.MessageQuery{MessageType: string(InterruptTypeParamCompletion), ToolCallId: compose.GetToolCallID(ctx)})
+	if msgErr != nil {
+		logx.DebugfContext(ctx, "[ResumeParamCompletion] query saved interrupt messages: %v", msgErr)
+	}
 	if len(messages) > 0 {
 		for _, msg := range messages {
 			var resumeInfo ParamCompletionResume
@@ -458,6 +461,7 @@ const paramCompletionCancelledText = CancelledToolPrefix + " The user has cancel
 	"Please do not retry parameter completion automatically. Ask the user for further instructions if needed."
 
 func paramCompletionCancelled() error {
+	//lint:ignore ST1005 该错误文案直接回给模型，需保留完整句读与句末句号
 	return errors.New(paramCompletionCancelledText)
 }
 

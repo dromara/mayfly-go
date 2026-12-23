@@ -31,7 +31,7 @@ export async function loadAgentProfiles(): Promise<AgentProfileInfo[]> {
     }
     if (!inflight) {
         const gen = ++generation;
-        inflight = agentProfileApi.list
+        const request = agentProfileApi.list
             .request()
             .then((list) => {
                 const profiles = list ?? [];
@@ -39,8 +39,9 @@ export async function loadAgentProfiles(): Promise<AgentProfileInfo[]> {
                 return profiles;
             })
             .finally(() => {
-                inflight = null;
+                if (inflight === request) inflight = null;
             });
+        inflight = request;
     }
     return inflight;
 }

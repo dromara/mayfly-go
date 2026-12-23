@@ -31,4 +31,5 @@ var Zh_CN = map[i18n.MsgId]string{
 
 	// sysconf
 	LogSaveSysConfig: "保存系统配置",
+	ErrRoleCodeExist: "角色编码已存在",
 }

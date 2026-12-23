@@ -7,10 +7,9 @@ import (
 	"time"
 
 	"mayfly-go/internal/ai/agent"
-	"mayfly-go/internal/ai/agent/ext/mcp/mcpext"
 	"mayfly-go/internal/ai/domain/entity"
+	mcpport "mayfly-go/internal/ai/domain/mcp"
 	"mayfly-go/internal/ai/domain/repository"
-	"mayfly-go/internal/ai/infra/mcpclient"
 	"mayfly-go/pkg/base"
 	"mayfly-go/pkg/errorx"
 	"mayfly-go/pkg/logx"
@@ -86,17 +85,18 @@ type PluginInstanceApp interface {
 	ToggleEnabled(ctx context.Context, id uint64, enabled int) error
 
 	// DiscoverTools 实时连接 MCP 服务器发现工具（连接测试 + 前端回显），成功/失败回写健康状态
-	DiscoverTools(ctx context.Context, id uint64) ([]mcpclient.ToolInfo, error)
+	DiscoverTools(ctx context.Context, id uint64) ([]entity.McpToolInfo, error)
 
 	// ResolveEnabledMcpServers 启用中的 MCP 实例转连接配置（mcpext loader 数据源，
 	// config 解析失败的实例 fail-open 跳过并告警，不阻断 Agent 装配）
-	ResolveEnabledMcpServers(ctx context.Context) ([]*mcpext.ServerConfig, error)
+	ResolveEnabledMcpServers(ctx context.Context) ([]*entity.McpServerConfig, error)
 }
 
 type pluginInstanceAppImpl struct {
 	base.AppImpl[*entity.PluginInstance, repository.PluginInstance]
 
-	skillRepo repository.Skill `inject:"T"`
+	skillRepo     repository.Skill       `inject:"T"`
+	mcpDiscoverer mcpport.ToolDiscoverer `inject:"T"`
 }
 
 var _ PluginInstanceApp = (*pluginInstanceAppImpl)(nil)
@@ -113,7 +113,7 @@ func (a *pluginInstanceAppImpl) ListInstances(ctx context.Context, keyword, plug
 	cond := model.NewCond().Eq("plugin_type", pluginType)
 	if kw := escapeLike(strings.TrimSpace(keyword)); kw != "" {
 		like := "%" + kw + "%"
-		cond = cond.And("(name LIKE ? OR code LIKE ? OR description LIKE ?)", like, like, like)
+		cond = cond.And("(LOWER(name) LIKE LOWER(?) OR LOWER(code) LIKE LOWER(?) OR LOWER(description) LIKE LOWER(?))", like, like, like)
 	}
 	cond = cond.OrderByAsc("plugin_type").OrderByAsc("id")
 
@@ -364,7 +364,7 @@ func deleteSkillInstance(ctx context.Context, instRepo repository.PluginInstance
 
 // ============== MCP 运行时 ==============
 
-func (a *pluginInstanceAppImpl) DiscoverTools(ctx context.Context, id uint64) ([]mcpclient.ToolInfo, error) {
+func (a *pluginInstanceAppImpl) DiscoverTools(ctx context.Context, id uint64) ([]entity.McpToolInfo, error) {
 	inst, err := a.GetById(id)
 	if err != nil {
 		return nil, err
@@ -373,13 +373,7 @@ func (a *pluginInstanceAppImpl) DiscoverTools(ctx context.Context, id uint64) ([
 		return nil, errorx.NewBizf("plugin type %s does not support tool discovery", inst.PluginType)
 	}
 	cfg := mustMcpConfig(inst.Config)
-	cli, err := mcpclient.Connect(ctx, cfg.Url, parseMcpHeaders(cfg.Headers), time.Duration(cfg.TimeoutSec)*time.Second)
-	if err != nil {
-		a.writeStatus(ctx, id, entity.PluginStatusError)
-		return nil, err
-	}
-	defer cli.Close()
-	tools, err := cli.ListTools(ctx)
+	tools, err := a.mcpDiscoverer.DiscoverTools(ctx, cfg.Url, parseMcpHeaders(cfg.Headers), time.Duration(cfg.TimeoutSec)*time.Second)
 	if err != nil {
 		a.writeStatus(ctx, id, entity.PluginStatusError)
 		return nil, err
@@ -395,12 +389,12 @@ func (a *pluginInstanceAppImpl) writeStatus(ctx context.Context, id uint64, stat
 	}
 }
 
-func (a *pluginInstanceAppImpl) ResolveEnabledMcpServers(ctx context.Context) ([]*mcpext.ServerConfig, error) {
+func (a *pluginInstanceAppImpl) ResolveEnabledMcpServers(ctx context.Context) ([]*entity.McpServerConfig, error) {
 	instances, err := a.GetRepo().SelectEnabledByType(ctx, entity.PluginTypeMcp)
 	if err != nil {
 		return nil, err
 	}
-	servers := make([]*mcpext.ServerConfig, 0, len(instances))
+	servers := make([]*entity.McpServerConfig, 0, len(instances))
 	for _, inst := range instances {
 		cfg := mustMcpConfig(inst.Config)
 		if strings.TrimSpace(cfg.Url) == "" {
@@ -409,7 +403,7 @@ func (a *pluginInstanceAppImpl) ResolveEnabledMcpServers(ctx context.Context) ([
 			logx.Warnf("[plugin_instance] skip mcp instance %s: invalid or empty url config", inst.Code)
 			continue
 		}
-		servers = append(servers, &mcpext.ServerConfig{
+		servers = append(servers, &entity.McpServerConfig{
 			Id:         inst.Id,
 			Code:       inst.Code,
 			Url:        cfg.Url,

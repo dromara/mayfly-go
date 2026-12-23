@@ -12,7 +12,15 @@ import (
 	"mayfly-go/pkg/errorx"
 	"mayfly-go/pkg/logx"
 	"mayfly-go/pkg/model"
+	"strings"
+	"sync"
+	"time"
 )
+
+// inhibitionCacheTTL 启用抑制规则列表缓存时长。
+// 引擎对每个活跃事件都会调用 IsInhibited，逐次全量查库会放大为 O(N*M) 次查询；
+// 本实例内的配置变更通过 invalidateInhibitionsCache 立即失效
+const inhibitionCacheTTL = 60 * time.Second
 
 type AlertInhibition interface {
 	base.App[*entity.AlertInhibition]
@@ -28,52 +36,37 @@ type AlertInhibition interface {
 type alertInhibitionAppImpl struct {
 	base.AppImpl[*entity.AlertInhibition, repository.AlertInhibition]
 	labelBindingApp labelapp.LabelBinding `inject:"T"`
+
+	inhibitionsMu      sync.Mutex
+	inhibitionsCache   []*entity.AlertInhibition
+	inhibitionsCacheAt time.Time
 }
 
 var _ AlertInhibition = (*alertInhibitionAppImpl)(nil)
 
 func (a *alertInhibitionAppImpl) SaveAlertInhibition(ctx context.Context, inhibition *entity.AlertInhibition) error {
-	// 校验源匹配标签
-	if inhibition.SourceMatch == "" {
-		return errorx.NewBizI(ctx, imsg.ErrInhibitionMatchLabelsInvalid)
-	}
-	// 校验目标匹配标签
-	if inhibition.TargetMatch == "" {
-		return errorx.NewBizI(ctx, imsg.ErrInhibitionMatchLabelsInvalid)
-	}
-
-	if err := a.Save(ctx, inhibition); err != nil {
+	if err := validateAlertInhibition(ctx, inhibition); err != nil {
 		return err
 	}
 
-	// 先清理旧绑定，避免更新时旧键残留（P0 修复）
-	_ = a.labelBindingApp.DeleteByTarget(ctx, labelentity.LabelTargetAlertInhibitionSource, inhibition.Id)
-	_ = a.labelBindingApp.DeleteByTarget(ctx, labelentity.LabelTargetAlertInhibitionTarget, inhibition.Id)
-
-	// 保存源标签绑定到 t_label_binding 表
-	if inhibition.SourceMatch != "" && inhibition.SourceMatch != "{}" {
-		var labels map[string]string
-		if err := json.Unmarshal([]byte(inhibition.SourceMatch), &labels); err == nil && len(labels) > 0 {
-			logx.Debugf("[alert] SaveAlertInhibition: inhibition[%d] saving %d source label bindings", inhibition.Id, len(labels))
-			if err := a.labelBindingApp.SaveBindingsByLabels(ctx, labelentity.LabelTargetAlertInhibitionSource, inhibition.Id, labels); err != nil {
-				logx.Errorf("[alert] SaveAlertInhibition: inhibition[%d] source SaveBindingsByLabels error: %s", inhibition.Id, err.Error())
-				return err
-			}
+	if inhibition.Id == 0 {
+		if err := a.Insert(ctx, inhibition); err != nil {
+			return err
 		}
+	} else if err := a.GetRepo().UpdateAllColumns(ctx, inhibition); err != nil {
+		return err
 	}
 
-	// 保存目标标签绑定到 t_label_binding 表
-	if inhibition.TargetMatch != "" && inhibition.TargetMatch != "{}" {
-		var labels map[string]string
-		if err := json.Unmarshal([]byte(inhibition.TargetMatch), &labels); err == nil && len(labels) > 0 {
-			logx.Debugf("[alert] SaveAlertInhibition: inhibition[%d] saving %d target label bindings", inhibition.Id, len(labels))
-			if err := a.labelBindingApp.SaveBindingsByLabels(ctx, labelentity.LabelTargetAlertInhibitionTarget, inhibition.Id, labels); err != nil {
-				logx.Errorf("[alert] SaveAlertInhibition: inhibition[%d] target SaveBindingsByLabels error: %s", inhibition.Id, err.Error())
-				return err
-			}
-		}
+	// 全量覆盖源/目标标签绑定：SaveBindingsByLabels 对空集自动清空旧绑定，
+	// 无需前置 DeleteByTarget，也避免“先删后写失败”导致旧绑定丢失且错误被吞
+	if err := saveTargetLabelBindings(ctx, a.labelBindingApp, labelentity.LabelTargetAlertInhibitionSource, labelTargetCode(inhibition.Id), inhibition.SourceMatch); err != nil {
+		return err
+	}
+	if err := saveTargetLabelBindings(ctx, a.labelBindingApp, labelentity.LabelTargetAlertInhibitionTarget, labelTargetCode(inhibition.Id), inhibition.TargetMatch); err != nil {
+		return err
 	}
 
+	a.invalidateInhibitionsCache()
 	return nil
 }
 
@@ -82,29 +75,46 @@ func (a *alertInhibitionAppImpl) GetAlertInhibitionList(condition *entity.AlertI
 }
 
 func (a *alertInhibitionAppImpl) ChangeStatus(ctx context.Context, id uint64, status int8) error {
-	return a.GetRepo().UpdateById(ctx, &entity.AlertInhibition{
+	if status != entity.AlertInhibitionStatusEnable && status != entity.AlertInhibitionStatusDisable {
+		return errorx.NewBizI(ctx, imsg.ErrInhibitionStatusInvalid)
+	}
+	if _, err := a.GetById(id); err != nil {
+		return errorx.NewBizI(ctx, imsg.ErrInhibitionNotFound, "id", id)
+	}
+	if err := a.GetRepo().UpdateById(ctx, &entity.AlertInhibition{
 		Model:  model.Model{Id: id},
 		Status: status,
-	})
+	}, "status"); err != nil {
+		return err
+	}
+	a.invalidateInhibitionsCache()
+	return nil
 }
 
 func (a *alertInhibitionAppImpl) DeleteInhibition(ctx context.Context, id uint64) error {
+	if _, err := a.GetById(id); err != nil {
+		return errorx.NewBizI(ctx, imsg.ErrInhibitionNotFound, "id", id)
+	}
 	// 清理源标签绑定记录
-	if err := a.labelBindingApp.DeleteByTarget(ctx, labelentity.LabelTargetAlertInhibitionSource, id); err != nil {
+	if err := a.labelBindingApp.DeleteByTarget(ctx, labelentity.LabelTargetAlertInhibitionSource, labelTargetCode(id)); err != nil {
 		return err
 	}
 	// 清理目标标签绑定记录
-	if err := a.labelBindingApp.DeleteByTarget(ctx, labelentity.LabelTargetAlertInhibitionTarget, id); err != nil {
+	if err := a.labelBindingApp.DeleteByTarget(ctx, labelentity.LabelTargetAlertInhibitionTarget, labelTargetCode(id)); err != nil {
 		return err
 	}
-	return a.GetRepo().DeleteById(ctx, id)
+	if err := a.GetRepo().DeleteById(ctx, id); err != nil {
+		return err
+	}
+	a.invalidateInhibitionsCache()
+	return nil
 }
 
 // IsInhibited 检查目标事件是否被源事件抑制
 // 逻辑：遍历所有启用的抑制规则，检查是否满足抑制条件
 func (a *alertInhibitionAppImpl) IsInhibited(sourceEvent *entity.AlertEvent, targetEvent *entity.AlertEvent) bool {
-	inhibitions, err := a.GetRepo().ListEnabled()
-	if err != nil || len(inhibitions) == 0 {
+	inhibitions := a.listEnabledInhibitions()
+	if len(inhibitions) == 0 {
 		return false
 	}
 
@@ -119,22 +129,99 @@ func (a *alertInhibitionAppImpl) IsInhibited(sourceEvent *entity.AlertEvent, tar
 	return false
 }
 
+// listEnabledInhibitions 带 TTL 缓存读取启用抑制规则；查询失败时沿用上次缓存（fail-safe 不抑制）
+func (a *alertInhibitionAppImpl) listEnabledInhibitions() []*entity.AlertInhibition {
+	a.inhibitionsMu.Lock()
+	defer a.inhibitionsMu.Unlock()
+
+	if !a.inhibitionsCacheAt.IsZero() && time.Since(a.inhibitionsCacheAt) < inhibitionCacheTTL {
+		return a.inhibitionsCache
+	}
+	inhibitions, err := a.GetRepo().ListEnabled()
+	if err != nil {
+		logx.Errorf("[alert] list enabled inhibitions error: %s", err.Error())
+		return a.inhibitionsCache
+	}
+	a.inhibitionsCache = inhibitions
+	a.inhibitionsCacheAt = time.Now()
+	return inhibitions
+}
+
+func (a *alertInhibitionAppImpl) invalidateInhibitionsCache() {
+	a.inhibitionsMu.Lock()
+	a.inhibitionsCache = nil
+	a.inhibitionsCacheAt = time.Time{}
+	a.inhibitionsMu.Unlock()
+}
+
+// validateAlertInhibition 抑制规则保存校验并归一化 Equal。
+// 源/目标匹配器为空或非法会让规则永不生效；Equal 非法会让抑制范围被静默丢弃
+func validateAlertInhibition(ctx context.Context, inhibition *entity.AlertInhibition) error {
+	if strings.TrimSpace(inhibition.Name) == "" {
+		return errorx.NewBizI(ctx, imsg.ErrInhibitionNameRequired)
+	}
+	if inhibition.Status != entity.AlertInhibitionStatusEnable && inhibition.Status != entity.AlertInhibitionStatusDisable {
+		return errorx.NewBizI(ctx, imsg.ErrInhibitionStatusInvalid)
+	}
+	sourceMatch, err := parseLabelBindingJSON(inhibition.SourceMatch)
+	if err != nil || len(sourceMatch) == 0 {
+		return errorx.NewBizI(ctx, imsg.ErrInhibitionMatchLabelsInvalid)
+	}
+	targetMatch, err := parseLabelBindingJSON(inhibition.TargetMatch)
+	if err != nil || len(targetMatch) == 0 {
+		return errorx.NewBizI(ctx, imsg.ErrInhibitionMatchLabelsInvalid)
+	}
+	return validateInhibitionEqual(ctx, inhibition)
+}
+
+// validateInhibitionEqual 校验并归一化相等标签为去重后的 JSON 字符串数组
+func validateInhibitionEqual(ctx context.Context, inhibition *entity.AlertInhibition) error {
+	trimmed := strings.TrimSpace(inhibition.Equal)
+	if trimmed == "" || trimmed == "null" {
+		inhibition.Equal = "[]"
+		return nil
+	}
+	var equal []string
+	if err := json.Unmarshal([]byte(trimmed), &equal); err != nil {
+		return errorx.NewBizI(ctx, imsg.ErrInhibitionEqualInvalid)
+	}
+	seen := make(map[string]struct{}, len(equal))
+	keys := make([]string, 0, len(equal))
+	for _, key := range equal {
+		key = strings.TrimSpace(key)
+		if key == "" {
+			return errorx.NewBizI(ctx, imsg.ErrInhibitionEqualInvalid)
+		}
+		if _, ok := seen[key]; ok {
+			continue
+		}
+		seen[key] = struct{}{}
+		keys = append(keys, key)
+	}
+	normalized, err := json.Marshal(keys)
+	if err != nil {
+		return errorx.NewBizI(ctx, imsg.ErrInhibitionEqualInvalid)
+	}
+	inhibition.Equal = string(normalized)
+	return nil
+}
+
 // checkInhibition 检查单条抑制规则是否满足
 func checkInhibition(inh *entity.AlertInhibition, sourceLabels, targetLabels map[string]string) bool {
 	// 解析源匹配标签
-	var sourceMatch map[string]string
-	if err := json.Unmarshal([]byte(inh.SourceMatch), &sourceMatch); err != nil {
+	sourceMatch, err := parseLabelBindingJSON(inh.SourceMatch)
+	if err != nil || len(sourceMatch) == 0 {
 		return false
 	}
 	// 解析目标匹配标签
-	var targetMatch map[string]string
-	if err := json.Unmarshal([]byte(inh.TargetMatch), &targetMatch); err != nil {
+	targetMatch, err := parseLabelBindingJSON(inh.TargetMatch)
+	if err != nil || len(targetMatch) == 0 {
 		return false
 	}
 	// 解析相等标签
 	var equal []string
-	if inh.Equal != "" {
-		if err := json.Unmarshal([]byte(inh.Equal), &equal); err != nil {
+	if trimmed := strings.TrimSpace(inh.Equal); trimmed != "" && trimmed != "null" {
+		if err := json.Unmarshal([]byte(trimmed), &equal); err != nil {
 			equal = nil
 		}
 	}

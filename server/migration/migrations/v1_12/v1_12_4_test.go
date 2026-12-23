@@ -1,10 +1,9 @@
 package v112
 
 import (
+	"mayfly-go/migration/migrations/migrationx"
 	"strings"
 	"testing"
-
-	dbentity "mayfly-go/internal/db/domain/entity"
 
 	"github.com/stretchr/testify/require"
 )
@@ -44,10 +43,10 @@ func TestV1124CreatesDbAiTermIdempotent(t *testing.T) {
 	require.NoError(t, migrate(db))
 	require.NoError(t, migrate(db))
 
-	require.True(t, db.Migrator().HasTable(&dbentity.DbAiTerm{}), "词典表必须存在")
+	require.True(t, db.Migrator().HasTable(&migrationx.LegacyV112DbAiTerm{}), "词典表必须存在")
 	// schema/tables 在部分方言里是关键字，列名必须走 schema_name / table_names
 	for _, column := range []string{"db_id", "schema_name", "term", "table_names", "details"} {
-		require.True(t, db.Migrator().HasColumn(&dbentity.DbAiTerm{}, column), "缺少列 %s", column)
+		require.True(t, db.Migrator().HasColumn(&migrationx.LegacyV112DbAiTerm{}, column), "缺少列 %s", column)
 	}
 
 }

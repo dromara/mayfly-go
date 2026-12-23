@@ -41,8 +41,6 @@ type resourceAppImpl struct {
 
 var _ Resource = (*resourceAppImpl)(nil)
 
-var _ (Resource) = (*resourceAppImpl)(nil)
-
 func (r *resourceAppImpl) Save(ctx context.Context, resource *entity.Resource) error {
 	// 更新操作
 	if resource.Id != 0 {

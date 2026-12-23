@@ -28,10 +28,10 @@ export function QuoteEscape(str: string): string {
 export function escapeSqlStringLiteral(value: unknown, opts: { escapeBackslash?: boolean } = {}): string {
     let str = String(value);
     if (opts.escapeBackslash) {
-        // 先处理反斜杠，再加倍换行，避免把「换行替换出来的 \n」也一起加倍
-        str = str.replace(/\\/g, '\\\\');
+        // 仅反斜杠方言把换行写成 \n 转义；标准字符串里直接保留换行字符，改写成 \n 会污染数据
+        // 先处理反斜杠，再做换行替换，避免把「换行替换出来的 \n」也一起加倍
+        str = str.replace(/\\/g, '\\\\').replace(/[\r\n]/g, '\\n');
     }
-    str = str.replace(/[\r\n]/g, '\\n');
     return str.replace(/'/g, "''");
 }
 
@@ -63,31 +63,36 @@ export function buildSchemaTable(quoteIdentifier: (name: string) => string, db: 
     return `${quoteIdentifier(schema)}.${quoteIdentifier(tableName)}`;
 }
 
+// 数值类型 token 集：覆盖 DDL（int/bigint/decimal…）、带长度与修饰的形态（bigint(20) unsigned、decimal(10,2)）
+// 以及后端归一的 Go 风格名（int8/int64/uint64/float64…）。整词（词边界）匹配，避免 point/interval 这类含 int 子串被误判。
+const NUMERIC_TYPE_RE =
+    /(^|[\s_])(tinyint|smallint|mediumint|int|integer|bigint|uint8|uint16|uint32|uint64|int8|int16|int32|int64|float32|float64|float|double|decimal|numeric|real|number|money|bit|serial|bigserial|smallserial|largeserial|uint)([\s_]|$)/i;
+
+/**
+ * 标准 `LIMIT n` 追加：适用于 mysql/sqlite/clickhouse/postgres/dm 等支持该语法的方言。
+ * 不支持的方言（mssql 的 TOP、oracle 的 ROWNUM）在自身 getPreviewSql 内给出实现。
+ */
+export function appendLimitSql(sql: string, limit: number): string {
+    // 原 SQL 末尾常带分号（编辑器里的完整语句），直接拼接会得到 `select 1; LIMIT 1` 这类非法 SQL
+    return `${sql.trim().replace(/;+\s*$/, '')} LIMIT ${limit}`;
+}
+
 /**
  * 匹配数值类型关键字，返回匹配结果（无匹配时为 null）
  *
  * 下沉自 DbInst.isNumber：方言层（纯 SQL 策略）不应反向依赖应用层的 DbInst，
  * 否则会形成 dialect → db → completion → dialect 的模块循环并触发 TDZ。
  * 注意返回的是 RegExpMatchArray 而非 boolean，调用方按真值判断即可。
+ * 判据与 getDefaultDataType 同源（整词匹配），避免 point/interval 等含 int 子串被误判。
  *
  * @param columnType 字段类型
  */
-/**
- * 标准 `LIMIT n` 追加：适用于 mysql/sqlite/clickhouse/postgres/dm 等支持该语法的方言。
- * 不支持的方言（mssql 的 TOP、oracle 的 ROWNUM）在自身 getPreviewSql 内给出实现。
- */
-export function appendLimitSql(sql: string, limit: number): string {
-    return `${sql} LIMIT ${limit}`;
-}
-
 export function matchNumericType(columnType: string): RegExpMatchArray | null {
-    return columnType ? columnType.match(/(int|uint|double|float|number|numeric|decimal|byte|bit)/gi) : null;
+    if (!columnType) {
+        return null;
+    }
+    return NUMERIC_TYPE_RE.exec(columnType.toLowerCase().replace(/\([^)]*\)/g, ' '));
 }
-
-// 数值类型 token 集：覆盖 DDL（int/bigint/decimal…）、带长度与修饰的形态（bigint(20) unsigned、decimal(10,2)）
-// 以及后端归一的 Go 风格名（int8/int64/uint64/float64…）。整词（词边界）匹配，避免 point/interval 这类含 int 子串被误判。
-const NUMERIC_TYPE_RE =
-    /(^|[\s_])(tinyint|smallint|mediumint|int|integer|bigint|uint8|uint16|uint32|uint64|int8|int16|int32|int64|float32|float64|float|double|decimal|numeric|real|number|money|bit|serial|bigserial|smallserial|largeserial|uint)([\s_]|$)/i;
 
 /** isNumericType 去掉长度/精度括号后按整词判定是否数值类型（getDefaultDataType 与 wrapValueDefault 共用单一判据） */
 function isNumericType(lowerColumnType: string): boolean {
@@ -148,11 +153,19 @@ export function wrapValueMssql(columnType: string, value: unknown): string | num
         return 'NULL';
     }
     const lower = columnType.toLowerCase();
-    if (/^(tinyint|smallint|int|bigint|float|real|decimal|numeric|bit|money|smallmoney)$/i.test(lower)) {
-        return value as number;
-    }
+    // T-SQL 没有布尔字面量，bit 只能写 1/0；必须排在数值分支之前，否则会被原样拼成 true/false
     if (/^bit$/i.test(lower)) {
-        return value as boolean;
+        if (typeof value === 'boolean') {
+            return value ? 1 : 0;
+        }
+        if (typeof value === 'number') {
+            return value ? 1 : 0;
+        }
+        const text = String(value).trim().toLowerCase();
+        return text === 'true' || text === '1' ? 1 : 0;
+    }
+    if (/^(tinyint|smallint|int|bigint|float|real|decimal|numeric|money|smallmoney)$/i.test(lower)) {
+        return value as number;
     }
     return `N'${escapeSqlStringLiteral(value)}'`;
 }
@@ -166,7 +179,7 @@ export function wrapValueOracle(columnType: string, value: unknown): string | nu
     }
     const upper = columnType.toUpperCase();
     if (['DATE', 'TIMESTAMP'].includes(upper)) {
-        return `to_timestamp('${value}', 'yyyy-mm-dd hh24:mi:ss')`;
+        return `to_timestamp('${escapeSqlStringLiteral(value)}', 'yyyy-mm-dd hh24:mi:ss')`;
     }
     if (/^(NUMBER|INTEGER|FLOAT|BINARY_FLOAT|BINARY_DOUBLE)$/i.test(upper)) {
         return value as number;

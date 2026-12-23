@@ -66,6 +66,7 @@
                     </div>
                     <el-tree
                         v-if="treeData.length"
+                        ref="treeRef"
                         :data="treeData"
                         node-key="path"
                         :props="{ key: 'path', label: 'name', children: 'children' }"
@@ -162,6 +163,10 @@ const saving = ref(false);
 const skill = ref<Skill | null>(null);
 const formStatus = ref('draft');
 const drawerRef = useTemplateRef<{ validate: (...args: unknown[]) => Promise<unknown> }>('drawerRef');
+const treeRef = useTemplateRef<{ setCurrentKey: (key?: string | null) => void }>('treeRef');
+/** 详情/资源请求序号：抽屉关闭重开或重复加载时作废旧响应，避免旧数据覆盖新表单 */
+let detailSeq = 0;
+let resourceSeq = 0;
 
 /** 技能元数据表单（资源文件由资源页签单独落库，不在表单字段里） */
 interface SkillForm {
@@ -212,11 +217,15 @@ const defaultFormData: SkillForm = { code: '', description: '', allowedTools: ''
 const { form: internalForm, openedWith, requireForm } = useAutoFormModel<SkillForm>();
 
 const onOpened = openedWith(async (form) => {
+    // 每次打开递增序号：关闭后重新打开时，旧请求的响应必须作废
+    const seq = ++detailSeq;
     resetAll(form);
-    if (!props.skillId) return;
+    const sid = props.skillId;
+    if (!sid) return;
     loading.value = true;
     try {
-        const [s, ins] = await Promise.all([pluginApi.getSkill.request({ id: props.skillId }), pluginApi.getInstructions.request({ id: props.skillId })]);
+        const [s, ins] = await Promise.all([pluginApi.getSkill.request({ id: sid }), pluginApi.getInstructions.request({ id: sid })]);
+        if (seq !== detailSeq || props.skillId !== sid) return;
         skill.value = s;
         formStatus.value = s.status;
         Object.assign(form, {
@@ -230,8 +239,16 @@ const onOpened = openedWith(async (form) => {
         // 界面停在「空表单 + loading 已结束」，用户会以为这个技能本来就没内容
         console.error('[ai] load skill detail failed:', e);
     } finally {
-        loading.value = false;
+        if (seq === detailSeq) loading.value = false;
     }
+});
+
+// 抽屉关闭：作废在途的详情/资源请求，复位 loading（防止关后残留遮罩态）
+watch(visible, (open) => {
+    if (open) return;
+    detailSeq++;
+    resourceSeq++;
+    loading.value = false;
 });
 
 // ── 资源状态（编辑态 DB / 新建态本地暂存） ──────
@@ -266,6 +283,7 @@ const closeNewFile = () => {
 };
 
 const resetAll = (form: SkillForm) => {
+    resourceSeq++;
     skill.value = null;
     formStatus.value = 'draft';
     createdSkillId.value = null;
@@ -286,22 +304,35 @@ watch(activeTab, (tab) => {
     if (tab !== 'resources') return;
     if (isEdit.value && !resourcesLoaded.value) {
         resourcesLoaded.value = true;
-        loadResources();
+        void loadResources();
     }
 });
 
 const loadResources = async () => {
-    if (!props.skillId) return;
+    const sid = props.skillId;
+    if (!sid) return;
+    const seq = ++resourceSeq;
     try {
-        resources.value = (await pluginApi.listResources.request({ id: props.skillId })) || [];
-    } catch {
-        resources.value = [];
+        const list = await pluginApi.listResources.request({ id: sid });
+        if (seq !== resourceSeq || props.skillId !== sid) return;
+        resources.value = Array.isArray(list) ? list : [];
+    } catch (e) {
+        // 失败（请求层已 toast）：保留旧列表（若有），并允许切回资源页签时重试
+        console.error('[ai] load skill resources failed:', e);
+        if (seq === resourceSeq) resourcesLoaded.value = false;
     }
 };
 
 // ── 文件选择 / 编辑 / 保存 ─────────────────────────────────
-const handleNodeClick = (data: TreeNode) => {
+const handleNodeClick = async (data: TreeNode) => {
     if (data.isDir) return;
+    // 点击当前文件直接返回：重新赋值会用存储内容覆盖掉刚编辑未保存的内容
+    if (activeFilePath.value === data.path) return;
+    if (isDirty.value && !(await useI18nConfirm('ai.integration.discardUnsavedConfirm'))) {
+        // 取消切换：恢复树高亮节点（el-tree 点击时已先行切换 currentKey）
+        nextTick(() => treeRef.value?.setCurrentKey(activeFilePath.value));
+        return;
+    }
     activeFilePath.value = data.path;
     isDirty.value = false;
     const all = isEdit.value ? resources.value : localResources.value;
@@ -313,6 +344,11 @@ const handleNodeClick = (data: TreeNode) => {
 // 用户编辑：编辑态标 dirty 等手动保存；新建态实时写回本地暂存（程序赋值不走此函数）
 const handleContentChange = (v: string | null | undefined) => {
     const val = v ?? '';
+    // MonacoEditor 双向绑定在程序 setValue（打开/切换文件）时会把同值回写：与当前已加载内容
+    // 一致的更新不是用户编辑，若误标脏会让刚打开/刚创建的文件直接显示「未保存」
+    if (val === fileContent.value) {
+        return;
+    }
     fileContent.value = val;
     if (isEdit.value) {
         isDirty.value = true;
@@ -323,15 +359,21 @@ const handleContentChange = (v: string | null | undefined) => {
 };
 
 const handleSaveFileContent = async () => {
-    if (!props.skillId || !activeFilePath.value || !isDirty.value) return;
+    const sid = props.skillId;
+    const path = activeFilePath.value;
+    const content = fileContent.value;
+    if (!sid || !path || !isDirty.value) return;
     try {
         await pluginApi.upsertResource.request({
-            id: props.skillId,
-            path: activeFilePath.value,
-            content: fileContent.value,
-            size: new Blob([fileContent.value]).size,
+            id: sid,
+            path,
+            content,
+            size: new Blob([content]).size,
         });
-        isDirty.value = false;
+        // 保存期间已切换文件或继续编辑：不能把新状态误清为「已保存」
+        if (activeFilePath.value === path && fileContent.value === content) {
+            isDirty.value = false;
+        }
         Msg.success('common.saveSuccess');
     } catch {
         // 失败原因请求层已 toast，保持 isDirty 以便重试
@@ -339,14 +381,18 @@ const handleSaveFileContent = async () => {
 };
 
 // ── 新建文件 ──────────────────────────────────────────────
+let creatingFile = false;
 const handleCreateFile = async () => {
     const path = newFilePath.value.trim();
-    if (!path) return;
+    if (!path || creatingFile) return;
     const all = isEdit.value ? resources.value : localResources.value;
-    if (all.some((r) => r.path === path)) {
-        Msg.error('ai.integration.resourceExists');
+    // 路径冲突：同名文件/目录、作为已有目录前缀、或父路径本身是已存在的文件（会让树结构错乱）
+    if (all.some((r) => r.path === path || r.path.startsWith(`${path}/`) || path.startsWith(`${r.path}/`))) {
+        Msg.error('ai.integration.resourcePathConflict');
         return;
     }
+    if (isDirty.value && !(await useI18nConfirm('ai.integration.discardUnsavedConfirm'))) return;
+    creatingFile = true;
     try {
         if (isEdit.value && props.skillId) {
             await pluginApi.upsertResource.request({ id: props.skillId, path, content: '', size: 0 });
@@ -356,8 +402,14 @@ const handleCreateFile = async () => {
         }
     } catch {
         return; // 落库失败不进树/不激活编辑器（请求层已 toast）
+    } finally {
+        creatingFile = false;
     }
-    parentDirs(path).forEach((p) => expandedItems.value.add(p));
+    // Set 原地 add 不触发 ref 更新，必须整体替换才能让 default-expanded-keys 生效
+    const dirs = parentDirs(path);
+    if (dirs.length > 0) {
+        expandedItems.value = new Set([...expandedItems.value, ...dirs]);
+    }
     activeFilePath.value = path;
     fileContent.value = '';
     isDirty.value = false;
@@ -366,15 +418,20 @@ const handleCreateFile = async () => {
 
 // ── 删除文件 ──────────────────────────────────────────────
 const handleDeleteFile = async (path: string) => {
-    if (!(await useI18nConfirm('ai.integration.deleteResourceConfirm'))) {
-        // 只剩请求失败（请求层已 toast）：取消在上面的确认判断里就 return 了
+    if (!(await useI18nConfirm('ai.integration.deleteResourceConfirm', { name: path }))) {
         return;
     }
-    if (isEdit.value && props.skillId) {
-        await pluginApi.deleteResource.request({ id: props.skillId, path });
-        await loadResources();
-    } else {
-        localResources.value = localResources.value.filter((r) => r.path !== path);
+    try {
+        if (isEdit.value && props.skillId) {
+            await pluginApi.deleteResource.request({ id: props.skillId, path });
+            await loadResources();
+        } else {
+            localResources.value = localResources.value.filter((r) => r.path !== path);
+        }
+    } catch (e) {
+        // 删除失败（请求层已 toast）：保留当前编辑器状态与文件树
+        console.error('[ai] delete resource failed:', e);
+        return;
     }
     if (activeFilePath.value === path) {
         activeFilePath.value = null;
@@ -390,22 +447,33 @@ const handleImportFile = async (e: Event) => {
     const input = e.target as HTMLInputElement;
     const file = input.files?.[0];
     input.value = '';
-    if (!file || !props.skillId) return;
+    const sid = props.skillId;
+    if (!file || !sid) return;
     const fd = new FormData();
     fd.append('file', file);
     loading.value = true;
     try {
         const imported = await pluginApi.importSkillZip.request(fd);
-        if (imported) {
+        // 导入期间抽屉已关闭/技能已切换：只提示成功并刷新列表，不往已销毁的表单回填
+        if (props.skillId !== sid) return;
+        if (imported && visible.value) {
             skill.value = imported;
             formStatus.value = imported.status;
-            Object.assign(requireForm(), { code: imported.code, description: imported.description || '' });
+            const form = requireForm();
+            Object.assign(form, { code: imported.code, description: imported.description || '' });
             const ins = await pluginApi.getInstructions.request({ id: imported.id });
-            requireForm().instructions = ins?.content || '';
+            if (props.skillId !== sid) return;
+            form.instructions = ins?.content || '';
         }
+        // 覆盖导入后旧文件树/选中文件与编辑器内容全部失效，整体复位
+        expandedItems.value = new Set();
+        activeFilePath.value = null;
+        fileContent.value = '';
+        isDirty.value = false;
         await loadResources();
         resourcesLoaded.value = true;
         Msg.success('ai.integration.importSuccess');
+        emit('saved');
     } catch {
         // 导入失败（请求层已 toast），仅复位 loading
     } finally {
@@ -420,11 +488,19 @@ const handleExport = () => {
 
 // ── 发布 / 转草稿 ─────────────────────────────────────────
 const togglePublish = async (publish: boolean) => {
-    if (!props.skillId) return;
+    const sid = props.skillId;
+    if (!sid) return;
     try {
-        if (publish) await pluginApi.publishSkill.request({ id: props.skillId });
-        else await pluginApi.unpublishSkill.request({ id: props.skillId });
+        if (publish) await pluginApi.publishSkill.request({ id: sid });
+        else await pluginApi.unpublishSkill.request({ id: sid });
+        if (props.skillId !== sid) return;
         formStatus.value = publish ? 'published' : 'draft';
+        // 发布/撤回可能递增版本号：静默拉取最新实体同步版本徽章，失败保留本地状态
+        const latest = await pluginApi.getSkill.request({ id: sid }).catch(() => null);
+        if (latest && props.skillId === sid) {
+            skill.value = latest;
+            formStatus.value = latest.status;
+        }
         Msg.success('common.operateSuccess');
     } catch {
         // 失败（请求层已 toast），状态保持不变
@@ -437,21 +513,24 @@ const handleSubmit = async () => {
     const valid = await useI18nFormValidate(drawerRef).catch(() => false);
     if (valid === false) return;
     const form = requireForm();
+    const editId = props.skillId;
     saving.value = true;
     try {
-        let skillId = props.skillId || createdSkillId.value;
+        let skillId = editId || createdSkillId.value;
         if (!skillId) {
             const created = await pluginApi.createSkill.request({ ...form });
             createdSkillId.value = created.id;
             skillId = created.id;
-        } else if (isEdit.value) {
+        } else if (editId || createdSkillId.value) {
+            // 重试（createdSkillId 已存在）时同样回写元数据：用户可能已在失败后修改过描述/指令
             await pluginApi.updateSkill.request({ ...form, id: skillId });
         }
-        if (!props.skillId) {
+        if (!editId) {
+            const targetId = skillId;
             await Promise.all(
                 localResources.value.map((res) =>
                     pluginApi.upsertResource.request({
-                        id: skillId!,
+                        id: targetId,
                         path: res.path,
                         content: res.content,
                         size: new Blob([res.content]).size,
@@ -462,10 +541,14 @@ const handleSubmit = async () => {
         Msg.success('common.saveSuccess');
         visible.value = false;
         emit('saved');
-    } catch {
+    } catch (e) {
         // 资源批量落库部分失败：技能已创建（createdSkillId 已暂存），提示用户重试而非重复建技能
-        if (createdSkillId.value && !props.skillId) {
+        if (createdSkillId.value && !editId) {
             Msg.error('ai.integration.createPartialFailed');
+            // 技能实体已落库：刷新列表，避免用户关闭抽屉后看不到已创建的草稿技能
+            emit('saved');
+        } else {
+            console.error('[ai] save skill failed:', e);
         }
     } finally {
         saving.value = false;

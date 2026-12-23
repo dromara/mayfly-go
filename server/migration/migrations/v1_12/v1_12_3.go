@@ -1,7 +1,6 @@
 package v112
 
 import (
-	dbentity "mayfly-go/internal/db/domain/entity"
 	"mayfly-go/migration/migrations/migrationx"
 
 	"github.com/go-gormigrate/gormigrate/v2"
@@ -25,10 +24,13 @@ func v1123() []*gormigrate.Migration {
 			// 既不随详情接口下发，也不参与任何列表查询。
 			ID: "v1.12.3-db-instance-tls-material",
 			Migrate: func(tx *gorm.DB) error {
-				if tx.Migrator().HasColumn(&dbentity.DbInstance{}, "tls_material") {
+				if !tx.Migrator().HasTable("t_db_instance") {
 					return nil
 				}
-				return tx.Migrator().AddColumn(&dbentity.DbInstance{}, "TLSMaterialEnc")
+				if tx.Migrator().HasColumn(&migrationx.LegacyDbInstance{}, "tls_material") {
+					return nil
+				}
+				return tx.Migrator().AddColumn(&migrationx.LegacyDbInstance{}, "TLSMaterialEnc")
 			},
 			Rollback: migrationx.NoopRollback,
 		},
@@ -42,7 +44,7 @@ func v1123() []*gormigrate.Migration {
 			// sqlite 侧 mediumtext 属 TEXT 亲和性，不引入方言差异（与 v1.12.1 扩 old_value 同一手法）。
 			ID: "v1.12.3-db-sql-exec-sql-mediumtext",
 			Migrate: func(tx *gorm.DB) error {
-				return tx.AutoMigrate(&dbentity.DbSQLExec{})
+				return tx.AutoMigrate(&migrationx.LegacyV112DbSQLExec{})
 			},
 			Rollback: migrationx.NoopRollback,
 		},
@@ -89,7 +91,7 @@ func v1123() []*gormigrate.Migration {
 			// 两边的采集频率与保留期不同，共用一张表会互相绑架。
 			ID: "v1.12.3-db-metric-sample",
 			Migrate: func(tx *gorm.DB) error {
-				return tx.AutoMigrate(&dbentity.DbMetricSample{})
+				return tx.AutoMigrate(&migrationx.LegacyV112DbMetricSample{})
 			},
 			Rollback: migrationx.NoopRollback,
 		},

@@ -1,5 +1,5 @@
 <template>
-    <span v-for="item in path" :key="item.code">
+    <span v-for="(item, idx) in path" :key="`${item.code}-${idx}`">
         <SvgIcon
             :name="EnumValue.getEnumByValue(TagResourceTypeEnum, item.type)?.extra.icon"
             :color="EnumValue.getEnumByValue(TagResourceTypeEnum, item.type)?.extra.iconColor"
@@ -15,16 +15,24 @@
 <script lang="ts" setup>
 import { TagResourceTypeEnum } from '@/common/commonEnum';
 import EnumValue from '@/common/Enum';
-import { computed } from 'vue';
+import { computed, type PropType } from 'vue';
+
+interface TagPathSegment {
+    type: number | string;
+    code: string;
+    codePath?: string;
+    name: string;
+    isEnd?: boolean;
+}
 
 const props = defineProps({
     // 路径数据
     path: {
-        type: Array<any>,
+        type: Array as PropType<TagPathSegment[]>,
         required: true,
         default: () => [],
     },
-    // 尺寸: normal(默认) | small
+    // 尺寸: normal(默认) | small | xs（正文附属信息的次行路径）
     size: {
         type: String,
         default: 'small',
@@ -32,10 +40,16 @@ const props = defineProps({
 });
 
 const iconSize = computed(() => {
+    if (props.size === 'xs') {
+        return 12;
+    }
     return props.size === 'small' ? 14 : 15;
 });
 
 const textClass = computed(() => {
+    if (props.size === 'xs') {
+        return 'text-xs';
+    }
     return props.size === 'small' ? 'text-sm' : '';
 });
 

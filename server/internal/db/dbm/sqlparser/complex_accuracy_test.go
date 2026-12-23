@@ -368,7 +368,6 @@ func tablesOf(stmt sqlstmt.Stmt) []string {
 }
 
 func limitOf(stmt sqlstmt.Stmt) string {
-	type limiter interface{ GetLimit() *sqlstmt.Limit }
 	switch v := stmt.(type) {
 	case *sqlstmt.SelectStmt:
 		if v.Limit != nil {

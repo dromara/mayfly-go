@@ -15,11 +15,11 @@ import { createI18n } from 'vue-i18n';
 
 const unavailableHint = '未找到该资源信息';
 
-const redisListRequest = vi.fn();
+const detailRequest = vi.fn();
 const tagListRequest = vi.fn();
 
-vi.mock('@/views/ops/redis/api', () => ({
-    redisApi: { redisList: { request: (params: unknown) => redisListRequest(params) } },
+vi.mock('@/views/ops/resource', () => ({
+    resourceApi: { detail: { request: (params: unknown) => detailRequest(params) } },
 }));
 
 vi.mock('@/views/ops/tag/api', () => ({
@@ -45,10 +45,10 @@ function mountBiz(procinst: Record<string, unknown>) {
 
 describe('Redis 审批面板的资源信息降级', () => {
     it('查不到实例时给出明确提示，且不渲染 undefined', async () => {
-        redisListRequest.mockResolvedValue({ list: [] });
+        detailRequest.mockResolvedValue(null);
         tagListRequest.mockResolvedValue([]);
 
-        const wrapper = mountBiz({ bizForm: JSON.stringify({ id: 9, db: 0, cmd: 'SET a b' }), bizHandleRes: '' });
+        const wrapper = mountBiz({ bizForm: JSON.stringify({ code: 'Rc1', db: 0, cmd: 'SET a b' }), bizHandleRes: '' });
         await flushPromises();
 
         expect(wrapper.text()).toContain(unavailableHint);
@@ -58,12 +58,13 @@ describe('Redis 审批面板的资源信息降级', () => {
     });
 
     it('查得到实例时照常展示资源信息', async () => {
-        redisListRequest.mockResolvedValue({ list: [{ code: 'Rc1', name: '本地', host: 'localhost', port: 6332, mode: 'standalone' }] });
+        detailRequest.mockResolvedValue({ code: 'Rc1', name: '本地', host: 'localhost', port: 6332, variant: 'standalone' });
         tagListRequest.mockResolvedValue([{ codePath: 'default/3|Rc1/' }]);
 
-        const wrapper = mountBiz({ bizForm: JSON.stringify({ id: 9, db: 0, cmd: 'SET a b' }), bizHandleRes: '' });
+        const wrapper = mountBiz({ bizForm: JSON.stringify({ code: 'Rc1', db: 0, cmd: 'SET a b' }), bizHandleRes: '' });
         await flushPromises();
 
+        expect(detailRequest).toHaveBeenCalledWith({ code: 'Rc1' });
         expect(wrapper.text()).toContain('localhost');
         expect(wrapper.text()).toContain('standalone');
         expect(wrapper.text()).not.toContain(unavailableHint);
@@ -77,13 +78,13 @@ describe('Redis 审批面板的资源信息降级', () => {
 
         expect(wrapper.text()).toContain(unavailableHint);
         expect(wrapper.text()).not.toContain('undefined');
-        expect(redisListRequest).not.toHaveBeenCalled();
+        expect(detailRequest).not.toHaveBeenCalled();
     });
 
     it('命令文本与库号始终要可见（审批靠它判断）', async () => {
-        redisListRequest.mockResolvedValue({ list: [] });
+        detailRequest.mockResolvedValue(null);
 
-        const wrapper = mountBiz({ bizForm: JSON.stringify({ id: 9, db: 3, cmd: 'FLUSHALL' }), bizHandleRes: '' });
+        const wrapper = mountBiz({ bizForm: JSON.stringify({ code: 'Rc1', db: 3, cmd: 'FLUSHALL' }), bizHandleRes: '' });
         await flushPromises();
 
         const textarea = wrapper.find('textarea');

@@ -20,7 +20,10 @@ type HandlerFunc func(*Ctx)
 
 type Ctx struct {
 	*wrapperF       // http framework处理接口
-	Conf      *Conf // 请求配置
+	Conf      *Conf // 请求配置（路由级共享，只读；不要写入请求级状态）
+	// permission 请求级动态权限：由 handler 解析出资源类型后设置，
+	// 不能写进共享的 Conf（并发请求会互相覆盖并产生数据竞争）
+	permission *Permission
 
 	ReqParam any   // 请求参数，主要用于记录日志
 	ResData  any   // 响应结果
@@ -82,12 +85,13 @@ func (rc *Ctx) WithConf(conf *Conf) *Ctx {
 	return rc
 }
 
-// 设置请求上下文需要的权限信息
+// 设置请求上下文需要的权限信息（请求级，不修改路由级共享 Conf）。
+//
+// 资源 API 需要按库中已存行的类型动态取权限码：同一路由的多个请求共享同一个 *Conf，
+// 写 Conf 会让并发请求互相覆盖权限码并产生数据竞争，因此权限只能记录在 Ctx 自身，
+// 由 PermissionHandler 优先读取
 func (rc *Ctx) WithRequiredPermission(permission *Permission) *Ctx {
-	if rc.Conf == nil {
-		rc.Conf = new(Conf)
-	}
-	rc.Conf.requiredPermission = permission
+	rc.permission = permission
 	return rc
 }
 

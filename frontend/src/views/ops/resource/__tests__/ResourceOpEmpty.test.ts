@@ -5,7 +5,7 @@ import { expect, it, vi } from 'vitest';
 // SvgIcon 带样式块会触发 postcss 加载；本组件只关心动作区是否出现
 vi.mock('@/components/svg-icon/index.vue', () => ({ default: { name: 'SvgIcon', render: () => null } }));
 
-import ResourceOpEmpty from '../ResourceOpEmpty.vue';
+import ResourceOpEmpty from '../op/ResourceOpEmpty.vue';
 
 /**
  * 资源空态的常驻动作区契约。

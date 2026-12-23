@@ -9,6 +9,7 @@ import (
 	sysentity "mayfly-go/internal/sys/domain/entity"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // AppendConfigFields 向系统配置 params 追加新字段定义（按 model/prop 去重）。
@@ -17,7 +18,8 @@ import (
 // afterUpdate 在 params 更新后执行（如清缓存、补默认值），无需后置操作时传 nil。
 func AppendConfigFields(tx *gorm.DB, configKey string, fields []map[string]any, afterUpdate func(*gorm.DB, *sysentity.Config) error) error {
 	config := &sysentity.Config{}
-	if err := tx.Where("`key` = ?", configKey).First(config).Error; err != nil {
+	// key 是 MySQL 保留字：走 clause.Eq 交给 GORM 按方言引用列名，不手写反引号/双引号
+	if err := tx.Where(clause.Eq{Column: "key", Value: configKey}).First(config).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil // 无该配置行则跳过
 		}

@@ -138,6 +138,38 @@ func (d *DbConn) Query2Struct(execSQL string, dest any) error {
 	return scan.All(rows, dest, false)
 }
 
+// ExecWithIdentityInsert 在同一连接会话内执行 SET IDENTITY_INSERT ON → insertSQL → OFF。
+//
+// IDENTITY_INSERT 是会话级开关，而连接来自连接池、跨 Exec 可能落到不同连接，
+// 必须在同一 *sql.Conn 上执行并在返回前还原开关，避免会话状态泄漏给后续请求。
+func ExecWithIdentityInsert(di *DbInfo, onSQL, insertSQL, offSQL string) error {
+	db, err := di.dbOrErr()
+	if err != nil {
+		return err
+	}
+	conn, err := db.Conn(context.Background())
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if closeErr := conn.Close(); closeErr != nil {
+			logx.Errorf("close identity_insert connection failed: %v", closeErr)
+		}
+	}()
+	ctx := context.Background()
+	if _, err := conn.ExecContext(ctx, onSQL); err != nil {
+		return err
+	}
+	_, insertErr := conn.ExecContext(ctx, insertSQL)
+	if _, offErr := conn.ExecContext(ctx, offSQL); offErr != nil {
+		if insertErr != nil {
+			return errors.Join(insertErr, offErr)
+		}
+		return offErr
+	}
+	return insertErr
+}
+
 // txQuery 查询所需的最小执行器抽象：*sql.DB 与 *sql.Tx 均满足。
 //
 // 存在的理由：为了支持事务内遍历只改写「谁发起查询」这一行，

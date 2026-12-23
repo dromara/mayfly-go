@@ -158,7 +158,7 @@ func TestSplitTopLevelSql(t *testing.T) {
 func TestPrecheckEmptyScriptReturnsErrorNotPanic(t *testing.T) {
 	app := &ddlPrecheckAppImpl{}
 	for _, script := range []string{"", "   ", "\n\t"} {
-		_, err := app.Precheck(context.Background(), 1, "d", script)
+		_, err := app.Precheck(context.Background(), "db_1", "d", script)
 		if err == nil {
 			t.Fatalf("empty script %q must return error", script)
 		}

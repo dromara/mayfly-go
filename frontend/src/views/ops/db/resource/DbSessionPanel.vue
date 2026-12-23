@@ -231,7 +231,7 @@ import { Msg, useI18nConfirm } from '@/hooks/useI18n';
 import { formatTime } from '@/common/utils/format';
 
 const props = defineProps<{
-    dbId: number;
+    dbCode: string;
     dbName: string;
 }>();
 
@@ -274,17 +274,18 @@ const state = reactive({
 
 // 自动刷新：面板卸载即停（onBeforeUnmount），不会在后台反复查库侧系统表。
 // load 内有 loading 互斥，首轮加载未完成时轮询到的一轮会被直接跳过，不会并发打库
-const { pause, resume } = useIntervalFn(() => void load(true), 3000, { immediate: true });
+const { pause, resume } = useIntervalFn(() => void load(true), 3000, { immediate: false });
 
 watch(
-    () => [props.dbId, props.dbName],
+    () => [props.dbCode, props.dbName],
     () => void load(),
     { immediate: true }
 );
 
 watch(
     () => state.autoRefresh,
-    (on) => (on ? resume() : pause())
+    (on) => (on ? resume() : pause()),
+    { immediate: true }
 );
 
 /** 按当前页签刷新：顶栏只有一个刷新入口，避免三个页签各挂一个按钮 */
@@ -323,7 +324,8 @@ async function load(silent = false) {
     }
     state.loading = true;
     try {
-        const sessions = await dbApi.dbSessions.request({ dbId: props.dbId, db: props.dbName });
+        // 错误提示由本函数按是否静默/是否能力缺失统一决定，避免请求层先弹一条再叠一条
+        const sessions = await dbApi.dbSessions.request({ dbCode: props.dbCode, db: props.dbName }, { silentError: true });
         state.sessions = sessions ?? [];
         state.unsupported = false;
         state.updatedAt = new Date().toLocaleTimeString();
@@ -344,7 +346,7 @@ const loadSlowQueries = createPanelLoader<DbSlowQuery[]>({
     isLoading: () => state.slowLoading,
     setLoading: (value) => (state.slowLoading = value),
     setError: (message) => (state.slowError = message),
-    fetch: () => dbApi.dbSlowQueries.request({ id: props.dbId, db: props.dbName, limit: 20 }),
+    fetch: () => dbApi.dbSlowQueries.request({ dbCode: props.dbCode, db: props.dbName, limit: 20 }, { silentError: true }),
     onSuccess: (rows) => {
         state.slowQueries = rows ?? [];
         state.updatedAt = new Date().toLocaleTimeString();
@@ -360,7 +362,7 @@ const loadLockWaits = createPanelLoader<DbLockWait[]>({
     isLoading: () => state.lockLoading,
     setLoading: (value) => (state.lockLoading = value),
     setError: (message) => (state.lockError = message),
-    fetch: () => dbApi.dbLockWaits.request({ id: props.dbId, db: props.dbName }),
+    fetch: () => dbApi.dbLockWaits.request({ dbCode: props.dbCode, db: props.dbName }, { silentError: true }),
     onSuccess: (rows) => {
         state.lockWaits = rows ?? [];
         state.updatedAt = new Date().toLocaleTimeString();
@@ -399,7 +401,7 @@ const loadAccounts = createPanelLoader<DbAccountOverview>({
     isLoading: () => state.accountsLoading,
     setLoading: (value) => (state.accountsLoading = value),
     setError: (message) => (state.accountsError = message),
-    fetch: () => dbApi.dbAccounts.request({ id: props.dbId, db: props.dbName }),
+    fetch: () => dbApi.dbAccounts.request({ dbCode: props.dbCode, db: props.dbName }, { silentError: true }),
     onSuccess: (overview) => {
         state.accounts = overview;
         state.updatedAt = new Date().toLocaleTimeString();
@@ -422,7 +424,7 @@ const loadRecovery = createPanelLoader<DbRecoveryReadiness>({
     isLoading: () => state.recoveryLoading,
     setLoading: (value) => (state.recoveryLoading = value),
     setError: (message) => (state.recoveryError = message),
-    fetch: () => dbApi.dbRecoveryReadiness.request({ id: props.dbId, db: props.dbName }),
+    fetch: () => dbApi.dbRecoveryReadiness.request({ dbCode: props.dbCode, db: props.dbName }, { silentError: true }),
     onSuccess: (readiness) => {
         state.recovery = readiness;
         state.updatedAt = new Date().toLocaleTimeString();
@@ -480,7 +482,7 @@ const loadMetrics = createPanelLoader<DbMetricSeries>({
     isLoading: () => state.metricLoading,
     setLoading: (value) => (state.metricLoading = value),
     setError: (message) => (state.metricError = message),
-    fetch: () => dbApi.dbMetrics.request({ id: props.dbId, metric: state.metric, minutes: state.metricMinutes }),
+    fetch: () => dbApi.dbMetrics.request({ dbCode: props.dbCode, metric: state.metric, minutes: state.metricMinutes }, { silentError: true }),
     onSuccess: (series) => {
         state.metricPoints = series?.points ?? [];
         state.updatedAt = new Date().toLocaleTimeString();
@@ -512,8 +514,14 @@ watch(
     }
 );
 
+/**
+ * 后端 CodeSessionsUnsupported（server/internal/db/application/db.go）：方言不支持会话内省。
+ * 按错误码判定而不是匹配文案——文案随语言/措辞变化，匹配会静默失效。
+ */
+const CODE_SESSIONS_UNSUPPORTED = 4005;
+
 function isUnsupportedErr(e: unknown): boolean {
-    return (e instanceof Error ? e.message : String(e)).toLowerCase().includes('unsupported');
+    return (e as { code?: number } | null)?.code === CODE_SESSIONS_UNSUPPORTED;
 }
 
 /** 已执行时长：ms 交给既有的秒级人类可读格式化（8s / 1m20s），不在此重写单位换算 */
@@ -538,7 +546,7 @@ async function cancelSession(row: { id: string; query?: string }, source: 'sessi
         if (!(await useI18nConfirm('db.sessionCancelConfirm', { id: row.id, query: truncate(row.query) }))) {
             return;
         }
-        await dbApi.cancelDbSession.request({ id: props.dbId, db: props.dbName, sessionId: row.id });
+        await dbApi.cancelDbSession.request({ dbCode: props.dbCode, db: props.dbName, sessionId: row.id });
         Msg.success('db.sessionCancelSuccess');
     } catch {
         // 失败文案由请求中心层 toast（服务端已把库侧拒绝原因包成人话），这里不叠第二条；
@@ -603,9 +611,9 @@ onBeforeUnmount(pause);
 .session-tabs :deep(.el-tab-pane) {
   height: 100%;
 }
-</style>
 
 /* 不可用提示带「启用步骤」第二行：保留换行，否则会挤成一句长文 */
 .db-session-panel :deep(.el-alert__title) {
-    white-space: pre-line;
+  white-space: pre-line;
 }
+</style>

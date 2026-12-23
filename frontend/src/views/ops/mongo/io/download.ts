@@ -1,3 +1,5 @@
+import { downloadBlob } from '@/common/utils/file';
+
 /**
  * 导出文件的浏览器落地。
  *
@@ -18,18 +20,7 @@ function guessType(fileName: string): string {
     return FALLBACK_TYPES[ext] ?? 'application/octet-stream';
 }
 
-/**
- * 触发一次下载并在完成后释放 Blob。
- *
- * 不 revoke 会让整份导出内容驻留在页面内存里，导出几万条后再操作别的集合就是白占的几百 MB。
- */
+/** 触发一次下载：媒体类型按入参或文件后缀推断，不加 BOM */
 export function downloadTextFile(fileName: string, content: string, contentType?: string) {
-    const blob = new Blob([content], { type: contentType || guessType(fileName) });
-    const link = document.createElement('a');
-    link.href = URL.createObjectURL(blob);
-    link.download = fileName;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(link.href);
+    downloadBlob(new Blob([content], { type: contentType || guessType(fileName) }), fileName);
 }

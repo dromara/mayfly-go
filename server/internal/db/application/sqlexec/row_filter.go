@@ -115,12 +115,12 @@ func hasTrailingKeyword(s, kw string) bool {
 // 不可解析语句（resolvable=false）的表清单可能不完整：只要该库存在任一行级策略，
 // 就按 fail-closed 拒绝——不能把「清单里没有」读成「确实不涉及」。
 func (d *DbSQLExecAppImpl) applyRowFilters(ctx context.Context, param *sqlExecParam, tables []string, resolvable bool) error {
-	dbId, ok := d.rowFilterDbId(param)
+	dbCode, ok := d.rowFilterDbCode(param)
 	if !ok {
 		return nil
 	}
 	if !resolvable {
-		hasRules, err := d.tableAcl.HasRowRules(ctx, dbId)
+		hasRules, err := d.tableAcl.HasRowRules(ctx, dbCode)
 		if err != nil {
 			return err
 		}
@@ -129,7 +129,7 @@ func (d *DbSQLExecAppImpl) applyRowFilters(ctx context.Context, param *sqlExecPa
 		}
 		return nil
 	}
-	filters, err := d.tableAcl.RowFilters(ctx, dbId, tables)
+	filters, err := d.tableAcl.RowFilters(ctx, dbCode, tables)
 	if err != nil {
 		return err
 	}
@@ -158,12 +158,12 @@ func (d *DbSQLExecAppImpl) applyRowFilters(ctx context.Context, param *sqlExecPa
 // 这些入口若按执行入口的写法返回 nil，调用方仍会执行原 SQL，等于行级谓词被静默绕过；
 // 因此这里只要命中谓词就拒绝，宁可不支持该入口，也不制造假隔离。
 func (d *DbSQLExecAppImpl) applyRowFiltersForCheck(ctx context.Context, param *sqlExecParam, tables []string, resolvable bool) error {
-	dbId, ok := d.rowFilterDbId(param)
+	dbCode, ok := d.rowFilterDbCode(param)
 	if !ok {
 		return nil
 	}
 	if !resolvable {
-		hasRules, err := d.tableAcl.HasRowRules(ctx, dbId)
+		hasRules, err := d.tableAcl.HasRowRules(ctx, dbCode)
 		if err != nil {
 			return err
 		}
@@ -172,7 +172,7 @@ func (d *DbSQLExecAppImpl) applyRowFiltersForCheck(ctx context.Context, param *s
 		}
 		return nil
 	}
-	filters, err := d.tableAcl.RowFilters(ctx, dbId, tables)
+	filters, err := d.tableAcl.RowFilters(ctx, dbCode, tables)
 	if err != nil {
 		return err
 	}
@@ -182,9 +182,9 @@ func (d *DbSQLExecAppImpl) applyRowFiltersForCheck(ctx context.Context, param *s
 	return nil
 }
 
-func (d *DbSQLExecAppImpl) rowFilterDbId(param *sqlExecParam) (uint64, bool) {
+func (d *DbSQLExecAppImpl) rowFilterDbCode(param *sqlExecParam) (string, bool) {
 	if d.tableAcl == nil || param == nil || param.DbConn == nil || param.DbConn.Info == nil {
-		return 0, false
+		return "", false
 	}
-	return param.DbConn.Info.Id, true
+	return param.DbConn.Info.DbCode, true
 }

@@ -6,7 +6,7 @@ vi.mock('@/i18n', () => ({
     i18n: { global: { t: (key: string) => ({ 'db.table': '表', 'db.view': '视图' })[key] ?? key } },
 }));
 
-import { collectMatchKeys, collectVisibleRowKeys, labelHitSegments, nextMatchIndex, nodeDisplayLabel, nodeMatchesQuery } from '../filter';
+import { collectMatchKeys, collectVisibleRowKeys, isNodeVisible, labelHitSegments, nextMatchIndex, nodeDisplayLabel, nodeMatchesQuery, withPlaceholderFollow } from '../filter';
 import { ERROR_KIND, LOADING_KIND, type TreeNode } from '../types';
 
 /**
@@ -91,6 +91,75 @@ describe('resource/tree/filter labelHitSegments', () => {
     });
 });
 
+describe('resource/tree/filter isNodeVisible（引擎谓词与计数/行序共用的组合判定）', () => {
+    const loading: TreeNode = { key: 'l', kind: LOADING_KIND, label: 'common.processing', params: {}, hasChildren: false };
+    const onlyTables = (node: { kind?: unknown }) => node.kind === 'table';
+
+    it('文本命中与视图级判定 AND 组合', () => {
+        expect(isNodeVisible('t_order', resourceNode('t', 't_order'), onlyTables)).toBe(true);
+        expect(isNodeVisible('t_order', resourceNode('t', 't_order'), () => false)).toBe(false);
+        // 仅视图级判定时：伪节点不再内置放行，完全由谓词自己定（类型筛选里是「跟随父节点」）
+        expect(isNodeVisible('', loading, onlyTables)).toBe(false);
+        expect(isNodeVisible('', loading, (node) => node.kind === LOADING_KIND)).toBe(true);
+    });
+
+    it('文本查询时占位行仍被排除（不会被搜到），哪怕视图谓词放行它', () => {
+        expect(isNodeVisible('org', loading, () => true)).toBe(false);
+        expect(isNodeVisible('t_order', resourceNode('t', 't_order'), onlyTables)).toBe(true);
+    });
+});
+
+describe('resource/tree/filter withPlaceholderFollow（懒加载占位/重试行跟随父节点）', () => {
+    const loading = (key: string, parentKey: string): TreeNode => ({
+        key,
+        kind: LOADING_KIND,
+        label: 'common.processing',
+        params: {},
+        hasChildren: false,
+        parentKey,
+    });
+    const errorRow = (key: string, parentKey: string): TreeNode => ({
+        key,
+        kind: ERROR_KIND,
+        label: 'common.retry',
+        params: {},
+        hasChildren: false,
+        parentKey,
+    });
+    const onlyTables = (node: { kind?: unknown }) => node.kind === 'table';
+    const tag = resourceNode('t/', 'tag');
+    const db = { kind: 'db', label: 'mysql' };
+    const lookup = (key: string) => (key === 't/' ? tag : key === 'db1' ? db : undefined);
+
+    it('无宿主谓词时返回 undefined（等价不过滤）', () => {
+        expect(withPlaceholderFollow(undefined, lookup)).toBeUndefined();
+    });
+
+    it('普通节点原样交宿主谓词判定', () => {
+        const filter = withPlaceholderFollow(onlyTables, lookup)!;
+        expect(filter(tag)).toBe(true);
+        expect(filter(db)).toBe(false);
+    });
+
+    // 真机抓到：选类型筛选（无搜索词）后未展开标签的箭头集体消失（is-hidden）——
+    // 占位子节点被滤掉使 el-tree-v2 把父节点判为「子节点全隐藏」；占位必须跟随父节点
+    it('占位/重试行跟随父节点：父通过则放行（保住未展开节点的箭头），父不通过则隐藏（不带出无关子树）', () => {
+        const filter = withPlaceholderFollow(onlyTables, lookup)!;
+        expect(filter(loading('t/__loading', 't/'))).toBe(true);
+        expect(filter(errorRow('t/__error', 't/'))).toBe(true);
+        expect(filter(loading('db1__loading', 'db1'))).toBe(false);
+        expect(filter(errorRow('db1__error', 'db1'))).toBe(false);
+    });
+
+    it('父链缺失或成环时不放行，也不会死循环', () => {
+        const filter = withPlaceholderFollow(onlyTables, lookup)!;
+        expect(filter(loading('x/__loading', 'missing'))).toBe(false);
+        // 异常数据：占位指向自身成环 → 到上溯步数护栏后判不通过
+        const cyclic = loading('loop/__loading', 'loop/__loading');
+        expect(withPlaceholderFollow(onlyTables, (k) => (k === 'loop/__loading' ? cyclic : undefined))!(cyclic)).toBe(false);
+    });
+});
+
 describe('resource/tree/filter collectMatchKeys', () => {
     it('空查询不收集', () => {
         expect(collectMatchKeys('', [resourceNode('a', 'ab')], new Set())).toEqual([]);
@@ -145,9 +214,21 @@ describe('resource/tree/filter collectVisibleRowKeys', () => {
         expect(collectVisibleRowKeys('alert', tree, new Set(['root', 'm']))).toEqual(['root', 'm', 'm.hit']);
     });
 
-    it('有过滤时占位/错误行永不混举行序（引擎谓词也不让它们命中）', () => {
+    it('文本查询时占位/错误行不混入行序（引擎谓词也不让它们命中）', () => {
         const tree = [resourceNode('a', 'alpha', [loading, resourceNode('a.b', 't_alert')])];
         expect(collectVisibleRowKeys('alert', tree, new Set(['a']))).toEqual(['a', 'a.b']);
+    });
+
+    // 仅视图级筛选时：占位行是否算行完全跟谓词走（类型筛选谓词里实现为「跟随父节点」），与引擎同口径
+    it('仅视图级筛选时占位行是否算行由视图谓词决定', () => {
+        const tree = [resourceNode('a', 'alpha', [loading])];
+        // 父匹配且谓词对占位放行（即类型筛选跟随父的语义）→ 占位行算行
+        expect(collectVisibleRowKeys('', tree, new Set(['a']), (node) => node.kind === 'table' || node.kind === LOADING_KIND)).toEqual([
+            'a',
+            'a__loading',
+        ]);
+        // 谓词对占位不放行 → 占位行不算
+        expect(collectVisibleRowKeys('', tree, new Set(['a']), (node) => node.kind === 'table')).toEqual(['a']);
     });
 
     it('视图级判定同样作用于行序：被筛掉的类型既不占行也不能被跳到', () => {

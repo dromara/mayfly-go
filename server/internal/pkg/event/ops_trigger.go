@@ -24,8 +24,8 @@ type OpsTriggerEvent struct {
 	SourceRef string `json:"sourceRef"`
 	// ResourceType 资源类型（machine/db/...；空=不限定资源类型）
 	ResourceType string `json:"resourceType"`
-	// ResourceId 资源 id（0=未指定）
-	ResourceId uint64 `json:"resourceId"`
+	// ResourceCode 资源 code（空=未指定）
+	ResourceCode string `json:"resourceCode"`
 	// ResourceName 资源名（展示/诊断上下文）
 	ResourceName string `json:"resourceName"`
 	// Severity 归一化严重级（如 P0..P3；空=未知）

@@ -35,6 +35,7 @@ import type {
     MachineProbeCheck,
     MachineProbeForm,
     MachineProbeType,
+    MachineScriptForm,
     MachineScriptVO,
     MachineServiceInfo,
     MachineStats,
@@ -45,57 +46,58 @@ import type {
 } from './types';
 
 export const machineApi = {
-    // 获取权限列表
-    list: Api.newGet<PageResult<MachineVO>, MachineListParam>('/machines'),
-    getByCodes: Api.newGet<SimpleMachineVO[]>('/machines/simple'),
-    getMachinePwd: Api.newGet<Record<string, string>>('/machines/{id}/pwd'),
-    info: Api.newGet<Record<string, unknown>>('/machines/{id}/sysinfo'),
-    stats: Api.newGet<MachineStats>('/machines/{id}/stats'),
-    process: Api.newGet<string>('/machines/{id}/process'),
+    // 简单机器信息（按 code 列表）
+    getByCodes: Api.newGet<SimpleMachineVO[], { codes: string }>('/machines/simple'),
+    stats: Api.newGet<MachineStats, { machineCode: string }>('/machines/{machineCode}/stats'),
+    process: Api.newGet<string, { machineCode: string }>('/machines/{machineCode}/process'),
     // 终止进程
-    killProcess: Api.newDelete<void>('/machines/{id}/process'),
-    users: Api.newGet<MachineUserInfo[]>('/machines/{id}/users'),
-    groups: Api.newGet<MachineGroupInfo[]>('/machines/{id}/groups'),
-    testConn: Api.newPost<void>('/machines/test-conn'),
-    // 保存按钮
-    saveMachine: Api.newPost<void>('/machines'),
-    // 调整状态
-    changeStatus: Api.newPut<void>('/machines/{id}/{status}'),
-    // 删除机器
-    del: Api.newDelete<void>('/machines/{id}'),
-    scripts: Api.newGet<PageResult<MachineScriptVO>>('/machines/{machineId}/scripts'),
+    killProcess: Api.newDelete<void, { machineCode: string; pid: string }>('/machines/{machineCode}/process'),
+    users: Api.newGet<MachineUserInfo[], { machineCode: string }>('/machines/{machineCode}/users'),
+    groups: Api.newGet<MachineGroupInfo[], { machineCode: string }>('/machines/{machineCode}/groups'),
+    scripts: Api.newGet<PageResult<MachineScriptVO>, { machineCode: string; category?: string; pageNum?: number; pageSize?: number }>(
+        '/machines/{machineCode}/scripts'
+    ),
     // 无脚本时后端返回 nil slice（序列化为 null），故可为空
     scriptCategorys: Api.newGet<string[] | null>('/machines/scripts/categorys'),
-    runScript: Api.newGet<string>('/machines/scripts/{scriptId}/{acName}/run'),
-    saveScript: Api.newPost<void>('/machines/{machineId}/scripts'),
-    deleteScript: Api.newDelete<void>('/machines/{machineId}/scripts/{scriptId}'),
+    runScript: Api.newGet<string, { scriptId: number; acName: string; params?: string }>('/machines/scripts/{scriptId}/{acName}/run'),
+    saveScript: Api.newPost<void, MachineScriptForm>('/machines/scripts'),
+    deleteScript: Api.newDelete<void, { scriptId: string }>('/machines/scripts/{scriptId}'),
     // 获取配置文件列表
-    files: Api.newGet<PageResult<MachineFileVO>>('/machines/{id}/files'),
-    lsFile: Api.newGet<MachineFileInfo[]>('/machines/{machineId}/files/{fileId}/read-dir'),
-    dirSize: Api.newGet<string>('/machines/{machineId}/files/{fileId}/dir-size'),
-    fileStat: Api.newGet<string>('/machines/{machineId}/files/{fileId}/file-stat'),
-    rmFile: Api.newPost<void>('/machines/{machineId}/files/{fileId}/remove'),
-    cpFile: Api.newPost<void>('/machines/{machineId}/files/{fileId}/cp'),
-    renameFile: Api.newPost<void>('/machines/{machineId}/files/{fileId}/rename'),
-    mvFile: Api.newPost<void>('/machines/{machineId}/files/{fileId}/mv'),
-    uploadFile: Api.newUpload<void>('/machines/{machineId}/files/{fileId}/upload'),
-    uploadFolder: Api.newPost<void>('/machines/{machineId}/files/{fileId}/upload-folder'),
-    fileContent: Api.newGet<string>('/machines/{machineId}/files/{fileId}/read'),
-    createFile: Api.newPost<void>('/machines/{machineId}/files/{id}/create-file'),
+    files: Api.newGet<PageResult<MachineFileVO>, { machineCode: string; pageNum?: number; pageSize?: number }>('/machines/{machineCode}/files'),
+    lsFile: Api.newGet<MachineFileInfo[], MachineFileOpParam>('/machines/{machineCode}/files/{fileId}/read-dir'),
+    dirSize: Api.newGet<string, MachineFileOpParam>('/machines/{machineCode}/files/{fileId}/dir-size'),
+    fileStat: Api.newGet<string, MachineFileOpParam>('/machines/{machineCode}/files/{fileId}/file-stat'),
+    rmFile: Api.newPost<void, MachineFileOpParam & { paths: string[] }>('/machines/{machineCode}/files/{fileId}/remove'),
+    cpFile: Api.newPost<void, MachineFileOpParam & { paths: string[]; toPath: string }>('/machines/{machineCode}/files/{fileId}/cp'),
+    renameFile: Api.newPost<void, MachineFileOpParam & { newname: string }>('/machines/{machineCode}/files/{fileId}/rename'),
+    mvFile: Api.newPost<void, MachineFileOpParam & { paths: string[]; toPath: string }>('/machines/{machineCode}/files/{fileId}/mv'),
+    uploadFile: Api.newUpload<void, MachineFileOpParam & { uploadId?: string; filename?: string; isFolderUpload?: boolean }>(
+        '/machines/{machineCode}/files/{fileId}/upload'
+    ),
+    fileContent: Api.newGet<string, MachineFileOpParam>('/machines/{machineCode}/files/{fileId}/read'),
+    createFile: Api.newPost<void, MachineFileOpParam & { type: string }>('/machines/{machineCode}/files/{fileId}/create-file'),
     // 修改文件内容
-    updateFileContent: Api.newPost<void>('/machines/{machineId}/files/{id}/write'),
+    updateFileContent: Api.newPost<void, MachineFileOpParam & { content: string }>('/machines/{machineCode}/files/{fileId}/write'),
     // 添加文件or目录
-    addConf: Api.newPost<void>('/machines/{machineId}/files'),
+    addConf: Api.newPost<void, { id?: number; name: string; machineCode: string; type: number; path: string }>('/machines/{machineCode}/files'),
     // 删除配置的文件or目录
-    delConf: Api.newDelete<void>('/machines/{machineId}/files/{id}'),
+    delConf: Api.newDelete<void, { machineCode: string; fileId: number }>('/machines/{machineCode}/files/{fileId}'),
     // 机器终端操作记录列表
-    termOpRecs: Api.newGet<MachineTermOp[]>('/machines/{machineId}/term-recs'),
+    termOpRecs: Api.newGet<PageResult<MachineTermOp>, { machineCode: string; pageNum?: number; pageSize?: number }>('/machines/{machineCode}/term-recs'),
 };
+
+/** 机器文件操作通用入参（对应后端 dto.MachineFileOp：machineCode + variant + authCertName + path） */
+export interface MachineFileOpParam {
+    machineCode: string;
+    /** 机器协议/方言标识：ssh / rdp / vnc */
+    variant: string;
+    authCertName: string;
+    path?: string;
+    fileId?: number;
+}
 
 export const cronJobApi = {
     list: Api.newGet<PageResult<MachineCronJobVO>, PageParam>('/machine-cronjobs'),
-    relateMachineIds: Api.newGet<number[]>('/machine-cronjobs/machine-ids'),
-    relateCronJobIds: Api.newGet<number[]>('/machine-cronjobs/cronjob-ids'),
     save: Api.newPost<void>('/machine-cronjobs'),
     delete: Api.newDelete<void>('/machine-cronjobs/{id}'),
     run: Api.newPost<void>('/machine-cronjobs/run/{key}'),
@@ -110,12 +112,12 @@ export const hostKeyApi = {
 
 export const batchExecApi = {
     // 多机批量命令执行：单台失败/超时不影响他台，逐台结果聚合返回
-    run: Api.newPost<BatchCmdResult[], { machineIds: number[]; cmd: string }>('/machines/batch-run-cmd'),
+    run: Api.newPost<BatchCmdResult[], { machineCodes: string[]; cmd: string }>('/machines/batch-run-cmd'),
 };
 
 export const batchFileApi = {
     // 多机批量文件分发：文件先上传至平台文件服务得到 fileKey，再分发到各机目标目录
-    dispatch: Api.newPost<BatchFileResult[], { machineIds: number[]; fileKey: string; remotePath: string }>('/machines/batch-file'),
+    dispatch: Api.newPost<BatchFileResult[], { machineCodes: string[]; fileKey: string; remotePath: string }>('/machines/batch-file'),
 };
 
 /**
@@ -124,37 +126,37 @@ export const batchFileApi = {
  * 批量分发需先把文件落库再逐台重开读流（io.Reader 单次消费），故与分发解耦；
  * 走 /sys/files/upload（token 经 query 传递，与其他上传一致）
  */
+const fileUploadApi = Api.newUpload<string>('/sys/files/upload');
+
 export async function uploadFileToStore(file: File): Promise<string> {
     const formData = new FormData();
     formData.append('file', file);
-    const resp = await fetch(`${config.baseApiUrl}/sys/files/upload?${joinClientParams()}`, { method: 'POST', body: formData });
-    const json = await resp.json();
-    if (json.code !== 200) {
-        throw new Error(json.msg || 'upload failed');
-    }
-    return json.data as string;
+    // 走统一上传入口：鉴权参数与响应解包只有一处实现
+    return fileUploadApi.uploadWithResult<string>(formData);
 }
 
 export const metricApi = {
     // 单机指标趋势点：start/end 为 unix 毫秒，缺省后端取最近 24 小时
-    range: Api.newGet<MachineMetric[], { id: number; start?: number; end?: number }>('/machines/{id}/metrics'),
+    range: Api.newGet<MachineMetric[], { machineCode: string; start?: number; end?: number }>('/machines/{machineCode}/metrics'),
     // 全机器最新健康态（按登录账号可访问范围）
     healthOverview: Api.newGet<MachineHealth[]>('/machines/health-overview'),
 };
 
 export const diskApi = {
     // 分析指定机器某路径下的目录占用（深度受限、超时兜底）
-    analyze: Api.newPost<DiskAnalysisResult, { machineId: number; path: string; depth: number }>('/machines/{machineId}/disk-analyze'),
+    analyze: Api.newPost<DiskAnalysisResult, { machineCode: string; path: string; depth: number }>('/machines/{machineCode}/disk-analyze'),
 };
 
 export const serviceApi = {
-    list: Api.newGet<MachineServiceInfo[], { id: number }>('/machines/{id}/services'),
-    action: Api.newPost<MachineServiceInfo, { id: number; serviceName: string; action: string }>('/machines/{id}/services/{serviceName}/{action}'),
+    list: Api.newGet<MachineServiceInfo[], { machineCode: string }>('/machines/{machineCode}/services'),
+    action: Api.newPost<MachineServiceInfo, { machineCode: string; serviceName: string; action: string }>(
+        '/machines/{machineCode}/services/{serviceName}/{action}'
+    ),
 };
 
 export const probeApi = {
     types: Api.newGet<MachineProbeType[]>('/machine-probes/types'),
-    list: Api.newGet<PageResult<MachineProbe>, { machineId: number; pageNum?: number; pageSize?: number; name?: string }>('/machine-probes'),
+    list: Api.newGet<PageResult<MachineProbe>, { machineCode: string; pageNum?: number; pageSize?: number; name?: string }>('/machine-probes'),
     save: Api.newPost<void, MachineProbeForm>('/machine-probes'),
     delete: Api.newDelete<void, { ids: string }>('/machine-probes/{ids}'),
     run: Api.newPost<MachineProbeCheck, { id: number }>('/machine-probes/{id}/run'),
@@ -162,7 +164,7 @@ export const probeApi = {
 };
 
 export const execTaskApi = {
-    list: Api.newGet<PageResult<MachineExecTask>, { machineId: number; pageNum?: number; pageSize?: number; name?: string; status?: number }>(
+    list: Api.newGet<PageResult<MachineExecTask>, { machineCode: string; pageNum?: number; pageSize?: number; name?: string; status?: number }>(
         '/machine-exec-tasks'
     ),
     detail: Api.newGet<MachineExecTask, { id: number }>('/machine-exec-tasks/{id}'),
@@ -191,7 +193,7 @@ export function getMachineRdpSocketUrl(authCertName: string) {
 }
 
 /** 文件下载端点路径模板，占位由 templateResolve 填充 */
-const FILE_DOWNLOAD_PATH = '/machines/{machineId}/files/{fileId}/download';
+const FILE_DOWNLOAD_PATH = '/machines/{machineCode}/files/{fileId}/download';
 
 /**
  * 构造由浏览器直接导航触发的文件下载地址。
@@ -199,33 +201,39 @@ const FILE_DOWNLOAD_PATH = '/machines/{machineId}/files/{fileId}/download';
  * 下载需要走「另存为」而非 XHR，因此端点路径与查询参数在此集中拼装，
  * 调用方不再手写 URL；参数经 URLSearchParams 编码，含空格或中文的路径不会被截断。
  */
-export function buildFileDownloadUrl(params: { machineId: number; fileId: number; path: string; authCertName?: string; protocol: number }): string {
+export function buildFileDownloadUrl(params: { machineCode: string; fileId: number; path: string; authCertName?: string; variant: string }): string {
     const query = new URLSearchParams({
         path: params.path,
-        machineId: String(params.machineId),
+        machineCode: params.machineCode,
         authCertName: params.authCertName ?? '',
         fileId: String(params.fileId),
-        protocol: String(params.protocol),
+        variant: params.variant,
     });
     return `${config.baseApiUrl}${templateResolve(FILE_DOWNLOAD_PATH, params)}?${query.toString()}&${joinClientParams()}`;
 }
 
 /**
- * 文件上传参数
+ * 文件/文件夹上传公共参数
  */
-export interface UploadParams {
+export interface UploadBaseParams {
     /** 上传ID（可选，不传则内部自动生成） */
     uploadId?: string;
-    /** 机器ID */
-    machineId: number;
+    /** 机器 code */
+    machineCode: string;
     /** 认证证书名称 */
     authCertName: string;
-    /** 协议类型 */
-    protocol: number;
+    /** 机器协议/方言标识（ssh/rdp/vnc） */
+    variant: string;
     /** 文件ID */
     fileId: number;
     /** 目标路径 */
     path: string;
+}
+
+/**
+ * 文件上传参数
+ */
+export interface UploadParams extends UploadBaseParams {
     /** 文件名 */
     filename: string;
 
@@ -248,9 +256,9 @@ export function uploadFile(file: File, params: UploadParams, options: UploadOpti
 
     // 构建查询参数对象
     const queryParams: Record<string, string> = {
-        machineId: String(params.machineId),
+        machineCode: params.machineCode,
         authCertName: params.authCertName,
-        protocol: String(params.protocol),
+        variant: params.variant,
         fileId: String(params.fileId),
         path: params.path,
         uploadId: uploadId,
@@ -318,22 +326,9 @@ export function uploadFile(file: File, params: UploadParams, options: UploadOpti
 }
 
 /**
- * 文件夹上传参数
+ * 文件夹上传参数（与单文件上传共用机器/凭证/路径定位字段）
  */
-export interface FolderUploadParams {
-    /** 上传ID（可选，不传则内部自动生成） */
-    uploadId?: string;
-    /** 机器ID */
-    machineId: number;
-    /** 认证证书名称 */
-    authCertName: string;
-    /** 协议类型 */
-    protocol: number;
-    /** 文件ID */
-    fileId: number;
-    /** 目标路径 */
-    path: string;
-}
+export type FolderUploadParams = UploadBaseParams;
 
 /**
  * 上传文件夹（逐个文件流式上传，保持目录结构）
@@ -392,9 +387,9 @@ export function uploadFolder(
                     file,
                     {
                         uploadId,
-                        machineId: params.machineId,
+                        machineCode: params.machineCode,
                         authCertName: params.authCertName,
-                        protocol: params.protocol,
+                        variant: params.variant,
                         fileId: params.fileId,
                         path: dirPath,
                         filename: file.name,

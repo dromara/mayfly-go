@@ -36,10 +36,10 @@ function build(nowPath = '/srv') {
     const ctx = { nowPath };
     let refreshCount = 0;
     const api = useFileOperations({
-        machineId: () => 1,
+        machineCode: () => 'machine_1',
         authCertName: () => 'root',
         fileId: () => 7,
-        protocol: () => 1,
+        variant: () => 'ssh',
         nowPath: () => ctx.nowPath,
         setLoading: () => {},
         refresh: () => {
@@ -106,7 +106,7 @@ describe('粘贴', () => {
 
         await api.pasteFile();
 
-        expect(endpoints.cpFile.request).toHaveBeenCalledWith(expect.objectContaining({ paths: ['/srv/a'], toPath: '/srv/other', machineId: 1, fileId: 7 }));
+        expect(endpoints.cpFile.request).toHaveBeenCalledWith(expect.objectContaining({ paths: ['/srv/a'], toPath: '/srv/other', machineCode: 'machine_1', fileId: 7 }));
         expect(api.copyOrMvFile.paths).toEqual([]);
     });
 });
@@ -118,7 +118,7 @@ describe('重命名', () => {
 
         await api.fileRename(target, 'old');
 
-        expect(endpoints.renameFile.request).toHaveBeenCalledWith(expect.objectContaining({ machineId: 1, fileId: 7, path: '/srv/old', newname: '/srv/new' }));
+        expect(endpoints.renameFile.request).toHaveBeenCalledWith(expect.objectContaining({ machineCode: 'machine_1', fileId: 7, path: '/srv/old', newname: '/srv/new' }));
         expect(target.path).toBe('/srv/new');
     });
 

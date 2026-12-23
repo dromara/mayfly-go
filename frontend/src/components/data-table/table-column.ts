@@ -25,6 +25,11 @@ export class TableColumn {
     label: string;
 
     /**
+     * 表头文案是否为用户原文（如自定义属性显示名）：为 true 时不再按 i18n key 翻译，原样展示
+     */
+    rawLabel: boolean = false;
+
+    /**
      * 是否自动计算宽度
      */
     autoWidth: boolean = true;
@@ -155,6 +160,14 @@ export class TableColumn {
 
     noShowOverflowTooltip(): TableColumn {
         this.showOverflowTooltip = false;
+        return this;
+    }
+
+    /**
+     * 声明表头文案为用户原文（不按 i18n key 翻译）
+     */
+    setRawLabel(): TableColumn {
+        this.rawLabel = true;
         return this;
     }
 
@@ -425,7 +438,7 @@ export class TableColumn {
 
         // 内容宽度需加上单元格内间距，再与表头宽度取较大值
         const contentWidth = maxContentWidth + CELL_PADDING;
-        const flexWidth = Math.max(contentWidth, headerMinWidth(this.label));
+        const flexWidth = Math.max(contentWidth, headerMinWidth(this.label, this.rawLabel));
         // 上限封顶后叠加该列声明的定宽控件增量（addWidth）：图标/tag 等可被 DOM 回填兜底的占位无需声明，
         // 但定宽交互控件（el-switch 圆钮等）回填量不到，靠此处显式预留
         this.minWidth = Math.min(flexWidth, this.autoWidthLimit ?? MAX_AUTO_WIDTH) + this.addWidth;
@@ -444,7 +457,7 @@ export class TableColumn {
         if (typeof this.minWidth === 'string') {
             return;
         }
-        this.minWidth = headerMinWidth(this.label);
+        this.minWidth = headerMinWidth(this.label, this.rawLabel);
         if (typeof this.width === 'number' && this.minWidth > this.width) {
             this.width = this.minWidth;
         }
@@ -452,6 +465,6 @@ export class TableColumn {
 }
 
 /** 表头文本估算 minWidth：内容估不到时的列宽下限（空态展示与内容估算共用） */
-function headerMinWidth(label: string): number {
-    return Math.min(getTextWidth(i18n.global.t(label)) + HEADER_PADDING, MAX_AUTO_WIDTH);
+function headerMinWidth(label: string, rawLabel = false): number {
+    return Math.min(getTextWidth(rawLabel ? label : i18n.global.t(label)) + HEADER_PADDING, MAX_AUTO_WIDTH);
 }

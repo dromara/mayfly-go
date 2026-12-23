@@ -15,7 +15,7 @@
 </template>
 
 <script lang="ts" setup>
-import { ref, useTemplateRef, watch } from 'vue';
+import { onBeforeUnmount, ref, useTemplateRef, watch } from 'vue';
 import { useWebSocket } from '@vueuse/core';
 import MonacoEditor from '@/components/monaco/MonacoEditor.vue';
 
@@ -29,7 +29,16 @@ const props = withDefaults(
 
 const websocketUrl = ref(props.wsUrl);
 
-const { data } = useWebSocket(websocketUrl);
+// 空地址不建立连接，避免无意义的握手报错；地址变化时由下面的 watch 显式开/关连接
+const { data, open, close } = useWebSocket(websocketUrl, { immediate: false, autoConnect: false });
+watch(
+    websocketUrl,
+    (url) => {
+        if (url) open();
+        else close();
+    },
+    { immediate: true }
+);
 
 const editorRef = useTemplateRef<InstanceType<typeof MonacoEditor>>('editorRef');
 
@@ -38,17 +47,35 @@ const modelValue = defineModel<string>('modelValue', {
     default: '',
 });
 
+let revealTimer: ReturnType<typeof setTimeout> | null = null;
 watch(data, (value) => {
+    // useWebSocket 在未连接/关闭瞬间会给出 null/undefined
+    if (!value) return;
     // eslint-disable-next-line no-control-regex
     modelValue.value = modelValue.value + value.replace(/\x1B\[[0-?]*[ -/]*[@-~]/g, '');
-    setTimeout(() => {
+    if (revealTimer) clearTimeout(revealTimer);
+    revealTimer = setTimeout(() => {
+        revealTimer = null;
         revealLastLine();
     }, 200);
 });
 
+onBeforeUnmount(() => {
+    if (revealTimer) {
+        clearTimeout(revealTimer);
+        revealTimer = null;
+    }
+});
+
 const reload = (wsUrl: string) => {
     modelValue.value = '';
-    websocketUrl.value = wsUrl;
+    if (websocketUrl.value === wsUrl) {
+        // 同一地址重复 reload 不会触发 watch，需要显式重连
+        if (wsUrl) open();
+        else close();
+    } else {
+        websocketUrl.value = wsUrl;
+    }
     revealLastLine();
 };
 

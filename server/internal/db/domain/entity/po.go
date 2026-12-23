@@ -9,7 +9,7 @@ type DbListPO struct {
 	GetDatabaseMode DbGetDatabaseMode `json:"getDatabaseMode"` // 获取数据库方式
 	Database        *string           `json:"database"`
 	Remark          *string           `json:"remark"`
-	InstanceId      uint64            `json:"instanceId"`
+	InstanceCode    string            `json:"instanceCode"`
 	AuthCertName    string            `json:"authCertName"`
 	CreateTime      *time.Time        `json:"createTime"`
 	Creator         *string           `json:"creator"`

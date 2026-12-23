@@ -211,7 +211,9 @@ func (m *syslogAppImpl) Flush(logId uint64, clearExtra bool) {
 	if clearExtra {
 		syslog.Extra = ""
 	}
-	m.syslogRepo.UpdateById(context.Background(), syslog)
+	if err := m.syslogRepo.UpdateById(context.Background(), syslog); err != nil {
+		logx.Errorf("flush syslog [%d] error: %v", logId, err)
+	}
 	m.DelCacheLog(logId)
 }
 
@@ -224,7 +226,8 @@ func (m *syslogAppImpl) GetCacheLog(logId uint64) *entity.SysLog {
 }
 
 func (m *syslogAppImpl) SetCacheLog(logId uint64, log *entity.SysLog) {
-	cache.Set(getLogKey(logId), log, time.Hour*1)
+	// 实时日志缓存写入失败时由 flush 兜底落库，明确忽略
+	_ = cache.Set(getLogKey(logId), log, time.Hour*1)
 }
 
 func (m *syslogAppImpl) DelCacheLog(logId uint64) {

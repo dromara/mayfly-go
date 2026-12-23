@@ -30,12 +30,14 @@ func Init() {
 	msgx.RegisterMsgSender(msgx.ChannelTypeSiteMsg, application.GetMsgApp())
 
 	msgTmplBizApp := ioc.Get[application.MsgTmplBiz]()
-	global.EventBus.SubscribeAsync(event.EventTopicBizMsgTmplSend, "BizMsgTmplSend", func(ctx context.Context, event *eventbus.Event[any]) error {
+	if err := global.EventBus.SubscribeAsync(event.EventTopicBizMsgTmplSend, "BizMsgTmplSend", func(ctx context.Context, event *eventbus.Event[any]) error {
 		return msgTmplBizApp.Send(ctx, event.Val.(*dto.BizMsgTmplSend))
-	}, false)
+	}, false); err != nil {
+		logx.Errorf("subscribe biz msg tmpl send event failed: %v", err)
+	}
 
 	msgTmplApp := ioc.Get[application.MsgTmpl]()
-	global.EventBus.SubscribeAsync(event.EventTopicMsgTmplSend, "MsgTmplSend", func(ctx context.Context, event *eventbus.Event[any]) error {
+	if err := global.EventBus.SubscribeAsync(event.EventTopicMsgTmplSend, "MsgTmplSend", func(ctx context.Context, event *eventbus.Event[any]) error {
 		eventVal, ok := event.Val.(*dto.MsgTmplSendEvent)
 		if !ok {
 			logx.Error("the event value is not of type *dto.MsgTmplSendEvent")
@@ -47,5 +49,7 @@ func Init() {
 			Params:      eventVal.Params,
 			ReceiverIds: eventVal.ReceiverIds,
 		})
-	}, false)
+	}, false); err != nil {
+		logx.Errorf("subscribe msg tmpl send event failed: %v", err)
+	}
 }

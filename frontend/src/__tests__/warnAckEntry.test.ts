@@ -90,7 +90,8 @@ describe('两个入口都接了同一套确认流', () => {
 
     it('未执行的语句按提醒语义呈现，不能渲染成红色的执行失败', () => {
         // 语句根本没跑，报「执行失败」会让人以为语法或权限出了错
-        expect(sqlExec).toMatch(/if \(err\.warnAck\) \{[\s\S]{0,160}state\.execResTabs\[i\]\.notice = err\.msg/);
+        // 页签写入点已重构为局部 execRes（state.execResTabs[idx] 的引用），只要仍写入 notice 而不是 errorMsg 即可
+        expect(sqlExec).toMatch(/if \(err\.warnAck\) \{[\s\S]{0,160}execRes\.notice = err\.msg/);
         expect(resultTabs).toContain('v-else-if="dt.notice"');
         expect(resultTabs).toContain('icon="warning"');
         // 但真正的失败仍要走红色分支
@@ -177,8 +178,9 @@ describe('面板类型化操作也参与提醒确认', () => {
             // 漏掉确认位就等于该入口仍在悄悄执行，报出文件名才找得到是哪一处
             expect(lines.filter((line) => !line.includes('ackWarn'))).toEqual([]);
         }
-        // 4 个视角出口 + 3 个 key 弹层操作 + 2 个删除入口：数量变化说明有入口漏接或多加
-        expect(total).toBe(9);
+        // 3 个成员/视角写出口 + 3 个 key 弹层操作 + 2 个删除入口（新增 key 的 TTL 随首成员保存在 putKeyValue 内）：
+        // 数量变化说明有入口漏接或多加
+        expect(total).toBe(8);
     });
 
     it('操作者选了先不执行时，不得再走成功提示与刷新', () => {

@@ -62,6 +62,7 @@ const paramValues = defineModel<Record<string, any>>('modelValue', {
  * `{...paramValues.value}` 拷贝，与输入值存时差一个周期
  */
 const patch = (param: string, value: unknown) => {
+    if (props.readonly || props.isConfirmed) return;
     paramValues.value = { ...paramValues.value, [param]: value };
     emit('change', { ...paramValues.value });
 };

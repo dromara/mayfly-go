@@ -10,12 +10,16 @@ const { hasPerm, createResourceOpTab, addQueryTab } = vi.hoisted(() => ({
 
 vi.mock('@/components/auth/auth', () => ({ hasPerm }));
 vi.mock('@/router', () => ({ default: { resolve: vi.fn() } }));
-vi.mock('@/views/ops/resource/resourceOp', () => ({
-    createResourceOpTab,
-    allResourceOpTabs: new Map(),
-    activeResourceOpTabKey: { value: '' },
-    getResourceOpTab: vi.fn(() => undefined),
-}));
+vi.mock('@/views/ops/resource', async () => {
+    const base = await import('@/views/ops/resource/base');
+    return {
+        ...base,
+        createResourceOpTab,
+        allResourceOpTabs: new Map(),
+        activeResourceOpTabKey: { value: '' },
+        getResourceOpTab: vi.fn(() => undefined),
+    };
+});
 vi.mock('../../api', () => ({
     dbApi: {
         getCompatibleDbVersion: { request: vi.fn() },
@@ -24,8 +28,8 @@ vi.mock('../../api', () => ({
 }));
 vi.mock('../../db', () => ({ DbInst: { getDbNames: vi.fn() } }));
 
-import { resolveNodeActions, resolveNodeMenu, validateMenuCommands } from '@/views/ops/resource/tree';
-import { resetCommandsForTest } from '@/views/ops/resource/tree/commands';
+import { resolveNodeActions, resolveNodeMenu, validateMenuCommands } from '@/views/ops/resource';
+import { resetCommandsForTest } from '@/views/ops/resource';
 import { DbKind, DbSchemaKind, DbTableMenuKind, DbObjectMenuKind, DbSqlMenuKind, DbInstKind, DbDbsKind, DbSqlKind } from '../helpers';
 
 /** 取指定节点 kind 的菜单项 id 序列（未注册命令会被 resolveNodeMenu 过滤掉） */
@@ -115,7 +119,10 @@ describe('从各层节点新建查询复用同一工作区', () => {
         await clickNewQuery(`local.local.mayfly_go.public.${kind}`, kind, { ...base, parentKey: 'local.local.mayfly_go.public' });
 
         expect(createResourceOpTab).toHaveBeenCalledTimes(1);
-        expect(addQueryTab).toHaveBeenCalledWith({ id: 7, dbs: ['public'], nodeKey: `local.local.mayfly_go.public.${kind}` }, 'mayfly_go/public');
+        expect(addQueryTab).toHaveBeenCalledWith(
+            { code: 'local', dbCode: 'local', instCode: 'local', dbs: ['public'], nodeKey: `local.local.mayfly_go.public.${kind}` },
+            'mayfly_go/public'
+        );
     });
 
     it('分组节点与 schema 节点解析出同一个工作区键（不多开一个资源页签）', async () => {

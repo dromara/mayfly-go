@@ -28,7 +28,7 @@ import (
 type runningSqlExec struct {
 	cancel    context.CancelFunc
 	execId    string
-	dbId      uint64
+	dbCode    string
 	dbName    string
 	accountId uint64
 	sql       string
@@ -98,7 +98,7 @@ func (r *sqlExecRegistry) register(ctx context.Context, execId string, req *dto.
 	entry := &runningSqlExec{
 		cancel:    cancel,
 		execId:    execId,
-		dbId:      req.DbId,
+		dbCode:    req.DbCode,
 		dbName:    req.Db,
 		accountId: accountId,
 		sql:       req.SQL,

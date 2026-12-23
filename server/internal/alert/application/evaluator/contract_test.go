@@ -42,5 +42,5 @@ func TestEvaluatorContract_Db(t *testing.T) {
 //  3. "能否取到数据"类存活指标（如机器 status）在数据源失败时必须给出离线判定
 //     而非错误；其余指标在数据源失败时必须返回错误
 //  4. 规则条件为空时返回 Evaluated=true 且不触发
-//  5. 并发安全：评估器为单例，引擎最多 10 个规则并发调用 Evaluate/Metrics，
-//     懒初始化必须用 sync.Once 等手段收敛（参照 MachineEvaluator.metricsOnce）
+//  5. 并发安全：评估器为单例，引擎最多 10 个规则并发调用 Evaluate/Metrics；评估器
+//     自身不持有可变状态（指标定义表为包级只读量，取数由资源模块的 MetricProvider 承担）

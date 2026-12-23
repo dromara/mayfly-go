@@ -41,6 +41,8 @@ export const PROTECTED_PATHS: ReadonlySet<string> = new Set([
 
 /** 文件操作权限码，与 server/internal/machine/api/machine_file.go 的 RequiredPermissionCode 对应 */
 export const FILE_PERM = {
+    /** 文件列表/读取/预览/下载：后端 read、download 等只读端点均要求 machine:file */
+    view: 'machine:file',
     add: 'machine:file:add',
     upload: 'machine:file:upload',
     write: 'machine:file:write',

@@ -12,7 +12,6 @@ import (
 	"mayfly-go/pkg/biz"
 	"mayfly-go/pkg/model"
 	"mayfly-go/pkg/req"
-	"mayfly-go/pkg/utils/collx"
 	"mayfly-go/pkg/utils/stringx"
 	"strings"
 
@@ -22,7 +21,7 @@ import (
 type DataSyncTask struct {
 	dataSyncTaskApp sync.DataSyncTask `inject:"T"`
 
-	// 列表需要按库id回查数据库类型（同步任务表不像迁移任务表那样冗余存类型），故依赖库应用
+	// 列表需要按库 code 回查数据库类型（同步任务表不像迁移任务表那样冗余存类型），故依赖库应用
 	dbApp  application.Db        `inject:"T"`
 	tagApp tagapp.TagTreeService `inject:"T"`
 }
@@ -61,8 +60,8 @@ func (d *DataSyncTask) ReqConfs() *req.Confs {
 
 func (d *DataSyncTask) Tasks(rc *req.Ctx) {
 	queryCond := rc.BindQuery[entity.DataSyncTaskQuery]()
-	queryCond.AccessibleDbIds = accessibleDbIds(rc, d.dbApp, d.tagApp)
-	if len(queryCond.AccessibleDbIds) == 0 {
+	queryCond.AccessibleDbCodes = accessibleDbCodes(rc, d.tagApp)
+	if len(queryCond.AccessibleDbCodes) == 0 {
 		rc.ResData = model.NewEmptyPageResult[any]()
 		return
 	}
@@ -70,16 +69,22 @@ func (d *DataSyncTask) Tasks(rc *req.Ctx) {
 	biz.ErrIsNil(err)
 	resVo := model.PageResultConv[*entity.DataSyncTask, *vo.DataSyncTaskListVO](res)
 
-	// 方言图标需要库类型：本页内去重后两次批量主键查询取回，不逐行查也不开库连接
-	dbIds := make([]uint64, 0, len(resVo.List)*2)
+	// 方言图标需要库类型：本页内按 code 去重后批量查询取回，不逐行查也不开库连接
+	dbCodes := make([]string, 0, len(resVo.List)*2)
+	seenCode := make(map[string]bool, len(resVo.List)*2)
 	for _, item := range resVo.List {
-		dbIds = append(dbIds, uint64(item.SrcDbId), uint64(item.TargetDbId))
+		for _, code := range []string{item.SrcDbCode, item.TargetDbCode} {
+			if code != "" && !seenCode[code] {
+				seenCode[code] = true
+				dbCodes = append(dbCodes, code)
+			}
+		}
 	}
-	dbTypes, err := d.dbApp.GetDbTypesByDbIds(collx.ArrayDeduplicate(dbIds))
+	dbTypes, err := d.dbApp.GetDbTypesByDbCodes(rc.MetaCtx, dbCodes)
 	biz.ErrIsNilAppendErr(err, "failed to obtain the database types: %s")
 	for _, item := range resVo.List {
-		item.SrcDbType = dbTypes[uint64(item.SrcDbId)]
-		item.TargetDbType = dbTypes[uint64(item.TargetDbId)]
+		item.SrcDbType = dbTypes[item.SrcDbCode]
+		item.TargetDbType = dbTypes[item.TargetDbCode]
 	}
 
 	rc.ResData = resVo
@@ -192,9 +197,9 @@ func (d *DataSyncTask) GetTask(rc *req.Ctx) {
 }
 
 func (d *DataSyncTask) assertTaskAccess(rc *req.Ctx, task *entity.DataSyncTask) {
-	biz.IsTrue(task != nil && task.SrcDbId > 0 && task.TargetDbId > 0, "sync task source/target db is required")
-	assertDbResourceAccess(rc, d.dbApp, uint64(task.SrcDbId))
-	assertDbResourceAccess(rc, d.dbApp, uint64(task.TargetDbId))
+	biz.IsTrue(task != nil && task.SrcDbCode != "" && task.TargetDbCode != "", "sync task source/target db is required")
+	assertDbResourceAccess(rc, d.dbApp, task.SrcDbCode)
+	assertDbResourceAccess(rc, d.dbApp, task.TargetDbCode)
 }
 
 func (d *DataSyncTask) getTaskId(rc *req.Ctx) uint64 {

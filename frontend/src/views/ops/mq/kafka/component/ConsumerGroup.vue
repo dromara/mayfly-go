@@ -8,7 +8,7 @@
                 </el-button>
             </div>
             <div class="flex items-center">
-                <span class="text-sm text-muted-foreground mr-2">{{ $t('common.total') + ` ${groups.length}` }}</span>
+                <span class="text-sm text-muted-foreground mr-2">{{ $t('common.total') }} {{ groups.length }}</span>
             </div>
         </div>
 
@@ -71,15 +71,12 @@ import { Msg, useI18nDeleteConfirm } from '@/hooks/useI18n';
 import { actionColumnProps, type ActionItem, type ActionOptions } from '@/components/data-table';
 import RowActions from '@/components/data-table/RowActions.vue';
 import { computed, ref } from 'vue';
-import { useI18n } from 'vue-i18n';
 import { mqApi } from '../../api';
 import type { KafkaGroup, KafkaGroupMember } from '../../types';
 
-const { t } = useI18n();
-
 const props = defineProps({
-    kafkaId: {
-        type: Number,
+    kafkaCode: {
+        type: String,
         required: true,
     },
     groups: {
@@ -112,34 +109,40 @@ const loadGroups = () => {
 };
 
 const handleDeleteGroup = async (group: KafkaGroup) => {
-    if (!(await useI18nDeleteConfirm(`Group: ${group.Group}`))) {
+    if (!(await useI18nDeleteConfirm(group.Group))) {
         return;
     }
     try {
         await mqApi.kafkaDeleteGroup.request({
-            id: props.kafkaId,
+            code: props.kafkaCode,
             group: group.Group,
         });
-        Msg.saveSuccess();
+        Msg.deleteSuccess();
         emits('refresh');
-    } catch (error: unknown) {
-        Msg.error((error instanceof Error ? error.message : String(error)) || 'common.requestFail');
+    } catch {
+        // 失败提示已由请求层统一 toast
     }
 };
+let membersSeq = 0;
 const handleGetGroupMembers = async (group: KafkaGroup) => {
+    const seq = ++membersSeq;
     selectedGroup.value = group;
+    groupMembers.value = [];
     membersDrawerVisible.value = true;
     membersLoading.value = true;
     try {
         const res = await mqApi.kafkaGetGroupMembers.request({
-            id: props.kafkaId,
+            code: props.kafkaCode,
             group: group.Group,
         });
+        if (seq !== membersSeq) return;
         groupMembers.value = res || [];
-    } catch (error: unknown) {
-        Msg.error((error instanceof Error ? error.message : String(error)) || 'common.requestFail');
+    } catch {
+        // 失败提示已由请求层统一 toast
     } finally {
-        membersLoading.value = false;
+        if (seq === membersSeq) {
+            membersLoading.value = false;
+        }
     }
 };
 

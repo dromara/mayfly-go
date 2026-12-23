@@ -81,10 +81,10 @@
                         :mount-init="mountInit"
                         :cmd="cmd"
                         :socket-url="socketUrl"
-                        :machine-id="machineId"
+                        :machine-code="machineCode"
                         :auth-cert-name="authCertName"
                         :file-id="fileId"
-                        :protocol="protocol"
+                        :variant="variant"
                         :extra-menu-items="buildPaneMenuItems(pane.id)"
                         @status-change="(status) => onPaneStatusChange(pane.id, status)"
                     />
@@ -113,7 +113,6 @@ import {
     type PaneNode,
     type PaneSplit,
     type SplitDirection,
-    countLeaves,
     getDropPosition,
     insertLeaf,
     layoutTree,
@@ -131,8 +130,7 @@ import './glass.css';
 import { TerminalStatus } from './common';
 
 /** 分隔条拖拽时 first 节点占比上下限 */
-const MIN_RATIO = 0.1;
-const MAX_RATIO = 0.9;
+const [MIN_RATIO, MAX_RATIO] = [0.1, 0.9];
 /** 分隔条拖动中 fit 自适应防抖（ms） */
 const FIT_DEBOUNCE = 100;
 /** 布局变化后尺寸稳定兜底 fit 延迟（ms） */
@@ -164,16 +162,13 @@ const onPaneStatusChange = (paneId: number, status: TerminalStatus) => {
 };
 
 /** 窗格状态元信息（状态点颜色类 + 文案 key） */
-const paneStatusMeta = (paneId: number): { className: string; textKey: string } => {
-    const status = paneStatuses[paneId] ?? TerminalStatus.NoConnected;
-    const meta: Record<TerminalStatus, { className: string; textKey: string }> = {
-        [TerminalStatus.Connected]: { className: 'is-connected', textKey: 'components.terminal.connSuccess' },
-        [TerminalStatus.NoConnected]: { className: 'is-noconnected', textKey: 'components.terminal.notConn' },
-        [TerminalStatus.Disconnected]: { className: 'is-disconnected', textKey: 'components.terminal.connFail' },
-        [TerminalStatus.Error]: { className: 'is-error', textKey: 'components.terminal.connError' },
-    };
-    return meta[status];
+const PANE_STATUS_META: Record<TerminalStatus, { className: string; textKey: string }> = {
+    [TerminalStatus.Connected]: { className: 'is-connected', textKey: 'components.terminal.connSuccess' },
+    [TerminalStatus.NoConnected]: { className: 'is-noconnected', textKey: 'components.terminal.notConn' },
+    [TerminalStatus.Disconnected]: { className: 'is-disconnected', textKey: 'components.terminal.connFail' },
+    [TerminalStatus.Error]: { className: 'is-error', textKey: 'components.terminal.connError' },
 };
+const paneStatusMeta = (paneId: number) => PANE_STATUS_META[paneStatuses[paneId] ?? TerminalStatus.NoConnected];
 
 /**
  * 终端多窗格容器：递归二叉树布局，渲染采用扁平化方案
@@ -189,21 +184,21 @@ const props = withDefaults(
         cmd?: string;
         /** 连接url */
         socketUrl?: string;
-        /** 机器ID（用于文件传输） */
-        machineId?: number;
+        /** 机器 code（用于文件传输） */
+        machineCode?: string;
         /** 授权凭证名（用于文件传输） */
         authCertName?: string;
         /** 文件ID（用于文件传输） */
         fileId?: number;
-        /** 协议类型（用于文件传输） */
-        protocol?: number;
+        /** 协议/方言标识（用于文件传输） */
+        variant?: string;
         /** 最大窗格数 */
         maxPanes?: number;
     }>(),
-    { mountInit: true, cmd: '', socketUrl: '', machineId: 0, authCertName: '', fileId: 0, protocol: 1, maxPanes: 6 }
+    { mountInit: true, cmd: '', socketUrl: '', machineCode: '', authCertName: '', fileId: 0, variant: 'ssh', maxPanes: 6 }
 );
 
-const emit = defineEmits(['statusChange']);
+const emit = defineEmits<{ (e: 'statusChange', status: TerminalStatus): void }>();
 
 const { t } = useI18n();
 
@@ -225,13 +220,7 @@ const panesRef = ref<HTMLElement | null>(null);
 // 每个窗格的 TerminalBody 实例
 const bodyRefs = new Map<number, InstanceType<typeof TerminalBody>>();
 
-const registerBody = (id: number, el: unknown) => {
-    if (el) {
-        bodyRefs.set(id, el as InstanceType<typeof TerminalBody>);
-    } else {
-        bodyRefs.delete(id);
-    }
-};
+const registerBody = (id: number, el: unknown) => (el ? bodyRefs.set(id, el as InstanceType<typeof TerminalBody>) : bodyRefs.delete(id));
 
 const getBody = (id: number) => bodyRefs.get(id);
 
@@ -250,11 +239,16 @@ const fitAll = () => {
 // 分隔条拖动过程中的防抖自适应
 const debouncedFitAll = useDebounceFn(fitAll, FIT_DEBOUNCE);
 
+let settleFitTimer: ReturnType<typeof setTimeout> | null = null;
 const nextTickFitAll = () => {
     nextTick(() => {
         fitAll();
-        // 布局稳定后再补一次，避免过渡期间尺寸不准
-        setTimeout(fitAll, FIT_SETTLE_DELAY);
+        // 布局稳定后再补一次，避免过渡期间尺寸不准；重复调用/卸载时清理旧定时器
+        if (settleFitTimer) clearTimeout(settleFitTimer);
+        settleFitTimer = setTimeout(() => {
+            settleFitTimer = null;
+            fitAll();
+        }, FIT_SETTLE_DELAY);
     });
 };
 
@@ -356,7 +350,13 @@ const dividerMousedown = (event: MouseEvent, node: PaneSplit) => {
     document.addEventListener('mouseup', onUp, { signal });
 };
 
-onBeforeUnmount(() => activeDividerDrag?.abort());
+onBeforeUnmount(() => {
+    activeDividerDrag?.abort();
+    if (settleFitTimer) {
+        clearTimeout(settleFitTimer);
+        settleFitTimer = null;
+    }
+});
 
 // ============ 窗格拖拽放置 ============
 

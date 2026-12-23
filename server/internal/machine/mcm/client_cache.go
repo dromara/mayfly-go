@@ -11,11 +11,16 @@ var (
 	poolGroup = pool.NewPoolGroup[*Cli]()
 )
 
-// 从缓存中获取客户端信息，不存在则回调获取机器信息函数，并新建。
-//   - 机器的授权凭证名
-func GetMachineCli(ctx context.Context, authCertName string, getMachine func(string) (*MachineInfo, error)) (*Cli, error) {
-	pool, err := poolGroup.GetCachePool(authCertName, func(ctx context.Context) (*Cli, error) {
-		mi, err := getMachine(authCertName)
+// CliPoolKey 客户端连接池键：机器 code + 连接配置指纹。
+// 改名/改备注/改自定义属性不换指纹、不重建连接；连接字段或凭证变化才换键。
+func CliPoolKey(machineCode, fingerprint string) string {
+	return fmt.Sprintf("machine-cli-%s-%s", machineCode, fingerprint)
+}
+
+// GetMachineCli 按 (机器 code, 连接配置指纹) 获取缓存客户端，不存在则回调获取机器信息并新建。
+func GetMachineCli(ctx context.Context, machineCode, fingerprint string, getMachine func() (*MachineInfo, error)) (*Cli, error) {
+	pool, err := poolGroup.GetCachePool(CliPoolKey(machineCode, fingerprint), func(ctx context.Context) (*Cli, error) {
+		mi, err := getMachine()
 		if err != nil {
 			return nil, err
 		}
@@ -29,22 +34,17 @@ func GetMachineCli(ctx context.Context, authCertName string, getMachine func(str
 	return pool.Get(ctx)
 }
 
-// DeleteCli 关闭该机器名下的缓存客户端与隧道。
+// DeleteCli 关闭该机器名下的全部缓存客户端与隧道。
 //
-// authCertNames 是该机器名下全部授权凭证名：Cli 池的 key 就是凭证名，清单由调用方从资源
-// 凭证关系取来（事实清单）。不再遍历各池并把连接取出来读 Info.Id 反查归属——池里恰好为空时
-// 取不到连接，那个 key 就漏关了
-func DeleteCli(machineId uint64, authCertNames ...string) {
-	for _, ac := range authCertNames {
-		if ac == "" {
-			continue
-		}
-		if err := poolGroup.Close(ac); err != nil {
-			logx.Errorf("[machine] close cli pool[%s] failed: %v", ac, err)
-		}
+// 池键以机器 code 为前缀，按前缀一次性回收该机器全部指纹对应的连接池（含旧指纹池）；
+// 不再遍历各池取连接反查归属——池里恰好为空时取不到连接，那个 key 就漏关了。
+func DeleteCli(machineCode string) {
+	if machineCode == "" {
+		return
 	}
-	// 删除隧道
-	if err := tunnelPoolGroup.Close(fmt.Sprintf("machine-tunnel-%d", machineId)); err != nil {
-		logx.Errorf("[machine] close tunnel pool[%d] failed: %v", machineId, err)
+	closed := poolGroup.CloseByPrefix(CliPoolKey(machineCode, ""))
+	tunnels := CloseSshTunnelMachineByCode(machineCode)
+	if closed > 0 || tunnels > 0 {
+		logx.Infof("[machine] closed %d cli pool(s) and %d tunnel pool(s) of machine[%s]", closed, tunnels, machineCode)
 	}
 }

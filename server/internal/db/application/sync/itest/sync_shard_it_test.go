@@ -79,7 +79,7 @@ func setupShard(t *testing.T, srcDDL string) (*sync.DataSyncAppImpl, *dbi.DbConn
 func newShardTask(dataSQL string) *entity.DataSyncTask {
 	task := &entity.DataSyncTask{
 		Id: 9920, TaskName: "it-sync-shard", SyncMode: entity.DataSyncModeIncrementalMerge,
-		SrcDbId: 1, TargetDbId: 2, TargetTableName: shardTgtTable,
+		SrcDbCode: "db_1", TargetDbCode: "db_2", TargetTableName: shardTgtTable,
 		PageSize:    250,
 		FieldMap:    `[{"src":"id","target":"id"},{"src":"name","target":"name"},{"src":"upd","target":"upd"}]`,
 		UpdField:    "upd",

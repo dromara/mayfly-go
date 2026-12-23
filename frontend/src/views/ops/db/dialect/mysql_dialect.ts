@@ -11,7 +11,7 @@ import type {
 } from './types';
 import { createDefaultColumns, defaultColumnConfigs } from './shared/defaultColumns';
 import { limitCommaPageSnippet } from './shared/snippets';
-import { appendLimitSql, getDefaultDataType, QuoteEscape, wrapValueDefault } from './shared/utils';
+import { appendLimitSql, escapeSqlStringLiteral, getDefaultDataType, wrapValueDefault } from './shared/utils';
 import { backtickQuotePairs, defineCapabilities, mysqlSplitOptions } from './shared/capabilities';
 import { diffPrimaryKey } from './shared/primaryKey';
 import { DbType } from './dbType';
@@ -250,7 +250,7 @@ export class MysqlDialect implements DbDialect {
     }
 
     quoteIdentifier = (name: string) => {
-        return `\`${name}\``;
+        return `\`${name.replace(/`/g, '``')}\``;
     };
 
     /**
@@ -337,7 +337,8 @@ export class MysqlDialect implements DbDialect {
         if (cl.value === 'CURRENT_TIMESTAMP') {
             return `DEFAULT ${cl.value}`;
         }
-        return `DEFAULT '${QuoteEscape(cl.value)}'`;
+        // MySQL 反斜杠是字符串转义符，默认值/注释统一走共享转义真源
+        return `DEFAULT '${escapeSqlStringLiteral(cl.value, { escapeBackslash: true })}'`;
     }
 
     genColumnBasicSql(cl: ColumnDefinition): string {
@@ -350,7 +351,7 @@ export class MysqlDialect implements DbDialect {
             // 「自动更新」子句由元数据带回：MODIFY COLUMN 会重置未显式写出的属性，
             // 不带回来就会让「只改注释」的编辑把时间列的自动更新静默抹掉
             cl.onUpdate ?? '',
-            cl.comment ? `COMMENT '${QuoteEscape(cl.comment)}'` : '',
+            cl.comment ? `COMMENT '${escapeSqlStringLiteral(cl.comment, { escapeBackslash: true })}'` : '',
         ];
         return parts.filter(Boolean).join(' ');
     }
@@ -366,17 +367,24 @@ export class MysqlDialect implements DbDialect {
         });
 
         const pkClause = pks.length > 0 ? `,\n  PRIMARY KEY (${pks.join(',')})` : '';
-        const commentClause = data.tableComment ? ` COMMENT='${QuoteEscape(data.tableComment)}'` : '';
+        const commentClause = data.tableComment ? ` COMMENT='${escapeSqlStringLiteral(data.tableComment, { escapeBackslash: true })}'` : '';
         return `CREATE TABLE ${this.quoteIdentifier(data.tableName)} (\n  ${fields.join(',\n  ')}${pkClause}\n)${commentClause};`;
+    }
+
+    /** 单个索引的 ALTER TABLE ADD 子句（创建与修改共用，indexType/注释为空时不写空子句） */
+    private indexAddClause(a: IndexDefinition): string {
+        const unique = a.unique ? 'UNIQUE ' : '';
+        const cols = a.columnNames.map((c) => this.quoteIdentifier(c)).join(',');
+        const using = a.indexType ? ` USING ${a.indexType}` : '';
+        const comment = a.indexComment ? ` COMMENT '${escapeSqlStringLiteral(a.indexComment, { escapeBackslash: true })}'` : '';
+        return `ADD ${unique}INDEX ${this.quoteIdentifier(a.indexName)}(${cols})${using}${comment}`;
     }
 
     getCreateIndexSql(data: TableEditContext): string {
         // 创建索引
         const sqls: string[] = [];
         data.indexes.res.forEach((a: IndexDefinition) => {
-            const unique = a.unique ? 'UNIQUE ' : '';
-            const cols = a.columnNames.map((c) => this.quoteIdentifier(c)).join(',');
-            sqls.push(`ADD ${unique}INDEX ${this.quoteIdentifier(a.indexName)}(${cols}) USING ${a.indexType} COMMENT '${QuoteEscape(a.indexComment ?? '')}'`);
+            sqls.push(this.indexAddClause(a));
         });
         if (sqls.length === 0) return '';
         return `ALTER TABLE ${this.quoteIdentifier(data.tableName)}\n  ${sqls.join(',\n  ')};`;
@@ -415,7 +423,9 @@ export class MysqlDialect implements DbDialect {
 
         if (changeData.upd.length > 0) {
             changeData.upd.forEach((a) => {
-                if (a.name === a.oldName) {
+                // oldName 缺失（旧数据/手工构造）时按未改名处理，不能拼出 CHANGE COLUMN `undefined`
+                const renamed = !!a.oldName && a.name !== a.oldName;
+                if (!renamed) {
                     arr.push(`MODIFY COLUMN ${this.genColumnBasicSql(a)}`);
                 } else {
                     arr.push(`CHANGE COLUMN ${this.quoteIdentifier(a.oldName!)} ${this.genColumnBasicSql(a)}`);
@@ -464,11 +474,7 @@ export class MysqlDialect implements DbDialect {
 
             if (addIndexes.length > 0) {
                 addIndexes.forEach((a) => {
-                    const unique = a.unique ? 'UNIQUE ' : '';
-                    const cols = a.columnNames.map((c) => this.quoteIdentifier(c)).join(',');
-                    parts.push(
-                        `ADD ${unique}INDEX ${this.quoteIdentifier(a.indexName)}(${cols}) USING ${a.indexType} COMMENT '${QuoteEscape(a.indexComment ?? '')}'`
-                    );
+                    parts.push(this.indexAddClause(a));
                 });
             }
             // 与列语句一致带上库限定：索引 DDL 只写裸表名时，一旦连接默认库不同就会作用到别的库
@@ -482,7 +488,7 @@ export class MysqlDialect implements DbDialect {
         let sql = '';
         const dbTable = `${this.quoteIdentifier(tableData.db)}.${this.quoteIdentifier(tableData.oldTableName)}`;
         if (tableData.tableComment !== tableData.oldTableComment) {
-            sql += `ALTER TABLE ${dbTable} COMMENT '${QuoteEscape(tableData.tableComment)}';`;
+            sql += `ALTER TABLE ${dbTable} COMMENT '${escapeSqlStringLiteral(tableData.tableComment, { escapeBackslash: true })}';`;
         }
 
         if (tableData.tableName !== tableData.oldTableName) {

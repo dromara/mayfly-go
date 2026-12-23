@@ -106,7 +106,7 @@ interface TicketHandleResult {
 const props = defineProps({
     procinst: {
         type: [Object],
-        default: () => {},
+        default: () => ({}),
     },
 });
 
@@ -116,9 +116,12 @@ const EMPTY_FORM: RemediationBizForm = {};
  * bizForm 理论上必为合法 JSON（后端 jsonx.ToStr 写入），但坏一串就打断整个详情抽屉不值得，
  * 解析失败按空表单降级（面板只剩须知，读不出内容胜过白屏）
  */
+const isRemediationBizForm = (v: unknown): v is RemediationBizForm => !!v && typeof v === 'object' && !Array.isArray(v);
+
 const form = computed<RemediationBizForm>(() => {
     try {
-        return props.procinst.bizForm ? JSON.parse(props.procinst.bizForm) : EMPTY_FORM;
+        const parsed: unknown = props.procinst?.bizForm ? JSON.parse(props.procinst.bizForm) : null;
+        return isRemediationBizForm(parsed) ? parsed : EMPTY_FORM;
     } catch {
         return EMPTY_FORM;
     }
@@ -145,7 +148,7 @@ const handleResObj = computed<Record<string, unknown> | null>(() => {
     }
     try {
         const parsed = JSON.parse(raw);
-        return parsed && typeof parsed === 'object' ? parsed : null;
+        return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : null;
     } catch {
         return null;
     }

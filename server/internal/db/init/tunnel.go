@@ -17,25 +17,14 @@ func init() {
 type machineTunnelOpener struct{}
 
 func (machineTunnelOpener) Open(ctx context.Context, spec dbi.TunnelSpec) (*dbi.Tunnel, error) {
-	stm, err := machineapp.GetMachineApp().GetSshTunnelMachine(ctx, spec.MachineId)
+	stm, err := machineapp.GetMachineApp().GetSshTunnelMachineByCode(ctx, spec.MachineCode)
 	if err != nil {
 		return nil, err
 	}
-	able := tunnelAble{machineId: int64(spec.MachineId), remoteAddr: spec.RemoteAddr}
-	host, port, err := stm.OpenSshTunnel(able)
+	host, port, err := stm.OpenSshTunnelByCode(spec.RemoteAddr)
 	if err != nil {
 		return nil, err
 	}
-	// 释放钩子绑定具体的 (中转机, 原始地址)：关闭时按此键递减通道引用计数
-	return dbi.NewTunnel(host, port, func() { mcm.CloseSshTunnel(able) }), nil
+	// 释放钩子绑定具体的 (中转机 code, 原始地址)：关闭时按此键递减通道引用计数
+	return dbi.NewTunnel(host, port, func() { mcm.CloseSshTunnelByCode(spec.MachineCode, spec.RemoteAddr) }), nil
 }
-
-// tunnelAble 以值形式满足隧道实现所需的地址契约（中转机器 id + 目标原始地址），
-// 避免让 DbInfo 反向实现 machine 侧接口。
-type tunnelAble struct {
-	machineId  int64
-	remoteAddr string
-}
-
-func (t tunnelAble) GetSshTunnelMachineId() int64 { return t.machineId }
-func (t tunnelAble) GetRemoteAddr() string        { return t.remoteAddr }

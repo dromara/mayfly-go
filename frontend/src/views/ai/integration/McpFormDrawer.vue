@@ -52,6 +52,7 @@ import { AutoFormDrawer, defineFormItems } from '@/components/auto-form';
 import { useAutoFormModel } from '@/hooks/useAutoFormModel';
 import MonacoEditor from '@/components/monaco/MonacoEditor.vue';
 import { pluginApi, type PluginInstance } from './api';
+import type { McpInstanceConfig, McpToolInfo } from './types';
 
 const { t } = useI18n();
 
@@ -80,17 +81,12 @@ const drawerRef = useTemplateRef<{
 }>('drawerRef');
 const testing = ref(false);
 const tested = ref(false);
-const discoveredTools = ref<{ name: string; description: string }[]>([]);
+const discoveredTools = ref<McpToolInfo[]>([]);
+/** 连接测试请求序号：抽屉关闭/重复测试使旧响应作废，防止关闭后回写或并发覆盖 */
+let testSeq = 0;
 
 // 编辑态原始启停值（保存后若变化需经启停接口同步）
 const origEnabled = ref(1);
-
-/** MCP 实例连接配置（内联在 instance.config 里，后端为跨插件类型共用的自由 map） */
-interface McpInstanceConfig {
-    url: string;
-    headers: string;
-    timeoutSec: number;
-}
 
 /** MCP 实例编辑表单 */
 interface McpForm {
@@ -189,13 +185,23 @@ const { openedWith, requireForm } = useAutoFormModel<McpForm & McpInstanceConfig
 
 // 打开时重置测试状态，编辑态记录原始启停值；列表页「查看工具」入口自动执行连接测试
 watch(visible, (open) => {
-    if (!open) return;
+    if (!open) {
+        // 关闭时作废在途测试响应并复位 loading，避免残留 loading 态
+        testSeq++;
+        testing.value = false;
+        return;
+    }
     tested.value = false;
     discoveredTools.value = [];
     if (props.server) {
         origEnabled.value = props.server.enabled;
         if (props.autoDiscover) {
-            nextTick(() => handleTest());
+            nextTick(() => {
+                // 下一帧抽屉可能已关闭或模式已变，重新校验后再触发
+                if (visible.value && props.autoDiscover && props.server) {
+                    void handleTest();
+                }
+            });
         }
     }
 });
@@ -206,25 +212,34 @@ const onOpened = openedWith(() => {
 });
 
 const handleTest = async () => {
+    const server = props.server;
+    if (!server || testing.value) return;
+    const seq = ++testSeq;
     testing.value = true;
     tested.value = false;
     try {
-        discoveredTools.value = await pluginApi.discoverInstance.request({ id: props.server!.id });
+        const tools = await pluginApi.discoverInstance.request({ id: server.id });
+        // 抽屉已关闭/实例已切换/重复发起新测试：丢弃过期响应
+        if (seq !== testSeq || !visible.value || props.server?.id !== server.id) return;
+        discoveredTools.value = Array.isArray(tools) ? tools : [];
         tested.value = true;
     } catch {
         // 测试失败（请求层已 toast），tested 保持 false
     } finally {
-        testing.value = false;
+        if (seq === testSeq) testing.value = false;
     }
 };
 
 // confirmApi 提交动作：headers 前置校验（失败抛错中止，组件保持抽屉打开）+ 组装后提交；成功提示与关闭抽屉由组件内置逻辑处理
 const handleSave = async () => {
     const form = requireForm();
-    // headers 需为合法 JSON 对象（后端同样校验）
+    // headers 需为合法 JSON 对象（后端同样校验；数组/标量/空值均不符合对象语义）
     if (form.headers?.trim()) {
         try {
-            JSON.parse(form.headers);
+            const parsed: unknown = JSON.parse(form.headers);
+            if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+                throw new Error('headers must be an object');
+            }
         } catch {
             Msg.error('ai.integration.mcpHeadersInvalid');
             throw new Error('invalid mcp headers');

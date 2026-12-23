@@ -171,10 +171,10 @@ func DbTaskRunFailEvent(taskName, errText string, receiverId uint64) *MsgTmplSen
 // DbSchemaDriftEvent 构造一条「表结构偏离基线」通知。
 //
 // 收件人取基线创建者：漂移是否要紧只有建基线的人知道，不做全员广播
-func DbSchemaDriftEvent(dbId uint64, dbName, detail string, count int, receiverId uint64) *MsgTmplSendEvent {
+func DbSchemaDriftEvent(dbCode string, dbName, detail string, count int, receiverId uint64) *MsgTmplSendEvent {
 	return &MsgTmplSendEvent{
 		TmplChannel: MsgTmplDbSchemaDrift,
-		Params:      collx.M{"dbId": dbId, "dbName": dbName, "detail": detail, "count": count},
+		Params:      collx.M{"dbCode": dbCode, "dbName": dbName, "detail": detail, "count": count},
 		ReceiverIds: []uint64{receiverId},
 	}
 }

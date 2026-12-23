@@ -3,6 +3,7 @@ package mvm
 import (
 	"context"
 	"fmt"
+	"mayfly-go/internal/milvus/imsg"
 	"mayfly-go/pkg/errorx"
 	"net"
 	"time"
@@ -14,15 +15,16 @@ import (
 
 // MilvusInfo Milvus 连接信息
 type MilvusInfo struct {
-	Id                 uint64 `json:"id"`
-	Code               string `json:"code"`
-	Name               string `json:"name"`
-	Host               string `json:"host"`
-	ApiKey             string `json:"apiKey"`
-	Username           string `json:"username"`
-	Password           string `json:"password"`
-	Database           string `json:"database"`
-	SshTunnelMachineId int    `json:"sshTunnelMachineId"`
+	Code                 string `json:"code"`
+	Name                 string `json:"name"`
+	Host                 string `json:"host"`
+	ApiKey               string `json:"apiKey"`
+	Username             string `json:"username"`
+	Password             string `json:"password"`
+	Database             string `json:"database"`
+	SshTunnelMachineCode string `json:"sshTunnelMachineCode"`
+	// Fingerprint 连接配置指纹：连接池键的一部分，修改名称/备注/自定义属性不改变指纹
+	Fingerprint string `json:"-"`
 }
 
 func (mi *MilvusInfo) Conn() (*MilvusConn, error) {
@@ -46,10 +48,10 @@ func (mi *MilvusInfo) Conn() (*MilvusConn, error) {
 		cc.DBName = mi.Database
 	}
 
-	// SSH 隧道
+	// SSH 隧道（以机器 code 为身份，池键含连接配置指纹）
 	var opts []grpc.DialOption
-	if mi.SshTunnelMachineId > 0 {
-		dialer := &MilvusSshDialer{machineId: mi.SshTunnelMachineId}
+	if mi.SshTunnelMachineCode != "" {
+		dialer := &MilvusSshDialer{machineCode: mi.SshTunnelMachineCode}
 		opts = append(opts, grpc.WithContextDialer(func(ctx context.Context, address string) (net.Conn, error) {
 			return dialer.DialContext(ctx, address)
 		}))
@@ -60,7 +62,7 @@ func (mi *MilvusInfo) Conn() (*MilvusConn, error) {
 	cli, err := milvusclient.New(ctx, cc)
 
 	if err != nil {
-		return nil, errorx.NewBiz(fmt.Sprintf("创建 Milvus 客户端失败：%s", err.Error()))
+		return nil, errorx.NewBizI(ctx, imsg.ErrClientCreateFailed, "err", err.Error())
 	}
 
 	// 测试连接并获取版本信息
@@ -77,7 +79,7 @@ func (mi *MilvusInfo) Conn() (*MilvusConn, error) {
 	}
 
 	return &MilvusConn{
-		Id:      mi.Id,
+		Code:    mi.Code,
 		cli:     cli,
 		info:    mi,
 		Service: service,
@@ -85,14 +87,4 @@ func (mi *MilvusInfo) Conn() (*MilvusConn, error) {
 		Version: r.Version,
 	}, nil
 
-}
-
-func getConnId(id uint64, database string, ac string) string {
-	if id == 0 {
-		return ""
-	}
-	if ac != "" {
-		return fmt.Sprintf("milvus:%d:%s:%s", id, database, ac)
-	}
-	return fmt.Sprintf("milvus:%d:%s", id, database)
 }

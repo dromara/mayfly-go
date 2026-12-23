@@ -42,19 +42,31 @@ export function useBatchOps() {
         result: null,
     });
 
+    /** 面板会话与预览代际：条件改动/重新打开弹窗后，旧响应不得写回当前面板 */
+    let sessionSeq = 0;
+    let previewSeq = 0;
+
     /** 打开面板：带上当前查询条件作为起点，用户通常就是想改刚查出来的那一批 */
     function open(mode: BatchMode, filterText: string) {
+        sessionSeq += 1;
+        previewSeq += 1;
         state.mode = mode;
         state.filterText = filterText?.trim() || '{}';
         state.error = '';
         state.result = null;
         state.previewed = null;
+        state.previewing = false;
+        state.submitting = false;
     }
 
     /** 条件一改，旧预览值即失效：否则就是「对 5 条做的决策作用到 5 万条上」 */
     function onFilterChange(text: string) {
         state.filterText = text;
+        previewSeq += 1;
         state.previewed = null;
+        state.previewing = false;
+        state.error = '';
+        state.result = null;
     }
 
     /** 解析 filter 文本；空条件按 `{}` 处理（全集合），非法即报错，绝不退化成无条件全改 */
@@ -73,7 +85,12 @@ export function useBatchOps() {
 
     /** 预览命中数 */
     async function preview(target: CollectionParam) {
+        if (state.previewing) {
+            return false;
+        }
         state.error = '';
+        const seq = ++previewSeq;
+        const session = sessionSeq;
         const filter = readFilter();
         if (!filter) {
             return false;
@@ -82,13 +99,21 @@ export function useBatchOps() {
         state.previewing = true;
         try {
             const page = await mongoApi.queryDocs.request({ ...target, filter, limit: 1, withCount: true });
+            if (seq !== previewSeq || session !== sessionSeq) {
+                return false;
+            }
             state.previewed = page.total ?? 0;
             return true;
         } catch (e) {
+            if (seq !== previewSeq || session !== sessionSeq) {
+                return false;
+            }
             state.error = e instanceof Error ? e.message : '';
             return false;
         } finally {
-            state.previewing = false;
+            if (seq === previewSeq) {
+                state.previewing = false;
+            }
         }
     }
 
@@ -141,27 +166,40 @@ export function useBatchOps() {
 
     /** 执行批量操作 */
     async function submit(target: CollectionParam) {
+        if (state.submitting) {
+            return false;
+        }
         const payload = readPayload();
         if (!payload) {
             return false;
         }
         const { filter, update, expectCount } = payload;
+        const mode = state.mode;
+        const upsert = state.upsert;
+        const session = sessionSeq;
 
         state.submitting = true;
         state.result = null;
         try {
-            state.result =
-                state.mode === 'update'
-                    ? await mongoApi.updateByFilter.request({ ...target, filter, update, upsert: state.upsert, expectCount })
+            const res =
+                mode === 'update'
+                    ? await mongoApi.updateByFilter.request({ ...target, filter, update, upsert, expectCount })
                     : await mongoApi.deleteByFilter.request({ ...target, filter, expectCount });
+            if (session === sessionSeq) {
+                state.result = res;
+            }
             return true;
         } catch (e) {
-            // 命中数被并发改动时服务端会在这一跳拒绝，此时必须重新预览而不是照旧提交
-            state.error = e instanceof Error ? e.message : '';
-            state.previewed = null;
+            if (session === sessionSeq) {
+                // 命中数被并发改动时服务端会在这一跳拒绝，此时必须重新预览而不是照旧提交
+                state.error = e instanceof Error ? e.message : '';
+                state.previewed = null;
+            }
             return false;
         } finally {
-            state.submitting = false;
+            if (session === sessionSeq) {
+                state.submitting = false;
+            }
         }
     }
 

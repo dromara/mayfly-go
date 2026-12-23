@@ -7,8 +7,8 @@ import "context"
 // 内核只交代「经哪台中转机、访问哪个原始目标地址」，至于通道具体如何建立
 // （SSH、跳板、代理等）完全由实现方决定，内核不感知其类型与细节。
 type TunnelSpec struct {
-	MachineId  int    // 中转机器标识，由实现方解释其含义
-	RemoteAddr string // 目标原始地址，格式 host:port
+	MachineCode string // 中转机器资源 code
+	RemoteAddr  string // 目标原始地址，格式 host:port
 }
 
 // Tunnel 一条已建立、可被拨号的通道句柄。

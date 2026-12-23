@@ -124,7 +124,7 @@ import {
     type FilterOperatorDef,
     type TableFilterCondition,
     type TableFilterGroup,
-} from './filterModel';
+} from './model/filterModel';
 
 // 过滤条件构建器（popover 内容）：编辑草稿条件组，应用时把快照交给父组件提交查询。
 // 父组件以 v-if 控制挂载 → 每次打开 popover 都从当前生效条件组重新初始化草稿。

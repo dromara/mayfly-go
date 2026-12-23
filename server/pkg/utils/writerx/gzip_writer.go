@@ -46,8 +46,14 @@ func (g *GzipWriter) Close() error {
 }
 
 func (g *GzipWriter) TryFlush() {
+	if g.aborted {
+		return
+	}
 	if g.tryFlushCount%1000 == 0 {
-		g.writer.Flush()
+		if err := g.writer.Flush(); err != nil {
+			g.aborted = true
+			biz.IsTrue(false, "数据库导出失败：%s", err)
+		}
 	}
 	g.tryFlushCount += 1
 }

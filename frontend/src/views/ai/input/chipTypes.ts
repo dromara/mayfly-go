@@ -53,11 +53,11 @@ registerChipType({
         return {
             type: 'resource',
             text: String(attrs.label || ''),
-            // extra 携带完整定位标识（id/code/ip/port/authCertName/db），后端渲染为引用文本，
-            // 确保工具调用（machineId/machineIp/machinePort/authCertName/dbId/dbName 等）参数准确
+            // extra 携带完整定位标识（code/ip/port/authCertName/db），后端渲染为引用文本，
+            // 确保工具调用（machineCode/ip/port/authCertName/dbCode/dbName 等）参数准确；
+            // 统一资源模型下新写入只带 code，历史段里的 id 仅兼容读（fromSegment 原样透传）
             extra: {
                 resourceType: data.resourceType ?? '',
-                id: data.id ?? '',
                 code: data.code ?? '',
                 ip: data.ip ?? '',
                 port: data.port ?? '',

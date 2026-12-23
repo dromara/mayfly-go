@@ -87,8 +87,13 @@ func (r *alertNotifyLogRepoImpl) GetHourlyTrend(ctx context.Context, since time.
 		Failed   int64
 	}
 
-	err := gormx.DB(ctx).Model(&entity.AlertNotifyLog{}).
-		Select("DATE_FORMAT(send_time, '%Y-%m-%d %H:00') as hour_slot, COUNT(*) as sent, SUM(CASE WHEN status = 1 THEN 1 ELSE 0 END) as success, SUM(CASE WHEN status = 2 THEN 1 ELSE 0 END) as failed").
+	db := gormx.DB(ctx)
+	d, err := exprDialect(db)
+	if err != nil {
+		return nil, err
+	}
+	err = db.Model(&entity.AlertNotifyLog{}).
+		Select(d.hourSlot("send_time")+" as hour_slot, COUNT(*) as sent, SUM(CASE WHEN status = 1 THEN 1 ELSE 0 END) as success, SUM(CASE WHEN status = 2 THEN 1 ELSE 0 END) as failed").
 		Where("send_time >= ?", since).
 		Group("hour_slot").
 		Order("hour_slot ASC").
@@ -151,10 +156,16 @@ func (r *alertNotifyLogRepoImpl) GetSendDelay(ctx context.Context) (avgDelay, ma
 		MaxDelay float64
 	}
 	var row delayRow
-	err = gormx.DB(ctx).Raw(`
+	db := gormx.DB(ctx)
+	d, err := exprDialect(db)
+	if err != nil {
+		return 0, 0, err
+	}
+	delay := d.secondsBetween("e.last_trigger_time", "l.send_time")
+	err = db.Raw(`
 		SELECT 
-			AVG(TIMESTAMPDIFF(SECOND, e.last_trigger_time, l.send_time)) as avg_delay,
-			MAX(TIMESTAMPDIFF(SECOND, e.last_trigger_time, l.send_time)) as max_delay
+			AVG(` + delay + `) as avg_delay,
+			MAX(` + delay + `) as max_delay
 		FROM t_alert_notify_log l
 		JOIN t_alert_event e ON l.event_id = e.id
 		WHERE l.status = 1 AND e.is_deleted = 0

@@ -28,7 +28,7 @@ export interface TableExportStrategy {
 
 /** 导出策略执行上下文 */
 export interface TableExportContext {
-    dbId: number;
+    dbCode: string;
     db: string;
     table: string;
     datas: Record<string, unknown>[];

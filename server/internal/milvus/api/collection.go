@@ -18,81 +18,81 @@ type Collection struct {
 func (c *Collection) ReqConfs() *req.Confs {
 	reqs := [...]*req.Conf{
 		// 数据库操作
-		req.NewGet(":id/databases", c.ListDatabases),
-		req.NewPost(":id/databases", c.CreateDatabase),
-		req.NewDelete(":id/databases/:database", c.DropDatabase),
-		req.NewGet(":id/databases/:database/describe", c.DescribeDatabase),
-		req.NewPost(":id/databases/:database/properties", c.Properties),
+		req.NewGet(":code/databases", c.ListDatabases),
+		req.NewPost(":code/databases", c.CreateDatabase).RequiredPermissionCode(PermDataSave),
+		req.NewDelete(":code/databases/:database", c.DropDatabase).RequiredPermissionCode(PermDataDel),
+		req.NewGet(":code/databases/:database/describe", c.DescribeDatabase),
+		req.NewPost(":code/databases/:database/properties", c.Properties).RequiredPermissionCode(PermDataSave),
 
 		// Collection 管理
-		req.NewGet(":id/collections", c.ListCollections),
-		req.NewPost(":id/collections", c.CreateCollection),
-		req.NewPost(":id/collections/:collection/alter", c.AlterCollection),
-		req.NewDelete(":id/collections/:collection", c.DropCollection),
-		req.NewGet(":id/collections/:collection/describe", c.DescribeCollection),
-		req.NewGet(":id/collections/:collection/statistics", c.GetCollectionStatistics),
-		req.NewPost(":id/collections/:collection/load", c.LoadCollection),
-		req.NewPost(":id/collections/:collection/release", c.ReleaseCollection),
-		req.NewGet(":id/collections/:collection/has", c.HasCollection),
-		req.NewGet(":id/collections/:collection/load-state", c.GetLoadState),
+		req.NewGet(":code/collections", c.ListCollections),
+		req.NewPost(":code/collections", c.CreateCollection).RequiredPermissionCode(PermDataSave),
+		req.NewPost(":code/collections/:collection/alter", c.AlterCollection).RequiredPermissionCode(PermDataSave),
+		req.NewDelete(":code/collections/:collection", c.DropCollection).RequiredPermissionCode(PermDataDel),
+		req.NewGet(":code/collections/:collection/describe", c.DescribeCollection),
+		req.NewGet(":code/collections/:collection/statistics", c.GetCollectionStatistics),
+		req.NewPost(":code/collections/:collection/load", c.LoadCollection).RequiredPermissionCode(PermDataSave),
+		req.NewPost(":code/collections/:collection/release", c.ReleaseCollection).RequiredPermissionCode(PermDataSave),
+		req.NewGet(":code/collections/:collection/has", c.HasCollection),
+		req.NewGet(":code/collections/:collection/load-state", c.GetLoadState),
 
 		// 别名管理
-		req.NewGet(":id/collections/:collection/aliases", c.ListAliases),
-		req.NewPost(":id/collections/:collection/aliases", c.CreateAlias),
-		req.NewDelete(":id/aliases/:alias", c.DropAlias),
+		req.NewGet(":code/collections/:collection/aliases", c.ListAliases),
+		req.NewPost(":code/collections/:collection/aliases", c.CreateAlias).RequiredPermissionCode(PermDataSave),
+		req.NewDelete(":code/aliases/:alias", c.DropAlias).RequiredPermissionCode(PermDataDel),
 
 		// 字段管理
-		req.NewPost(":id/collections/:collection/fields", c.AddCollectionField),
-		req.NewDelete(":id/collections/:collection/fields/:field", c.DropCollectionField),
-		req.NewPost(":id/collections/:collection/fields/:field/alter", c.AlterCollectionFieldProperty),
+		req.NewPost(":code/collections/:collection/fields", c.AddCollectionField).RequiredPermissionCode(PermDataSave),
+		req.NewDelete(":code/collections/:collection/fields/:field", c.DropCollectionField).RequiredPermissionCode(PermDataDel),
+		req.NewPost(":code/collections/:collection/fields/:field/alter", c.AlterCollectionFieldProperty).RequiredPermissionCode(PermDataSave),
 
 		// 分区管理
-		req.NewGet(":id/collections/:collection/partitions", c.ListPartitions),
-		req.NewPost(":id/collections/:collection/partitions", c.CreatePartition),
-		req.NewGet(":id/collections/:collection/partitions/load", c.LoadPartitions),
-		req.NewGet(":id/collections/:collection/partitions/release", c.ReleasePartitions),
-		req.NewDelete(":id/collections/:collection/partitions/:partition", c.DropPartition),
-		req.NewGet(":id/collections/:collection/partitions/:partition/has", c.HasPartition),
+		req.NewGet(":code/collections/:collection/partitions", c.ListPartitions),
+		req.NewPost(":code/collections/:collection/partitions", c.CreatePartition).RequiredPermissionCode(PermDataSave),
+		req.NewGet(":code/collections/:collection/partitions/load", c.LoadPartitions).RequiredPermissionCode(PermDataSave),
+		req.NewGet(":code/collections/:collection/partitions/release", c.ReleasePartitions).RequiredPermissionCode(PermDataSave),
+		req.NewDelete(":code/collections/:collection/partitions/:partition", c.DropPartition).RequiredPermissionCode(PermDataDel),
+		req.NewGet(":code/collections/:collection/partitions/:partition/has", c.HasPartition),
 
 		// 索引管理
-		req.NewGet(":id/collections/:collection/:index/describe", c.DescribeIndex),
+		req.NewGet(":code/collections/:collection/:index/describe", c.DescribeIndex),
 
-		// 数据操作
-		req.NewPost(":id/collections/:collection/insert", c.Insert),
-		req.NewPost(":id/collections/:collection/delete", c.Delete),
-		req.NewPost(":id/collections/:collection/query", c.Query),
-		req.NewPost(":id/collections/:collection/search", c.Search),
-		req.NewPost(":id/collections/:collection/generate-mock-data", c.GenerateMockData),
-		req.NewPost(":id/collections/:collection/insert-sample-data", c.InsertSampleData),
-		req.NewPost(":id/collections/:collection/import-file", c.ImportFile),
+		// 数据操作（query/search 为只读查询，按 perm.go 口径读不设功能码，仅受实例可达约束）
+		req.NewPost(":code/collections/:collection/insert", c.Insert).RequiredPermissionCode(PermDataSave),
+		req.NewPost(":code/collections/:collection/delete", c.Delete).RequiredPermissionCode(PermDataDel),
+		req.NewPost(":code/collections/:collection/query", c.Query),
+		req.NewPost(":code/collections/:collection/search", c.Search),
+		req.NewPost(":code/collections/:collection/generate-mock-data", c.GenerateMockData).RequiredPermissionCode(PermDataSave),
+		req.NewPost(":code/collections/:collection/insert-sample-data", c.InsertSampleData).RequiredPermissionCode(PermDataSave),
+		req.NewPost(":code/collections/:collection/import-file", c.ImportFile).RequiredPermissionCode(PermDataSave),
 
 		// 用户权限
-		req.NewGet(":id/users", c.ListUsers),
-		req.NewPost(":id/users", c.CreateUser),
-		req.NewDelete(":id/users/:username", c.DeleteUser),
-		req.NewPost(":id/users/:username/password", c.UpdatePassword),
-		req.NewPost(":id/users/:username/grantRole", c.GrantRoleToUser),
-		req.NewPost(":id/users/:username/revokeRole", c.RevokeRoleFromUser),
+		req.NewGet(":code/users", c.ListUsers),
+		req.NewPost(":code/users", c.CreateUser).RequiredPermissionCode(PermDataSave),
+		req.NewDelete(":code/users/:username", c.DeleteUser).RequiredPermissionCode(PermDataDel),
+		req.NewPost(":code/users/:username/password", c.UpdatePassword).RequiredPermissionCode(PermDataSave),
+		req.NewPost(":code/users/:username/grantRole", c.GrantRoleToUser).RequiredPermissionCode(PermDataSave),
+		req.NewPost(":code/users/:username/revokeRole", c.RevokeRoleFromUser).RequiredPermissionCode(PermDataDel),
 
-		// 角色管理
-		req.NewGet(":id/roles", c.ListRoles),
-		req.NewPost(":id/roles", c.UpdateRole),
-		req.NewDelete(":id/roles/:role", c.DropRole),
-		req.NewGet(":id/roles/:role", c.SelectRole),
+		// 角色管理（revokeRole 为回收已授权限，按 perm.go 口径归入删除档）
+		req.NewGet(":code/roles", c.ListRoles),
+		req.NewPost(":code/roles", c.UpdateRole).RequiredPermissionCode(PermDataSave),
+		req.NewDelete(":code/roles/:role", c.DropRole).RequiredPermissionCode(PermDataDel),
+		req.NewGet(":code/roles/:role", c.SelectRole),
 
-		req.NewGet(":id/privilege-group", c.PrivilegeGroup),
-		req.NewPost(":id/privilege-group", c.SavePrivilegeGroup),
-		req.NewDelete(":id/privilege-group/:name", c.DropPrivilegeGroup),
+		req.NewGet(":code/privilege-group", c.PrivilegeGroup),
+		req.NewPost(":code/privilege-group", c.SavePrivilegeGroup).RequiredPermissionCode(PermDataSave),
+		req.NewDelete(":code/privilege-group/:name", c.DropPrivilegeGroup).RequiredPermissionCode(PermDataDel),
 
 		// 资源组
-		req.NewGet(":id/resource-groups", c.ListResourceGroups),
-		req.NewPost(":id/resource-groups", c.CreateResourceGroup),
-		req.NewDelete(":id/resource-groups/:name", c.DropResourceGroup),
-		req.NewGet(":id/resource-groups/:name/describe", c.DescribeResourceGroup),
+		req.NewGet(":code/resource-groups", c.ListResourceGroups),
+		req.NewPost(":code/resource-groups", c.CreateResourceGroup).RequiredPermissionCode(PermDataSave),
+		req.NewDelete(":code/resource-groups/:name", c.DropResourceGroup).RequiredPermissionCode(PermDataDel),
+		req.NewGet(":code/resource-groups/:name/describe", c.DescribeResourceGroup),
 
 		// 系统信息
-		req.NewGet(":id/version", c.GetVersion),
-		req.NewGet(":id/health", c.CheckHealth),
+		req.NewGet(":code/version", c.GetVersion),
+		req.NewGet(":code/health", c.CheckHealth),
 	}
 
 	return req.NewConfs("milvus", reqs[:]...)

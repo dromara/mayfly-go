@@ -189,7 +189,6 @@ const currentScenario = computed<PolicyScenario | null>(() => scenarioOf(policyS
 const issues = computed<PolicyIssue[]>(() => validateConditionTree(state.ruleNode, currentScenario.value));
 
 onMounted(async () => {
-    await load();
     if (Object.keys(actionBtns).length > 0) {
         columns.push(
             TableColumn.new('action', 'common.operation')
@@ -198,6 +197,8 @@ onMounted(async () => {
                 .alignCenter()
         );
     }
+    // 失败提示由请求层统一 toast
+    await load().catch(() => {});
 });
 
 const scenarioText = (bizType: string) => {
@@ -239,7 +240,9 @@ const onEdit = (data: RuleSegment | false) => {
 };
 
 const onSave = async () => {
-    if (!(await formRef.value?.validate())) return;
+    if (!formRef.value) return;
+    const valid = await formRef.value.validate().catch(() => false);
+    if (!valid) return;
 
     // 空条件组没有任何判断价值，却会让引用它的规则恒真或恒假，必须在保存前挡下
     if (!state.ruleNode) {
@@ -260,6 +263,8 @@ const onSave = async () => {
         Msg.saveSuccess();
         state.editorVisible = false;
         search();
+    } catch {
+        // 失败提示已由请求层统一 toast
     } finally {
         state.saving = false;
     }
@@ -274,7 +279,7 @@ const onDelete = async () => {
         await reloadPolicySchema();
         Msg.deleteSuccess();
         search();
-    } catch (err) {
+    } catch {
         // 被引用时后端返回带引用方名称的错误，由请求层统一提示
     }
 };

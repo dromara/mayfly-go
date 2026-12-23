@@ -4,8 +4,7 @@
         <div class="layout-columns-warp">
             <Aside />
             <el-container class="flex-center layout-backtop">
-                <Header v-if="isFixedHeader" />
-                <Header v-if="!isFixedHeader" />
+                <Header />
                 <Main />
             </el-container>
         </div>
@@ -13,8 +12,7 @@
 </template>
 
 <script lang="ts" setup name="layoutColumns">
-import { computed, defineAsyncComponent, provide, ref } from 'vue';
-import { useThemeConfig } from '@/store/themeConfig';
+import { defineAsyncComponent, provide, ref } from 'vue';
 
 const Aside = defineAsyncComponent(() => import('@/layout/component/aside.vue'));
 const Header = defineAsyncComponent(() => import('@/layout/component/header.vue'));
@@ -24,8 +22,4 @@ const ColumnsAside = defineAsyncComponent(() => import('@/layout/component/colum
 // 提供响应式数据给子组件
 const columnsMenuData = ref<SendChildrenResult | null>(null);
 provide('columnsMenuData', columnsMenuData);
-
-const isFixedHeader = computed(() => {
-    return useThemeConfig().themeConfig.isFixedHeader;
-});
 </script>

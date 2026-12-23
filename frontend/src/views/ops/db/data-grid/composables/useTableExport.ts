@@ -14,7 +14,7 @@ import { DbInst } from '../../db';
 import type { TableExportContext, TableExportStrategy } from '../../types';
 
 interface UseTableExportOptions {
-    dbId: () => number;
+    dbCode: () => string;
     db: () => string;
     table: () => string;
     datas: () => Record<string, unknown>[];
@@ -72,7 +72,7 @@ const sqlStrategy: TableExportStrategy = {
     requireTable: true,
     permission: 'db:data:export',
     execute: async (ctx) => {
-        const dbInst = DbInst.getInst(ctx.dbId);
+        const dbInst = DbInst.getInst(ctx.dbCode);
         exportFile(`${buildFilename(ctx.table)}.sql`, await dbInst.genInsertSql(ctx.db, ctx.table, ctx.datas));
     },
 };
@@ -83,7 +83,7 @@ const insertSqlStrategy: TableExportStrategy = {
     labelI18nKey: 'db.genSql',
     requireTable: true,
     resultTitle: 'SQL',
-    execute: async (ctx) => await DbInst.getInst(ctx.dbId).genInsertSql(ctx.db, ctx.table, ctx.datas),
+    execute: async (ctx) => await DbInst.getInst(ctx.dbCode).genInsertSql(ctx.db, ctx.table, ctx.datas),
 };
 
 /** JSON 生成策略（返回文本，不落盘） */
@@ -123,7 +123,7 @@ export function useTableExport(options: UseTableExportOptions) {
      * @param datas 覆盖行数据（如仅导出选中行），缺省为当前全部行
      */
     const buildContext = (datas?: Record<string, unknown>[]): TableExportContext => ({
-        dbId: options.dbId(),
+        dbCode: options.dbCode(),
         db: options.db(),
         table: options.table(),
         datas: datas ?? options.datas(),

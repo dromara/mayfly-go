@@ -184,7 +184,7 @@ func (c *timedcache) Increment(k any, n int64) error {
 		v.Value = v.Value.(float64) + float64(n)
 	default:
 		c.mu.Unlock()
-		return fmt.Errorf("The value for %s is not an integer", k)
+		return fmt.Errorf("the value for %s is not an integer", k)
 	}
 	c.items[k] = v
 	c.mu.Unlock()
@@ -280,7 +280,7 @@ func (c *timedcache) Save(w io.Writer) (err error) {
 	enc := gob.NewEncoder(w)
 	defer func() {
 		if x := recover(); x != nil {
-			err = fmt.Errorf("Error registering item types with Gob library")
+			err = fmt.Errorf("error registering item types with gob library")
 		}
 	}()
 	c.mu.RLock()
@@ -304,7 +304,7 @@ func (c *timedcache) SaveFile(fname string) error {
 	}
 	err = c.Save(fp)
 	if err != nil {
-		fp.Close()
+		_ = fp.Close()
 		return err
 	}
 	return fp.Close()
@@ -344,7 +344,7 @@ func (c *timedcache) LoadFile(fname string) error {
 	}
 	err = c.Load(fp)
 	if err != nil {
-		fp.Close()
+		_ = fp.Close()
 		return err
 	}
 	return fp.Close()

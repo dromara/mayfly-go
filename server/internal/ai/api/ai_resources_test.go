@@ -13,24 +13,24 @@ import (
 //
 // 背景：`ChatResources` 曾直连 machineApp/dbApp 的 ListByCond，把全部启用机器（含 ip/port）
 // 与全部数据库返回给任一登录用户；改走 resource 门面后，投影层需要自己处理它的两个形状事实：
-//  1. 机器按「机器 × 授权凭证」展开，同一台机器挂多个凭证会出现多条 → 菜单必须按 (type,id) 去重，
+//  1. 机器按「机器 × 授权凭证」展开，同一台机器挂多个凭证会出现多条 → 菜单必须按 (type,code) 去重，
 //     否则前端 `@` 列表里同一台机器重复出现；
 //  2. ip/port 在 Detail 里（字符串），不在 Resource 顶层 → 端口要解析，缺失时给 0 而不是崩溃。
 func TestToChatResourceVOs(t *testing.T) {
 	// 同一台机器两个凭证（provider 的真实展开形态）+ 一个数据库
 	list := []*resource.Resource{
 		{
-			Type: resource.TypeMachine, Id: "7", Code: "m-7", Name: "web-01",
+			Type: resource.TypeMachine, Code: "m-7", Name: "web-01",
 			Description: "10.0.0.7:22",
 			Detail:      map[string]string{resource.ExtraKeyIp: "10.0.0.7", resource.ExtraKeyPort: "22"},
 		},
 		{
-			Type: resource.TypeMachine, Id: "7", Code: "m-7", Name: "web-01",
+			Type: resource.TypeMachine, Code: "m-7", Name: "web-01",
 			Description: "10.0.0.7:22",
 			Detail:      map[string]string{resource.ExtraKeyIp: "10.0.0.7", resource.ExtraKeyPort: "22"},
 		},
 		{
-			Type: resource.TypeDb, Id: "3", Code: "order_db", Name: "订单库",
+			Type: resource.TypeDb, Code: "order_db", Name: "订单库",
 			Description: "order_db",
 		},
 	}
@@ -40,7 +40,7 @@ func TestToChatResourceVOs(t *testing.T) {
 
 	machine := got[0]
 	require.Equal(t, &vo.ChatResourceVO{
-		Id: "7", ResourceType: resource.TypeMachine, Name: "web-01", Code: "m-7",
+		Id: "m-7", ResourceType: resource.TypeMachine, Name: "web-01", Code: "m-7",
 		Ip: "10.0.0.7", Port: 22, Description: "10.0.0.7:22",
 	}, machine)
 

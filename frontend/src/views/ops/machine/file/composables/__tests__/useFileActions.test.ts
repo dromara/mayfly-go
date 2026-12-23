@@ -53,6 +53,7 @@ function build(deps: Partial<UseFileActionsDeps> = {}) {
 }
 
 beforeEach(() => {
+    perms.add(FILE_PERM.view);
     perms.add(FILE_PERM.write);
     perms.add(FILE_PERM.rm);
 });
@@ -112,17 +113,18 @@ describe('按位置与条件派生可见操作', () => {
 
     /**
      * 权限码与后端一致：cp/mv/rm 三个端点都要求 machine:file:rm，
-     * 所以缺 rm 时删除与批量复制/移动会一并消失；下载属写操作，受 machine:file:write 控制。
+     * 所以缺 rm 时删除与批量复制/移动会一并消失；下载属只读操作，与 read 端点一样受 machine:file 控制，
+     * 重命名受 machine:file:write 控制。
      */
     it('按权限码过滤所有位置', () => {
-        perms.delete(FILE_PERM.write);
+        perms.delete(FILE_PERM.view);
         expect(
             build()
                 .actionsOn('row', [row('/srv/a.txt')])
                 .map((a) => a.id)
         ).toEqual(['delete']);
 
-        perms.add(FILE_PERM.write);
+        perms.add(FILE_PERM.view);
         perms.delete(FILE_PERM.rm);
         const withoutRm = build();
         expect(withoutRm.actionsOn('row', [row('/srv/a.txt')]).map((a) => a.id)).toEqual(['download']);

@@ -9,12 +9,11 @@ var (
 	defaultApp App
 )
 
-// Init 装配默认资源查询 App 并注册内置 provider（启动期调用一次）
+// Init 装配默认资源查询 App（启动期调用一次）。
+// 资源目录自动遍历资源注册表（ResourceDescriber + OperationTargetProvider），
+// 不再硬编码 machine/db provider 分支；新增资源类型只需在业务模块注册能力。
 func Init() {
-	app := NewApp()
-	app.RegisterProvider(&machineProvider{})
-	app.RegisterProvider(&dbProvider{})
-	SetDefault(app)
+	SetDefault(NewApp())
 }
 
 // SetDefault 替换默认 App（测试注入扩展点）

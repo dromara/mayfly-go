@@ -28,38 +28,84 @@ export function useChatStream() {
     const MAX_RECONNECT_ATTEMPTS = 5;
     const RECONNECT_DELAY = 3000;
     const currentCallbacks = ref<StreamCallbacks | null>(null);
+    /** 已卸载标记：异步建连/重连/轮询在组件销毁后一律不再建连或回调 */
+    let disposed = false;
+    /** 在途建连 Promise：显式 connect 并发调用共用，避免重复开多个连接 */
+    let connecting: Promise<void> | null = null;
 
-    const initSocket = async (callbacks: StreamCallbacks) => {
-        try {
-            currentCallbacks.value = callbacks;
-            const ws = await createWebSocket('/ai/chat/ws');
-            socket.value = ws;
-
-            ws.onmessage = (e: MessageEvent) => {
-                try {
-                    const msg: EventMsg = JSON.parse(e.data);
-                    dispatchEvent(msg, callbacks);
-                } catch (err) {
-                    console.error('Failed to parse EventMsg:', err);
-                }
-            };
-
-            ws.onclose = (event) => {
-                if (!event.wasClean) {
-                    attemptReconnect(callbacks);
-                }
-            };
-
-            ws.onerror = () => {};
-
-            // 连接就绪（首次连接/重连成功）：供调用方重新 attach 运行中 turn
-            callbacks.onSocketOpen?.();
-
-            resetReconnectState();
-        } catch {
-            Msg.error('ai.chat.connectionFailed');
-            attemptReconnect(callbacks);
+    const clearReconnectTimer = () => {
+        if (reconnectTimer.value) {
+            clearTimeout(reconnectTimer.value);
+            reconnectTimer.value = null;
         }
+    };
+
+    /** 建立底层连接并挂载事件处理器；失败抛出，由调用方决定立即提示还是后台重试 */
+    const openSocket = async (callbacks: StreamCallbacks, notifyOpen = false): Promise<void> => {
+        if (disposed) throw new Error('chat stream disposed');
+        const ws = await createWebSocket('/ai/chat/ws');
+        // 建连期间组件已卸载：立即关闭，不留下无主连接与监听
+        if (disposed) {
+            ws.close();
+            throw new Error('chat stream disposed');
+        }
+        socket.value = ws;
+
+        ws.onmessage = (e: MessageEvent) => {
+            try {
+                const msg: EventMsg = JSON.parse(e.data);
+                dispatchEvent(msg, currentCallbacks.value ?? callbacks);
+            } catch (err) {
+                console.error('Failed to parse EventMsg:', err);
+            }
+        };
+
+        ws.onclose = (event) => {
+            if (socket.value === ws) socket.value = null;
+            if (!event.wasClean && !disposed) {
+                attemptReconnect(currentCallbacks.value ?? callbacks);
+            }
+        };
+
+        ws.onerror = () => {};
+
+        resetReconnectState();
+        // 仅后台重连成功时主动通知调用方重新 attach（显式 connect 的调用方自行决定后续动作，
+        // 避免首次建连时 onSocketOpen 与切换流程的 attach 重复发两次）
+        if (notifyOpen) {
+            (currentCallbacks.value ?? callbacks).onSocketOpen?.();
+        }
+    };
+
+    /**
+     * 显式建立连接（幂等）：
+     * - 已有 OPEN 连接直接复用；
+     * - 在途建连复用同一 Promise（不重复开连接）；
+     * - 重连耗尽后再次调用会复位重连状态并真正发起新一次建连（修复死连接只能刷新）
+     */
+    const connect = (callbacks: StreamCallbacks): Promise<void> => {
+        currentCallbacks.value = callbacks;
+        if (disposed) return Promise.reject(new Error('chat stream disposed'));
+        if (socket.value?.readyState === WebSocket.OPEN) {
+            clearReconnectTimer();
+            resetReconnectState();
+            return Promise.resolve();
+        }
+        if (connecting) return connecting;
+        clearReconnectTimer();
+        resetReconnectState();
+        let task!: Promise<void>;
+        task = openSocket(callbacks)
+            .catch((error) => {
+                // 后台重连兜底：显式建连失败后仍按退避计划重试，避免一次网络抖动把连接永久打死
+                if (!disposed) attemptReconnect(callbacks);
+                throw error;
+            })
+            .finally(() => {
+                if (connecting === task) connecting = null;
+            });
+        connecting = task;
+        return task;
     };
 
     const dispatchEvent = (msg: EventMsg, callbacks: StreamCallbacks) => {
@@ -103,7 +149,9 @@ export function useChatStream() {
 
     const attemptReconnect = (callbacks?: StreamCallbacks) => {
         const cb = callbacks || currentCallbacks.value;
-        if (!cb) return;
+        if (!cb || disposed) return;
+        // 已排定重连定时器：不重复递增计数/重置延迟（多次 onclose/ensureOpen 重入只保留一个）
+        if (reconnectTimer.value) return;
 
         if (reconnectAttempts.value >= MAX_RECONNECT_ATTEMPTS) {
             // 只报一次并终态化：后续重入直接静默返回（UI 在首次已恢复）
@@ -117,11 +165,13 @@ export function useChatStream() {
         }
 
         reconnectAttempts.value++;
-        if (reconnectTimer.value) clearTimeout(reconnectTimer.value);
-
         reconnectTimer.value = setTimeout(() => {
             reconnectTimer.value = null;
-            initSocket(cb);
+            if (disposed) return;
+            // 后台重连失败继续调度下一轮；终态提示由耗尽哨兵统一给出，不再每次重试都弹全局错误
+            openSocket(cb, true).catch(() => {
+                attemptReconnect(cb);
+            });
         }, RECONNECT_DELAY);
     };
 
@@ -134,6 +184,10 @@ export function useChatStream() {
         return new Promise((resolve) => {
             const started = Date.now();
             const check = () => {
+                if (disposed) {
+                    resolve(false);
+                    return;
+                }
                 const ws = socket.value;
                 if (ws && ws.readyState === WebSocket.OPEN) {
                     resolve(true);
@@ -143,8 +197,13 @@ export function useChatStream() {
                     resolve(false);
                     return;
                 }
-                // 无连接且不在重连等待中：触发一次重连（次数耗尽走终态化回调）
-                if ((!ws || ws.readyState === WebSocket.CLOSED) && !reconnectTimer.value) {
+                // 重连已耗尽且无连接：快速失败，不空轮询到超时（用户下次发送会经 connect 重新建连恢复）
+                if (reconnectExhausted.value && !ws && !reconnectTimer.value && !connecting) {
+                    resolve(false);
+                    return;
+                }
+                // 无连接且不在重连/建连中：触发一次重连（次数耗尽走终态化回调）
+                if ((!ws || ws.readyState === WebSocket.CLOSED) && !reconnectTimer.value && !connecting) {
                     attemptReconnect();
                 }
                 setTimeout(check, 150);
@@ -164,48 +223,34 @@ export function useChatStream() {
         return true;
     };
 
+    /** 控制消息发送单点：await ensureOpen 后重新取本地 socket 并校验 OPEN，避免期间断连后空引用发送 */
+    const sendControl = async (type: 'stop' | 'attach', conversationId: number): Promise<boolean> => {
+        if (!(await ensureOpen())) return false;
+        const ws = socket.value;
+        if (!ws || ws.readyState !== WebSocket.OPEN) return false;
+        ws.send(JSON.stringify({ conversationId, type, content: '' }));
+        return true;
+    };
+
     /**
      * 显式停止运行中 turn：发送 stop 协议消息（服务端取消 turn ctx，
      * 真正中断 LLM 请求与工具执行）。不断开连接，终态由
      * turn_completed(status=stopped) 事件驱动。先静默等待连接就绪
      * （停止不能因连接刚断而丢失），失败返回 false
      */
-    const sendStop = async (conversationId: number): Promise<boolean> => {
-        if (!(await ensureOpen())) return false;
-        socket.value!.send(
-            JSON.stringify({
-                conversationId,
-                type: 'stop',
-                content: '',
-            })
-        );
-        return true;
-    };
+    const sendStop = (conversationId: number): Promise<boolean> => sendControl('stop', conversationId);
 
     /**
      * 订阅运行中 turn：发送 attach 协议消息（服务端先回放缓存快照再推实时事件）。
      * 刷新页面/断线重连后调用，续上流式输出。静默等待连接就绪，失败返回 false
      */
-    const sendAttach = async (conversationId: number): Promise<boolean> => {
-        if (!(await ensureOpen())) return false;
-        socket.value!.send(
-            JSON.stringify({
-                conversationId,
-                type: 'attach',
-                content: '',
-            })
-        );
-        return true;
-    };
+    const sendAttach = (conversationId: number): Promise<boolean> => sendControl('attach', conversationId);
 
     /**
      * 关闭连接（仅清理场景使用：组件卸载等；用户停止改用 sendStop 协议消息）
      */
     const stopStream = (): boolean => {
-        if (reconnectTimer.value) {
-            clearTimeout(reconnectTimer.value);
-            reconnectTimer.value = null;
-        }
+        clearReconnectTimer();
         const ws = socket.value;
         if (!ws) return false;
         // 先摘掉 onclose：主动停止是 clean close，不应进入重连逻辑
@@ -221,10 +266,8 @@ export function useChatStream() {
     };
 
     const cleanup = () => {
-        if (reconnectTimer.value) {
-            clearTimeout(reconnectTimer.value);
-            reconnectTimer.value = null;
-        }
+        disposed = true;
+        clearReconnectTimer();
         if (socket.value) {
             socket.value.onclose = null;
             socket.value.onerror = null;
@@ -234,6 +277,7 @@ export function useChatStream() {
             }
             socket.value = null;
         }
+        currentCallbacks.value = null;
         resetReconnectState();
     };
 
@@ -242,7 +286,7 @@ export function useChatStream() {
     });
 
     return {
-        initSocket,
+        connect,
         sendMessage,
         sendStop,
         sendAttach,

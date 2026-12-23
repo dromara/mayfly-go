@@ -14,7 +14,7 @@ import (
 //
 // 存在动机（依赖倒置 + 契约收口）：指标取值复用 AlertEvaluator.Evaluate 通道——
 // 以「阈值 0 恒不触发的合成规则」借评估器的取值逻辑拿当前值。该做法依赖两个评估器
-// 实现约定（只用 Rule.Condition + ResourceId 取值、Items 与 Condition.Items 严格下标对齐），
+// 实现约定（只用 Rule.Condition + ResourceCode 取值、Items 与 Condition.Items 严格下标对齐），
 // 若由消费方（ai/tools）自行拼合成规则，评估器未来一旦依赖 Rule 其他字段（如按规则的
 // 计数器/Duration）就会静默失真。故把合规则与下标对齐逻辑收进本模块唯一实现内，
 // 评估器契约演进时只需改这里，消费方零感知。
@@ -24,7 +24,7 @@ type MetricQuery interface {
 	//   - 含未知指标名：不报错，逐个在 Values 中标记 Err 并附 Available（Agent 友好容错，
 	//     模型可能凭常识猜指标名，硬失败会中断整轮诊断）；
 	//   - 混合请求：仅对已知指标发起评估，未知项保留 Err 标记。
-	CurrentValues(ctx context.Context, resourceType int8, resourceId uint64, metrics []string) (*MetricQueryResult, error)
+	CurrentValues(ctx context.Context, resourceType int8, resourceCode string, metrics []string) (*MetricQueryResult, error)
 }
 
 // MetricQueryResult 指标查询结果
@@ -33,7 +33,7 @@ type MetricQueryResult struct {
 	Values []MetricValue `json:"values"`
 	// Available 该资源类型全部可用指标名（metrics 为空或含未知项时填充，供自纠重试）
 	Available []string `json:"available,omitempty"`
-	// ResourceErr 资源级错误（资源不存在 / resourceId 缺失），非空时 Values 无效。
+	// ResourceErr 资源级错误（资源不存在 / resourceCode 缺失），非空时 Values 无效。
 	// 不作为 error 返回：让 Agent 收到可读错误标记后自纠（如先 ListResources），
 	// 而非中断整轮运行
 	ResourceErr string `json:"resourceErr,omitempty"`
@@ -64,22 +64,22 @@ type metricQueryImpl struct{}
 
 var _ MetricQuery = metricQueryImpl{}
 
-func (metricQueryImpl) CurrentValues(ctx context.Context, resourceType int8, resourceId uint64, metrics []string) (*MetricQueryResult, error) {
+func (metricQueryImpl) CurrentValues(ctx context.Context, resourceType int8, resourceCode string, metrics []string) (*MetricQueryResult, error) {
 	evaluator, ok := service.GetEvaluator(resourceType)
 	if !ok {
 		return nil, errorx.NewBizf("no metric evaluator registered for resourceType %d", resourceType)
 	}
 	res := &MetricQueryResult{Available: make([]string, 0, len(evaluator.Metrics()))}
 
-	// 资源级问题（id 缺失 / 资源不存在）不硬失败：标记 ResourceErr + 附可用指标列表，
-	// 模型凭上下文猜 resourceId 是常态，报错会中断整轮诊断
-	if resourceId == 0 {
-		res.ResourceErr = "resourceId is required, query resources first (e.g. ListResources)"
+	// 资源级问题（code 缺失 / 资源不存在）不硬失败：标记 ResourceErr + 附可用指标列表，
+	// 模型凭上下文猜 resourceCode 是常态，报错会中断整轮诊断
+	if resourceCode == "" {
+		res.ResourceErr = "resourceCode is required, query resources first (e.g. ListResources)"
 		res.Available = metricKeys(evaluator.Metrics())
 		return res, nil
 	}
-	if !evaluator.ResourceExists(resourceId) {
-		res.ResourceErr = fmt.Sprintf("resource[%d] of type %d not found, query resources first (e.g. ListResources) then retry with a valid resourceId", resourceId, resourceType)
+	if !evaluator.ResourceExists(resourceCode) {
+		res.ResourceErr = fmt.Sprintf("resource[%s] of type %d not found, query resources first (e.g. ListResources) then retry with a valid resourceCode", resourceCode, resourceType)
 		res.Available = metricKeys(evaluator.Metrics())
 		return res, nil
 	}
@@ -122,7 +122,7 @@ func (metricQueryImpl) CurrentValues(ctx context.Context, resourceType int8, res
 		ResourceType: resourceType,
 		Condition:    &entity.AlertCondition{Operator: "and", Items: items},
 	}
-	evalRes, err := evaluator.Evaluate(ctx, &service.EvalParam{Rule: rule, ResourceId: resourceId})
+	evalRes, err := evaluator.Evaluate(ctx, &service.EvalParam{Rule: rule, ResourceCode: resourceCode})
 	if err != nil {
 		return nil, err
 	}

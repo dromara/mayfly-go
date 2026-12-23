@@ -142,15 +142,10 @@ declare interface MilvusDb {
     [key: string]: unknown;
 }
 
-declare interface MilvusCollection {
-    name: string;
-    [key: string]: unknown;
-}
-
 declare interface MilvusState {
     dbs: MilvusDb[];
     selectedDb: string;
     selectedCollection: string;
-    collections: MilvusCollection[];
+    collections: string[];
     authCertName: string;
 }

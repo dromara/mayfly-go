@@ -50,7 +50,7 @@ func TestValidateDataSyncSQL(t *testing.T) {
 
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			err := validateDataSyncSQL(c.dialect, c.task)
+			err := validateDataSyncSQL(context.Background(), c.dialect, c.task)
 			if (err != nil) != c.wantErr {
 				t.Fatalf("validateDataSyncSql(%q) error = %v, wantErr %v", c.task.DataSQL, err, c.wantErr)
 			}
@@ -167,7 +167,7 @@ func TestValidateDataSyncSQLComplexLiterals(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			task := &entity.DataSyncTask{DataSQL: c.dataSQL}
-			err := validateDataSyncSQL(c.dialect, task)
+			err := validateDataSyncSQL(context.Background(), c.dialect, task)
 			if (err != nil) != c.wantErr {
 				t.Fatalf("validateDataSyncSql(%q) error = %v, wantErr %v", c.dataSQL, err, c.wantErr)
 			}
@@ -223,7 +223,7 @@ func TestValidateDataSyncSQLAppendable(t *testing.T) {
 
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			err := validateDataSyncSQL(pg, newTask(c.dataSQL, c.upd))
+			err := validateDataSyncSQL(context.Background(), pg, newTask(c.dataSQL, c.upd))
 			if (err != nil) != c.wantErr {
 				t.Fatalf("validateDataSyncSql(%q, upd=%q) error = %v, wantErr %v", c.dataSQL, c.upd, err, c.wantErr)
 			}

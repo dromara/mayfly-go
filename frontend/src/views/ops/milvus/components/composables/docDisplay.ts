@@ -77,9 +77,10 @@ export function useDocDisplay(primaryKey: Ref<string>) {
     };
 
     // 单元格点击事件
-    const handleCellClick = (value: unknown, field: string) => {
+    const handleCellClick = (value: unknown) => {
         if (isUrl(value)) {
-            window.open(value, '_blank');
+            // 新窗口打开外部链接时切断 opener 引用并隐藏来源
+            window.open(value, '_blank', 'noopener,noreferrer');
         }
     };
 

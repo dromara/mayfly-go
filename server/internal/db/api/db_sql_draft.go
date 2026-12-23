@@ -15,8 +15,6 @@ import (
 	"mayfly-go/pkg/biz"
 	"mayfly-go/pkg/req"
 	"mayfly-go/pkg/utils/collx"
-
-	"github.com/spf13/cast"
 )
 
 type DbSqlDraft struct {
@@ -26,7 +24,7 @@ type DbSqlDraft struct {
 func (d *DbSqlDraft) ReqConfs() *req.Confs {
 	reqs := [...]*req.Conf{
 		// 按描述生成 SQL 草稿：只读结构 + 一次模型调用，不执行任何语句
-		req.NewPost(":dbId/sql-draft", d.Draft).
+		req.NewPost(":dbCode/sql-draft", d.Draft).
 			Log(req.NewLogSaveI(imsg.LogDbSqlDraft)).
 			RequiredPermissionCode("db:sqlscript:run"),
 	}
@@ -36,11 +34,12 @@ func (d *DbSqlDraft) ReqConfs() *req.Confs {
 // Draft 生成 SQL 草稿
 func (d *DbSqlDraft) Draft(rc *req.Ctx) {
 	reqForm := rc.BindJson[form.SqlDraft]()
-	dbId := cast.ToUint64(rc.PathParam("dbId"))
+	dbCode := rc.PathParam("dbCode")
+	biz.NotEmpty(dbCode, "dbCode error")
 	// 审计只记「谁在哪张库上要了哪种意图 + 描述摘要」：prompt 原文可能含业务数据，
 	// 整段落库等于把用户输入旁路成了日志正文
 	rc.ReqParam = collx.Kvs(
-		"dbId", dbId, "db", reqForm.Db,
+		"dbCode", dbCode, "db", reqForm.Db,
 		"intent", reqForm.Intent,
 		"promptLength", len([]rune(reqForm.Prompt)),
 		"hasSelection", reqForm.Selection != "",
@@ -49,7 +48,7 @@ func (d *DbSqlDraft) Draft(rc *req.Ctx) {
 	)
 
 	draft, err := d.draftApp.Draft(rc.MetaCtx, &sqldraft.Req{
-		DbId:            dbId,
+		DbCode:          dbCode,
 		Db:              reqForm.Db,
 		Intent:          reqForm.Intent,
 		Prompt:          reqForm.Prompt,

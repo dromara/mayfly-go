@@ -31,7 +31,8 @@ export interface SqlDraftRequest {
 /** 业务词典条目（语义层）：术语 → 表 + 口径说明 */
 export interface AiTerm {
     id?: number;
-    dbId: number;
+    /** 所属库资源编码（t_db.code） */
+    dbCode: string;
     /** 库名；空串表示该库资源下所有库共用 */
     schema?: string;
     term: string;

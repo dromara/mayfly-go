@@ -514,13 +514,13 @@ type aclChecker struct{}
 func (aclChecker) Id() string { return "acl" }
 
 func (aclChecker) Check(ctx context.Context, cc *checkCtx) []Finding {
-	if cc.acl == nil || cc.dbId == 0 || cc.stmt == nil {
+	if cc.acl == nil || cc.dbCode == "" || cc.stmt == nil {
 		return nil
 	}
 	tables := sqlutil.StatementTables(cc.stmt)
 	resolvable := len(tables) > 0 && !isUnresolvableShape(cc.stmt)
 	refs := sqlutil.StatementColumnRefs(cc.stmt, dbi.DialectConfigOf(cc.dialect))
-	if err := cc.acl.AssertStatementAllowed(ctx, cc.dbId, tables, resolvable, refs); err != nil {
+	if err := cc.acl.AssertStatementAllowed(ctx, cc.dbCode, tables, resolvable, refs); err != nil {
 		// 原始错误可能含无权列名：这里刻意不透传，只回通用码
 		return []Finding{{
 			Severity: SeverityUnverified,

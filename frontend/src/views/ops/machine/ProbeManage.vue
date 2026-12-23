@@ -106,7 +106,7 @@ import type { MachineProbe, MachineProbeForm, MachineProbeType } from './types';
 
 const { t } = useI18n();
 const visible = defineModel<boolean>('visible', { default: false });
-const machineId = defineModel<number>('machineId', { default: 0 });
+const machineCode = defineModel<string>('machineCode', { default: '' });
 const machineName = defineModel<string>('machineName', { default: '' });
 const dataTableRef = useTemplateRef<InstanceType<typeof DataTable>>('dataTableRef');
 const historyTableRef = useTemplateRef<InstanceType<typeof DataTable>>('historyTableRef');
@@ -188,7 +188,7 @@ const typeLabel = (type: number) =>
 const statusLabel = (status: number) => enumLabel(MachineProbeStatusEnum, status, t);
 const statusTag = (status: number) => enumTagType(MachineProbeStatusEnum, status);
 
-const beforeQuery = (query: Record<string, unknown>) => ({ ...query, machineId: machineId.value });
+const beforeQuery = (query: Record<string, unknown>) => ({ ...query, machineCode: machineCode.value });
 const beforeHistoryQuery = (query: Record<string, unknown>) => ({ ...query, id: historyProbeId.value });
 const refresh = async () => {
     if (!dataTableRef.value || refreshing.value) return;
@@ -202,15 +202,26 @@ const refresh = async () => {
 
 const openEdit = (probe?: MachineProbe) => {
     editForm.value = probe
-        ? { ...probe, machineId: machineId.value }
-        : { machineId: machineId.value, type: MachineProbeTypeEnum.Tcp.value, port: 22, intervalSeconds: 60, timeoutSeconds: 5, enabled: 1 };
+        ? {
+              id: probe.id,
+              machineCode: machineCode.value,
+              name: probe.name,
+              type: probe.type,
+              target: probe.target,
+              port: probe.port,
+              intervalSeconds: probe.intervalSeconds,
+              timeoutSeconds: probe.timeoutSeconds,
+              enabled: probe.enabled,
+              notifyTmplCode: probe.notifyTmplCode,
+          }
+        : { machineCode: machineCode.value, type: MachineProbeTypeEnum.Tcp.value, port: 22, intervalSeconds: 60, timeoutSeconds: 5, enabled: 1 };
     editVisible.value = true;
 };
 
 const submit = async (form: Partial<MachineProbeForm>) => {
     const payload: MachineProbeForm = {
         ...form,
-        machineId: machineId.value,
+        machineCode: machineCode.value,
         name: form.name ?? '',
         type: form.type ?? MachineProbeTypeEnum.Tcp.value,
         target: form.target ?? '',
@@ -228,6 +239,8 @@ const runNow = async (probe: MachineProbe) => {
         const check = await probeApi.run.request({ id: probe.id });
         Msg.success(check.success ? 'machine.probeRunSuccess' : 'machine.probeRunFailed');
         await refresh();
+    } catch {
+        // 失败已由统一请求层提示
     } finally {
         runningProbeIds.value.delete(probe.id);
     }
@@ -236,25 +249,39 @@ const runNow = async (probe: MachineProbe) => {
 const openHistory = (probe: MachineProbe) => {
     historyProbeId.value = probe.id;
     historyVisible.value = true;
-    nextTick(() => historyTableRef.value?.search());
+    nextTick(() => {
+        void historyTableRef.value?.search();
+    });
 };
 
 const remove = async (probe: MachineProbe) => {
     if (!(await useI18nDeleteConfirm(probe.name))) return;
-    await probeApi.delete.request({ ids: String(probe.id) });
-    Msg.deleteSuccess();
-    refresh();
+    try {
+        await probeApi.delete.request({ ids: String(probe.id) });
+        Msg.deleteSuccess();
+        await refresh();
+    } catch {
+        // 失败已由统一请求层提示
+    }
 };
 
 watch(
-    [visible, machineId],
+    [visible, machineCode],
     ([isVisible]) => {
-        if (isVisible) nextTick(() => refresh());
+        if (isVisible) {
+            nextTick(() => {
+                void refresh();
+            });
+        }
     },
     { flush: 'sync', immediate: true }
 );
 
 onMounted(async () => {
-    probeTypes.value = (await probeApi.types.request()) || [];
+    try {
+        probeTypes.value = (await probeApi.types.request()) || [];
+    } catch {
+        // 失败已由统一请求层提示；类型列回退到枚举文案
+    }
 });
 </script>

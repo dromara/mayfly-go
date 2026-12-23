@@ -18,7 +18,7 @@ import (
 )
 
 // Consumer 数据导出消费者接口（格式层）。
-// 每种导出格式（SQL/CSV/JSON 等）实现此接口，Exporter 负责编排调用。
+// 每种导出格式（SQL/CSV/JSON/Excel 等）实现此接口，Exporter 负责编排调用。
 //
 // 实现可以是有状态的（按表/按次导出跟踪进度），注册中心以工厂方式每次返回新实例；
 // 单表导出内 Begin/ConsumeBatch*/End 按序串行调用，无并发。
@@ -60,4 +60,13 @@ type Consumer interface {
 	// End 的单表级收尾）。多表产物的外层结构闭合依赖此钩子（如 JSON 多表对象闭合右花括号）。
 	// 无全局收尾需求的格式（SQL/CSV）直接返回 nil
 	Finish(w io.Writer, settings *Settings) error
+}
+
+// Aborter 格式层可选资源清理接口。
+//
+// 导出中途失败时 Finish 不会再被调用；若格式层持有需要显式释放的外部资源
+// （如 Excel 工作簿的临时文件），通过实现本接口由编排器兜底释放。
+// 实现必须幂等，且在 Finish 成功后为空操作。
+type Aborter interface {
+	Abort()
 }

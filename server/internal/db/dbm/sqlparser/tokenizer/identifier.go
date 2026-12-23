@@ -46,3 +46,27 @@ func (q IdentQuoting) UnquoteIdent(s string) string {
 	}
 	return s
 }
+
+// NextNameToken 从 start 起取名称 token（跳过 IF/NOT/EXISTS 修饰），
+// 对 schema.name 限定形态返回点号后的末段名称 token 及其后位置。
+func NextNameToken(tokens []Token, start int) (Token, int, bool) {
+	i := start
+	for i < len(tokens) && tokens[i].IsKeyword("IF", "NOT", "EXISTS") {
+		i++
+	}
+	if i >= len(tokens) || !tokens[i].IsNameToken() {
+		return Token{}, i, false
+	}
+	for i+2 < len(tokens) && tokens[i+1].Value == "." && tokens[i+2].IsNameToken() {
+		i += 2
+	}
+	return tokens[i], i + 1, true
+}
+
+// SpliceToken 用 replacement 替换 sqlText 中 tok 对应的原文区间；区间非法时原样返回。
+func SpliceToken(sqlText string, tok Token, replacement string) string {
+	if tok.Pos < 0 || tok.Pos > tok.End || tok.End > len(sqlText) {
+		return sqlText
+	}
+	return sqlText[:tok.Pos] + replacement + sqlText[tok.End:]
+}

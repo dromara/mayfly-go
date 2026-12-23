@@ -29,14 +29,13 @@ func (f *fakeResourceApp) List(ctx context.Context, accountId uint64, query *res
 	return f.list(ctx, accountId, query)
 }
 
-// withMachineCerts 装一台 aliyun 机器、挂给定凭证清单（每张展开为一条资源，与 machine_provider 口径一致）
+// withMachineCerts 装一台 aliyun 机器、挂给定凭证清单（每张展开为一条资源，与机器目录目标展开口径一致）
 func withMachineCerts(t *testing.T, certs ...string) context.Context {
 	t.Helper()
 	resources := make([]*resource.Resource, 0, len(certs))
 	for _, cert := range certs {
 		resources = append(resources, &resource.Resource{
 			Type:        resource.TypeMachine,
-			Id:          "1",
 			Code:        "aliyun-code",
 			Name:        "aliyun",
 			Description: "59.110.115.25:22",

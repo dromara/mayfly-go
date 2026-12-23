@@ -30,7 +30,7 @@ let modulePromise: Promise<typeof import('./index')> | null = null;
 
 /** 使用方的联想上下文，与 registerDbCompletionItemProvider 的入参一一对应 */
 type CompletionParams = {
-    dbId: number;
+    dbCode: string;
     db: string;
     dbs: string[] | undefined;
     dbType: string;
@@ -101,7 +101,7 @@ export type SqlCompletionScope = {
      * @param dbType 数据库类型，决定方言（关键字、切分符、引用符）
      * @param editorUri 编辑器实例唯一标识（monaco model.uri.toString()），多编辑器共存时按编辑器路由补全上下文
      */
-    register(dbId: number, db: string, dbs: string[] | undefined, dbType: string, editorUri?: string): void;
+    register(dbCode: string, db: string, dbs: string[] | undefined, dbType: string, editorUri?: string): void;
     /**
      * 提升本作用域在 owners 中的位置到末位（回落目标）。
      *
@@ -125,7 +125,8 @@ export function createSqlCompletionScope(): SqlCompletionScope {
     /** 把本作用域的槽位移到末位（成为回落时的当前生效者） */
     function promote(active: CompletionParams) {
         const index = owners.indexOf(active);
-        if (index === owners.length - 1) {
+        // 不在列时（防御性）不能 splice(-1)，否则会误删末位的其他使用方
+        if (index < 0 || index === owners.length - 1) {
             return;
         }
         owners.splice(index, 1);
@@ -133,11 +134,16 @@ export function createSqlCompletionScope(): SqlCompletionScope {
     }
 
     return {
-        register(dbId: number, db: string, dbs: string[] | undefined, dbType: string, editorUri?: string) {
+        register(dbCode: string, db: string, dbs: string[] | undefined, dbType: string, editorUri?: string) {
             if (slot) {
-                Object.assign(slot, { dbId, db, dbs, dbType, editorUri: editorUri ?? slot.editorUri });
+                const nextUri = editorUri ?? slot.editorUri;
+                // 编辑器实例更换时清掉旧 URI 映射，避免旧编辑器触发补全拿到新库上下文
+                if (slot.editorUri && slot.editorUri !== nextUri) {
+                    scopeByEditor.delete(slot.editorUri);
+                }
+                Object.assign(slot, { dbCode, db, dbs, dbType, editorUri: nextUri });
             } else {
-                slot = { dbId, db, dbs, dbType, editorUri };
+                slot = { dbCode, db, dbs, dbType, editorUri };
                 owners.push(slot);
             }
             if (slot.editorUri) {
@@ -173,7 +179,10 @@ export function createSqlCompletionScope(): SqlCompletionScope {
             if (slot.editorUri) {
                 scopeByEditor.delete(slot.editorUri);
             }
-            owners.splice(owners.indexOf(slot), 1);
+            const index = owners.indexOf(slot);
+            if (index >= 0) {
+                owners.splice(index, 1);
+            }
             slot = null;
             // 不注销 provider：resolver 对未登记编辑器返回 null 与「dispose」行为等价，
             // 且避免「异步 install 未落定 + 立即 dispose」的状态分歧导致后续 claim 永久失效

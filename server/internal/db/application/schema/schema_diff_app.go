@@ -26,15 +26,15 @@ import (
 // 走这个入口而不是自己建连接，是为了复用连接层的资源权限校验——结构里含列名与注释，
 // 本身就是要授权的库侧信息
 type DbConnReader interface {
-	GetDbConn(ctx context.Context, dbId uint64, dbName string) (*dbi.DbConn, error)
+	GetDbConn(ctx context.Context, dbCode string, dbName string) (*dbi.DbConn, error)
 }
 
 // DiffReq 一次结构对比的入参
 type DiffReq struct {
-	SrcDbId uint64
-	SrcDb   string
-	DstDbId uint64
-	DstDb   string
+	SrcDbCode string
+	SrcDb     string
+	DstDbCode string
+	DstDb     string
 	// Tables 限定比对的表名；为空表示比对两侧表名并集（在限额内）
 	Tables []string
 }
@@ -48,7 +48,7 @@ type SchemaDiff interface {
 	//
 	// 漂移检测与基线指纹必须走这一个采集入口：另起一条内省路径，两边看到的
 	// 「表有哪些、列是什么」就会不一致，漂移判定与对比结果就会互相矛盾
-	Snapshot(ctx context.Context, dbId uint64, dbName string, tables []string) ([]TableSnapshot, string, error)
+	Snapshot(ctx context.Context, dbCode string, dbName string, tables []string) ([]TableSnapshot, string, error)
 }
 
 const (
@@ -75,16 +75,16 @@ func GetSchemaDiffApp() SchemaDiff {
 }
 
 func (s *SchemaDiffAppImpl) Diff(ctx context.Context, req *DiffReq) (*Result, error) {
-	if req.SrcDbId == req.DstDbId && strings.TrimSpace(req.SrcDb) == strings.TrimSpace(req.DstDb) {
+	if req.SrcDbCode == req.DstDbCode && strings.TrimSpace(req.SrcDb) == strings.TrimSpace(req.DstDb) {
 		// 两侧同一个库：比出自洽的「无差异」不是结论，只会让人以为对比真的发生过
 		return nil, errorx.NewBizI(ctx, imsg.ErrSchemaDiffSameDb)
 	}
 
-	srcConn, err := s.dbApp.GetDbConn(ctx, req.SrcDbId, req.SrcDb)
+	srcConn, err := s.dbApp.GetDbConn(ctx, req.SrcDbCode, req.SrcDb)
 	if err != nil {
 		return nil, err
 	}
-	dstConn, err := s.dbApp.GetDbConn(ctx, req.DstDbId, req.DstDb)
+	dstConn, err := s.dbApp.GetDbConn(ctx, req.DstDbCode, req.DstDb)
 	if err != nil {
 		return nil, err
 	}
@@ -96,10 +96,10 @@ func (s *SchemaDiffAppImpl) Diff(ctx context.Context, req *DiffReq) (*Result, er
 	if len(scope) == 0 {
 		return nil, errorx.NewBizI(ctx, imsg.ErrSchemaDiffNoTables)
 	}
-	if err := s.tableAcl.AssertTablesAllowed(ctx, req.SrcDbId, scope); err != nil {
+	if err := s.tableAcl.AssertTablesAllowed(ctx, req.SrcDbCode, scope); err != nil {
 		return nil, err
 	}
-	if err := s.tableAcl.AssertTablesAllowed(ctx, req.DstDbId, scope); err != nil {
+	if err := s.tableAcl.AssertTablesAllowed(ctx, req.DstDbCode, scope); err != nil {
 		return nil, err
 	}
 
@@ -127,8 +127,8 @@ func (s *SchemaDiffAppImpl) Diff(ctx context.Context, req *DiffReq) (*Result, er
 	return result, nil
 }
 
-func (s *SchemaDiffAppImpl) Snapshot(ctx context.Context, dbId uint64, dbName string, tables []string) ([]TableSnapshot, string, error) {
-	conn, err := s.dbApp.GetDbConn(ctx, dbId, dbName)
+func (s *SchemaDiffAppImpl) Snapshot(ctx context.Context, dbCode string, dbName string, tables []string) ([]TableSnapshot, string, error) {
+	conn, err := s.dbApp.GetDbConn(ctx, dbCode, dbName)
 	if err != nil {
 		return nil, "", err
 	}
@@ -156,7 +156,7 @@ func (s *SchemaDiffAppImpl) Snapshot(ctx context.Context, dbId uint64, dbName st
 		return nil, "", errorx.NewBizI(ctx, imsg.ErrSchemaDiffTooManyTables, "max", maxBaselineTables)
 	}
 
-	if err := s.tableAcl.AssertTablesAllowed(ctx, dbId, scoped); err != nil {
+	if err := s.tableAcl.AssertTablesAllowed(ctx, dbCode, scoped); err != nil {
 		return nil, "", err
 	}
 	snapshots, err := loadSnapshots(ctx, conn, scoped)

@@ -28,7 +28,7 @@ type fakeSavedSql struct {
 	calls int
 }
 
-func (f *fakeSavedSql) Examples(_ context.Context, _ uint64, limit int) ([]string, error) {
+func (f *fakeSavedSql) Examples(_ context.Context, _ string, limit int) ([]string, error) {
 	f.calls++
 	if limit > 0 && len(f.items) > limit {
 		return f.items[:limit], nil
@@ -292,7 +292,7 @@ func (p *recordingPort) Complete(ctx context.Context, req *textgen.Request) (str
 // 实际答非所问的草稿，用户无从察觉。
 func TestDraftRejectsOversizedMaterial(t *testing.T) {
 	app := &DraftAppImpl{}
-	req := &Req{DbId: 1, Prompt: strings.Repeat("统计", maxMaterialRunes)}
+	req := &Req{DbCode: "db_1", Prompt: strings.Repeat("统计", maxMaterialRunes)}
 
 	_, err := app.Draft(context.Background(), req)
 	if err == nil {
@@ -306,7 +306,7 @@ func TestDraftRejectsOversizedMaterial(t *testing.T) {
 // 恰好在上界内不该被这条闸门拦下（否则上界就变成了"永远拒绝"）
 func TestDraftAcceptsMaterialAtLimit(t *testing.T) {
 	app := &DraftAppImpl{}
-	req := &Req{DbId: 1, Prompt: strings.Repeat("a", maxMaterialRunes)}
+	req := &Req{DbCode: "db_1", Prompt: strings.Repeat("a", maxMaterialRunes)}
 
 	_, err := app.Draft(context.Background(), req)
 	if err == nil {
@@ -375,7 +375,7 @@ func hasCJK(text string) bool {
 func TestExamplesFragmentLoadsItsOwnMaterial(t *testing.T) {
 	snap := newBareSnapshot("t_order")
 	saved := &fakeSavedSql{items: []string{"SELECT amount FROM t_order GROUP BY user_id"}}
-	fc := &fragCtx{snap: snap, picked: snap.tables, req: &Req{DbId: 1}, savedSql: saved}
+	fc := &fragCtx{snap: snap, picked: snap.tables, req: &Req{DbCode: "db_1"}, savedSql: saved}
 
 	body := examplesFragment{}.Render(context.Background(), fc)
 	if saved.calls == 0 {
@@ -398,7 +398,7 @@ func TestLoadExamplesPrefersTableOverlap(t *testing.T) {
 		"SELECT amount FROM t_order GROUP BY user_id",
 	}}
 
-	got := loadExamples(context.Background(), saved, 1, snap.tables)
+	got := loadExamples(context.Background(), saved, "db_1", snap.tables)
 	if len(got) != exampleLimit {
 		t.Fatalf("expect %d examples, got %v", exampleLimit, got)
 	}

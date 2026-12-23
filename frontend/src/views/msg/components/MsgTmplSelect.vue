@@ -2,12 +2,13 @@
     <el-select
         remote
         :remote-method="getMsgTmpls"
+        :loading="loading"
         v-model="tmplValue"
         filterable
         :disabled="!canReadTmpl"
         :placeholder="canReadTmpl ? $t('msg.selectTmplPlaceholder') : $t('msg.tmplNoReadPerm')"
         v-bind="$attrs"
-        :ref="(el: any) => props.focus && el?.focus()"
+        :ref="focusSelect"
     >
         <el-option v-for="item in tmpls" :key="item.id" :label="item.name" :value="item[props.valueField]">
             {{ item.code }}
@@ -52,8 +53,19 @@ const props = defineProps({
 const tmplValue = defineModel<string | number | null>('modelValue');
 
 const tmpls = ref<MsgTemplate[]>([]);
+const loading = ref(false);
 
 const canReadTmpl = hasPerm(TMPL_READ_PERM);
+
+const focusSelect = (el: unknown) => {
+    if (!props.focus || !el) {
+        return;
+    }
+    const select = el as { focus?: () => void };
+    if (typeof select.focus === 'function') {
+        select.focus();
+    }
+};
 
 /**
  * 按关键字拉取候选模板（编码模糊匹配）
@@ -69,19 +81,35 @@ const canReadTmpl = hasPerm(TMPL_READ_PERM);
  * 传给后端 → 转成 0 → 该条件被忽略 → 搜索静默退化成「返回全部首页」，输入框形同虚设，
  * 而模板一多用户就无法从下拉里定位到想要的那个
  */
-const loadTmpls = (keyword?: string | number | null) => {
+let tmplReqSeq = 0;
+const loadTmpls = async (keyword?: string | number | null) => {
     if (!canReadTmpl) {
         return;
     }
+    const seq = ++tmplReqSeq;
     const query = typeof keyword === 'number' ? { id: keyword } : { code: keyword };
-    tmplApi.list.request(query).then((res) => {
-        tmpls.value = res?.list ?? [];
-    });
+    loading.value = true;
+    try {
+        const res = await tmplApi.list.request(query);
+        if (seq === tmplReqSeq) {
+            tmpls.value = res?.list ?? [];
+        }
+    } catch {
+        if (seq === tmplReqSeq) {
+            tmpls.value = [];
+        }
+    } finally {
+        if (seq === tmplReqSeq) {
+            loading.value = false;
+        }
+    }
 };
 
 onMounted(() => {
-    loadTmpls(tmplValue.value);
+    void loadTmpls(tmplValue.value);
 });
 
-const getMsgTmpls = (keyword: string) => loadTmpls(keyword);
+const getMsgTmpls = (keyword: string) => {
+    void loadTmpls(keyword);
+};
 </script>

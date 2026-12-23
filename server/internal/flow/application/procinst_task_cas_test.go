@@ -131,16 +131,19 @@ func TestCompleteInstTaskRejectsLoserHandler(t *testing.T) {
 	require.Equal(t, "first", stored.Remark)
 }
 
-// TestTerminalWritesUseCompareAndSet 三处终态写入必须走 CAS。
+// TestTerminalWritesUseCompareAndSet 三处终态写入必须走 CAS（通过 + 拒绝/退回共用收尾）。
 //
 // 「未满足完成条件时只保存计数」那处仍是普通保存（任务状态没变，不该被 CAS 拒），
+// 拒绝与退回共用 finishTaskAsTerminal 后代码只剩两个 CAS 调用点，因此同时断言两条路径都委托同一收尾函数，
+// 守住「三处终态都走 CAS」的语义而不是旧的代码复制形态。
 // 所以这里守的是数量与位置，而不是禁止一切 Save
 func TestTerminalWritesUseCompareAndSet(t *testing.T) {
 	content, err := os.ReadFile("procinst_task.go")
 	require.NoError(t, err)
 	source := string(content)
 
-	require.Equal(t, 3, strings.Count(source, "p.completeInstTask(ctx, instTask)"), "通过/拒绝/退回三条终态写入都要走 CAS")
+	require.Equal(t, 2, strings.Count(source, "p.completeInstTask(ctx, instTask)"), "通过路径与拒绝/退回共用收尾路径都要走 CAS")
+	require.Equal(t, 2, strings.Count(source, "p.finishTaskAsTerminal(ctx, taskOp, instTask, taskCandidates, procinst, execution,"), "拒绝与退回必须委托同一终态收尾路径")
 	require.Equal(t, 1, strings.Count(source, "return p.Save(ctx, instTask)"), "只允许保留「未完成任务只存计数」这一处普通保存")
 	require.NotContains(t, source, "if err := p.Save(ctx, instTask)", "终态写入不得退回无条件更新")
 }

@@ -23,7 +23,7 @@
             </template>
         </data-table>
 
-        <TaskEdit v-model:visible="taskEdit.visible" v-model:data="taskEdit.data" :title="taskEdit.title" @submit-success="search" />
+        <TaskEdit v-model:visible="taskEdit.visible" :data="taskEdit.data" :title="taskEdit.title" @submit-success="search" />
 
         <!-- 任务执行记录弹窗：与任务强关联，弹窗内直达该任务的运行记录 -->
         <RunHistoryDialog v-model:visible="runHistory.visible" :task-key="runHistory.taskKey" :task-name="runHistory.taskName" />
@@ -133,20 +133,24 @@ const runTask = async (data: AgentTask) => {
     if (!(await useI18nConfirm('agentops.runTriggerConfirm'))) {
         return; // 取消触发
     }
-    await agentTaskApi.run.request({ id: data.id });
-    Msg.success('agentops.runTriggered');
+    try {
+        await agentTaskApi.run.request({ id: data.id });
+        Msg.success('agentops.runTriggered');
+    } catch {
+        // 失败提示已由请求层统一 toast
+    }
 };
 
 const deleteTask = async () => {
+    if (!(await useI18nDeleteConfirm(state.selectionData.map((x) => x.name).join('、')))) {
+        return;
+    }
     try {
-        if (!(await useI18nDeleteConfirm(state.selectionData.map((x) => x.name).join('、')))) {
-            return;
-        }
         await agentTaskApi.del.request({ ids: state.selectionData.map((x) => x.id).join(',') });
         Msg.deleteSuccess();
         search();
-    } catch (err) {
-        // 取消删除
+    } catch {
+        // 失败提示已由请求层统一 toast
     }
 };
 
@@ -162,6 +166,6 @@ const showExecRecord = (data: AgentTask) => {
 };
 
 const search = () => {
-    dataTableRef.value?.search();
+    void dataTableRef.value?.search();
 };
 </script>

@@ -131,9 +131,18 @@ func CountByCondCtx(ctx context.Context, dbModel model.ModelI, cond *model.Query
 // PageQuery 根据查询条件分页查询数据。若未指定查询列，则查询列以 toModels 字段为准；
 // 软删过滤由语句生成时按模型支持性与调用方声明自动判定，无需调用方关心
 func (q *Query) PageQuery[T any](pageParam model.PageParam, toModels []T) (*model.PageResult[T], error) {
+	return q.pageQueryOn(q.GenGdb, pageParam, toModels)
+}
+
+// PageQueryCtx 同 PageQuery，但使用 ctx 绑定的事务连接（事务内分页必须用它）
+func (q *Query) PageQueryCtx[T any](ctx context.Context, pageParam model.PageParam, toModels []T) (*model.PageResult[T], error) {
+	return q.pageQueryOn(func() *gorm.DB { return q.genGdbOn(DB(ctx)) }, pageParam, toModels)
+}
+
+func (q *Query) pageQueryOn[T any](gen func() *gorm.DB, pageParam model.PageParam, toModels []T) (*model.PageResult[T], error) {
 	// 计数与列表用两条独立语句：计数不吃列投影——GORM 对单列投影的 Count 会生成
 	// COUNT(该列)，列里出现 NULL 时行数被少计、页尾数据被静默截断；分页总数的语义恒为 count(*)
-	countGdb := q.GenGdb()
+	countGdb := gen()
 	if countGdb.Error != nil {
 		return nil, countGdb.Error
 	}
@@ -159,7 +168,7 @@ func (q *Query) PageQuery[T any](pageParam model.PageParam, toModels []T) (*mode
 		return &model.PageResult[T]{Total: count, List: []T{}, PageNum: pageNum, PageSize: pageSize}, nil
 	}
 
-	listGdb := q.GenGdb()
+	listGdb := gen()
 	if listGdb.Error != nil {
 		return nil, listGdb.Error
 	}
@@ -172,6 +181,11 @@ func (q *Query) PageQuery[T any](pageParam model.PageParam, toModels []T) (*mode
 // PageByCond 根据指定查询条件分页查询数据
 func PageByCond[T any](dbModel model.ModelI, cond *model.QueryCond, pageParam model.PageParam, toModels []T) (*model.PageResult[T], error) {
 	return NewQuery(dbModel, cond).PageQuery(pageParam, toModels)
+}
+
+// PageByCondCtx 同 PageByCond，但使用 ctx 绑定的事务连接（语义见 GetByCondCtx）
+func PageByCondCtx[T any](ctx context.Context, dbModel model.ModelI, cond *model.QueryCond, pageParam model.PageParam, toModels []T) (*model.PageResult[T], error) {
+	return NewQuery(dbModel, cond).PageQueryCtx(ctx, pageParam, toModels)
 }
 
 // SelectByCond 根据条件查询结果集

@@ -18,14 +18,10 @@ export const labelApi = {
     update: Api.newPut<void, LabelForm>('/labels/{id}'),
     /** 删除标签 */
     del: Api.newDelete<void>('/labels/{id}'),
-    /** 获取目标的绑定标签 */
-    bindings: Api.newGet<LabelBindingVO[]>('/labels/bindings/{targetType}/{targetId}'),
-    /** 批量保存绑定 */
-    saveBindings: Api.newPost<void, LabelBindingVO[]>('/labels/bindings'),
-    /** 删除绑定 */
-    deleteBinding: Api.newDelete<void>('/labels/bindings/{labelId}/{targetType}/{targetId}'),
-    /** 批量填充标签绑定（类似 TagTree.FillTagInfo） */
-    fillBindings: Api.newPost<Record<number, LabelBindingVO[]>>('/labels/bindings/fill'),
+    /** 获取目标的绑定标签（targetCode：资源 code 或非资源目标的十进制 id 字符串） */
+    bindings: Api.newGet<LabelBindingVO[], { targetType: string; targetCode: string }>('/labels/bindings/{targetType}/{targetCode}'),
+    /** 批量填充标签绑定（类似 TagTree.FillTagInfo），返回按 targetCode 归档 */
+    fillBindings: Api.newPost<Record<string, LabelBindingVO[]>, { targetType: string; targetCodes: string[] }>('/labels/bindings/fill'),
 };
 
 /**
@@ -37,20 +33,21 @@ export const labelApi = {
 export async function fillLabelsToItems<T extends { id: number }>(targetType: string, items: T[], labelField: keyof T = 'labels' as keyof T): Promise<void> {
     if (items.length === 0) return;
 
-    const targetIds = items.map((item) => item.id);
+    const targetCodes = items.map((item) => String(item.id));
     try {
-        const result = await labelApi.fillBindings.request({ targetType, targetIds });
+        const result = await labelApi.fillBindings.request({ targetType, targetCodes });
         // 将标签绑定转换为 JSON 字符串并填充到每个项
         for (const item of items) {
-            const bindings = result[item.id] || [];
+            const bindings = result?.[String(item.id)] ?? [];
+            const record = item as Record<string, unknown>;
             if (bindings.length > 0) {
                 const labelsObj: Record<string, string> = {};
                 for (const b of bindings) {
                     labelsObj[b.labelKey] = b.labelValue;
                 }
-                (item as any)[labelField] = JSON.stringify(labelsObj);
+                record[String(labelField)] = JSON.stringify(labelsObj);
             } else {
-                (item as any)[labelField] = '';
+                record[String(labelField)] = '';
             }
         }
     } catch (e) {

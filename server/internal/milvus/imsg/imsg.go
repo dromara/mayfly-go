@@ -19,4 +19,7 @@ const (
 	LogDelDocs
 	LogInsertDocs
 	ErrInfoExist
+
+	// ErrClientCreateFailed 构建 Milvus 客户端失败（含底层驱动原始报错）
+	ErrClientCreateFailed
 )

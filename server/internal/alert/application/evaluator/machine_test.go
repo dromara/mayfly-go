@@ -1,11 +1,11 @@
 package evaluator
 
 import (
-	"errors"
+	"testing"
+
 	"mayfly-go/internal/alert/domain/entity"
 	"mayfly-go/internal/alert/domain/service"
-	"mayfly-go/internal/machine/mcm"
-	"testing"
+	resourceapp "mayfly-go/internal/resource/application"
 )
 
 // ==================== compareValue 测试 ====================
@@ -142,179 +142,9 @@ func TestCompareValue_UnknownOperator(t *testing.T) {
 	}
 }
 
-// ==================== extractMetric 测试（直接构造 mcm.Stats，
-// 提取函数已具体类型化，mock 结构体会导致签名不兼容） ====================
-
-func TestExtractCpuRate(t *testing.T) {
-	stats := &mcm.Stats{CPU: mcm.CPUInfo{Idle: 20}}
-	rate, err := extractCpuRate(stats, nil)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	// CPU usage = 100 - idle = 100 - 20 = 80
-	if rate != 80.0 {
-		t.Errorf("expected cpu rate 80.0, got %v", rate)
-	}
-}
-
-func TestExtractCpuRate_ZeroIdle(t *testing.T) {
-	stats := &mcm.Stats{CPU: mcm.CPUInfo{Idle: 0}}
-	rate, err := extractCpuRate(stats, nil)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if rate != 100.0 {
-		t.Errorf("expected cpu rate 100.0, got %v", rate)
-	}
-}
-
-func TestExtractMemRate(t *testing.T) {
-	// Total=1000, Available=300 → usage = (1000-300)/1000 * 100 = 70%
-	stats := &mcm.Stats{MemInfo: mcm.MemInfo{Total: 1000, Available: 300}}
-	rate, err := extractMemRate(stats, nil)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if rate != 70.0 {
-		t.Errorf("expected mem rate 70.0, got %v", rate)
-	}
-}
-
-// TestExtractMemRate_ZeroTotal 总内存为 0 说明采集数据不可信，
-// 必须返回错误让上层把本轮判定标记为不可靠，而不是伪造成 0% 触发"已恢复"
-func TestExtractMemRate_ZeroTotal(t *testing.T) {
-	stats := &mcm.Stats{MemInfo: mcm.MemInfo{Total: 0, Available: 0}}
-	if _, err := extractMemRate(stats, nil); err == nil {
-		t.Error("expected error when memory total is 0")
-	}
-}
-
-func TestExtractDiskUsage_RootMount(t *testing.T) {
-	// Used=600, Free=400 → usage = 600/(600+400) * 100 = 60%
-	stats := &mcm.Stats{FSInfos: []mcm.FSInfo{
-		{MountPoint: "/", Used: 600, Free: 400},
-	}}
-	rate, err := extractDiskUsage(stats, nil)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if rate != 60.0 {
-		t.Errorf("expected disk usage 60.0, got %v", rate)
-	}
-}
-
-// TestExtractDiskUsage_NoRootMount 无根分区时取所有挂载点中最高使用率：
-// 告警场景关注的是"最满的盘"，此前恒取根分区会让容器化/独立数据盘机器永不告警
-func TestExtractDiskUsage_NoRootMount(t *testing.T) {
-	stats := &mcm.Stats{FSInfos: []mcm.FSInfo{
-		{MountPoint: "/data", Used: 600, Free: 400},
-		{MountPoint: "/backup", Used: 800, Free: 200},
-	}}
-	rate, err := extractDiskUsage(stats, nil)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if rate != 80.0 {
-		t.Errorf("expected max disk usage 80.0, got %v", rate)
-	}
-}
-
-// TestExtractDiskUsage_PrefersRootMount 存在根分区时以根分区为准
-func TestExtractDiskUsage_PrefersRootMount(t *testing.T) {
-	stats := &mcm.Stats{FSInfos: []mcm.FSInfo{
-		{MountPoint: "/data", Used: 900, Free: 100},
-		{MountPoint: "/", Used: 600, Free: 400},
-	}}
-	rate, err := extractDiskUsage(stats, nil)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if rate != 60.0 {
-		t.Errorf("expected root mount usage 60.0, got %v", rate)
-	}
-}
-
-// TestExtractDiskUsage_EmptyFSInfos 无任何文件系统信息时返回错误（数据不可信）
-func TestExtractDiskUsage_EmptyFSInfos(t *testing.T) {
-	stats := &mcm.Stats{FSInfos: []mcm.FSInfo{}}
-	if _, err := extractDiskUsage(stats, nil); err == nil {
-		t.Error("expected error when filesystem info is empty")
-	}
-}
-
-// TestExtractDiskUsage_AllZeroTotal 全部分区容量为 0 时返回错误，避免除零得到 NaN
-func TestExtractDiskUsage_AllZeroTotal(t *testing.T) {
-	stats := &mcm.Stats{FSInfos: []mcm.FSInfo{{MountPoint: "/", Used: 0, Free: 0}}}
-	if _, err := extractDiskUsage(stats, nil); err == nil {
-		t.Error("expected error when all partitions have zero size")
-	}
-}
-
-func TestExtractMetric_UnknownMetric(t *testing.T) {
-	stats := &mcm.Stats{}
-	e := &MachineEvaluator{}
-	e.ensureMetrics()
-	_, err := e.extractMetric(stats, nil, "unknown_metric")
-	if err == nil {
-		t.Error("expected error for unknown metric")
-	}
-}
-
-func TestExtractMetric_Status(t *testing.T) {
-	stats := &mcm.Stats{}
-	e := &MachineEvaluator{}
-	e.ensureMetrics()
-	val, err := e.extractMetric(stats, nil, MetricStatus)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if val != 1 {
-		t.Errorf("expected status=1 (online), got %v", val)
-	}
-}
-
-// TestExtractMetric_StatusOffline 取不到运行状态时必须判定为离线(0)，
-// 否则宕机检测形同虚设（此前 status 指标恒为 1）
-func TestExtractMetric_StatusOffline(t *testing.T) {
-	e := &MachineEvaluator{}
-	e.ensureMetrics()
-	val, err := e.extractMetric(nil, errors.New("machine offline"), MetricStatus)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if val != 0 {
-		t.Errorf("expected status=0 (offline), got %v", val)
-	}
-}
-
-// TestExtractMetric_StatsErrorBlocksNonStatusMetric 采集失败时非 status 指标必须返回错误，
-// 让上层把本次判定标记为不可靠，避免误触发与误恢复
-func TestExtractMetric_StatsErrorBlocksNonStatusMetric(t *testing.T) {
-	e := &MachineEvaluator{}
-	e.ensureMetrics()
-	for _, metric := range []string{MetricCpuRate, MetricMemRate, MetricDiskUsage} {
-		if _, err := e.extractMetric(nil, errors.New("collect error"), metric); err == nil {
-			t.Errorf("metric %s: expected error when stats unavailable", metric)
-		}
-	}
-}
-
 // ==================== 判定可靠性测试 ====================
 
-func TestUsesStatusMetric(t *testing.T) {
-	// 判定原语已上收为评估器共用实现（evaluate_common.go），此处仍按机器 status 指标校验其语义
-	if !usesMetric(&entity.AlertCondition{Items: []entity.ConditionItem{{Metric: MetricStatus, Compare: "eq", Value: 0}}}, MetricStatus) {
-		t.Error("condition with status metric must be detected")
-	}
-	if usesMetric(&entity.AlertCondition{Items: []entity.ConditionItem{{Metric: MetricCpuRate}}}, MetricStatus) {
-		t.Error("condition without status metric must not be detected")
-	}
-	if usesMetric(nil, MetricStatus) {
-		t.Error("nil condition must not be detected")
-	}
-}
-
-// TestIsTriggered_IgnoresUnevaluableItem AND 下含不可判定项时整体不触发，
+// TestIsTriggered_AndWithUnevaluableItem AND 下含不可判定项时整体不触发，
 // 由 Evaluated=false 阻止调用方据此做状态迁移
 func TestIsTriggered_AndWithUnevaluableItem(t *testing.T) {
 	items := []service.ConditionEval{
@@ -337,13 +167,106 @@ func TestIsTriggered_OrSatisfiedBySingleItem(t *testing.T) {
 	}
 }
 
-// TestHasUnevaluableItem 修复前评估器会直接跳过取不到值的条件项，
-// 使 result.Items 与 rule.Condition.Items 下标错位，Duration 因此取错条件项
+// TestHasUnevaluableItem 取不到值的条件项必须被标记：跳过它会让 result.Items 与
+// rule.Condition.Items 下标错位，Duration 因此取错条件项
 func TestHasUnevaluableItem(t *testing.T) {
 	if !hasUnevaluableItem([]service.ConditionEval{{Metric: MetricCpuRate}, {Metric: "x", Err: "boom"}}) {
 		t.Error("item with Err must be reported as unevaluable")
 	}
 	if hasUnevaluableItem([]service.ConditionEval{{Metric: MetricCpuRate, Satisfied: true}}) {
 		t.Error("all-evaluable items must not be reported")
+	}
+}
+
+// ==================== 快照评估（一次批量采样，同一时间快照） ====================
+
+func TestCollectConditionMetricsDedup(t *testing.T) {
+	cond := &entity.AlertCondition{Items: []entity.ConditionItem{
+		{Metric: MetricCpuRate},
+		{Metric: MetricMemRate},
+		{Metric: MetricCpuRate},
+	}}
+	got := collectConditionMetrics(cond)
+	if len(got) != 2 || got[0] != MetricCpuRate || got[1] != MetricMemRate {
+		t.Fatalf("collectConditionMetrics = %v, want [cpu_rate mem_rate]", got)
+	}
+	if collectConditionMetrics(nil) != nil {
+		t.Error("nil condition must yield nil metrics")
+	}
+}
+
+func TestEvaluateWithSnapshot_IndexAlignedAndFailClosed(t *testing.T) {
+	cond := &entity.AlertCondition{
+		Operator: "and",
+		Items: []entity.ConditionItem{
+			{Metric: MetricCpuRate, Compare: "gt", Value: 80},
+			{Metric: MetricMemRate, Compare: "gt", Value: 80},
+		},
+	}
+	snap := &resourceapp.MetricSnapshot{
+		Values:      map[string]float64{MetricCpuRate: 90},
+		Unavailable: map[string]string{MetricMemRate: "machine stats unavailable"},
+	}
+
+	res := evaluateWithSnapshot(cond, snap, "machine", "m1")
+	if len(res.Items) != 2 {
+		t.Fatalf("items len = %d, want 2 (index aligned with condition)", len(res.Items))
+	}
+	if !res.Items[0].Satisfied || res.Items[0].CurrentValue != 90 {
+		t.Errorf("item[0] = %+v, want satisfied with current 90", res.Items[0])
+	}
+	if res.Items[1].Err != "machine stats unavailable" {
+		t.Errorf("item[1].Err = %q, want unavailable reason", res.Items[1].Err)
+	}
+	if res.Triggered {
+		t.Error("AND with an unevaluable item must not trigger")
+	}
+	if res.Evaluated {
+		t.Error("unevaluable item with no trigger must be marked unreliable (Evaluated=false)")
+	}
+}
+
+func TestEvaluateWithSnapshot_TriggeredIsReliable(t *testing.T) {
+	cond := &entity.AlertCondition{
+		Operator: "or",
+		Items: []entity.ConditionItem{
+			{Metric: MetricCpuRate, Compare: "gt", Value: 80},
+			{Metric: MetricMemRate, Compare: "gt", Value: 80},
+		},
+	}
+	snap := &resourceapp.MetricSnapshot{
+		Values:      map[string]float64{MetricCpuRate: 90},
+		Unavailable: map[string]string{MetricMemRate: "unavailable"},
+	}
+	res := evaluateWithSnapshot(cond, snap, "machine", "m1")
+	if !res.Triggered || !res.Evaluated {
+		t.Errorf("OR with one satisfied item must trigger and be reliable: %+v", res)
+	}
+}
+
+func TestEvaluateWithSnapshot_MissingMetricAndInvalidCompare(t *testing.T) {
+	cond := &entity.AlertCondition{
+		Operator: "and",
+		Items: []entity.ConditionItem{
+			{Metric: MetricMemRate, Compare: "gt", Value: 80},
+			{Metric: MetricCpuRate, Compare: "badop", Value: 80},
+		},
+	}
+	snap := &resourceapp.MetricSnapshot{Values: map[string]float64{MetricCpuRate: 90}}
+	res := evaluateWithSnapshot(cond, snap, "machine", "m1")
+	if res.Items[0].Err != "metric not collected" {
+		t.Errorf("missing metric Err = %q, want metric not collected", res.Items[0].Err)
+	}
+	if res.Items[1].Err == "" {
+		t.Error("invalid compare operator must be recorded as Err")
+	}
+	if res.Evaluated {
+		t.Error("unreliable evaluation must be fail-closed")
+	}
+
+	// 空快照同样 fail-closed 且保持下标对齐
+	empty := evaluateWithSnapshot(cond, nil, "machine", "m1")
+	if len(empty.Items) != 2 || empty.Items[0].Err == "" || empty.Evaluated {
+		t.Errorf("nil snapshot must produce unevaluable items: %+v", empty)
 	}
 }

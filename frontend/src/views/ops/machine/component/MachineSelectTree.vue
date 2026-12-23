@@ -4,22 +4,19 @@
             <SvgIcon name="Monitor" :size="16" />
             <TagCodePath v-if="authCertName" :code="authCertName" />
         </template>
-        <!-- <template #label>
-            <TagCodePath v-if="authCertName" :code="authCertName" />
-        </template> -->
     </ResourceSelect>
 </template>
 
 <script setup lang="ts">
 import { ResourceTypeEnum } from '@/common/commonEnum';
-import TagCodePath from '@/views/ops/component/TagCodePath.vue';
+import { TagCodePath } from '@/views/ops/component/ui';
 import type { MachineNodeParams } from '@/views/ops/machine/resource';
-import type { TreeNodeData } from '@/views/ops/resource/tree/types';
-import ResourceSelect from '@/views/ops/resource/ResourceSelect.vue';
+import type { TreeNodeData } from '@/views/ops/resource';
+import { ResourceSelect } from '@/views/ops/resource/ui';
 import { watch } from 'vue';
 
 const authCertName = defineModel<string>('authCertName');
-const machineId = defineModel<number>('machineId');
+const machineCode = defineModel<string>('machineCode');
 const machineName = defineModel<string>('machineName');
 const machineIp = defineModel<string>('machineIp');
 const machinePort = defineModel<number>('machinePort');
@@ -47,9 +44,9 @@ const changeNode = (node: TreeNodeData) => {
 
     const selectAuthCert = params.selectAuthCert;
     authCertName.value = selectAuthCert?.name || '';
-    machineId.value = params.id;
+    machineCode.value = params.code;
     machineName.value = params.name;
-    machineIp.value = params.ip;
+    machineIp.value = params.host;
     machinePort.value = params.port;
     username.value = selectAuthCert?.username || params.username;
     tagPath.value = params.tagPath || '';

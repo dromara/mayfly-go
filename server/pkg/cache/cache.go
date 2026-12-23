@@ -75,8 +75,7 @@ func (dc *defaultCache) GetInt(k string) (int, bool) {
 
 func (dc *defaultCache) GetJson(k string, valPtr any) bool {
 	if val, ok := dc.GetStr(k); ok {
-		json.Unmarshal([]byte(val), valPtr)
-		return true
+		return json.Unmarshal([]byte(val), valPtr) == nil
 	}
 	return false
 }

@@ -16,7 +16,7 @@ const i18n = createI18n({ missingWarn: false, fallbackWarn: false, legacy: false
 
 const ROWS = [
     {
-        machineId: 4,
+        machineCode: 'machine_4',
         name: 'm-normal',
         ip: '10.0.0.4',
         port: 22,
@@ -31,7 +31,7 @@ const ROWS = [
         hits: null,
     },
     {
-        machineId: 3,
+        machineCode: 'machine_3',
         name: 'm-unknown',
         ip: '10.0.0.3',
         port: 22,
@@ -46,7 +46,7 @@ const ROWS = [
         hits: null,
     },
     {
-        machineId: 2,
+        machineCode: 'machine_2',
         name: 'm-breached',
         ip: '10.0.0.2',
         port: 22,
@@ -61,7 +61,7 @@ const ROWS = [
         hits: [{ ruleId: 11, ruleName: '磁盘紧急', metric: 'disk_usage', compare: 'gt', threshold: 85, current: 96.4, priority: 0 }],
     },
     {
-        machineId: 1,
+        machineCode: 'machine_1',
         name: 'm-offline',
         ip: '10.0.0.1',
         port: 22,
@@ -167,8 +167,8 @@ describe('MachineHealthDialog 分诊语义', () => {
         await flushPromises();
         const emitted = wrapper.emitted('view-trend');
         expect(emitted).toBeTruthy();
-        const payload = emitted![0][0] as { machineId: number; name: string };
-        expect(payload.machineId).toBe(2);
+        const payload = emitted![0][0] as { machineCode: string; name: string };
+        expect(payload.machineCode).toBe('machine_2');
         expect(payload.name).toBe('m-breached');
     });
 });

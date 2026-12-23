@@ -1,4 +1,8 @@
 <template>
+    <!--
+      非模态且可穿透：画布单击节点即打开属性，遮罩会拦住后续画布操作（点其他节点切换/平移/选中）。
+      去掉遮罩并让外层允许点击穿透后，抽屉打开时仍可直接操作画布，点空白由画布关闭抽屉
+    -->
     <el-drawer
         :append-to-body="false"
         body-class="pt-2!"
@@ -9,13 +13,16 @@
         :destroy-on-close="true"
         :close-on-click-modal="false"
         :size="FLOW_DRAWER.node"
+        :modal="false"
+        modal-penetrable
+        :lock-scroll="false"
     >
         <template #header>
             <DrawerHeader :header="headerTitle" :back="onCancel" />
         </template>
 
         <el-form ref="propSettingFormRef" :model="form" label-position="top" :disabled="props.disabled">
-            <el-form-item ref="nameRef" :label="$t('common.name')" :rules="[Rules.requiredInput('common.name')]">
+            <el-form-item :label="$t('common.name')" :rules="[Rules.requiredInput('common.name')]">
                 <el-input v-model="name" clearable></el-input>
             </el-form-item>
 
@@ -98,43 +105,48 @@ const name = ref('');
 const form = ref<Record<string, unknown>>({});
 
 watch(
-    () => props.node,
-    (n) => {
-        if (!n) {
+    [() => props.node, visible],
+    ([n, opened]) => {
+        if (!n || !opened) {
             return;
         }
         name.value = n.text instanceof Object ? n.text.value : (n.text ?? '');
         // 深拷贝：条件树等嵌套对象若与画布节点共享引用，编辑中途就地改动会让「取消」无法回滚，
         // 下一次保存流程还会把这些已取消的改动静默写进流程定义
         form.value = cloneNodeProperties(n.properties);
-    }
+    },
+    { immediate: true }
 );
 
 const onConfirm = async () => {
-    // 连线允许空名：画布上的边默认本就无文本，跳转条件才是边属性的真实内容；
-    // 名称必填会让存量未命名连线永远保存不了条件修改（点确定只报「请输入名称」）
-    const isEdge = !!props.node && 'sourceNodeId' in props.node;
-    if (!isEdge) {
-        notEmpty(name.value, useI18nPleaseInput('common.name'));
+    try {
+        // 连线允许空名：画布上的边默认本就无文本，跳转条件才是边属性的真实内容；
+        // 名称必填会让存量未命名连线永远保存不了条件修改（点确定只报「请输入名称」）
+        const isEdge = !!props.node && 'sourceNodeId' in props.node;
+        if (!isEdge) {
+            notEmpty(name.value, useI18nPleaseInput('common.name'));
+        }
+        if (formItemsRef.value?.confirm) {
+            formItemsRef.value.confirm();
+        }
+        await useI18nFormValidate(propSettingFormRef);
+        const nodeId = props.node?.id;
+        if (!nodeId) {
+            return;
+        }
+        if (!props.lf) {
+            return;
+        }
+        // 更新流程节点上的文本内容
+        props.lf.updateText(nodeId, name.value);
+        props.lf.setProperties(nodeId, form.value);
+        onCancel();
+    } catch {
+        // 校验失败已提示；保持抽屉打开让用户修正
     }
-    if (formItemsRef.value?.confirm) {
-        formItemsRef.value.confirm();
-    }
-    await useI18nFormValidate(propSettingFormRef);
-    const nodeId = props.node?.id;
-    if (!nodeId) {
-        return;
-    }
-    // 更新流程节点上的文本内容
-    props.lf.updateText(nodeId, name.value);
-    props.lf.setProperties(nodeId, form.value);
-    onCancel();
 };
 
 const onCancel = () => {
     visible.value = false;
 };
 </script>
-<style>
-
-</style>

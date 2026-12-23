@@ -4,21 +4,21 @@
  */
 import Api from '@/common/Api';
 import { Msg } from '@/hooks/useI18n';
-import { esApi } from '@/views/ops/es/api';
+import { esApi, getEsProxyError } from '@/views/ops/es/api';
 import type { EsColumn, EsDoc, EsHit, EsIndexInfo, EsIndexStatsRes, EsSearchParam, EsSearchRes } from '@/views/ops/es/types';
-import { useIntervalFn } from '@vueuse/core';
-import { onMounted, reactive, ref } from 'vue';
+import type { NormalizedRowClickEvent, NormalizedRowEventHandlers } from '@/components/virtual-table';
+import { onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 import type { Composer } from 'vue-i18n';
 
 export interface UseEsSearchOptions {
-    instId: number;
+    instCode: string;
     i18n: Composer;
 }
 
 const getDefaultSearch = (): EsSearchParam => ({ sort: {}, query: { bool: { must: [], should: [], must_not: [] } }, aggs: {}, from: 0, size: 25 });
 
 export function useEsSearch(options: UseEsSearchOptions) {
-    const { instId, i18n } = options;
+    const { instCode, i18n } = options;
     const { t } = i18n;
 
     const state = reactive({
@@ -33,7 +33,7 @@ export function useEsSearch(options: UseEsSearchOptions) {
         lastSelectedIndex: -1,
         columnsFilterText: '',
         checkAllColumns: true,
-        loading: true,
+        loading: false,
         abortSearch: () => {},
         execTime: 0,
         currentFrom: 25,
@@ -46,129 +46,193 @@ export function useEsSearch(options: UseEsSearchOptions) {
     const currentIdxInfo = ref<EsIndexInfo | null>(null);
     const indices = ref<EsIndexInfo[]>([]);
 
+    // 请求代际：切换索引/连续分页/重置时递增，旧回包到达后丢弃；卸载后不再写状态
+    let indicesSeq = 0;
+    let fetchSeq = 0;
+    let execTimer: ReturnType<typeof setInterval> | null = null;
+
+    const stopExecTimer = () => {
+        if (execTimer) {
+            clearInterval(execTimer);
+            execTimer = null;
+        }
+    };
+
+    const startExecTimer = () => {
+        stopExecTimer();
+        state.execTime = 0;
+        execTimer = setInterval(() => {
+            state.execTime += 0.1;
+        }, 100);
+    };
+
+    const totalHitsOf = (res: EsSearchRes): number => {
+        const total = res.hits?.total;
+        return typeof total === 'number' ? total : (total?.value ?? 0);
+    };
+
     onMounted(async () => {
         await fetchIndices();
-        setTimeout(fetchIndexData, 300);
+        await fetchIndexData();
+    });
+
+    onBeforeUnmount(() => {
+        indicesSeq++;
+        fetchSeq++;
+        stopExecTimer();
+        state.abortSearch = () => {};
     });
 
     const fetchIndices = async () => {
-        const res = await esApi.proxyReq<EsIndexInfo[]>(
-            'get',
-            instId,
-            `/_cat/indices/?h=index,health,status,uuid,pri,rep,docs.count,docs.deleted,store.size,sc,cd`
-        );
-        indices.value = (res || []).filter((idx) => !idx.index.startsWith('.')).sort((a, b) => a.index.localeCompare(b.index));
-        // Auto-select first index if no idxName provided
-        if (!currentIdxName.value && indices.value.length > 0) {
-            currentIdxName.value = indices.value[0].index;
-            currentIdxInfo.value = indices.value[0];
-        } else if (currentIdxName.value) {
-            currentIdxInfo.value = indices.value.find((idx: EsIndexInfo) => idx.index === currentIdxName.value) || currentIdxInfo.value;
+        const seq = ++indicesSeq;
+        try {
+            const res = await esApi.proxyReq<EsIndexInfo[]>(
+                'get',
+                instCode,
+                `/_cat/indices/?h=index,health,status,uuid,pri,rep,docs.count,docs.deleted,store.size,sc,cd`
+            );
+            if (seq !== indicesSeq) {
+                return;
+            }
+            indices.value = (res || [])
+                .filter((idx) => !!idx?.index && !idx.index.startsWith('.'))
+                .sort((a, b) => a.index.localeCompare(b.index));
+            // Auto-select first index if no idxName provided
+            if (!currentIdxName.value && indices.value.length > 0) {
+                currentIdxName.value = indices.value[0].index;
+                currentIdxInfo.value = indices.value[0];
+            } else if (currentIdxName.value) {
+                currentIdxInfo.value = indices.value.find((idx: EsIndexInfo) => idx.index === currentIdxName.value) || currentIdxInfo.value;
+            }
+        } catch {
+            // esApi.alertError / 请求层已呈现错误；保留现有索引列表
         }
     };
 
     const onIndexChange = (name: string) => {
+        currentIdxName.value = name;
         currentIdxInfo.value = indices.value.find((idx: EsIndexInfo) => idx.index === name) || null;
         state.search = getDefaultSearch();
-        fetchIndexData();
+        state.datas = [];
+        state.total = 0;
+        state.fields = [];
+        state.columns = [];
+        void fetchIndexData();
     };
 
     // ---- Data fetching ----
 
     const fetchIndexData = async () => {
-        if (!currentIdxName.value) return;
-        state.execTime = 0;
-        const { pause, resume } = useIntervalFn(() => {
-            state.execTime += 0.1;
-        }, 100);
-        resume();
+        const idxName = currentIdxName.value;
+        if (!idxName) {
+            return;
+        }
+        const seq = ++fetchSeq;
+        startExecTimer();
         state.loading = true;
 
         state.selectAll = false;
         state.selectKeys = [];
         state.lastSelectedIndex = -1;
 
-        let api = Api.newPost<EsSearchRes>(`/es/instance/proxy/${instId}/${currentIdxName.value}/_search`);
-
+        const api = Api.newPost<EsSearchRes>(`/es/instance/proxy/${instCode}/${idxName}/_search`);
         const { execute: execSearch, data: searchRes, abort: abortSearch } = api.useApi(state.search, { esProxyReq: true });
         state.abortSearch = () => {
-            abortSearch();
-            state.loading = false;
-            pause();
-        };
-        await execSearch();
-        const searchResValue = searchRes.value ?? ({} as EsSearchRes);
-        state.searchRes = searchResValue;
-        let error = searchResValue.error || (searchResValue.failures && searchResValue.failures.length > 0 && searchResValue.failures[0]);
-        if (error) {
-            state.loading = false;
-            pause();
-            return await esApi.alertError(error, t('es.execError'));
-        }
-
-        let fieldMap: Record<string, { width: number }> = {};
-        fieldMap['_id'] = { width: 50 };
-
-        state.datas = state.searchRes.hits.hits.map((a: EsHit) => {
-            let src = JSON.parse(JSON.stringify(a._source));
-            src._id = a._id;
-            let source = a._source;
-            source._id = a._id;
-            source._score = a._score;
-            fieldMap['_score'] = { width: 40 };
-            for (let k in source) {
-                if (typeof source[k] != 'string' && typeof source[k] != 'number' && source[k] !== null && typeof source[k] != 'boolean') {
-                    source[k] = JSON.stringify(source[k]);
-                }
-                let column = fieldMap[k] || { width: 50 };
-                try {
-                    const val = source[k];
-                    let valLength = val ? Math.max((val as string).length, k.length) : k.length;
-                    column.width = Math.max(Math.max(Math.min(220, (valLength || 10) * 10), 50), column.width);
-                } catch {
-                    column.width = 50;
-                }
-                fieldMap[k] = column;
+            if (seq !== fetchSeq) {
+                return;
             }
-            source.src = JSON.stringify(src, null, 2);
-            source._selected = false;
-            return source as EsDoc;
-        });
+            fetchSeq++;
+            abortSearch();
+            stopExecTimer();
+            state.loading = false;
+        };
 
-        state.total = state.searchRes.hits?.total.value || 0;
+        try {
+            try {
+                await execSearch();
+            } catch {
+                // 网络/请求层错误已统一提示
+                return;
+            }
+            if (seq !== fetchSeq) {
+                return;
+            }
+            const searchResValue = (searchRes.value ?? {}) as EsSearchRes;
+            state.searchRes = searchResValue;
+            const error = getEsProxyError(searchResValue);
+            if (error) {
+                // alertError 以 reject 表达失败，这里只需要弹窗展示，不再向调用方抛出
+                void esApi.alertError(error, t('es.execError')).catch(() => undefined);
+                return;
+            }
 
-        if (state.datas.length > 0) {
-            let keys = Object.keys(fieldMap).sort();
-            state.fields = keys.filter((k) => k != '_score');
-            state.columns = keys.map((k) => ({
-                title: k,
-                width: fieldMap[k].width,
-                key: k,
-                dataKey: k,
-                class: 'es-table-column',
-                _filterd: true,
-                _show: true,
-            }));
-            state.columns.unshift({
-                title: '#',
-                width: 50,
-                key: '_table_index',
-                class: 'es-table-column',
-                align: 'center',
-                _filterd: false,
+            const hits = searchResValue.hits?.hits ?? [];
+            const fieldMap: Record<string, { width: number }> = { _id: { width: 50 } };
+
+            state.datas = hits.map((a: EsHit) => {
+                const rawSource: Record<string, unknown> = a._source && typeof a._source === 'object' ? a._source : {};
+                // 展示行与源文档都从同一份原始数据的浅拷贝构造，绝不回写接口响应（否则二次操作/重搜时源数据已被字符串化）
+                const source: EsDoc = { ...rawSource, _id: a._id, _score: a._score };
+                const src = JSON.stringify({ ...rawSource, _id: a._id }, null, 2);
+                fieldMap['_score'] = { width: 40 };
+                for (const k in source) {
+                    const value = source[k];
+                    if (typeof value !== 'string' && typeof value !== 'number' && value !== null && typeof value !== 'boolean' && value !== undefined) {
+                        source[k] = JSON.stringify(value) ?? '';
+                    }
+                    const column = fieldMap[k] || { width: 50 };
+                    const cellText = typeof source[k] === 'string' ? source[k] : String(source[k] ?? '');
+                    const valLength = Math.max(cellText.length, k.length);
+                    column.width = Math.max(Math.max(Math.min(220, (valLength || 10) * 10), 50), column.width);
+                    fieldMap[k] = column;
+                }
+                source.src = src;
+                source._selected = false;
+                return source;
             });
-            state.columns.unshift({
-                title: 'checkbox',
-                width: 30,
-                key: '_selected',
-                class: 'es-table-column',
-                align: 'center',
-                _filterd: false,
-            });
+
+            state.total = totalHitsOf(searchResValue);
+
+            if (state.datas.length > 0) {
+                const keys = Object.keys(fieldMap).sort();
+                state.fields = keys.filter((k) => k != '_score');
+                const columns: EsColumn[] = keys.map((k) => ({
+                    title: k,
+                    width: fieldMap[k].width,
+                    key: k,
+                    dataKey: k,
+                    class: 'es-table-column',
+                    _filterd: true,
+                    _show: true,
+                }));
+                columns.unshift({
+                    title: '#',
+                    width: 50,
+                    key: '_table_index',
+                    class: 'es-table-column',
+                    align: 'center',
+                    _filterd: false,
+                });
+                columns.unshift({
+                    title: 'checkbox',
+                    width: 30,
+                    key: '_selected',
+                    class: 'es-table-column',
+                    align: 'center',
+                    _filterd: false,
+                });
+                state.columns = columns;
+            } else {
+                state.fields = [];
+                state.columns = [];
+            }
+            state.currentFrom = state.search.from;
+        } finally {
+            if (seq === fetchSeq) {
+                stopExecTimer();
+                state.loading = false;
+            }
         }
-        pause();
-        state.loading = false;
-        state.currentFrom = state.search.from;
     };
 
     // ---- Pagination ----
@@ -185,6 +249,9 @@ export function useEsSearch(options: UseEsSearchOptions) {
     };
 
     const onNextPage = async () => {
+        if (state.search.from + state.search.size >= state.total) {
+            return;
+        }
         state.search.from = state.search.from + state.search.size;
         await fetchIndexData();
     };
@@ -208,7 +275,15 @@ export function useEsSearch(options: UseEsSearchOptions) {
     // ---- Refresh ----
 
     const refreshIndex = async () => {
-        await esApi.proxyReq('post', instId, `/${currentIdxName.value}/_refresh`);
+        const idxName = currentIdxName.value;
+        if (!idxName) {
+            return;
+        }
+        try {
+            await esApi.proxyReq('post', instCode, `/${idxName}/_refresh`);
+        } catch {
+            // 错误详情已由代理层展示；刷新失败不阻断后续数据拉取
+        }
     };
 
     const onRefreshData = async () => {
@@ -217,11 +292,25 @@ export function useEsSearch(options: UseEsSearchOptions) {
 
     const onRefreshStats = async () => {
         const name = currentIdxName.value;
-        let stats = await esApi.proxyReq<EsIndexStatsRes>('get', instId, `/${name}/_stats`);
-        if (currentIdxInfo.value) {
-            currentIdxInfo.value['docs.count'] = stats.indices[name]?.primaries?.docs?.count;
-            if (stats.indices[name]?.health) currentIdxInfo.value.health = stats.indices[name].health;
-            if (stats.indices[name]?.status) currentIdxInfo.value.status = stats.indices[name].status;
+        if (!name) {
+            return;
+        }
+        try {
+            const stats = await esApi.proxyReq<EsIndexStatsRes>('get', instCode, `/${name}/_stats`);
+            const info = stats?.indices?.[name];
+            if (currentIdxInfo.value && currentIdxName.value === name && info) {
+                if (info.primaries?.docs?.count != null) {
+                    currentIdxInfo.value['docs.count'] = info.primaries.docs.count;
+                }
+                if (info.health) {
+                    currentIdxInfo.value.health = info.health;
+                }
+                if (info.status) {
+                    currentIdxInfo.value.status = info.status;
+                }
+            }
+        } catch {
+            // 错误详情已由代理层展示
         }
     };
 
@@ -245,11 +334,17 @@ export function useEsSearch(options: UseEsSearchOptions) {
 
     // ---- Column filter ----
 
-    const onCheckColumnFilter = (column: EsColumn) => {
+    const onCheckColumnFilter = (column: EsColumn, visible?: boolean) => {
+        if (visible !== undefined) {
+            column._show = visible;
+        }
         column.hidden = !column._show;
     };
 
-    const onCheckAllColumns = () => {
+    const onCheckAllColumns = (checked?: boolean) => {
+        if (checked !== undefined) {
+            state.checkAllColumns = checked;
+        }
         state.columns.forEach((c: EsColumn) => {
             if (c.key != '_table_index' && c.key != '_selected') {
                 c._show = state.checkAllColumns;
@@ -280,19 +375,26 @@ export function useEsSearch(options: UseEsSearchOptions) {
         state.selectAll = state.datas.length > 0 && state.datas.every((d: EsDoc) => d._selected);
     };
 
-    const onSelectAll = () => {
+    const isSelected = (id: string) => state.selectKeys.some((d: EsDoc) => d._id === id);
+
+    const onSelectAll = (checked?: boolean) => {
+        if (checked !== undefined) {
+            state.selectAll = checked;
+        }
         state.lastSelectedIndex = -1;
         state.datas.forEach((d: EsDoc) => (d._selected = state.selectAll));
-        if (!state.selectAll) {
-            state.selectKeys = [];
-        } else {
-            state.selectKeys = state.datas;
-        }
+        // 选清单必须是独立数组：若直接复用 state.datas，后续 push 会把同一行重复塞进数据源
+        state.selectKeys = state.selectAll ? [...state.datas] : [];
     };
 
-    const onSelectRow = (item: EsDoc) => {
+    const onSelectRow = (item: EsDoc, selected?: boolean) => {
+        if (selected !== undefined) {
+            item._selected = selected;
+        }
         if (item._selected) {
-            state.selectKeys.push(item);
+            if (!isSelected(item._id)) {
+                state.selectKeys.push(item);
+            }
         } else {
             state.selectKeys = state.selectKeys.filter((d: EsDoc) => d._id != item._id);
         }
@@ -300,53 +402,71 @@ export function useEsSearch(options: UseEsSearchOptions) {
         updateSelectAll();
     };
 
-    const onRowClickHandler = ({ rowData, rowIndex, event }: { rowData: EsDoc; rowIndex: number; event: Event }) => {
-        const mouseEvent = event as MouseEvent;
+    const onRowClickHandler = ({ rowData, rowIndex, event }: NormalizedRowClickEvent) => {
+        const mouseEvent = event;
         // Ignore clicks on the checkbox column (checkbox has its own handler)
-        const target = mouseEvent.target as HTMLElement;
-        if (target.closest('.el-checkbox') || target.closest('.el-checkbox__input')) return;
+        const target = mouseEvent.target as HTMLElement | null;
+        if (target?.closest('.el-checkbox') || target?.closest('.el-checkbox__input')) {
+            return;
+        }
+        const row = state.datas[rowIndex] ?? (rowData as EsDoc | undefined);
+        if (!row) {
+            return;
+        }
 
         if (mouseEvent.shiftKey && state.lastSelectedIndex >= 0) {
             // Shift + click: range select
             const start = Math.min(state.lastSelectedIndex, rowIndex);
             const end = Math.max(state.lastSelectedIndex, rowIndex);
             for (let i = start; i <= end; i++) {
-                if (!state.datas[i]._selected) {
-                    state.datas[i]._selected = true;
-                    state.selectKeys.push(state.datas[i]);
+                const item = state.datas[i];
+                if (!item) {
+                    continue;
+                }
+                if (!item._selected) {
+                    item._selected = true;
+                    if (!isSelected(item._id)) {
+                        state.selectKeys.push(item);
+                    }
                 }
             }
         } else if (mouseEvent.ctrlKey || mouseEvent.metaKey) {
             // Ctrl/Cmd + click: toggle single row
-            state.datas[rowIndex]._selected = !state.datas[rowIndex]._selected;
-            if (state.datas[rowIndex]._selected) {
-                state.selectKeys.push(state.datas[rowIndex]);
+            row._selected = !row._selected;
+            if (row._selected) {
+                if (!isSelected(row._id)) {
+                    state.selectKeys.push(row);
+                }
             } else {
-                state.selectKeys = state.selectKeys.filter((d: EsDoc) => d._id !== rowData._id);
+                state.selectKeys = state.selectKeys.filter((d: EsDoc) => d._id !== row._id);
             }
             state.lastSelectedIndex = rowIndex;
         } else {
             // Normal click: clear all, select this row only
             state.datas.forEach((d: EsDoc) => (d._selected = false));
-            state.selectKeys = [];
-            state.datas[rowIndex]._selected = true;
-            state.selectKeys = [state.datas[rowIndex]];
+            row._selected = true;
+            state.selectKeys = [row];
             state.lastSelectedIndex = rowIndex;
         }
         updateSelectAll();
     };
 
-    const rowEventHandlers = {
+    const rowEventHandlers: NormalizedRowEventHandlers = {
         onClick: onRowClickHandler,
     };
 
     // ---- Helpers ----
 
     const selectIndex = async (name: string) => {
+        if (!name) {
+            return;
+        }
+        // 先占住目标索引名，再等索引列表加载：否则并发中的 fetchIndices 见 currentIdxName 为空
+        // 会先自动选中首索引，出现“目标索引被首索引抢占”的瞬态
+        currentIdxName.value = name;
         if (indices.value.length === 0) {
             await fetchIndices();
         }
-        currentIdxName.value = name;
         onIndexChange(name);
     };
 

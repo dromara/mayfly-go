@@ -11,7 +11,6 @@ import (
 	"mayfly-go/pkg/errorx"
 	"mayfly-go/pkg/i18n"
 	"mayfly-go/pkg/logx"
-	"mayfly-go/pkg/model"
 	"regexp"
 	"strings"
 	"time"
@@ -19,7 +18,7 @@ import (
 
 // BatchFileResult 单台机器的批量文件分发结果。单台失败不影响他台，逐台聚合返回
 type BatchFileResult struct {
-	MachineId    uint64 `json:"machineId"`
+	MachineCode  string `json:"machineCode"`
 	Name         string `json:"name"`
 	Ip           string `json:"ip"`
 	Port         int    `json:"port"`
@@ -36,7 +35,7 @@ type BatchFileResult struct {
 // 逐台从文件服务重新打开读流分发（io.Reader 单次消费，绝不能多机共用同一 reader）
 type MachineBatchFile interface {
 	// DispatchFile 把文件服务中的文件（fileKey）分发到多台机器的目标目录
-	DispatchFile(ctx context.Context, machineIds []uint64, fileKey, remotePath string) ([]*BatchFileResult, error)
+	DispatchFile(ctx context.Context, machineCodes []string, fileKey, remotePath string) ([]*BatchFileResult, error)
 }
 
 type machineBatchFileAppImpl struct {
@@ -63,8 +62,8 @@ func validateRemotePath(ctx context.Context, remotePath string) error {
 	return nil
 }
 
-func (b *machineBatchFileAppImpl) DispatchFile(ctx context.Context, machineIds []uint64, fileKey, remotePath string) ([]*BatchFileResult, error) {
-	if len(machineIds) == 0 {
+func (b *machineBatchFileAppImpl) DispatchFile(ctx context.Context, machineCodes []string, fileKey, remotePath string) ([]*BatchFileResult, error) {
+	if len(machineCodes) == 0 {
 		return nil, errorx.NewBizI(ctx, imsg.ErrBatchMachineIdsEmpty)
 	}
 	if fileKey == "" {
@@ -76,16 +75,16 @@ func (b *machineBatchFileAppImpl) DispatchFile(ctx context.Context, machineIds [
 	if err := validateRemotePath(ctx, remotePath); err != nil {
 		return nil, err
 	}
-	if len(machineIds) > maxBatchMachines {
+	if len(machineCodes) > maxBatchMachines {
 		return nil, errorx.NewBizI(ctx, imsg.ErrBatchFileMaxMachines, "max", maxBatchMachines)
 	}
 
-	results := runBatchConcurrently(ctx, machineIds, batchTotalTimeout,
-		func(rctx context.Context, id uint64) *BatchFileResult {
-			return b.dispatchOne(rctx, id, fileKey, remotePath)
+	results := runBatchConcurrently(ctx, machineCodes, batchTotalTimeout,
+		func(rctx context.Context, code string) *BatchFileResult {
+			return b.dispatchOne(rctx, code, fileKey, remotePath)
 		},
-		func(id uint64, err error) *BatchFileResult {
-			return &BatchFileResult{MachineId: id, Error: err.Error()}
+		func(code string, err error) *BatchFileResult {
+			return &BatchFileResult{MachineCode: code, Error: err.Error()}
 		},
 	)
 
@@ -98,8 +97,8 @@ func (b *machineBatchFileAppImpl) DispatchFile(ctx context.Context, machineIds [
 }
 
 // dispatchOne 分发到单台机器：任一步骤失败都记入该台结果并立即返回，绝不影响他台
-func (b *machineBatchFileAppImpl) dispatchOne(ctx context.Context, machineId uint64, fileKey, remotePath string) *BatchFileResult {
-	res := &BatchFileResult{MachineId: machineId}
+func (b *machineBatchFileAppImpl) dispatchOne(ctx context.Context, machineCode string, fileKey, remotePath string) *BatchFileResult {
+	res := &BatchFileResult{MachineCode: machineCode}
 	start := time.Now()
 	defer func() { res.CostMs = time.Since(start).Milliseconds() }()
 
@@ -109,22 +108,17 @@ func (b *machineBatchFileAppImpl) dispatchOne(ctx context.Context, machineId uin
 		return res
 	}
 
-	me, err := b.machineApp.GetById(machineId)
+	me, err := b.machineApp.GetLiveByCode(ctx, machineCode)
 	if err != nil {
-		// GORM 原始错误（如 record not found）不能直抬给用户：界面会多出无上下文的英文短语
-		if model.IsNotFound(err) {
-			res.Error = i18n.TC(ctx, imsg.ErrMachineNotFoundById, "machineId", machineId)
-		} else {
-			res.Error = err.Error()
-		}
+		res.Error = err.Error()
 		return res
 	}
 	res.Name = me.Name
-	res.Ip = me.Ip
+	res.Ip = me.Host
 	res.Port = me.Port
 
 	// 仅支持 SSH 机器（SFTP 分发）
-	if me.Protocol != entity.MachineProtocolSsh {
+	if !me.IsSsh() {
 		res.Error = i18n.TC(ctx, imsg.BatchDispatchOnlySsh)
 		return res
 	}
@@ -136,7 +130,7 @@ func (b *machineBatchFileAppImpl) dispatchOne(ctx context.Context, machineId uin
 	}
 
 	// 取该机器默认授权凭证（复用连接池，同时校验机器可用）
-	cli, err := b.machineApp.GetCli(ctx, machineId)
+	cli, err := b.machineApp.GetCliByCode(ctx, machineCode)
 	if err != nil {
 		res.Error = i18n.TC(ctx, imsg.ErrBatchConnFailed, "reason", err.Error())
 		return res
@@ -152,8 +146,8 @@ func (b *machineBatchFileAppImpl) dispatchOne(ctx context.Context, machineId uin
 	defer reader.Close()
 
 	opParam := &dto.MachineFileOp{
-		MachineId:    machineId,
-		Protocol:     entity.MachineProtocolSsh,
+		MachineCode:  machineCode,
+		Variant:      entity.MachineVariantSsh,
 		AuthCertName: cli.Info.AuthCertName,
 		Path:         remotePath,
 	}

@@ -113,7 +113,7 @@ import { accessPolicyApi } from './api';
 import EnumTag from '@/components/enum-tag/EnumTag.vue';
 import { AccessPolicyStatusEnum } from './enums';
 import ScopeTreeSelect from './ScopeTreeSelect.vue';
-import TagCodePath from '@/views/ops/component/TagCodePath.vue';
+import { TagCodePath } from '@/views/ops/component/ui';
 import {
     REASON_I18N_KEYS,
     WHY_I18N_KEYS,
@@ -228,7 +228,7 @@ function hitCodeRef(ref: string) {
     return ref.includes('/') ? '' : ref;
 }
 
-async function onExplainScopeTypeChange() {
+function onExplainScopeTypeChange() {
     explainForm.value.scopeRef = '';
     explainForm.value.objectKind = '';
     explainForm.value.action = defaultActionForKind('');
@@ -266,7 +266,7 @@ async function loadAccountOptions() {
     }
 }
 
-watch(visible, async (open) => {
+watch(visible, (open) => {
     if (!open) {
         return;
     }
@@ -279,7 +279,7 @@ watch(visible, async (open) => {
         objectKind: seededKind,
         action: defaultActionForKind(seededKind),
     };
-    await loadAccountOptions();
+    void loadAccountOptions();
 });
 
 function close() {
@@ -295,6 +295,8 @@ async function runExplain() {
     explaining.value = true;
     try {
         explainResult.value = await accessPolicyApi.explain.request(value);
+    } catch {
+        // 请求层已提示失败，保留当前结果
     } finally {
         explaining.value = false;
     }

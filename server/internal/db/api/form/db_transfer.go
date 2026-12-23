@@ -24,10 +24,10 @@ type DbTransferTaskForm struct {
 	Strategy    int    `binding:"required" json:"strategy"`    // 迁移策略  1全量  2增量
 	Concurrency int    `json:"concurrency"`                    // 迁移并行度，0=默认4，范围1~16
 
-	SrcDbId   int    `binding:"required" json:"srcDbId"`   // 源库id
+	SrcDbCode string `binding:"required" json:"srcDbCode"` // 源库 code
 	SrcDbName string `binding:"required" json:"srcDbName"` // 源库名
 
-	TargetDbId   int    `json:"targetDbId"`   // 目标库id
+	TargetDbCode string `json:"targetDbCode"` // 目标库 code
 	TargetDbName string `json:"targetDbName"` // 目标库名
 }
 
@@ -38,7 +38,7 @@ type DbTransferTaskStatusForm struct {
 
 type DbTransferFileRunForm struct {
 	Id           uint64 `json:"id"`                               // 文件ID
-	TargetDbId   uint64 `json:"targetDbId" form:"targetDbId"`     // 需要执行sql的数据库id
+	TargetDbCode string `json:"targetDbCode" form:"targetDbCode"` // 需要执行sql的数据库 code
 	TargetDbName string `json:"targetDbName" form:"targetDbName"` // 需要执行sql的数据库名
 	ClientId     string `json:"clientId" form:"clientId"`         // 客户端的唯一id，用于消息回传
 }

@@ -221,10 +221,10 @@ func TestProposalRecordFailClosed(t *testing.T) {
 	_, err := gw.Record(ctx, nil)
 	require.Error(t, err, "nil 草稿须拒绝")
 
-	_, err = gw.Record(ctx, &aitools.ProposalDraft{OwnerAccountId: 1, Params: `{"dbId":5,"dbName":"","sql":"select 1","remark":"e2e"}`, Reason: "r"})
+	_, err = gw.Record(ctx, &aitools.ProposalDraft{OwnerAccountId: 1, Params: `{"dbCode":"db_5","dbName":"","sql":"select 1","remark":"e2e"}`, Reason: "r"})
 	require.Error(t, err, "缺 action 须拒绝")
 
-	_, err = gw.Record(ctx, &aitools.ProposalDraft{Action: "ExecSql", Params: `{"dbId":5,"dbName":"","sql":"select 1","remark":"e2e"}`, Reason: "r"})
+	_, err = gw.Record(ctx, &aitools.ProposalDraft{Action: "ExecSql", Params: `{"dbCode":"db_5","dbName":"","sql":"select 1","remark":"e2e"}`, Reason: "r"})
 	require.Error(t, err, "无归属身份须 fail-closed 拒绝")
 }
 
@@ -303,7 +303,7 @@ func TestProposalRecordNoProcdef(t *testing.T) {
 	t.Cleanup(gw.StopExecutionWorker)
 
 	rec, err := gw.Record(context.Background(), &aitools.ProposalDraft{
-		Title: "加索引", Action: "ExecSql", Params: `{"dbId":5,"dbName":"","sql":"create index","remark":"消除慢查询"}`, Risk: "high", Reason: "慢查询",
+		Title: "加索引", Action: "ExecSql", Params: `{"dbCode":"db_5","dbName":"","sql":"create index","remark":"消除慢查询"}`, Risk: "high", Reason: "慢查询",
 		OwnerAccountId: 7, OwnerUsername: "ops",
 	})
 	require.NoError(t, err, "未绑定审批流不阻断登记（fail-soft）")
@@ -356,7 +356,7 @@ func TestProposalRecordStartProcFailSoft(t *testing.T) {
 	t.Cleanup(gw.StopExecutionWorker)
 
 	rec, err := gw.Record(context.Background(), &aitools.ProposalDraft{
-		Action: "ExecSql", Params: `{"dbId":5,"dbName":"","sql":"select 1","remark":"e2e"}`, Reason: "r", OwnerAccountId: 1,
+		Action: "ExecSql", Params: `{"dbCode":"db_5","dbName":"","sql":"select 1","remark":"e2e"}`, Reason: "r", OwnerAccountId: 1,
 	})
 	require.NoError(t, err, "发起工单失败不回滚提案（fail-soft）")
 	require.NotNil(t, rec)
@@ -403,7 +403,7 @@ func TestProposalFlowBizHandleExecutes(t *testing.T) {
 	})
 
 	p := &entity.Proposal{
-		Title: "加索引", Action: "ExecSql", Params: `{"dbId":5,"dbName":"","sql":"create index","remark":"消除慢查询"}`, Risk: "high", Reason: "慢查询",
+		Title: "加索引", Action: "ExecSql", Params: `{"dbCode":"db_5","dbName":"","sql":"create index","remark":"消除慢查询"}`, Risk: "high", Reason: "慢查询",
 		Status: entity.ProposalStatusPending, OwnerAccountId: 7, OwnerUsername: "ops", ProcInstId: 9001,
 	}
 	require.NoError(t, gw.Save(context.Background(), p))
@@ -464,7 +464,7 @@ func TestProposalFlowBizHandleLocatesByBizKey(t *testing.T) {
 	})
 
 	// ProcInstId=0：模拟 Record 里那次回写失败
-	p := &entity.Proposal{Action: "ExecSql", Params: `{"dbId":5,"dbName":"","sql":"select 1","remark":"e2e"}`, Risk: "high", Reason: "r",
+	p := &entity.Proposal{Action: "ExecSql", Params: `{"dbCode":"db_5","dbName":"","sql":"select 1","remark":"e2e"}`, Risk: "high", Reason: "r",
 		Status: entity.ProposalStatusPending, OwnerAccountId: 1}
 	require.NoError(t, gw.Save(context.Background(), p))
 
@@ -491,7 +491,7 @@ func TestProposalNonToolActionRefusesExecution(t *testing.T) {
 		return &headless.RunResult{Status: headless.RunStatusSucceeded}, nil
 	})
 
-	p := &entity.Proposal{Action: "restart-service", Params: `{"dbId":5,"dbName":"","sql":"select 1","remark":"e2e"}`, Risk: "high", Reason: "r",
+	p := &entity.Proposal{Action: "restart-service", Params: `{"dbCode":"db_5","dbName":"","sql":"select 1","remark":"e2e"}`, Risk: "high", Reason: "r",
 		Status: entity.ProposalStatusPending, OwnerAccountId: 1, ProcInstId: 9200}
 	require.NoError(t, gw.Save(context.Background(), p))
 
@@ -517,7 +517,7 @@ func TestProposalFlowBizHandleNonCompleted(t *testing.T) {
 		return &headless.RunResult{Status: headless.RunStatusSucceeded}, nil
 	})
 
-	p := &entity.Proposal{Action: "ExecSql", Params: `{"dbId":5,"dbName":"","sql":"select 1","remark":"e2e"}`, Status: entity.ProposalStatusPending, OwnerAccountId: 1, ProcInstId: 9002}
+	p := &entity.Proposal{Action: "ExecSql", Params: `{"dbCode":"db_5","dbName":"","sql":"select 1","remark":"e2e"}`, Status: entity.ProposalStatusPending, OwnerAccountId: 1, ProcInstId: 9002}
 	require.NoError(t, gw.Save(context.Background(), p))
 
 	res, err := gw.FlowBizHandle(context.Background(), &flowapp.BizHandleParam{
@@ -541,7 +541,7 @@ func TestProposalFlowBizHandleIdempotent(t *testing.T) {
 		return &headless.RunResult{Status: headless.RunStatusSucceeded}, nil
 	})
 
-	p := &entity.Proposal{Action: "ExecSql", Params: `{"dbId":5,"dbName":"","sql":"select 1","remark":"e2e"}`, Status: entity.ProposalStatusExecuted, OwnerAccountId: 1, ProcInstId: 9003}
+	p := &entity.Proposal{Action: "ExecSql", Params: `{"dbCode":"db_5","dbName":"","sql":"select 1","remark":"e2e"}`, Status: entity.ProposalStatusExecuted, OwnerAccountId: 1, ProcInstId: 9003}
 	require.NoError(t, gw.Save(context.Background(), p))
 
 	res, err := gw.FlowBizHandle(context.Background(), &flowapp.BizHandleParam{
@@ -566,7 +566,7 @@ func TestProposalFlowBizHandleCasLose(t *testing.T) {
 	})
 
 	// 情形 A：approved 但 exec_run_id=0（领取后崩在执行之前）→ 重新投递，不永远悬挂
-	orphan := &entity.Proposal{Action: "ExecSql", Params: `{"dbId":5,"dbName":"","sql":"select 1","remark":"e2e"}`, Risk: "high", Reason: "r",
+	orphan := &entity.Proposal{Action: "ExecSql", Params: `{"dbCode":"db_5","dbName":"","sql":"select 1","remark":"e2e"}`, Risk: "high", Reason: "r",
 		Status: entity.ProposalStatusApproved, OwnerAccountId: 1, ProcInstId: 9004}
 	require.NoError(t, gw.Save(context.Background(), orphan))
 
@@ -578,7 +578,7 @@ func TestProposalFlowBizHandleCasLose(t *testing.T) {
 	waitProposalStatus(t, gw, orphan.Id, entity.ProposalStatusExecuted)
 
 	// 情形 B：已领取且已开始执行（exec_run_id 已写）→ 幂等返回，不重复执行
-	claimed := &entity.Proposal{Action: "ExecSql", Params: `{"dbId":5,"dbName":"","sql":"select 1","remark":"e2e"}`, Risk: "high", Reason: "r",
+	claimed := &entity.Proposal{Action: "ExecSql", Params: `{"dbCode":"db_5","dbName":"","sql":"select 1","remark":"e2e"}`, Risk: "high", Reason: "r",
 		Status: entity.ProposalStatusApproved, OwnerAccountId: 1, ProcInstId: 9006, ExecRunId: 777}
 	require.NoError(t, gw.Save(context.Background(), claimed))
 
@@ -603,7 +603,7 @@ func TestProposalExecFailureMarksFailed(t *testing.T) {
 	})
 
 	p := &entity.Proposal{
-		Action: "ExecSql", Params: `{"dbId":5,"dbName":"","sql":"select 1","remark":"e2e"}`, Reason: "r", Risk: "high",
+		Action: "ExecSql", Params: `{"dbCode":"db_5","dbName":"","sql":"select 1","remark":"e2e"}`, Reason: "r", Risk: "high",
 		Status: entity.ProposalStatusPending, OwnerAccountId: 1, ProcInstId: 9005,
 	}
 	require.NoError(t, gw.Save(context.Background(), p))

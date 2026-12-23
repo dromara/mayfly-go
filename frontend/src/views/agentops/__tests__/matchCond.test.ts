@@ -17,8 +17,8 @@ describe('parseMatchCond', () => {
     });
 
     it('四维度完整往返', () => {
-        const raw = JSON.stringify({ resourceType: 'machine', resourceIds: [5], severities: ['P0'], metrics: ['cpu_usage'] });
-        expect(parseMatchCond(raw)).toEqual({ cond: { resourceType: 'machine', resourceIds: [5], severities: ['P0'], metrics: ['cpu_usage'] }, invalid: false });
+        const raw = JSON.stringify({ resourceType: 'machine', resourceCodes: ['mc-5'], severities: ['P0'], metrics: ['cpu_usage'] });
+        expect(parseMatchCond(raw)).toEqual({ cond: { resourceType: 'machine', resourceCodes: ['mc-5'], severities: ['P0'], metrics: ['cpu_usage'] }, invalid: false });
     });
 
     it('非法 JSON / 数组 / 标量都判 invalid 而不是给个空对象冒充合法', () => {
@@ -34,16 +34,16 @@ describe('parseMatchCond', () => {
 
 describe('serializeMatchCond', () => {
     it('空维度不写键：不限定 ≠ 空名单（后者会让触发器永不命中）', () => {
-        const json = serializeMatchCond({ resourceType: 'machine', resourceIds: [], severities: undefined, metrics: [] });
+        const json = serializeMatchCond({ resourceType: 'machine', resourceCodes: [], severities: undefined, metrics: [] });
         expect(JSON.parse(json)).toEqual({ resourceType: 'machine' });
     });
 
     it('全部不限定序列化为空串（后端按命中该来源全部事件处理）', () => {
-        expect(serializeMatchCond({ resourceType: '', resourceIds: [], severities: [], metrics: [] })).toBe('');
+        expect(serializeMatchCond({ resourceType: '', resourceCodes: [], severities: [], metrics: [] })).toBe('');
     });
 
     it('往返保真：parse(serialize(x)) 与原对象等价', () => {
-        const cond = { resourceType: 'db', resourceIds: [22, 23], severities: ['P0', 'P1'], metrics: ['slow_query'] };
+        const cond = { resourceType: 'db', resourceCodes: ['db_22', 'db_23'], severities: ['P0', 'P1'], metrics: ['slow_query'] };
         expect(parseMatchCond(serializeMatchCond(cond)).cond).toEqual(cond);
     });
 });

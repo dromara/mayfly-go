@@ -30,13 +30,6 @@ const updateNotificationState = () => {
 };
 
 /**
- * 获取通知
- */
-export function getNotification(id: string) {
-    return activeNotifications.get(id);
-}
-
-/**
  * 创建或更新通知
  * @param id 通知唯一ID
  * @param category 通知类别(如:machineFileUpload, machineFolderUpload, sqlScript等)
@@ -76,8 +69,13 @@ export const createOrUpdateNotification = (
  * @param closeDelay 延迟关闭时间（毫秒）
  */
 export const completeNotification = (id: string, closeDelay: number = 1000) => {
-    // 延迟从活跃列表中移除
+    const timestamp = activeNotifications.get(id)?.timestamp;
+    // 延迟从活跃列表中移除：若同 id 在延迟期间被重新创建（timestamp 变化），旧定时器不得误删新通知
     setTimeout(() => {
+        const current = activeNotifications.get(id);
+        if (current && current.timestamp !== timestamp) {
+            return;
+        }
         activeNotifications.delete(id);
         updateNotificationState();
     }, closeDelay);

@@ -148,7 +148,7 @@ const confirm = async () => {
         let val;
         try {
             val = JSON.parse(value);
-            if (typeof val !== 'object') {
+            if (val === null || typeof val !== 'object') {
                 Msg.error('common.invalidJson');
                 return;
             }

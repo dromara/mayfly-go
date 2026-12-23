@@ -19,6 +19,7 @@ import (
 	"mayfly-go/internal/ai/tools"
 	"mayfly-go/pkg/biz"
 	"mayfly-go/pkg/contextx"
+	"mayfly-go/pkg/gox"
 	"mayfly-go/pkg/logx"
 	"mayfly-go/pkg/req"
 	"mayfly-go/pkg/utils/anyx"
@@ -53,7 +54,7 @@ func (a *Ai) Chat(rc *req.Ctx) {
 	w := &wsWriter{conn: wsConn}
 	defer func() {
 		if rec := recover(); rec != nil {
-			w.Write(protocol.NewErrorEvent(anyx.ToString(rec), "server"))
+			w.WriteBestEffort(protocol.NewErrorEvent(anyx.ToString(rec), "server"))
 		}
 		wsConn.Close()
 	}()
@@ -93,7 +94,7 @@ func (a *Ai) Chat(rc *req.Ctx) {
 	// 定期下发 heartbeat 保持活跃；写失败（半开）主动断连，触发前端重连
 	stopHeartbeat := make(chan struct{})
 	defer close(stopHeartbeat)
-	go func() {
+	gox.Go(func() {
 		ticker := time.NewTicker(25 * time.Second)
 		defer ticker.Stop()
 		for {
@@ -107,7 +108,7 @@ func (a *Ai) Chat(rc *req.Ctx) {
 				return
 			}
 		}
-	}()
+	})
 
 	for {
 		messageType, message, err := wsConn.ReadMessage()
@@ -124,11 +125,11 @@ func (a *Ai) Chat(rc *req.Ctx) {
 		// WS 循环内禁止 panic 中断连接，解析/校验失败转为错误事件并继续读取下一条消息
 		chatReq, err := jsonx.To[form.ChatRequest](message)
 		if err != nil {
-			w.Write(protocol.NewErrorEvent(fmt.Sprintf("parse chat request error: %s", err), "server"))
+			w.WriteBestEffort(protocol.NewErrorEvent(fmt.Sprintf("parse chat request error: %s", err), "server"))
 			continue
 		}
 		if err := validatorx.Validate(chatReq); err != nil {
-			w.Write(protocol.NewErrorEvent(fmt.Sprintf("invalid chat request: %s", err), "server"))
+			w.WriteBestEffort(protocol.NewErrorEvent(fmt.Sprintf("invalid chat request: %s", err), "server"))
 			continue
 		}
 
@@ -137,7 +138,7 @@ func (a *Ai) Chat(rc *req.Ctx) {
 			// 显式 stop：取消 turn ctx（Run 阻塞在 goroutine，不影响读取下一条消息）。
 			// 按连接归属限定：否则任何客户端知道会话 id 就能掉停别人的运行中 turn
 			if !chatRt.Stop(chatReq.ConversationId, connUserId) {
-				w.Write(protocol.NewErrorEvent("no running turn to stop", "server"))
+				w.WriteBestEffort(protocol.NewErrorEvent("no running turn to stop", "server"))
 			}
 			continue
 		case form.ChatMsgTypeAttach:
@@ -147,11 +148,11 @@ func (a *Ai) Chat(rc *req.Ctx) {
 			continue
 		case form.ChatMsgTypeText, form.ChatMsgTypeInterruptResume:
 			if strings.TrimSpace(chatReq.Content) == "" {
-				w.Write(protocol.NewErrorEvent("content is required", "server"))
+				w.WriteBestEffort(protocol.NewErrorEvent("content is required", "server"))
 				continue
 			}
 		default:
-			w.Write(protocol.NewErrorEvent(fmt.Sprintf("unknown chat type: %s", chatReq.Type), "server"))
+			w.WriteBestEffort(protocol.NewErrorEvent(fmt.Sprintf("unknown chat type: %s", chatReq.Type), "server"))
 			continue
 		}
 
@@ -160,7 +161,7 @@ func (a *Ai) Chat(rc *req.Ctx) {
 		if convId <= 0 {
 			conv, createErr := a.conversationApp.CreateConversation(rc.MetaCtx, &dto.CreateConversationReq{})
 			if createErr != nil {
-				w.Write(protocol.NewErrorEvent(fmt.Sprintf("create conversation error: %s", createErr), "server"))
+				w.WriteBestEffort(protocol.NewErrorEvent(fmt.Sprintf("create conversation error: %s", createErr), "server"))
 				continue
 			}
 			convId = conv.Id
@@ -170,7 +171,7 @@ func (a *Ai) Chat(rc *req.Ctx) {
 		} else if authErr := a.conversationApp.AssertWritable(rc.MetaCtx, convId); authErr != nil {
 			// 客户端传来的会话 id 必须经授权：不校则任何登录账号可往任意会话追加消息（写侧越权），
 			// 包括把事后对话写进一次运维运行的审计会话里（同时污染该运行的 token 成本统计）
-			w.Write(protocol.NewErrorEvent(authErr.Error(), "server"))
+			w.WriteBestEffort(protocol.NewErrorEvent(authErr.Error(), "server"))
 			continue
 		}
 
@@ -182,7 +183,7 @@ func (a *Ai) Chat(rc *req.Ctx) {
 		if chatReq.Type == form.ChatMsgTypeInterruptResume {
 			resumeList, resumeErr := parseResumeList(chatReq.Content)
 			if resumeErr != nil {
-				w.Write(protocol.NewErrorEvent(resumeErr.Error(), "server"))
+				w.WriteBestEffort(protocol.NewErrorEvent(resumeErr.Error(), "server"))
 				continue
 			}
 			resumeParams = make([]any, len(*resumeList))
@@ -198,14 +199,14 @@ func (a *Ai) Chat(rc *req.Ctx) {
 		// 页面里继续走旧地址，直到刷新页面重连。未变更配置时该调用只取缓存指针。
 		turnAgent, agentErr := agent.GetDefaultAgent(rc.MetaCtx)
 		if agentErr != nil {
-			w.Write(protocol.NewErrorEvent(fmt.Sprintf("get agent error: %s", agentErr), "server"))
+			w.WriteBestEffort(protocol.NewErrorEvent(fmt.Sprintf("get agent error: %s", agentErr), "server"))
 			continue
 		}
 
 		// 会话级互斥注册（Start 时创建 turn ctx 与事件总线；userId 用于运行中列表与归属比对）
 		turn, startErr := chatRt.Start(convId, turnId, connUserId, baseCtx)
 		if startErr != nil {
-			w.Write(protocol.NewErrorEvent(turnStartErrText(baseCtx, startErr), "server"))
+			w.WriteBestEffort(protocol.NewErrorEvent(turnStartErrText(baseCtx, startErr), "server"))
 			continue
 		}
 
@@ -256,7 +257,7 @@ func (a *Ai) Chat(rc *req.Ctx) {
 func (a *Ai) attachRunningTurn(w *wsWriter, convId uint64, userId string) *turnSubscription {
 	rt := chatRt.GetRunning(convId, userId)
 	if rt == nil {
-		w.Write(protocol.NewTurnNotRunningEvent(convId))
+		w.WriteBestEffort(protocol.NewTurnNotRunningEvent(convId))
 		return nil
 	}
 	sub := rt.Subscribe(protocol.NewTurnAttachedEvent(rt.turnId, convId))
@@ -413,7 +414,7 @@ func pumpTurnSubscription(w *wsWriter, sub *turnSubscription) {
 						return
 					}
 				default:
-					w.Write(protocol.NewEndEvent())
+					w.WriteBestEffort(protocol.NewEndEvent())
 					return
 				}
 			}
@@ -435,6 +436,13 @@ func (w *wsWriter) Write(msg *protocol.EventMsg) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	return w.conn.WriteMessage(websocket.TextMessage, []byte(jsonx.ToStr(msg)))
+}
+
+// WriteBestEffort 发送事件并忽略写失败：连接已断开时读循环/心跳会感知并收尾
+func (w *wsWriter) WriteBestEffort(msg *protocol.EventMsg) {
+	if err := w.Write(msg); err != nil {
+		logx.Debugf("ws write event failed: %v", err)
+	}
 }
 
 // Close 主动关闭连接（泵异常终止：触发前端重连 + attach 恢复）

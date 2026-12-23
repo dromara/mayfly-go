@@ -30,11 +30,13 @@ func (s *WebhookSource) Normalize(ctx context.Context, raw any) (*event.OpsTrigg
 	if !ok || m == nil {
 		return nil, errorx.NewBizI(ctx, imsg.ErrWebhookPayloadNotObject)
 	}
+	// 资源以统一 code 定位（与事件消费侧、告警触发侧同一身份口径）
+	resourceCode := jsonStr(m, "resourceCode")
 	return &event.OpsTriggerEvent{
 		Source:       SourceTypeWebhook,
 		SourceRef:    jsonStr(m, "sourceRef"),
 		ResourceType: jsonStr(m, "resourceType"),
-		ResourceId:   jsonUint64(m, "resourceId"),
+		ResourceCode: resourceCode,
 		ResourceName: jsonStr(m, "resourceName"),
 		Severity:     jsonStr(m, "severity"),
 		Metric:       jsonStr(m, "metric"),
@@ -88,12 +90,4 @@ func jsonInt64(m map[string]any, key string) int64 {
 	default:
 		return 0
 	}
-}
-
-func jsonUint64(m map[string]any, key string) uint64 {
-	n := jsonInt64(m, key)
-	if n < 0 {
-		return 0
-	}
-	return uint64(n)
 }

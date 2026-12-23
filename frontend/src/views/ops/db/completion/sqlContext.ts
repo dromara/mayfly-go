@@ -157,11 +157,12 @@ function parseTableRefs(sql: string, defaultDb: string): { table: TableCtx; inde
         let db = defaultDb;
         if (tableName.indexOf('.') >= 0) {
             const info = tableName.split('.');
-            db = info[0];
+            // 兼容 catalog.schema.table：表名取末段、库/模式取倒数第二段
+            db = info.length >= 2 ? info[info.length - 2] : defaultDb;
             if (defaultDb.indexOf('/') > 0) {
                 db = defaultDb.substring(0, defaultDb.indexOf('/') + 1) + db;
             }
-            tableName = info[1];
+            tableName = info[info.length - 1];
         }
 
         // 表名后的下一个单词为别名，占位关键字（WHERE/SET/VALUES…）不视为别名

@@ -49,7 +49,7 @@ import type { FormInstance } from 'element-plus';
 import ColumnValueInput from '../widgets/ColumnValueInput.vue';
 import { isBinaryColumnType } from '../widgets/binaryValue';
 import { DbInst } from '../db';
-import { firstMissingRequired, isRequiredColumn, resolveFormAction } from './formMode';
+import { firstMissingRequired, isRequiredColumn, resolveFormAction } from './model/formMode';
 import { Msg } from '@/hooks/useI18n';
 import { useI18n } from 'vue-i18n';
 import type { TableColumnDef } from '../types';
@@ -175,18 +175,28 @@ const onConfirm = async () => {
     const tableName = props.tableName;
 
     let sql = '';
-    if (resolveFormAction(props.mode, oldValue) === 'update') {
-        const old = oldValue as Record<string, unknown>;
-        const updateColumnValue: Record<string, unknown> = {};
-        Object.keys(old).forEach((key) => {
-            // 如果新旧值不相等，则为需要更新的字段
-            if (old[key] !== modelValue.value[key]) {
-                updateColumnValue[key] = modelValue.value[key];
+    try {
+        if (resolveFormAction(props.mode, oldValue) === 'update' && oldValue) {
+            const old = oldValue;
+            const updateColumnValue: Record<string, unknown> = {};
+            Object.keys(old).forEach((key) => {
+                // 如果新旧值不相等，则为需要更新的字段
+                if (old[key] !== modelValue.value[key]) {
+                    updateColumnValue[key] = modelValue.value[key];
+                }
+            });
+            // 未修改任何字段：不生成 SQL（空 SET 会拼出非法语句），也不误报「无主键」
+            if (Object.keys(updateColumnValue).length === 0) {
+                Msg.warning('db.noChange');
+                return;
             }
-        });
-        sql = await dbInst.genUpdateSql(db, tableName, updateColumnValue, old);
-    } else {
-        sql = await dbInst.genInsertSql(db, tableName, [data], true);
+            sql = await dbInst.genUpdateSql(db, tableName, updateColumnValue, old);
+        } else {
+            sql = await dbInst.genInsertSql(db, tableName, [data], true);
+        }
+    } catch {
+        // 生成 SQL 所需的元数据请求失败由请求层 toast，吞掉避免模板点击产生未处理的 Promise rejection
+        return;
     }
 
     if (!sql) {
@@ -208,7 +218,3 @@ const onConfirm = async () => {
     );
 };
 </script>
-
-<style>
-
-</style>

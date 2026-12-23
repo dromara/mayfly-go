@@ -30,22 +30,38 @@ export function useCollectionMeta() {
         meta: null,
     });
 
+    /** 加载代际：快速切换集合时只认最后一次请求，避免上一个集合的统计/索引写进当前面板 */
+    let loadSeq = 0;
+
     async function load(target: CollectionParam) {
+        const seq = ++loadSeq;
         state.loading = true;
         state.error = '';
         try {
-            state.meta = await mongoApi.collectionMeta.request(target);
+            const meta = await mongoApi.collectionMeta.request(target);
+            if (seq !== loadSeq) {
+                return false;
+            }
+            state.meta = meta;
             return true;
         } catch (e) {
+            if (seq !== loadSeq) {
+                return false;
+            }
             state.error = e instanceof Error ? e.message : '';
             return false;
         } finally {
-            state.loading = false;
+            if (seq === loadSeq) {
+                state.loading = false;
+            }
         }
     }
 
     /** 创建索引：文本先过形状校验，服务端仍会再校验一次（这里是省掉一次注定失败的往返） */
     async function createIndexes(target: CollectionParam, specsText: string) {
+        if (state.writing) {
+            return false;
+        }
         const parsed = parseIndexSpecs(specsText);
         if (!parsed.ok) {
             state.error = i18n.global.t(parsed.issue.key);
@@ -72,6 +88,9 @@ export function useCollectionMeta() {
      * 前端把用户输入的原文传回去，不替用户「自动填上」——那就等于没有这道闸。
      */
     async function dropIndex(target: CollectionParam, index: string, confirmName: string) {
+        if (state.writing) {
+            return false;
+        }
         state.writing = true;
         state.error = '';
         try {
@@ -86,8 +105,10 @@ export function useCollectionMeta() {
     }
 
     function reset() {
+        loadSeq += 1;
         state.meta = null;
         state.error = '';
+        state.loading = false;
     }
 
     return { state, load, createIndexes, dropIndex, reset };

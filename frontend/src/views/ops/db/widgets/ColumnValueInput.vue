@@ -2,31 +2,22 @@
     <div class="string-input-container w-full!" v-if="dataType == DataType.String || dataType == DataType.Number">
         <el-input
             :validate-event="false"
-            :ref="
-                (el: unknown) => {
-                    // 只有显式要求 focus 时才聚焦。
-                    // 原写法 `(focus && a) || b` 在 focus=false 时短路到 b，等于「无条件聚焦」：
-                    // 弹窗里每列都聚焦一次，最后一个字段抢到焦点，浏览器为露出它把容器滚到最底部。
-                    if (!focus) return;
-                    nextTick(() => {
-                        (el as InstanceType<typeof ElInput>)?.$el?.querySelector?.('input')?.focus();
-                    });
-                }
-            "
+            :ref="focusInput"
             :disabled="disabled"
             @blur="handleBlur"
-            :class="`w-full! mb-1! ${showEditorIcon ? 'string-input-container-show-icon' : ''}`"
+            :class="inputClass"
             size="small"
             v-model="itemValue"
             :placeholder="placeholder ?? $t('common.pleaseInput')"
         />
         <span v-if="showEditorIcon || binary" class="string-input-container-actions">
-            <SvgIcon v-if="showEditorIcon" @mousedown="openEditor" class="string-input-container-icon" name="FullScreen" :size="10" />
+            <SvgIcon v-if="showEditorIcon" @mousedown.prevent="openEditor" class="string-input-container-icon" name="FullScreen" :size="10" />
             <!-- 二进制列：值在链路里就是 hex 串，给一个只读预览入口（hex/base64/按 UTF-8 猜读）；
-                 文本框保留，否则从「只能看」退化成「改不了原本能改的东西」 -->
+                 文本框保留，否则从「只能看」退化成「改不了原本能改的东西」
+                 mousedown 阻止默认聚焦转移：否则输入框失焦会让父级立刻退出编辑态，弹窗刚开就被卸载 -->
             <SvgIcon
                 v-if="binary"
-                @mousedown="openBinaryPreview"
+                @mousedown.prevent="openBinaryPreview"
                 class="string-input-container-icon"
                 name="View"
                 :size="10"
@@ -38,13 +29,7 @@
     <el-date-picker
         :validate-event="false"
         v-else-if="dataType == DataType.Date"
-        :ref="
-            (el: unknown) => {
-                nextTick(() => {
-                    focus && (el as HTMLInputElement)?.focus?.();
-                });
-            }
-        "
+        :ref="focusInput"
         :disabled="disabled"
         @change="handleBlur"
         @blur="handleBlur"
@@ -61,13 +46,7 @@
     <el-date-picker
         :validate-event="false"
         v-else-if="dataType == DataType.DateTime"
-        :ref="
-            (el: unknown) => {
-                nextTick(() => {
-                    focus && (el as HTMLInputElement)?.focus?.();
-                });
-            }
-        "
+        :ref="focusInput"
         :disabled="disabled"
         @change="handleBlur"
         @blur="handleBlur"
@@ -84,13 +63,7 @@
     <el-time-picker
         :validate-event="false"
         v-else-if="dataType == DataType.Time"
-        :ref="
-            (el: unknown) => {
-                nextTick(() => {
-                    focus && (el as HTMLInputElement)?.focus?.();
-                });
-            }
-        "
+        :ref="focusInput"
         :disabled="disabled"
         @change="handleBlur"
         @blur="handleBlur"
@@ -117,8 +90,7 @@
 import MonacoEditorBox from '@/components/monaco/MonacoEditorBox';
 import SvgIcon from '@/components/svg-icon/index.vue';
 import { Msg } from '@/hooks/useI18n';
-import { ElInput } from 'element-plus';
-import { computed, nextTick, ref, Ref } from 'vue';
+import { computed, nextTick, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { DataType } from '../dialect/index';
 import BinaryValuePreview from './BinaryValuePreview.vue';
@@ -156,11 +128,44 @@ const emit = defineEmits<{
 
 const modelValue = defineModel<unknown>();
 
-const itemValue: Ref<string | number> = ref((modelValue.value ?? '') as string | number);
+const itemValue = ref<string | number>((modelValue.value ?? '') as string | number);
+
+// 外部值变化（如父级切换行/重置表单）时同步到输入框，避免展示陈旧值
+watch(
+    () => modelValue.value,
+    (value) => {
+        itemValue.value = (value ?? '') as string | number;
+    }
+);
 
 const showEditorIcon = computed(() => {
     return typeof itemValue.value === 'string' && itemValue.value.length > 50;
 });
+
+/** 右侧图标占位：单图标与双图标需要不同的右内边距，否则文本被图标盖住 */
+const inputClass = computed(() => {
+    const base = 'w-full! mb-1!';
+    if (showEditorIcon.value && props.binary) {
+        return `${base} string-input-container-show-both-icons`;
+    }
+    return showEditorIcon.value || props.binary ? `${base} string-input-container-show-icon` : base;
+});
+
+/** 挂载后按需聚焦：只有显式要求 focus 时才聚焦（focus=false 时无条件聚焦会把容器滚到底部） */
+const focusInput = (el: unknown) => {
+    if (!focus) {
+        return;
+    }
+    nextTick(() => {
+        const target = el as { $el?: Element; focus?: () => void } | null;
+        const input = target?.$el?.querySelector?.('input');
+        if (input instanceof HTMLElement) {
+            input.focus();
+            return;
+        }
+        target?.focus?.();
+    });
+};
 
 const editorOpening = ref(false);
 const binaryPreviewVisible = ref(false);
@@ -177,7 +182,7 @@ const openEditor = () => {
         // JSON 先美化再交给编辑：库里存的常常是一行几 KB 的紧凑 JSON，不美化就只能在单行里左右拖；
         // 确认时 MonacoEditorBox 仍会压回紧凑形态（存储不膨胀），美化只是编辑期的可读性手段
         content: editorLang === 'json' ? prettyJson(String(itemValue.value)) : String(itemValue.value),
-        title: `${t('db.editField')} [${props.columnName}]`,
+        title: props.columnName ? `${t('db.editField')} [${props.columnName}]` : t('db.editField'),
         language: editorLang,
         confirmFn: (newVal: string) => {
             itemValue.value = newVal;
@@ -192,7 +197,7 @@ const openEditor = () => {
 function prettyJson(value: string): string {
     try {
         return JSON.stringify(JSON.parse(value), null, 4);
-    } catch (e) {
+    } catch {
         return value;
     }
 }
@@ -215,13 +220,14 @@ const handleBlur = () => {
 };
 
 const getEditorLangByValue = (value: string | number) => {
-    // 判断是否是json
+    // 判断是否是json（null 也是 object，但不是 JSON 对象）
     try {
-        if (typeof JSON.parse(String(value)) === 'object') {
+        const parsed: unknown = JSON.parse(String(value));
+        if (typeof parsed === 'object' && parsed !== null) {
             return 'json';
         }
-    } catch (e) {
-        /* empty */
+    } catch {
+        /* 非 JSON 继续探测 HTML */
     }
 
     // 判断是否是html
@@ -230,8 +236,8 @@ const getEditorLangByValue = (value: string | number) => {
         if (Array.from(doc.body.childNodes).some((node) => node.nodeType === 1)) {
             return 'html';
         }
-    } catch (e) {
-        /* empty */
+    } catch {
+        /* 非 HTML 按纯文本处理 */
     }
 
     return 'text';
@@ -251,7 +257,11 @@ const getEditorLangByValue = (value: string | number) => {
 }
 
 .string-input-container-show-icon .el-input__inner {
-  padding-right: 10px;
+  padding-right: 16px;
+}
+
+.string-input-container-show-both-icons .el-input__inner {
+  padding-right: 28px;
 }
 
 /* 两个入口图标由 flex 排布：绝对定位各自算 right 会在「只有一个」时错位，

@@ -156,7 +156,7 @@
                                     </el-dropdown-menu>
                                 </template>
                             </el-dropdown>
-                            <el-button class="flush-btn" text size="small" :disabled="!canOperate" @click="onFlushDb">
+                            <el-button v-auth="PERM_DATA_DEL" class="flush-btn" text size="small" :disabled="!canOperate" @click="onFlushDb">
                                 <SvgIcon name="Warning" :size="13" />
                                 <span class="ml-1">{{ $t('redis.flushDb') }}</span>
                             </el-button>
@@ -236,7 +236,7 @@ import { Contextmenu, ContextmenuItem } from '@/components/contextmenu';
 import { VirtualTree, type VirtualTreeInstance } from '@/components/virtual-tree';
 import { Tabs } from '@/components/tabs';
 import { Msg, useI18nConfirm, useI18nDeleteConfirm } from '@/hooks/useI18n';
-import { treeEvents } from '@/views/ops/resource/tree';
+import { treeEvents } from '@/views/ops/resource';
 import { computed, onMounted, reactive, ref, useTemplateRef, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { redisApi } from '../api';
@@ -323,7 +323,7 @@ const consoleKey = ref('');
  * 资源树也只渲染这些库，写成其它库的 key 会在界面上看不见也删不掉
  */
 const configuredDbs = computed(() => {
-    const dbs = String(props.redisInfo.db ?? '')
+    const dbs = String(props.redisInfo.dbs ?? props.redisInfo.db ?? '')
         .split(',')
         .map((item) => Number.parseInt(item))
         .filter((item) => !Number.isNaN(item));
@@ -520,7 +520,7 @@ const onDeleteKey = async (key: string) => {
         return;
     }
     const { executed } = await execWithWarnAck((ackWarn) =>
-        redisApi.delKeys.request({ id: scanState.scanParam.id as number, db: scanState.scanParam.db as number, keys: [key], ackWarn })
+        redisApi.delKeys.request({ code: scanState.scanParam.code as string, db: scanState.scanParam.db as number, keys: [key], ackWarn })
     );
     if (!executed) {
         return;
@@ -539,7 +539,7 @@ const onDeleteSelected = async () => {
         return;
     }
     const { executed } = await execWithWarnAck((ackWarn) =>
-        redisApi.delKeys.request({ id: scanState.scanParam.id as number, db: scanState.scanParam.db as number, keys, ackWarn })
+        redisApi.delKeys.request({ code: scanState.scanParam.code as string, db: scanState.scanParam.db as number, keys, ackWarn })
     );
     if (!executed) {
         return;
@@ -563,7 +563,7 @@ const flushTicketRef = useTemplateRef<{ open: (prefill?: TicketPrefill) => void 
 const openFlushTicket = () => {
     flushTicketRef.value?.open({
         bizForm: {
-            id: redisInst.id,
+            code: redisInst.code,
             db: scanState.scanParam.db,
             cmd: 'FLUSHDB',
             redisCode: redisInst.code,
@@ -621,7 +621,6 @@ const onDbClick = async (dbInfo: Record<string, unknown>) => {
         state.consoleOpen = false;
         consoleKey.value = '';
 
-        redisInst.id = dbInfo.id as number;
         redisInst.db = Number.parseInt(String(dbInfo.db));
         // 资源身份一并带上：命令被触发策略拦下时，提单要靠这些字段解析出审批流程
         redisInst.code = (dbInfo.code as string) ?? '';

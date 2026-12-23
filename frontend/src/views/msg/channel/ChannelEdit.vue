@@ -90,10 +90,10 @@ const defaultForm = (): ChannelForm => {
 
 /** 传给 AutoFormDrawer 的回填数据（深拷贝由组件内部完成） */
 const editData = computed<ChannelForm>(() => {
-    return props.form ? { ...defaultForm(), ...props.form } : defaultForm();
+    return props.form ? { ...defaultForm(), ...props.form, extra: props.form.extra ?? {} } : defaultForm();
 });
 
-const { isFetching: saveBtnLoading, execute: saveFormExec } = channelApi.save.useApi();
+const { execute: saveFormExec } = channelApi.save.useApi();
 
 /** 渠道类型对应的扩展配置组件 */
 const channelTypeComp = (type?: string | null): Component | undefined => {
@@ -102,6 +102,3 @@ const channelTypeComp = (type?: string | null): Component | undefined => {
 
 // 统一提交：confirmApi 由 AutoFormDrawer 内置逻辑驱动（校验 → 保存 → 成功提示 → submitted → 关闭抽屉，全程 loading 防重复提交）
 </script>
-<style>
-
-</style>

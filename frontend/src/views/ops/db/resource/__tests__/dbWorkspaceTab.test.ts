@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { allResourceOpTabs, activeResourceOpTabKey, type ResourceOpTab } from '@/views/ops/resource/resourceOp';
+import { allResourceOpTabs, activeResourceOpTabKey, type ResourceOpTab } from '@/views/ops/resource';
 import { findDbWorkspaceTabKey } from '../helpers';
 
 /**

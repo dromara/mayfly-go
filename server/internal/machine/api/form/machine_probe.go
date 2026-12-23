@@ -2,7 +2,7 @@ package form
 
 type MachineProbeForm struct {
 	Id              uint64 `json:"id"`
-	MachineId       uint64 `json:"machineId" binding:"required"`
+	MachineCode     string `json:"machineCode" binding:"required"`
 	Name            string `json:"name" binding:"required"`
 	Type            int8   `json:"type" binding:"required"`
 	Target          string `json:"target" binding:"required"`

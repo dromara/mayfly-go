@@ -91,7 +91,8 @@ export const useFieldControl = (props: FieldControlProps, modelValue: Ref<any>):
         if (!props.item.label) {
             return '';
         }
-        const label = t(props.item.label, props.item.labelParams ?? {});
+        // rawLabel 是用户原文（自定义属性名），不做 i18n 翻译
+        const label = props.item.rawLabel ? props.item.label : t(props.item.label, props.item.labelParams ?? {});
         return isSelectPromptItem(props.item) ? t('common.pleaseSelect', { label }) : t('common.pleaseInput', { label });
     });
 

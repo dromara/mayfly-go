@@ -98,6 +98,18 @@ describe('选择场景的可点性可见', () => {
     });
 });
 
+describe('资源引用面板的按需模块加载', () => {
+    it('loadRoot 先确保资源模块已加载再读取引用叶子根类型（否则注册表为空，标签展开无水合）', () => {
+        // 资源模块入口是 import.meta.glob 按需加载；AI 面板在全新的助手页打开时模块尚未注册，
+        // 不先 ensureAllResourceModules 会让 refLeafRootTypes() 返回空数组（实测标签能列出但展开没有任何子节点）。
+        // 外部模块不得深路径静态导入引导层，故按 ResourceAuthCertEdit 同一做法动态 import。
+        const panel = read('views/ai/input/triggers/ResourceTreePanel.vue');
+        expect(panel).toContain("import('@/views/ops/resource/resource')");
+        expect(panel).toMatch(/\.then\(\(m\) => m\.ensureAllResourceModules\(\)\)/);
+        expect(panel).toMatch(/const loadRoot = async \(\) => \{\s*await ensureResourceModules\(\);\s*return loadResourceTags\(refLeafRootTypes\(\)\);/);
+    });
+});
+
 describe('浮层的无障碍接线', () => {
     it('浮层持有稳定 id，供编辑器 aria-controls 指认', () => {
         const types = read('views/ai/input/triggers/types.ts');

@@ -62,7 +62,7 @@ export function formatThousands(val?: number | null): string {
 /**
  * 计数缩放的单一实现点：单位表 + 取整去尾零只有一份，所有「按量级缩写」的口径都仍从这里走。
  *
- * 为什么抽出来：单位表一旦被多个入口各自抄一份，就会出现「一处改了 K/M/B 另一处没改」
+ * 单独成模块的原因：单位表一旦被多个入口各自抄一份，就会出现「一处改了 K/M/B 另一处没改」
  * 的真源分叉；而小数位策略确实是不同读数需要的，所以只把这一项参数化（pickDigits）
  */
 function compactWithDigits(val: number, pickDigits: (scaled: number) => number): string {
@@ -198,21 +198,6 @@ export function formatTime(time: number, unit: string = 's') {
     });
 
     return result;
-}
-
-/**
- * formatAxis(new Date())   // 上午好
- */
-export function formatAxis(param: string | number | Date) {
-    let hour: number = new Date(param).getHours();
-    if (hour < 6) return '凌晨好';
-    else if (hour < 9) return '早上好';
-    else if (hour < 12) return '上午好';
-    else if (hour < 14) return '中午好';
-    else if (hour < 17) return '下午好';
-    else if (hour < 19) return '傍晚好';
-    else if (hour < 22) return '晚上好';
-    else return '夜里好';
 }
 
 /**

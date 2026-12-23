@@ -38,7 +38,6 @@ func (s *MemorySessionStore) Add(id string, conn *websocket.Conn, req *http.Requ
 		return
 	}
 	s.ConnIds[id] = n
-	return
 }
 
 // Delete removes a connection by uuid
@@ -51,7 +50,5 @@ func (s *MemorySessionStore) Delete(id string, conn *websocket.Conn, req *http.R
 	}
 	if n != nil {
 		delete(s.ConnIds, id)
-		return
 	}
-	return
 }

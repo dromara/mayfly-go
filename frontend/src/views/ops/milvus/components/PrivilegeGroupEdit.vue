@@ -1,14 +1,20 @@
 <template>
-    <el-dialog :title="isEdit ? $t('milvus.editPrivilegeGroup') : $t('milvus.addPrivilegeGroup')" v-model="visible" :close-on-click-modal="false" width="750px">
+    <el-dialog
+        :title="isEdit ? $t('milvus.editPrivilegeGroup') : $t('milvus.addPrivilegeGroup')"
+        v-model="visible"
+        :close-on-click-modal="false"
+        :close-on-press-escape="!saving"
+        width="750px"
+    >
         <!-- 权限组名称 -->
         <auto-form v-model="form" :items="formItems" label-width="auto" />
 
         <!-- 权限选择区域 -->
         <div class="privilege-select-area">
-            <div v-for="group in PRIVILEGE_GROUPS" :key="group.label" class="privilege-group-section">
+            <div v-for="group in PRIVILEGE_GROUPS" :key="group.labelKey" class="privilege-group-section">
                 <div class="privilege-group-header">
                     <el-checkbox v-model="group.checkAll" :indeterminate="group.indeterminate" @change="handleCheckAllChange(group)">
-                        {{ group.label }}
+                        {{ $t(group.labelKey) }}
                     </el-checkbox>
                 </div>
                 <el-checkbox-group v-model="form.privileges" @change="handlePrivilegeChange(group)">
@@ -20,7 +26,7 @@
         </div>
 
         <template #footer>
-            <el-button @click="visible = false">{{ $t('common.cancel') }}</el-button>
+            <el-button :disabled="saving" @click="visible = false">{{ $t('common.cancel') }}</el-button>
             <el-button type="primary" @click="handleSave" :loading="saving">{{ $t('common.confirm') }}</el-button>
         </template>
     </el-dialog>
@@ -31,15 +37,19 @@ import { Msg } from '@/hooks/useI18n';
 import { AutoForm, type AutoFormItem } from '@/components/auto-form';
 import type { PropType } from 'vue';
 import { computed, reactive, ref, watch } from 'vue';
+import { useI18n } from 'vue-i18n';
 import { milvusApi } from '../api';
+import { MILVUS_PRIVILEGE_CATALOG } from './composables/privilegeCatalog';
 import type { IPrivilegeGroup } from '../types';
 
 const props = defineProps({
-    milvusId: { type: Number, required: true },
+    milvusCode: { type: String, required: true },
     privilegeGroup: { type: Object as PropType<IPrivilegeGroup | null>, default: null },
 });
 
 const emit = defineEmits(['saved']);
+
+const { t } = useI18n();
 
 const visible = defineModel<boolean>('visible', { default: false });
 
@@ -58,75 +68,20 @@ const form = reactive({
 const saving = ref(false);
 
 interface PrivilegeGroupItem {
-    label: string;
+    labelKey: string;
     privileges: string[];
     checkAll: boolean;
     indeterminate: boolean;
 }
 
-const PRIVILEGE_GROUPS = reactive<PrivilegeGroupItem[]>([
-    {
-        label: 'Collection 相关权限',
-        privileges: [
-            'CreateCollection',
-            'DescribeCollection',
-            'ShowCollections',
-            'DropCollection',
-            'RenameCollection',
-            'CreateAlias',
-            'DescribeAlias',
-            'DropAlias',
-            'ListAliases',
-            'Load',
-            'GetLoadingProgress',
-            'GetLoadState',
-            'Release',
-            'Flush',
-            'GetFlushState',
-            'GetStatistics',
-            'Compaction',
-            'FlushAll',
-        ],
+const PRIVILEGE_GROUPS = reactive<PrivilegeGroupItem[]>(
+    MILVUS_PRIVILEGE_CATALOG.map((group) => ({
+        labelKey: group.labelKey,
+        privileges: [...group.privileges],
         checkAll: false,
         indeterminate: false,
-    },
-    {
-        label: 'Partition 相关权限',
-        privileges: ['CreatePartition', 'DropPartition', 'ShowPartitions', 'HasPartition'],
-        checkAll: false,
-        indeterminate: false,
-    },
-    {
-        label: 'Index 相关权限',
-        privileges: ['CreateIndex', 'DropIndex', 'IndexDetail'],
-        checkAll: false,
-        indeterminate: false,
-    },
-    {
-        label: 'Entity 相关权限',
-        privileges: ['Query', 'Insert', 'Upsert', 'Delete', 'Search', 'Import'],
-        checkAll: false,
-        indeterminate: false,
-    },
-    {
-        label: 'User 相关权限',
-        privileges: ['CreateUser', 'DropUser', 'UpdateUser', 'SelectUser'],
-        checkAll: false,
-        indeterminate: false,
-    },
-    {
-        label: 'Database 相关权限',
-        privileges: ['CreateDatabase', 'DropDatabase', 'ListDatabase', 'DescribeDatabase'],
-        checkAll: false,
-        indeterminate: false,
-    },
-    {
-        label: 'ResourceGroup 相关权限',
-        privileges: ['DescribeResourceGroup', 'ListResourceGroup', 'UpdateResourceGroups', 'CreateResourceGroup', 'DropResourceGroup'],
-        checkAll: false,
-        indeterminate: false,
-    },
-]);
+    }))
+);
 
 const updateGroupState = (group: PrivilegeGroupItem) => {
     const checkedCount = group.privileges.filter((p) => form.privileges.includes(p)).length;
@@ -158,19 +113,23 @@ const handlePrivilegeChange = (group: PrivilegeGroupItem) => {
 };
 
 const handleSave = async () => {
-    if (!form.groupName) {
-        Msg.warning('milvus.privilegeGroupName');
+    if (saving.value) return;
+    const groupName = form.groupName.trim();
+    if (!groupName) {
+        Msg.warning('common.pleaseInput', { label: t('milvus.privilegeGroupName') });
         return;
     }
     saving.value = true;
     try {
-        await milvusApi.savePrivilegeGroup(props.milvusId, {
-            groupName: form.groupName,
+        await milvusApi.savePrivilegeGroup(props.milvusCode, {
+            groupName,
             privileges: form.privileges,
         });
         Msg.success('milvus.privilegeGroupSaveSuccess');
         emit('saved');
         visible.value = false;
+    } catch {
+        // 失败提示已由请求层统一 toast
     } finally {
         saving.value = false;
     }

@@ -6,7 +6,7 @@
  * 另一个视图就会把 ObjectId 与「24 位十六进制的字符串」当成同一条。
  */
 import type { MongoDoc } from '../types';
-import { displayCell } from './extjson';
+import { displayCell, wrapperTypeOf } from './extjson';
 import { typeKindOf } from './schema';
 
 /**
@@ -91,7 +91,7 @@ export function flattenFields(doc: Record<string, unknown> | undefined | null): 
     const fields: DocField[] = [];
 
     const push = (value: unknown, path: string, queryPath: string, depth: number) => {
-        const isNestedDoc = typeof value === 'object' && value !== null && !Array.isArray(value) && !isWrapper(value);
+        const isNestedDoc = typeof value === 'object' && value !== null && !Array.isArray(value) && !wrapperTypeOf(value);
         if (isNestedDoc && depth < MAX_FIELD_DEPTH) {
             const entries = Object.entries(value as Record<string, unknown>);
             if (!entries.length) {
@@ -113,18 +113,9 @@ export function flattenFields(doc: Record<string, unknown> | undefined | null): 
             return;
         }
 
-        fields.push({ path, queryPath, kind: typeKindOf(value), display: displayCell(value), value, typed: isWrapper(value) });
+        fields.push({ path, queryPath, kind: typeKindOf(value), display: displayCell(value), value, typed: Boolean(wrapperTypeOf(value)) });
     };
 
     Object.entries(doc ?? {}).forEach(([key, value]) => push(value, key, key, 0));
     return fields;
-}
-
-/** 是否为 BSON 类型包装文档（单键且以 $ 开头即足够：真正的判据在 extjson 里） */
-function isWrapper(value: unknown): boolean {
-    if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-        return false;
-    }
-    const keys = Object.keys(value);
-    return keys.length === 1 && keys[0].startsWith('$');
 }

@@ -49,50 +49,12 @@
                 style="max-height: 400px"
             >
                 <el-row :gutter="16" style="width: 100%">
-                    <el-col :span="24">
-                        <el-card shadow="never" :body-style="{ padding: '0' }">
-                            <el-alert :closable="false" type="primary">{{ $t('milvus.databaseManagement') }}</el-alert>
-                            <div style="padding: 10px">
-                                <el-input v-model="dbFilterText" :placeholder="$t('common.search')" clearable size="small" style="margin-bottom: 10px" />
-                                <div style="max-height: 300px; overflow-y: auto">
-                                    <!-- 所有数据库选项 -->
-                                    <div
-                                        @click="selectDatabase('*')"
-                                        style="padding: 2px 12px; cursor: pointer; border-radius: 4px; margin-bottom: 4px"
-                                        :style="{
-                                            backgroundColor: privilegeForm.selectedDatabase === '*' ? 'var(--el-color-primary-light-9)' : 'transparent',
-                                        }"
-                                    >
-                                        <div style="display: flex; align-items: center; justify-content: space-between">
-                                            <span
-                                                ><strong>{{ $t('milvus.allDatabases') }} (*)</strong></span
-                                            >
-                                            <el-tag v-if="isDatabaseAuthorized('*')" size="small" type="success">
-                                                {{ $t('milvus.authorized') }}
-                                            </el-tag>
-                                        </div>
-                                    </div>
-                                    <!-- 数据库列表 -->
-                                    <div
-                                        v-for="db in filteredDatabases"
-                                        :key="db.name"
-                                        @click="selectDatabase(db.name)"
-                                        style="padding: 2px 12px; cursor: pointer; border-radius: 4px; margin-bottom: 4px"
-                                        :style="{
-                                            backgroundColor: privilegeForm.selectedDatabase === db.name ? 'var(--el-color-primary-light-9)' : 'transparent',
-                                        }"
-                                    >
-                                        <div style="display: flex; align-items: center; justify-content: space-between">
-                                            <span>{{ db.name }}</span>
-                                            <el-tag v-if="isDatabaseAuthorized(db.name)" size="small" type="success">
-                                                {{ $t('milvus.authorized') }}
-                                            </el-tag>
-                                        </div>
-                                    </div>
-                                </div>
-                            </div>
-                        </el-card>
-                    </el-col>
+                    <MilvusDatabaseListCard
+                        :databases="databases"
+                        :selected-database="privilegeForm.selectedDatabase"
+                        :is-authorized="isDatabaseAuthorized"
+                        @select="selectDatabase"
+                    />
                 </el-row>
             </el-form-item>
 
@@ -107,50 +69,13 @@
             >
                 <el-row :gutter="16" style="width: 100%">
                     <!-- 左侧：数据库列表 -->
-                    <el-col :span="12">
-                        <el-card shadow="never" :body-style="{ padding: '0' }">
-                            <el-alert :closable="false" type="primary">{{ $t('milvus.databaseManagement') }}</el-alert>
-                            <div style="padding: 10px">
-                                <el-input v-model="dbFilterText" :placeholder="$t('common.search')" clearable size="small" style="margin-bottom: 10px" />
-                                <div style="max-height: 300px; overflow-y: auto">
-                                    <!-- 所有数据库选项 -->
-                                    <div
-                                        @click="selectDatabase('*')"
-                                        style="padding: 2px 12px; cursor: pointer; border-radius: 4px; margin-bottom: 4px"
-                                        :style="{
-                                            backgroundColor: privilegeForm.selectedDatabase === '*' ? 'var(--el-color-primary-light-9)' : 'transparent',
-                                        }"
-                                    >
-                                        <div style="display: flex; align-items: center; justify-content: space-between">
-                                            <span
-                                                ><strong>{{ $t('milvus.allDatabases') }} (*)</strong></span
-                                            >
-                                            <el-tag v-if="isDatabaseAuthorized('*')" size="small" type="success">
-                                                {{ $t('milvus.authorized') }}
-                                            </el-tag>
-                                        </div>
-                                    </div>
-                                    <!-- 数据库列表 -->
-                                    <div
-                                        v-for="db in filteredDatabases"
-                                        :key="db.name"
-                                        @click="selectDatabase(db.name)"
-                                        style="padding: 2px 12px; cursor: pointer; border-radius: 4px; margin-bottom: 4px"
-                                        :style="{
-                                            backgroundColor: privilegeForm.selectedDatabase === db.name ? 'var(--el-color-primary-light-9)' : 'transparent',
-                                        }"
-                                    >
-                                        <div style="display: flex; align-items: center; justify-content: space-between">
-                                            <span>{{ db.name }}</span>
-                                            <el-tag v-if="isDatabaseAuthorized(db.name)" size="small" type="success">
-                                                {{ $t('milvus.authorized') }}
-                                            </el-tag>
-                                        </div>
-                                    </div>
-                                </div>
-                            </div>
-                        </el-card>
-                    </el-col>
+                    <MilvusDatabaseListCard
+                        :span="12"
+                        :databases="databases"
+                        :selected-database="privilegeForm.selectedDatabase"
+                        :is-authorized="isDatabaseAuthorized"
+                        @select="selectDatabase"
+                    />
 
                     <!-- 右侧：Collection列表 -->
                     <el-col :span="12">
@@ -232,7 +157,7 @@
                                 :indeterminate="isGroupIndeterminate(group)"
                                 @change="(val: boolean | string | number) => handleGroupChange(group, val)"
                             >
-                                <strong>{{ group.label }}</strong>
+                                <strong>{{ $t(group.labelKey) }}</strong>
                             </el-checkbox>
                             <el-badge v-if="getGroupAuthCount(group) > 0" :value="getGroupAuthCount(group)" class="tab-badge" />
                         </el-alert>
@@ -263,6 +188,8 @@ import { computed, ref, watch } from 'vue';
 import { milvusApi } from '../api';
 import type { IDatabase, ICollection } from '../types';
 import { PRIVILEGE_GROUP_CATEGORIES, isPrivilegeGroupBelongsToTab } from './composables/privilegeGroups';
+import { MILVUS_PRIVILEGE_CATALOG } from './composables/privilegeCatalog';
+import MilvusDatabaseListCard from './MilvusDatabaseListCard.vue';
 
 /** Milvus 权限组 (API 返回) */
 interface MilvusPrivilegeGroup {
@@ -290,14 +217,14 @@ interface RolePrivilegeData {
 /** 权限分组UI模型 */
 interface PrivilegeGroupUI {
     name: string;
-    label: string;
+    labelKey: string;
     privileges: string[];
 }
 
 type GrantType = 'privilegeGroup' | 'privilege';
 
 const props = defineProps<{
-    milvusId: number;
+    milvusCode: string;
 }>();
 
 const emit = defineEmits<{
@@ -356,7 +283,7 @@ const getCurrentScopeKey = () => {
 // 计算每个权限组类型的已授权数量（统计所有 scope 中权限组勾选的总次数，不去重）
 const getAuthorizedCountByType = (type: 'cluster' | 'database' | 'collection' | 'custom') => {
     // 访问版本号，确保 computed 能追踪到状态变化
-    const version = privilegeStateVersion.value;
+    void privilegeStateVersion.value;
 
     let groupNames: string[];
 
@@ -382,7 +309,7 @@ const getAuthorizedCountByType = (type: 'cluster' | 'database' | 'collection' | 
     let totalCount = 0;
 
     // 只统计缓存中的所有 scope（当前表单状态已经通过 watch 保存到缓存中）
-    dbCollectionPrivileges.value.forEach((state, key) => {
+    dbCollectionPrivileges.value.forEach((state) => {
         if (state.grantType === 'privilegeGroup') {
             state.selectedPrivilegeGroups.forEach((groupName) => {
                 if (groupNames.includes(groupName)) {
@@ -402,7 +329,7 @@ const collectionAuthCount = computed(() => getAuthorizedCountByType('collection'
 const customAuthCount = computed(() => getAuthorizedCountByType('custom'));
 
 const getPrivilegeAuthCount = () => {
-    const version = privilegeStateVersion.value;
+    void privilegeStateVersion.value;
     let totalCount = 0;
 
     // 统计所有缓存的 scope 中权限授权的总次数（不去重，每次 scope 的权限都单独计数）
@@ -453,8 +380,7 @@ const filteredPrivilegeGroups = computed(() => {
     }
 });
 
-// 筛选文本
-const dbFilterText = ref('');
+// 筛选文本（数据库筛选状态在数据库列表卡片内部维护）
 const collFilterText = ref('');
 
 // 权限组
@@ -463,30 +389,11 @@ const privilegeGroups = ref<MilvusPrivilegeGroup[]>([]);
 const databases = ref<IDatabase[]>([]);
 const collections = ref<ICollection[]>([]);
 
-// 过滤后的数据库列表
-const filteredDatabases = computed(() => {
-    if (!dbFilterText.value) return databases.value;
-    return databases.value.filter((db) => db.name.toLowerCase().includes(dbFilterText.value.toLowerCase()));
-});
-
 // 过滤后的 Collection 列表
 const filteredCollections = computed(() => {
     if (!collFilterText.value) return collections.value;
     return collections.value.filter((coll) => coll.name.toLowerCase().includes(collFilterText.value.toLowerCase()));
 });
-
-// 检查角色是否拥有 * 通配符权限
-const hasWildcardPrivilege = (type: 'database' | 'collection') => {
-    const privs = privilegeDialog.value.currentRoleData?.privileges || [];
-    return privs.some((p: MilvusPrivilegeItem) => {
-        if (type === 'database') {
-            return p.DbName === '*';
-        } else if (type === 'collection') {
-            return p.DbName === privilegeDialog.value.currentDb && p.ObjectName === '*';
-        }
-        return false;
-    });
-};
 
 // 检查数据库是否已授权（按当前授权方式和权限组类型独立判断）
 const isDatabaseAuthorized = (dbName: string) => {
@@ -594,27 +501,6 @@ const isCollectionAuthorized = (collName: string) => {
     return false;
 };
 
-// 根据当前勾选的权限/权限组，获取已授权的范围
-const getAuthorizedScopes = () => {
-    const selectedPrivileges = new Set<string>();
-
-    // 收集所有选中的权限
-    if (privilegeForm.value.grantType === 'privilegeGroup') {
-        // 权限组模式：展开权限组为具体权限
-        privilegeForm.value.selectedPrivilegeGroups.forEach((groupName) => {
-            const group = privilegeGroups.value.find((g) => g.GroupName === groupName);
-            if (group && group.Privileges) {
-                group.Privileges.forEach((p: string) => selectedPrivileges.add(p));
-            }
-        });
-    } else {
-        // 具体权限模式
-        privilegeForm.value.selectedPrivileges.forEach((p) => selectedPrivileges.add(p));
-    }
-
-    return selectedPrivileges;
-};
-
 // 保存当前 scope 的权限勾选状态（不触发版本号更新）
 const saveCurrentScopeState = () => {
     const scopeKey = getCurrentScopeKey();
@@ -643,7 +529,7 @@ const selectDatabase = async (dbName: string) => {
 
     if (dbName !== '*' && privilegeGroupTypeTab.value !== 'database') {
         // 非数据库权限 Tab 时，加载 Collection 列表
-        const res = await milvusApi.listCollections(props.milvusId, dbName);
+        const res = await milvusApi.listCollections(props.milvusCode, dbName);
         collections.value = res || [];
     }
 
@@ -688,7 +574,7 @@ const restoreScopePrivileges = () => {
 // 监听授权方式切换和权限勾选变化，保存当前 scope 状态
 watch(
     () => [privilegeForm.value.grantType, privilegeForm.value.selectedPrivilegeGroups, privilegeForm.value.selectedPrivileges],
-    ([newGrantType, newGroups, newPrivs], [oldGrantType, oldGroups, oldPrivs]) => {
+    ([newGrantType], [oldGrantType]) => {
         // 如果是恢复状态过程中，不触发保存和通知
         if (isRestoringScope.value) {
             return;
@@ -732,7 +618,7 @@ watch(privilegeGroupTypeTab, (newTab, oldTab) => {
 
 watch(
     () => privilegeForm.value.grantType,
-    (newType, oldType) => {
+    (_newType, oldType) => {
         // 先设置标志位，阻止第一个 watch 触发保存空数据
         isRestoringScope.value = true;
 
@@ -867,45 +753,6 @@ const loadCurrentScopePrivileges = () => {
     saveCurrentScopeState();
 };
 
-// 当前角色已授权的数据库和Collection（用于醒目标注）
-const authorizedDatabases = computed(() => {
-    const privs = privilegeDialog.value.currentRoleData?.privileges || [];
-    const dbSet = new Set<string>();
-    privs.forEach((p: MilvusPrivilegeItem) => {
-        if (p.DbName) {
-            dbSet.add(p.DbName);
-        }
-    });
-    return Array.from(dbSet);
-});
-
-const authorizedCollections = computed(() => {
-    const privs = privilegeDialog.value.currentRoleData?.privileges || [];
-    const collSet = new Set<string>();
-    privs.forEach((p: MilvusPrivilegeItem) => {
-        if (p.ObjectName) {
-            collSet.add(p.ObjectName);
-        }
-    });
-    return Array.from(collSet);
-});
-
-const getPrivilegeAuthScope = (privilegeName: string) => {
-    const privs = privilegeDialog.value.currentRoleData?.privileges || [];
-    const scopes: string[] = [];
-
-    privs.forEach((p: MilvusPrivilegeItem) => {
-        if (p.Privilege === privilegeName) {
-            const scope = [];
-            if (p.DbName) scope.push(`db:${p.DbName}`);
-            if (p.ObjectName && p.ObjectName !== '*') scope.push(`coll:${p.ObjectName}`);
-            scopes.push(scope.length > 0 ? scope.join(', ') : '全局');
-        }
-    });
-
-    return scopes;
-};
-
 const getGroupAuthCount = (group: PrivilegeGroupUI) => {
     let count = 0;
 
@@ -935,75 +782,8 @@ const getGroupAuthCount = (group: PrivilegeGroupUI) => {
     return count;
 };
 
-// 权限分组配置
-const privilegeGroupList = ref([
-    {
-        name: 'collection',
-        label: 'Collection 相关权限',
-        privileges: [
-            'CreateCollection',
-            'DescribeCollection',
-            'ShowCollections',
-            'DropCollection',
-            'RenameCollection',
-            'CreateAlias',
-            'DescribeAlias',
-            'DropAlias',
-            'ListAliases',
-            'Load',
-            'GetLoadingProgress',
-            'GetLoadState',
-            'Release',
-            'Flush',
-            'GetFlushState',
-            'GetStatistics',
-            'Compaction',
-            'FlushAll',
-        ],
-    },
-    {
-        name: 'partition',
-        label: 'Partition 相关权限',
-        privileges: ['CreatePartition', 'DropPartition', 'ShowPartitions', 'HasPartition'],
-    },
-    {
-        name: 'index',
-        label: 'Index 相关权限',
-        privileges: ['CreateIndex', 'DropIndex', 'IndexDetail'],
-    },
-    {
-        name: 'entity',
-        label: 'Entity 相关权限',
-        privileges: ['Query', 'Insert', 'Upsert', 'Delete', 'Search', 'Import'],
-    },
-    {
-        name: 'user',
-        label: 'User 相关权限',
-        privileges: ['CreateUser', 'DropUser', 'UpdateUser', 'SelectUser'],
-    },
-    {
-        name: 'database',
-        label: 'Database 相关权限',
-        privileges: ['CreateDatabase', 'DropDatabase', 'ListDatabase', 'DescribeDatabase'],
-    },
-    {
-        name: 'resourceGroup',
-        label: 'ResourceGroup 相关权限',
-        privileges: ['DescribeResourceGroup', 'ListResourceGroup', 'UpdateResourceGroups', 'CreateResourceGroup', 'DropResourceGroup'],
-    },
-]);
-
-// 计算当前选中的权限组包含的所有权限
-const currentPrivilegeGroupPrivileges = computed(() => {
-    const allPrivs = new Set<string>();
-    privilegeForm.value.selectedPrivilegeGroups.forEach((groupName) => {
-        const group = privilegeGroups.value.find((g) => g.GroupName === groupName);
-        if (group && group.Privileges) {
-            group.Privileges.forEach((p: string) => allPrivs.add(p));
-        }
-    });
-    return Array.from(allPrivs);
-});
+// 权限分组配置（与权限组编辑弹窗同源，避免两处权限清单漂移）
+const privilegeGroupList = ref<PrivilegeGroupUI[]>(MILVUS_PRIVILEGE_CATALOG.map((group) => ({ ...group, privileges: [...group.privileges] })));
 
 // 判断分组是否全选
 const isGroupAllSelected = (group: PrivilegeGroupUI) => {
@@ -1033,20 +813,15 @@ const handleGroupChange = (group: PrivilegeGroupUI, val: boolean | string | numb
     }
 };
 
-// 当前角色拥有的权限
-const currentRolePrivileges = computed(() => {
-    return privilegeDialog.value.currentRoleData?.privileges || [];
-});
-
 // 加载权限组
 const loadPrivilegeGroups = async () => {
     if (privilegeGroups.value.length) {
         return;
     }
     try {
-        const res = await milvusApi.getPrivilegeGroups(props.milvusId);
+        const res = await milvusApi.getPrivilegeGroups(props.milvusCode);
         privilegeGroups.value = res || [];
-    } catch (error: unknown) {
+    } catch {
         privilegeGroups.value = [];
     }
 };
@@ -1054,9 +829,9 @@ const loadPrivilegeGroups = async () => {
 // 加载数据库列表
 const loadDatabases = async () => {
     try {
-        const res = await milvusApi.listDatabases(props.milvusId);
+        const res = await milvusApi.listDatabases(props.milvusCode);
         databases.value = res || [];
-    } catch (error: unknown) {
+    } catch {
         databases.value = [];
     }
 };
@@ -1087,7 +862,7 @@ const handleGrantPrivilege = async (row: { roleName: string }) => {
         await Promise.all([loadPrivilegeGroups(), loadDatabases()]);
 
         // 获取角色最新的权限详情
-        const roleData = await milvusApi.describeRole(props.milvusId, row.roleName);
+        const roleData = await milvusApi.describeRole(props.milvusCode, row.roleName);
         const currentPrivs = roleData?.Privileges || [];
         privilegeDialog.value.currentRoleData = { privileges: currentPrivs };
 
@@ -1104,6 +879,8 @@ const handleGrantPrivilege = async (row: { roleName: string }) => {
                 await selectDatabase(databases.value[0].name);
             }
         }
+    } catch {
+        // 失败提示已由请求层统一 toast；弹窗保留默认空态，避免未处理拒绝
     } finally {
         privilegeLoading.value = false;
     }
@@ -1120,7 +897,7 @@ const submitPrivilege = async () => {
     const allScopes = new Set<string>();
 
     // 添加所有缓存的 scope
-    dbCollectionPrivileges.value.forEach((state, key) => {
+    dbCollectionPrivileges.value.forEach((_state, key) => {
         allScopes.add(key);
     });
 
@@ -1216,13 +993,13 @@ const submitPrivilege = async () => {
     // 检查是否有变更
     const hasChanges = Object.keys(finalPrivileges).length > 0;
     if (!hasChanges) {
-        Msg.warning('没有权限变更');
+        Msg.warning('milvus.noPrivilegeChanges');
         return;
     }
 
     privilegeLoading.value = true;
     try {
-        await milvusApi.updateRole(props.milvusId, {
+        await milvusApi.updateRole(props.milvusCode, {
             roleName,
             privileges: finalPrivileges,
         });
@@ -1230,6 +1007,8 @@ const submitPrivilege = async () => {
         Msg.success('milvus.grantSuccess');
         privilegeDialog.value.visible = false;
         emit('privilege-saved');
+    } catch {
+        // 失败提示已由请求层统一 toast
     } finally {
         privilegeLoading.value = false;
     }

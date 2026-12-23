@@ -41,7 +41,7 @@ const perms = {
 };
 
 const searchItems = [SearchItem.input('name', 'msg.name')];
-const columns = [
+const columns = ref([
     TableColumn.new('code', 'common.code'),
     TableColumn.new('name', 'msg.name'),
     TableColumn.new('status', 'common.status').typeTag(ChannelStatusEnum),
@@ -50,7 +50,7 @@ const columns = [
     TableColumn.new('remark', 'common.remark'),
     TableColumn.new('creator', 'common.creator'),
     TableColumn.new('createTime', 'common.createTime').isTime(),
-];
+]);
 
 // 该用户拥有的的操作列按钮权限
 const actionBtns = hasPerms([perms.saveChannel, perms.delChannel]);
@@ -87,12 +87,12 @@ const { selectionData, query, editDialog } = toRefs(state);
 
 onMounted(() => {
     if (Object.keys(actionBtns).length > 0) {
-        columns.push(actionColumn);
+        columns.value.push(actionColumn);
     }
 });
 
-const search = async () => {
-    dataTableRef.value?.search();
+const search = () => {
+    void dataTableRef.value?.search();
 };
 
 const editChannel = async (data: MsgChannel | false) => {
@@ -104,7 +104,11 @@ const editChannel = async (data: MsgChannel | false) => {
         // 回填必须走详情接口而不是直接拿列表行对象：列表里的 bot 加签密钥已被后端脱敏
         // （它不该随菜单权限可达的列表外溢），拿脱敏后的行去回填会让「编辑→保存」把密钥抹空，
         // 而界面全程显示保存成功。详情端点与编辑按钮同一个权限点（msg:channel:save）把守
-        state.editDialog.data = await channelApi.detail.request({ id: data.id });
+        try {
+            state.editDialog.data = await channelApi.detail.request({ id: data.id });
+        } catch {
+            return;
+        }
     }
     state.editDialog.visible = true;
 };
@@ -113,11 +117,12 @@ const deleteChannel = async () => {
     if (!(await useI18nDeleteConfirm(state.selectionData.map((x) => x.code).join('、')))) {
         return;
     }
-    await channelApi.del.request({ id: state.selectionData.map((x) => x.id).join(',') });
-    Msg.deleteSuccess();
-    search();
+    try {
+        await channelApi.del.request({ id: state.selectionData.map((x) => x.id).join(',') });
+        Msg.deleteSuccess();
+        search();
+    } catch {
+        // 失败提示已由请求层统一 toast
+    }
 };
 </script>
-<style>
-
-</style>

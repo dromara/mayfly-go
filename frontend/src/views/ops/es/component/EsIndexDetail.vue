@@ -11,7 +11,7 @@
         @close="onClose"
     >
         <el-auto-resizer>
-            <template #default="{ height, width }">
+            <template #default="{ height }">
                 <el-tabs v-model="activeName">
                     <el-tab-pane name="settings">
                         <template #label>
@@ -20,7 +20,7 @@
                                 <el-space>{{ t('es.opSettings') }}<SvgIcon name="QuestionFilled" /></el-space>
                             </el-tooltip>
                         </template>
-                        <monaco-editor v-model="state.settings" language="json" :height="height - 40 + 'px'" :options="{ tabSize: 2 }" />
+                        <monaco-editor v-model="state.settings" language="json" :height="height - 40 + 'px'" :options="{ tabSize: 2, readOnly: !canSave }" />
                     </el-tab-pane>
                     <el-tab-pane :label="t('es.indexMapping')" name="mappings">
                         <monaco-editor v-model="state.mappings" language="json" :height="height - 40 + 'px'" :options="state.editorOptions" />
@@ -29,11 +29,11 @@
                         <monaco-editor v-model="state.stats" language="json" :height="height - 40 + 'px'" :options="state.editorOptions" />
                     </el-tab-pane>
                     <el-tab-pane :label="t('es.aliases')" name="aliases">
-                        <el-button type="primary" @click="onAddAlias" icon="plus" size="small">{{ t('es.addAlias') }}</el-button>
+                        <el-button v-auth="'es:data:save'" type="primary" @click="onAddAlias" icon="plus" size="small">{{ t('es.addAlias') }}</el-button>
 
-                        <div :style="{ paddingTop: '20px' }">
+                        <div class="pt-5">
                             <el-space direction="vertical" alignment="start">
-                                <el-tag v-for="tag in state.aliases" :key="tag" closable type="primary" @close="onRemoveAlias(tag)">
+                                <el-tag v-for="tag in state.aliases" :key="tag" :closable="canDel" type="primary" @close="onRemoveAlias(tag)">
                                     {{ tag }}
                                 </el-tag>
                             </el-space>
@@ -45,7 +45,7 @@
 
         <template #footer>
             <el-button size="small" @click="visible = false">{{ t('common.close') }}</el-button>
-            <el-button size="small" @click="onOk" type="primary" v-if="activeName == 'settings'" :loading="state.loading">{{ t('common.confirm') }}</el-button>
+            <el-button size="small" @click="onOk" type="primary" v-if="activeName == 'settings' && canSave" :loading="state.loading">{{ t('common.confirm') }}</el-button>
         </template>
     </el-drawer>
 
@@ -53,7 +53,7 @@
         <auto-form v-model="state.aliasesForm" :items="aliasItems" label-width="auto" />
         <template #footer>
             <el-button size="small" @click="dialogFormVisible = false">{{ t('common.cancel') }}</el-button>
-            <el-button size="small" @click="onSubmitAddAlias" :loading="aliasLoading" type="primary">{{ t('common.confirm') }}</el-button>
+            <el-button size="small" v-auth="'es:data:save'" @click="onSubmitAddAlias" :loading="aliasLoading" type="primary">{{ t('common.confirm') }}</el-button>
         </template>
     </el-dialog>
 </template>
@@ -61,12 +61,17 @@
 <script setup lang="ts">
 import { Msg, useI18nDeleteConfirm } from '@/hooks/useI18n';
 import { AutoForm, type AutoFormItem } from '@/components/auto-form';
+import { hasPerm } from '@/components/auth/auth';
 import { esApi } from '@/views/ops/es/api';
-import { defineAsyncComponent, reactive, ref, watch } from 'vue';
+import { computed, defineAsyncComponent, reactive, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 const MonacoEditor = defineAsyncComponent(() => import('@/components/monaco/MonacoEditor.vue'));
 
 const { t } = useI18n();
+
+// 写设置/建别名需 es:data:save，删别名需 es:data:del
+const canSave = computed(() => hasPerm('es:data:save'));
+const canDel = computed(() => hasPerm('es:data:del'));
 
 const aliasItems: AutoFormItem[] = [{ prop: 'name', label: 'es.aliases', props: { autocomplete: 'off' } }];
 
@@ -74,49 +79,68 @@ const visible = ref(false);
 const aliasLoading = ref(false);
 const activeName = ref('settings');
 
-const defaultData = {
-    instId: 0,
+const createDefaultState = () => ({
+    instCode: '',
     loading: false,
     aliases: [] as string[],
     idxName: '',
-    health: {},
+    health: {} as Record<string, unknown>,
     mappings: '',
     stats: '',
     settings: '',
     editorOptions: { tabSize: 2, readOnly: true, readOnlyMessage: { value: t('es.readonlyMsg') } },
     aliasesForm: { name: '' },
-};
+});
 
-let state = reactive(defaultData);
+const state = reactive(createDefaultState());
 
 const dialogFormVisible = ref(false);
 
-let allowedKeys = ['number_of_replicas', 'refresh_interval', 'blocks.read_only', 'blocks.read', 'blocks.write', 'max_result_window', 'blocks'];
+// 详情请求代际：切换索引/关闭时递增，在途旧回包不得覆盖当前索引的展示
+let detailSeq = 0;
+
+const allowedKeys = ['number_of_replicas', 'refresh_interval', 'blocks.read_only', 'blocks.read', 'blocks.write', 'max_result_window', 'blocks'];
 
 const onOk = async () => {
-    if (activeName.value === 'settings') {
-        /**
-         * 常见可修改设置：
-         * 设置项                         描述
-         * number_of_replicas            副本分片数，可随时修改
-         * refresh_interval              刷新间隔，控制索引频率
-         * blocks.read_only              设置索引为只读或可写
-         * blocks.read / blocks.write    控制是否允许读/写操作
-         * max_result_window             控制最大返回结果数量，默认为10000
-         */
-        if (!state.settings) {
-            return;
+    if (!canSave.value || activeName.value !== 'settings' || !state.settings) {
+        return;
+    }
+    /**
+     * 常见可修改设置：
+     * 设置项                         描述
+     * number_of_replicas            副本分片数，可随时修改
+     * refresh_interval              刷新间隔，控制索引频率
+     * blocks.read_only              设置索引为只读或可写
+     * blocks.read / blocks.write    控制是否允许读/写操作
+     * max_result_window             控制最大返回结果数量，默认为10000
+     */
+    let parsed: unknown;
+    try {
+        parsed = JSON.parse(state.settings);
+    } catch (error) {
+        Msg.error('es.docJsonError');
+        return;
+    }
+    const sourceSettings = (parsed as { index?: Record<string, unknown> } | null)?.index;
+    if (!sourceSettings || typeof sourceSettings !== 'object') {
+        Msg.error('es.docJsonError');
+        return;
+    }
+    // 只允许传可设置的字段
+    const settings: Record<string, unknown> = {};
+    for (const key of Object.keys(sourceSettings)) {
+        if (allowedKeys.includes(key)) {
+            settings[key] = sourceSettings[key];
         }
-        let settings = JSON.parse(state.settings).index;
-        // 只允许传可设置的字段
-        for (let key in settings) {
-            if (allowedKeys.indexOf(key) == -1) {
-                delete settings[key];
-            }
-        }
-
-        await esApi.proxyReq('put', state.instId, `/${state.idxName}/_settings`, { index: settings });
+    }
+    state.loading = true;
+    try {
+        await esApi.proxyReq('put', state.instCode, `/${state.idxName}/_settings`, { index: settings });
         Msg.saveSuccess();
+    } catch (error) {
+        console.error('save index settings failed:', error);
+    } finally {
+        state.loading = false;
     }
 };
 
@@ -124,78 +148,120 @@ watch(activeName, async (val) => {
     state.mappings = '';
     state.stats = '';
     state.aliases = [];
-    // 如果没有值就请求接口获取值
-    if (val === 'mappings') {
-        await refreshMappings();
-    } else if (val === 'stats') {
-        await refreshStats();
-    } else if (val === 'aliases') {
-        await refreshAlias();
+    const token = detailSeq;
+    // 如果没有值就请求接口获取值；失败时 alertError 已弹出详情，这里吞掉拒绝避免未处理 Promise
+    try {
+        if (val === 'mappings') {
+            await refreshMappings(token);
+        } else if (val === 'stats') {
+            await refreshStats(token);
+        } else if (val === 'aliases') {
+            await refreshAlias(token);
+        }
+    } catch (error) {
+        console.error('load index detail tab failed:', error);
     }
 });
 
-const refreshMappings = async () => {
-    let res = await esApi.proxyReq<Record<string, { mappings: Record<string, unknown> }>>('get', state.instId, `/${state.idxName}/_mappings`);
-    state.mappings = JSON.stringify(res[state.idxName].mappings, null, 2);
+const refreshMappings = async (token = detailSeq) => {
+    const res = await esApi.proxyReq<Record<string, { mappings?: Record<string, unknown> }>>('get', state.instCode, `/${state.idxName}/_mappings`);
+    if (token !== detailSeq) {
+        return;
+    }
+    state.mappings = JSON.stringify(res?.[state.idxName]?.mappings ?? {}, null, 2);
 };
 
-const refreshStats = async () => {
-    let stats = await esApi.proxyReq<{ indices: Record<string, unknown> }>('get', state.instId, `/${state.idxName}/_stats`);
-    state.stats = JSON.stringify(stats.indices[state.idxName], null, 2);
+const refreshStats = async (token = detailSeq) => {
+    const stats = await esApi.proxyReq<{ indices: Record<string, unknown> }>('get', state.instCode, `/${state.idxName}/_stats`);
+    if (token !== detailSeq) {
+        return;
+    }
+    state.stats = JSON.stringify(stats?.indices?.[state.idxName] ?? {}, null, 2);
 };
 
-const refreshAlias = async () => {
-    let aliases = await esApi.proxyReq<Record<string, { aliases: Record<string, unknown> }>>('get', state.instId, `/${state.idxName}/_alias`);
-    state.aliases = Object.keys(aliases[state.idxName].aliases);
+const refreshAlias = async (token = detailSeq) => {
+    const aliases = await esApi.proxyReq<Record<string, { aliases: Record<string, unknown> }>>('get', state.instCode, `/${state.idxName}/_alias`);
+    if (token !== detailSeq) {
+        return;
+    }
+    state.aliases = Object.keys(aliases?.[state.idxName]?.aliases ?? {});
 };
 
-const refreshSettings = async () => {
-    let res = await esApi.proxyReq<Record<string, { settings: Record<string, unknown> }>>('get', state.instId, `/${state.idxName}/_settings`);
-    let st = res[state.idxName].settings;
-
+const refreshSettings = async (token = detailSeq) => {
+    const res = await esApi.proxyReq<Record<string, { settings: Record<string, unknown> }>>('get', state.instCode, `/${state.idxName}/_settings`);
+    if (token !== detailSeq) {
+        return;
+    }
+    const st = res?.[state.idxName]?.settings ?? {};
     state.settings = JSON.stringify(st, null, 2);
 };
 
-const initBasic = async () => {
-    state.health = await esApi.proxyReq('get', state.instId, `/_cluster/health/${state.idxName}`);
-    await refreshSettings();
+const initBasic = async (token = detailSeq) => {
+    try {
+        const health = await esApi.proxyReq<Record<string, unknown>>('get', state.instCode, `/_cluster/health/${state.idxName}`);
+        if (token !== detailSeq) {
+            return;
+        }
+        state.health = health ?? {};
+        await refreshSettings(token);
+    } catch (error) {
+        console.error('load index basic info failed:', error);
+    }
 };
 
-const onAddAlias = async () => {
+const onAddAlias = () => {
+    if (!canSave.value) return;
     dialogFormVisible.value = true;
     state.aliasesForm.name = '';
     aliasLoading.value = false;
 };
 const onRemoveAlias = async (name: string) => {
+    if (!canDel.value) return;
     if (!(await useI18nDeleteConfirm(`${t('es.aliases')}: ${name}`))) {
         return;
     }
-
-    await esApi.proxyReq('delete', state.instId, `/${state.idxName}/_alias/${name}`);
-    Msg.deleteSuccess();
-    await refreshAlias();
+    try {
+        await esApi.proxyReq('delete', state.instCode, `/${state.idxName}/_alias/${encodeURIComponent(name)}`);
+        Msg.deleteSuccess();
+        await refreshAlias();
+    } catch (error) {
+        console.error('remove alias failed:', error);
+    }
 };
 
 const onSubmitAddAlias = async () => {
+    if (!canSave.value) return;
+    const aliasName = state.aliasesForm.name.trim();
+    if (!aliasName) {
+        Msg.warning('es.requireAliasName');
+        return;
+    }
     aliasLoading.value = true;
-    await esApi.proxyReq('put', state.instId, `/${state.idxName}/_alias/${state.aliasesForm.name}`);
-    Msg.saveSuccess();
-    await refreshAlias();
-    dialogFormVisible.value = false;
-    aliasLoading.value = false;
+    try {
+        await esApi.proxyReq('put', state.instCode, `/${state.idxName}/_alias/${encodeURIComponent(aliasName)}`);
+        Msg.saveSuccess();
+        await refreshAlias();
+        dialogFormVisible.value = false;
+    } catch (error) {
+        console.error('add alias failed:', error);
+    } finally {
+        aliasLoading.value = false;
+    }
 };
 
 const onClose = () => {
-    state = reactive(defaultData);
+    detailSeq++;
+    Object.assign(state, createDefaultState());
 };
 
-const open = (data: { instId: number; idxName: string }) => {
+const open = (data: { instCode: string; idxName: string }) => {
     visible.value = true;
     activeName.value = 'settings';
-    state = reactive(defaultData);
-    state.instId = data.instId;
+    detailSeq++;
+    Object.assign(state, createDefaultState());
+    state.instCode = data.instCode;
     state.idxName = data.idxName;
-    initBasic();
+    void initBasic(detailSeq);
 };
 const close = () => {
     visible.value = false;

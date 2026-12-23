@@ -49,12 +49,18 @@ const convId = computed(() => props.conversationId);
 const { messages, hasMore, loadingMore } = useConvSlice(convId);
 const { loading, loadMoreMessages, reloadMessages } = useChatMessages(convId);
 
+// 记录本组件加载过的会话 id：切 prop 后旧切片不能漏在内存里，卸载时统一回收
+const loadedConvIds = new Set<number>();
+
 // 打开或切换运行时都重新拉取：运行可能仍在进行，复用切片缓存会停在旧快照。
 // reloadMessages 先清旧消息再取最新一批，分页游标（oldestTurnId/hasMore）随之重置
 watch(
     convId,
-    (id) => {
-        if (id) void reloadMessages();
+    (id, prevId) => {
+        if (prevId) loadedConvIds.add(prevId);
+        if (!id) return;
+        loadedConvIds.add(id);
+        void reloadMessages();
     },
     { immediate: true }
 );
@@ -62,7 +68,8 @@ watch(
 // 关闭抽屉时释放本次轨迹的消息：一次运维运行可能有几十轮带工具明细的消息，
 // 而聊天页的 LRU 只淘汰 active=false 的切片，不主动回收就会随浏览历史一直增长
 onBeforeUnmount(() => {
-    if (props.conversationId) store.resetSlice(props.conversationId);
+    loadedConvIds.forEach((id) => store.resetSlice(id));
+    loadedConvIds.clear();
 });
 </script>
 

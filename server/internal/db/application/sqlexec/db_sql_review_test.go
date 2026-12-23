@@ -24,7 +24,7 @@ import (
 func stubNoDbConn(t *testing.T) {
 	t.Helper()
 	original := getDbConnForFacts
-	getDbConnForFacts = func(context.Context, uint64, string) (*dbi.DbConn, error) {
+	getDbConnForFacts = func(context.Context, string, string) (*dbi.DbConn, error) {
 		return nil, errors.New("db connection is unavailable in unit test")
 	}
 	t.Cleanup(func() { getDbConnForFacts = original })
@@ -83,7 +83,7 @@ func TestReviewAndExecutionShareVerdict(t *testing.T) {
 
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			findings, err := reviewStatement(ctx, dialect, 1, "mayfly", c.sql)
+			findings, err := reviewStatement(ctx, dialect, "db_1", "mayfly", c.sql)
 			if err != nil {
 				t.Fatalf("review failed: %v", err)
 			}
@@ -108,7 +108,7 @@ func TestRowsFindingSaysEstimateUnavailable(t *testing.T) {
 	stubNoDbConn(t)
 	dialect := reviewDialect(t)
 
-	findings, err := reviewStatement(context.Background(), dialect, 1, "mayfly", "UPDATE orders SET status = 2 WHERE id > 0")
+	findings, err := reviewStatement(context.Background(), dialect, "db_1", "mayfly", "UPDATE orders SET status = 2 WHERE id > 0")
 	if err != nil {
 		t.Fatalf("review failed: %v", err)
 	}
@@ -156,7 +156,7 @@ func TestReviewSeverityComesFromCheckDefault(t *testing.T) {
 	stubNoDbConn(t)
 	dialect := reviewDialect(t)
 
-	findings, err := reviewStatement(context.Background(), dialect, 1, "mayfly", "DELETE FROM orders")
+	findings, err := reviewStatement(context.Background(), dialect, "db_1", "mayfly", "DELETE FROM orders")
 	if err != nil {
 		t.Fatalf("review failed: %v", err)
 	}
@@ -196,7 +196,7 @@ func TestReviewKeepsUnverifiableCheckAsNote(t *testing.T) {
 		},
 	}
 
-	findings, err := reviewWithChecks(context.Background(), dialect, 1, "mayfly", "DELETE FROM orders", []trigger.CheckDef{unverifiable})
+	findings, err := reviewWithChecks(context.Background(), dialect, "db_1", "mayfly", "DELETE FROM orders", []trigger.CheckDef{unverifiable})
 	if err != nil {
 		t.Fatalf("review failed: %v", err)
 	}
@@ -222,7 +222,7 @@ func TestRowBasedChecksSkipStatementsWithoutRows(t *testing.T) {
 	dialect := reviewDialect(t)
 
 	for _, sql := range []string{"ALTER TABLE orders ADD COLUMN note varchar(200)", "SELECT * FROM orders", "CREATE INDEX idx_orders ON orders (status)"} {
-		findings, err := reviewStatement(context.Background(), dialect, 1, "mayfly", sql)
+		findings, err := reviewStatement(context.Background(), dialect, "db_1", "mayfly", sql)
 		if err != nil {
 			t.Fatalf("review failed: %v", err)
 		}

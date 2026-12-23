@@ -169,22 +169,22 @@ describe('SQL 草稿纯逻辑', () => {
 
     it('最近使用：去重置顶、限量、按库隔离，且脏值不影响生成', () => {
         const storage = memoryStorage();
-        expect(pushRecentPrompt(storage, 1, ' 统计订单 ')).toEqual(['统计订单']);
-        expect(pushRecentPrompt(storage, 1, '查最近 7 天')).toEqual(['查最近 7 天', '统计订单']);
+        expect(pushRecentPrompt(storage, '1', ' 统计订单 ')).toEqual(['统计订单']);
+        expect(pushRecentPrompt(storage, '1', '查最近 7 天')).toEqual(['查最近 7 天', '统计订单']);
         // 重复提问顶到最前而不是追加两份
-        expect(pushRecentPrompt(storage, 1, '统计订单')).toEqual(['统计订单', '查最近 7 天']);
+        expect(pushRecentPrompt(storage, '1', '统计订单')).toEqual(['统计订单', '查最近 7 天']);
         // 按库隔离：跨库提示会误导（同一个说法在另一张库里对应的表完全不同）
-        expect(readRecentPrompts(storage, 2)).toEqual([]);
+        expect(readRecentPrompts(storage, '2')).toEqual([]);
 
         for (let i = 0; i < RECENT_PROMPT_LIMIT + 3; i++) {
-            pushRecentPrompt(storage, 1, `需求 ${i}`);
+            pushRecentPrompt(storage, '1', `需求 ${i}`);
         }
-        expect(readRecentPrompts(storage, 1)).toHaveLength(RECENT_PROMPT_LIMIT);
+        expect(readRecentPrompts(storage, '1')).toHaveLength(RECENT_PROMPT_LIMIT);
 
-        expect(pushRecentPrompt(storage, 1, '   ')).toEqual(readRecentPrompts(storage, 1));
-        expect(readRecentPrompts(undefined, 1)).toEqual([]);
+        expect(pushRecentPrompt(storage, '1', '   ')).toEqual(readRecentPrompts(storage, '1'));
+        expect(readRecentPrompts(undefined, '1')).toEqual([]);
         // 坏值一律当「没有历史」：这是便利功能，不能因为 localStorage 脏了就挡住生成
-        expect(readRecentPrompts(memoryStorage({ 'db-sql-ai-recent:1': 'not-json' }), 1)).toEqual([]);
-        expect(readRecentPrompts(memoryStorage({ 'db-sql-ai-recent:1': '[1,"  ","ok"]' }), 1)).toEqual(['ok']);
+        expect(readRecentPrompts(memoryStorage({ 'db-sql-ai-recent:1': 'not-json' }), '1')).toEqual([]);
+        expect(readRecentPrompts(memoryStorage({ 'db-sql-ai-recent:1': '[1,"  ","ok"]' }), '1')).toEqual(['ok']);
     });
 });

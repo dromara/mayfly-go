@@ -1,19 +1,20 @@
-import { ResourceTypeEnum, TagResourceTypeEnum } from '@/common/commonEnum';
-import { milvusApi, perms } from '@/views/ops/milvus/api';
-import { defineResourceConfig } from '@/views/ops/resource/resourceRegistry';
-import { registerCommand, registerContributor, registerMenu, type TreeCommandCtx, type TreeNode, type TreeNodeData } from '@/views/ops/resource/tree';
-import { createResourceOpTab } from '@/views/ops/resource/resourceOp';
+import { ResourceTypeEnum } from '@/common/commonEnum';
+import { defineResourceConfig } from '@/views/ops/resource';
+import { authCertTargets } from '@/views/ops/resource';
+import { registerCommand, registerContributor, registerMenu, type TreeCommandCtx, type TreeNodeData } from '@/views/ops/resource';
+import { createResourceOpTab } from '@/views/ops/resource';
+import { listSortedResourcesByTag } from '@/views/ops/resource';
+import type { ResourceAction } from '@/views/ops/resource';
+import type { ResourceVO } from '@/views/ops/resource';
 import { defineAsyncComponent } from 'vue';
-import type { Milvus } from '../types';
-import type { MachineAuthCert } from '@/views/ops/machine/types';
+import type { ResourceAuthCert } from '@/types/common';
 
 export interface MilvusNodeParams {
-    id: number;
     code: string;
     name: string;
     host: string;
-    selectAuthCert?: MachineAuthCert;
-    authCerts?: MachineAuthCert[];
+    selectAuthCert?: ResourceAuthCert;
+    authCerts?: ResourceAuthCert[];
     [key: string]: unknown;
 }
 
@@ -24,7 +25,6 @@ export const MilvusIcon = {
 
 const AuthCertIcon = { name: 'Ticket', color: '#409eff' };
 
-const MilvusList = defineAsyncComponent(() => import('../MilvusList.vue'));
 const MilvusOp = defineAsyncComponent(() => import('./MilvusOp.vue'));
 
 const NodeMilvus = defineAsyncComponent(() => import('./NodeMilvus.vue'));
@@ -37,14 +37,16 @@ export const MilvusKind = 'milvus';
 export const MilvusAcKind = 'milvus-ac';
 
 const getMilvusOpTab = async (milvus: MilvusNodeParams, acName: string, nodeKey?: string | number) => {
-    const tabKey = `milvus.${milvus.id}.${acName}`;
+    const tabKey = `milvus.${milvus.code}.${acName}`;
+    // 页签名带上凭证用户名：tabKey 含凭证名（一个实例多凭证会开多个页签），只写实例名会分不清
+    const acUsername = milvus.selectAuthCert?.username;
     return await createResourceOpTab({
         key: tabKey,
         nodeKey,
-        name: milvus.acUsername ? `${milvus.name} (${milvus.acUsername})` : milvus.name,
+        name: acUsername ? `${milvus.name} (${acUsername})` : milvus.name,
         component: MilvusOp,
         componentProps: {
-            milvusId: milvus.id,
+            milvusCode: milvus.code,
             acName,
             tabKey,
         },
@@ -56,7 +58,7 @@ const getMilvusOpTab = async (milvus: MilvusNodeParams, acName: string, nodeKey?
  * MilvusOp tab 组件对外方法契约（与 MilvusOp.vue 的 defineExpose 通过 satisfies 双向校验）
  */
 export interface MilvusOpTabApi {
-    initMilvus: (milvus: any) => void;
+    initMilvus: (milvus: MilvusNodeParams) => void;
     onActivate: () => void;
 }
 
@@ -69,43 +71,53 @@ registerCommand({
     id: 'milvus.ac.open',
     txt: '',
     handler: async (ctx: TreeCommandCtx) => {
-        const milvus = (ctx.node.params ?? {}) as MilvusNodeParams;
-        const acName = milvus.selectAuthCert?.name || '';
-        // 仅在首次创建时初始化（已存在的标签页只是激活，不重置状态）
-        const compRef = await getMilvusOpTabCompInst(milvus, acName, ctx.node.key);
-        compRef?.initMilvus?.(milvus);
+        try {
+            const milvus = (ctx.node.params ?? {}) as MilvusNodeParams;
+            const acName = milvus.selectAuthCert?.name || '';
+            // 仅在首次创建时初始化（已存在的标签页只是激活，不重置状态）
+            const compRef = await getMilvusOpTabCompInst(milvus, acName, ctx.node.key);
+            compRef?.initMilvus?.(milvus);
+        } catch {
+            // 打开页签失败已由页签创建流程提示；吞掉拒绝避免树点击产生未处理 Promise 拒绝
+        }
     },
 });
 
 registerMenu({ command: 'milvus.ac.open', kinds: [MilvusAcKind], trigger: 'click' });
 
+const toNodeParams = (x: ResourceVO, tagPath: string): MilvusNodeParams => ({
+    ...x,
+    code: x.code,
+    name: x.name,
+    host: x.host ?? '',
+    authCerts: x.authCerts,
+    tagPath,
+});
+
 // milvus 实例节点：loadRoots 列出标签下实例，loadChildren 展开实例列出授权凭证
 registerContributor({
     kind: MilvusKind,
-    resourceType: TagResourceTypeEnum.Milvus.value,
+    resourceType: ResourceTypeEnum.Milvus.value,
     hasChildren: true,
     renderer: NodeMilvus,
-    // 节点 key 用 `milvus.${id}`，定位 code 取 params.code（= 实例 code）而非 key
+    // 节点 key 用 `milvus.${code}`，定位 code 取 params.code（= 实例 code）而非 key
     locateCode: (node) => (node.params as MilvusNodeParams).code,
     loadRoots: async (tagPath) => {
-        const res = await milvusApi.list.request({ tagPath });
-        if (!res.total) {
-            return [];
-        }
-        return (res.list ?? []).map((x: Milvus) => ({
-            key: `milvus.${x.id}`,
+        const list = await listSortedResourcesByTag(ResourceTypeEnum.Milvus.value, tagPath ?? '');
+        return list.map((x) => ({
+            key: `milvus.${x.code}`,
             kind: MilvusKind,
             label: x.name,
-            params: { ...x },
+            params: toNodeParams(x, tagPath ?? ''),
         }));
     },
     loadChildren: async (node) => {
         const milvus = node.params as MilvusNodeParams;
         const authCerts = milvus.authCerts || [];
-        return authCerts.map((x: MachineAuthCert): TreeNodeData => ({
-            key: `milvus.${milvus.id}.${x.name}`,
+        return authCerts.map((x: ResourceAuthCert): TreeNodeData => ({
+            key: `milvus.${milvus.code}.${x.name}`,
             kind: MilvusAcKind,
-            label: x.username,
+            label: x.username || x.name,
             icon: AuthCertIcon,
             params: { ...milvus, selectAuthCert: x },
         }));
@@ -121,16 +133,39 @@ registerContributor({
     locateCode: (node) => (node.params as MilvusNodeParams).selectAuthCert?.name,
 });
 
+// ---------------------------------- 列表声明式扩展 ----------------------------------
+
+/** 从列表行打开 milvus 操作 tab（凭证由公共层选定，未指定时回落首份） */
+const openRowMilvusOp = (row: ResourceVO, certName?: string) => {
+    const ac = (row.authCerts ?? []).find((a) => a.name === certName) ?? row.authCerts?.[0];
+    const acName = ac?.name || '';
+    void getMilvusOpTab(
+        {
+            code: row.code,
+            name: row.name,
+            host: row.host ?? '',
+            authCerts: row.authCerts,
+            selectAuthCert: ac,
+        },
+        acName
+    ).catch(() => undefined);
+};
+
+const milvusRowActions: ResourceAction[] = [
+    {
+        key: 'milvusData',
+        labelKey: 'resource.dataOp',
+        perm: 'milvus:base',
+        needs: authCertTargets,
+        scope: 'workspace',
+        handler: ({ row, target }) => row && openRowMilvusOp(row, target?.value),
+    },
+];
+
 export default defineResourceConfig({
     order: 7,
-    resourceType: TagResourceTypeEnum.Milvus.value,
-    manager: {
-        componentConf: {
-            component: MilvusList,
-            icon: MilvusIcon,
-            name: 'tag.milvus',
-        },
-        countKey: 'milvus',
-        permCode: perms.base,
+    resourceType: ResourceTypeEnum.Milvus.value,
+    list: {
+        rowActions: milvusRowActions,
     },
 });

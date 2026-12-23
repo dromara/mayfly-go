@@ -18,6 +18,4 @@ const (
 
 	LogDockerImageRemove
 	LogDockerImageLoad
-
-	ErrContainerConfExist
 )

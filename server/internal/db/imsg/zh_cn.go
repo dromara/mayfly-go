@@ -223,4 +223,16 @@ var Zh_CN = map[i18n.MsgId]string{
 	LogDbCopyTable:                   "DB-复制表",
 	ErrRowFilterUnsupported:          "该表配置了行级策略，当前语句无法安全注入行过滤（仅支持单表查询；UPDATE/DELETE、子查询、关联、CTE 等一律拒绝）",
 	ErrViewReadDeniedByRule:          "该视图依赖的表配置了列或行访问策略（或视图定义无法解析），无法静态确认视图列与底层列的对应关系，已拒绝访问该视图；请改为直接查询底层表并显式选择有权列",
+
+	ErrDbTlsMaterialInvalid:           "TLS 证书材料格式非法，请重新上传",
+	ErrDbTlsModeUnsupported:           "不支持的 TLS 档位[{{.mode}}]",
+	ErrDbTypeUnsupported:              "不支持的数据库类型[{{.variant}}]",
+	ErrDbTlsModeNotSupportedByDialect: "数据库类型[{{.variant}}]不支持 TLS 档位[{{.mode}}]",
+	ErrDbInstanceHasDatabases:         "该实例下仍配置有数据库，请先删除这些库记录再删除实例",
+
+	ErrSessionsUnsupported: "当前数据库类型不支持查看活动会话",
+	ErrSessionsListFailed:  "查询活动会话失败：%s",
+
+	ErrSyncFullRefreshBidirConflict: "全量刷新会替换目标表全部数据，不能同时启用双向同步冲突策略；请关闭双向同步或改用增量合并模式",
+	ErrSyncReconcileWithFilter:      "删除对账模式要求源集合完整，不能同时配置过滤条件：被过滤掉的行会被当作目标侧多余数据而删除",
 }

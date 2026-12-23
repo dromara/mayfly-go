@@ -63,10 +63,10 @@ func (c DbConnPoolConfig) Resolve() (maxLifetime, maxIdleTime time.Duration, max
 type DbInfo struct {
 	model.ExtraData // 连接需要的其他额外参数（json字符串），如oracle数据库需要指定sid等
 
-	InstanceId uint64 // 实例id
-	Id         uint64 // dbId
-	DbCode     string
-	Name       string
+	InstanceCode string // 实例 code（t_resource.code，type=2）
+	DbCode       string // 数据库资源 code（t_db.code）
+	Fingerprint  string // 连接配置指纹（实例配置 + 凭证）
+	Name         string
 
 	Type     DbType // 类型，mysql postgres等
 	Host     string
@@ -84,8 +84,8 @@ type DbInfo struct {
 	DefaultVersion bool      // 经过查询数据库版本信息后，是否仍然使用默认版本
 
 	CodePath []string
-	// SshTunnelMachineId 需要经其中转机建立通道时使用的机器标识（>0 表示启用）
-	SshTunnelMachineId int
+	// SshTunnelMachineCode 需要经其中转机建立通道时使用的机器 code（空串表示不启用）
+	SshTunnelMachineCode string
 	// RemoteAddr 建立通道前的目标原始地址，格式 ip:port；仅首次改写前记录，避免通道重建时误用已映射地址
 	RemoteAddr string `json:"-"`
 
@@ -111,12 +111,12 @@ type DbInfo struct {
 }
 
 func (di *DbInfo) String() string {
-	return fmt.Sprintf("DbInfo{Id: %d, Name: %s, Type: %s, Host: %s, Port: %d, Database: %s}", di.Id, di.Name, di.Type, di.Host, di.Port, di.Database)
+	return fmt.Sprintf("DbInfo{Code: %s, Name: %s, Type: %s, Host: %s, Port: %d, Database: %s}", di.DbCode, di.Name, di.Type, di.Host, di.Port, di.Database)
 }
 
 // GetLogDesc 获取记录日志的描述
 func (di *DbInfo) GetLogDesc() string {
-	return fmt.Sprintf("DB[id=%d, tag=%s, name=%s, ip=%s:%d, database=%s]", di.Id, di.CodePath, di.Name, di.Host, di.Port, di.Database)
+	return fmt.Sprintf("DB[code=%s, tag=%s, name=%s, ip=%s:%d, database=%s]", di.DbCode, di.CodePath, di.Name, di.Host, di.Port, di.Database)
 }
 
 type dbState struct {
@@ -284,6 +284,9 @@ func (di *DbInfo) Conn(ctx context.Context, backend DbBackend) (*DbConn, error) 
 
 	// 赋值Backend，方便后续获取dialect等
 	di.Backend = backend
+	// 池键 locator 必须在回填默认库之前定格：dbm.GetDbConn 用调用方原始入参算池键，
+	// 空库位就是空 locator；回填默认库后再重建会算出另一个 Id，导致池/反向索引/关池错位
+	locator := FormatLocator(di.Database, di.Schema)
 	database := di.Database
 	// 如果数据库为空，则使用默认数据库进行连接
 	if database == "" {
@@ -317,9 +320,9 @@ func (di *DbInfo) Conn(ctx context.Context, backend DbBackend) (*DbConn, error) 
 	}
 
 	// 通道句柄随连接持有，连接关闭时由其显式释放；
-	// connId 由 (Database, Schema) 经 FormatLocator 重建为与入参 locator 一致的形态，
-	// 保证与 dbm.GetDbConn（parse 之前用原始 locator 算的池键）逐字节相等（round-trip 保真）。
-	dbc := &DbConn{Id: GetDbConnId(di.Id, FormatLocator(di.Database, di.Schema)), Info: di, tunnel: tunnel}
+	// connId 使用建连前定格的 locator（与 dbm.GetDbConn 池键同源），
+	// 不能用回填默认库后的 di.Database 重建——空库位调用会因此对不上池键。
+	dbc := &DbConn{Id: GetDbConnId(di.DbCode, di.Fingerprint, locator), Info: di, tunnel: tunnel}
 
 	// 使用实例级连接池配置（有则覆盖，无则使用默认值）
 	maxLifetime, maxIdleTime, maxOpen, maxIdle := di.PoolConfig.Resolve()
@@ -401,7 +404,7 @@ func (di *DbInfo) CleanupTLSFiles() {
 // 将 DbInfo 的目标地址改写为通道暴露的本地地址，并返回持有释放钩子的通道句柄。
 // 无通道需求时返回 (nil, nil)（其 Close 对 nil 接收者安全）。
 func (di *DbInfo) dialTunnel(ctx context.Context) (*Tunnel, error) {
-	if di.SshTunnelMachineId <= 0 {
+	if di.SshTunnelMachineCode == "" {
 		return nil, nil
 	}
 	if tunnelOpener == nil {
@@ -412,7 +415,7 @@ func (di *DbInfo) dialTunnel(ctx context.Context) (*Tunnel, error) {
 	if di.RemoteAddr == "" {
 		di.RemoteAddr = fmt.Sprintf("%s:%d", di.Host, di.Port)
 	}
-	tunnel, err := tunnelOpener.Open(ctx, TunnelSpec{MachineId: di.SshTunnelMachineId, RemoteAddr: di.RemoteAddr})
+	tunnel, err := tunnelOpener.Open(ctx, TunnelSpec{MachineCode: di.SshTunnelMachineCode, RemoteAddr: di.RemoteAddr})
 	if err != nil {
 		return nil, err
 	}
@@ -421,12 +424,14 @@ func (di *DbInfo) dialTunnel(ctx context.Context) (*Tunnel, error) {
 	return tunnel, nil
 }
 
-// GetDbConnId 获取连接id。db 为库位 locator（无 schema 层时即纯库名，有则 `库/schema`），
+// GetDbConnId 获取连接id：db:<dbCode>:<fingerprint>:<locator>。
+// db 为库位 locator（无 schema 层时即纯库名，有则 `库/schema`），
 // locator 本身即 (库, schema) 唯一身份，故签名不因 schema 拆段而变化。
-func GetDbConnId(dbId uint64, db string) string {
-	if dbId == 0 {
+// 空 dbCode 表示未落库的临时连接，不进入连接池（返回空 id）。
+func GetDbConnId(dbCode, fingerprint, db string) string {
+	if dbCode == "" {
 		return ""
 	}
 
-	return fmt.Sprintf("db-%d:%s", dbId, db)
+	return fmt.Sprintf("db:%s:%s:%s", dbCode, fingerprint, db)
 }

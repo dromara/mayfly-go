@@ -1,8 +1,18 @@
 <template>
-    <el-dialog v-model="visible" width="640px" :title="$t('mongo.importTitle', { ns })" destroy-on-close :close-on-click-modal="false" @closed="onClosed">
+    <el-dialog
+        v-model="visible"
+        width="640px"
+        :title="$t('mongo.importTitle', { ns })"
+        destroy-on-close
+        :close-on-click-modal="false"
+        :show-close="!ioState.importing"
+        :close-on-press-escape="!ioState.importing"
+        :before-close="onBeforeClose"
+        @closed="onClosed"
+    >
         <div class="flex flex-col gap-3">
             <div class="flex flex-wrap items-center gap-3">
-                <el-upload :show-file-list="false" :auto-upload="false" :on-change="onFileChange" accept=".json,.ndjson,.jsonl">
+                <el-upload :show-file-list="false" :auto-upload="false" :disabled="ioState.importing" :on-change="onFileChange" accept=".json,.ndjson,.jsonl">
                     <el-button type="primary" plain size="small" icon="Upload">{{ $t('mongo.importSelectFile') }}</el-button>
                 </el-upload>
                 <el-text size="small" type="info">{{ $t('mongo.importFormatsHint') }}</el-text>
@@ -29,8 +39,9 @@
 
             <el-progress v-if="ioState.importing" :percentage="progress" :stroke-width="10" />
 
+            <el-alert v-if="ioState.error && !ioState.docs.length" :title="ioState.error" type="error" show-icon :closable="false" />
             <el-alert
-                v-if="ioState.error"
+                v-else-if="ioState.error"
                 :title="$t('mongo.importPartial', { imported: ioState.progress.done, total: ioState.docs.length })"
                 type="warning"
                 show-icon
@@ -41,7 +52,7 @@
         </div>
 
         <template #footer>
-            <el-button @click="visible = false">{{ $t('common.cancel') }}</el-button>
+            <el-button :disabled="ioState.importing" @click="visible = false">{{ $t('common.cancel') }}</el-button>
             <el-button v-auth="perms.dataSave" type="primary" :loading="ioState.importing" :disabled="!ioState.docs.length || !target" @click="onImport">
                 {{ $t('mongo.importDo', { count: ioState.docs.length }) }}
             </el-button>
@@ -89,32 +100,44 @@ function issueReasonKey(issue: ImportIssue): string {
 }
 
 async function onFileChange(uploadFile: { raw?: File }) {
+    if (ioState.importing) {
+        return;
+    }
     const raw = uploadFile.raw;
     if (!raw) {
         return;
     }
     const parsed = await readImportFile(raw);
-    if (!parsed.docs.length) {
+    if (!parsed.docs.length && !ioState.error) {
         Msg.warning('mongo.importNothing');
     }
 }
 
 async function onImport() {
-    if (!props.target) {
+    if (!props.target || ioState.importing || !ioState.docs.length) {
         return;
     }
     const total = ioState.docs.length;
     const inserted = await importDocs(props.target);
     if (inserted >= total) {
         Msg.success('mongo.importSuccess', { count: inserted });
-    } else {
-        // 部分成功：说清已写入多少，否则用户会重复导入整份文件造成双份数据
-        Msg.warning('mongo.importPartial', { imported: inserted, total });
+        emit('success');
+        visible.value = false;
+        return;
     }
+    // 部分/全部失败：说清已写入多少，并保留弹窗让就地告警可见
+    Msg.warning('mongo.importPartial', { imported: inserted, total });
     if (inserted > 0) {
         emit('success');
     }
-    visible.value = false;
+}
+
+function onBeforeClose(done: (cancel?: boolean) => void) {
+    // 导入进行中不允许关闭：否则后续批次会在后台继续落库，而用户以为已经取消
+    if (ioState.importing) {
+        return;
+    }
+    done();
 }
 
 function onClosed() {

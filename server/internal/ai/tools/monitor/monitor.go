@@ -10,7 +10,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"sort"
 	"strings"
 
 	"mayfly-go/internal/ai/imsg"
@@ -19,6 +18,7 @@ import (
 	alertentity "mayfly-go/internal/alert/domain/entity"
 	"mayfly-go/internal/pkg/consts"
 	"mayfly-go/pkg/errorx"
+	"mayfly-go/pkg/utils/collx"
 
 	"github.com/cloudwego/eino/components/tool"
 	"github.com/cloudwego/eino/components/tool/utils"
@@ -64,7 +64,7 @@ func Tools() ([]tool.BaseTool, error) {
 // MetricsQueryParam 指标查询入参
 type MetricsQueryParam struct {
 	ResourceType int8     `json:"resourceType" jsonschema_description:"资源类型编码，取值见工具说明的类型表。优先从会话上下文/前序工具输出继承，禁止凭空猜测。"`
-	ResourceId   uint64   `json:"resourceId" jsonschema_description:"资源ID。取值逻辑：1. 用户本次明确指定；2. 从 ListResources/告警事件等前序输出继承；3. 若均无从 ListResources 工具查询，禁止凭空猜测。"`
+	ResourceCode string   `json:"resourceCode" jsonschema_description:"资源编码。取值逻辑：1. 用户本次明确指定；2. 从 ListResources/告警事件等前序输出继承；3. 若均无从 ListResources 工具查询，禁止凭空猜测。"`
 	Metrics      []string `json:"metrics" jsonschema_description:"要查询的指标名数组，如 [\"cpu_rate\",\"mem_rate\",\"disk_usage\"]。传空数组时返回该资源类型的全部可用指标名。未知指标名不会报错，结果中会标记错误并附带可用指标列表。"`
 }
 
@@ -79,8 +79,8 @@ type MetricValue struct {
 // MetricsQueryOutput 指标查询结果
 type MetricsQueryOutput struct {
 	ResourceType int8          `json:"resourceType" jsonschema_description:"资源类型"`
-	ResourceId   uint64        `json:"resourceId" jsonschema_description:"资源ID"`
-	ResourceErr  string        `json:"resourceErr,omitempty" jsonschema_description:"非空表示资源级错误（资源不存在/resourceId 缺失），此时 values 无效；应先经 ListResources 查询真实资源后再用有效 resourceId 重试"`
+	ResourceCode string        `json:"resourceCode" jsonschema_description:"资源编码"`
+	ResourceErr  string        `json:"resourceErr,omitempty" jsonschema_description:"非空表示资源级错误（资源不存在/resourceCode 缺失），此时 values 无效；应先经 ListResources 查询真实资源后再用有效 resourceCode 重试"`
 	Values       []MetricValue `json:"values" jsonschema_description:"各指标当前值（与请求顺序一致；未知指标仅含错误标记）"`
 	Available    []string      `json:"available,omitempty" jsonschema_description:"该资源类型的全部可用指标名（metrics 为空或含未知指标时返回，供自纠重试）"`
 }
@@ -92,16 +92,16 @@ func GetMetricsQuery() (tool.InvokableTool, error) {
 		"查询指定资源的当前监控指标值（CPU/内存/磁盘等，与告警引擎同源）。metrics 传空数组时返回该资源类型的全部可用指标名。未知指标名不会报错，结果中会标记错误并附带可用指标列表。资源类型编码："+resourceTypeCodesDesc()+"。仅已接入指标评估的类型可取值，其余类型会在 resourceErr 里明确报错。",
 		func(ctx context.Context, param *MetricsQueryParam) (*MetricsQueryOutput, error) {
 			// 授权先于取值：指标是账号级资源的运行时数据，不得跨 owner 读取任意资源
-			if err := requireResourceAccess(ctx, param.ResourceType, param.ResourceId); err != nil {
+			if err := requireResourceAccess(ctx, param.ResourceType, param.ResourceCode); err != nil {
 				return nil, err
 			}
-			res, err := alertapp.GetMetricQuery().CurrentValues(ctx, param.ResourceType, param.ResourceId, param.Metrics)
+			res, err := alertapp.GetMetricQuery().CurrentValues(ctx, param.ResourceType, param.ResourceCode, param.Metrics)
 			if err != nil {
 				return nil, err
 			}
 			out := &MetricsQueryOutput{
 				ResourceType: param.ResourceType,
-				ResourceId:   param.ResourceId,
+				ResourceCode: param.ResourceCode,
 				ResourceErr:  res.ResourceErr,
 				Available:    res.Available,
 			}
@@ -116,8 +116,8 @@ func GetMetricsQuery() (tool.InvokableTool, error) {
 
 // AlertHistoryParam 告警历史查询入参
 type AlertHistoryParam struct {
-	ResourceType int8   `json:"resourceType" jsonschema_description:"资源类型（必填，用于界定可见面与避免跨类型 id 歧义），取值见工具说明的类型表"`
-	ResourceId   uint64 `json:"resourceId,omitempty" jsonschema_description:"资源ID过滤（可选）；不传则返回该类型下当前运行身份可见的全部告警"`
+	ResourceType int8   `json:"resourceType" jsonschema_description:"资源类型（必填，用于界定可见面与避免跨类型 code 歧义），取值见工具说明的类型表"`
+	ResourceCode string `json:"resourceCode,omitempty" jsonschema_description:"资源编码过滤（可选）；不传则返回该类型下当前运行身份可见的全部告警"`
 	Status       int8   `json:"status,omitempty" jsonschema_description:"状态过滤（可选）：1=告警中 2=已确认 3=已恢复 4=已关闭；0=不过滤"`
 	Limit        int    `json:"limit,omitempty" jsonschema_description:"返回条数上限（可选，默认 20，最大 50），按最近触发时间倒序"`
 }
@@ -128,7 +128,7 @@ type AlertHistoryItem struct {
 	Priority       int8    `json:"priority" jsonschema_description:"优先级：0=P0紧急 1=P1重要 2=P2一般 3=P3提示"`
 	Status         int8    `json:"status" jsonschema_description:"状态：1=告警中 2=已确认 3=已恢复 4=已关闭"`
 	ResourceType   int8    `json:"resourceType" jsonschema_description:"资源类型"`
-	ResourceId     uint64  `json:"resourceId" jsonschema_description:"资源ID"`
+	ResourceCode   string  `json:"resourceCode" jsonschema_description:"资源编码"`
 	ResourceName   string  `json:"resourceName" jsonschema_description:"资源名"`
 	Metric         string  `json:"metric" jsonschema_description:"触发指标"`
 	CurrentValue   float64 `json:"currentValue" jsonschema_description:"最近取值"`
@@ -157,28 +157,28 @@ func GetAlertHistory() (tool.InvokableTool, error) {
 			if limit > maxAlertHistoryLimit {
 				limit = maxAlertHistoryLimit
 			}
-			// 授权面：必须显式声明资源类型才能安全收窄——告警事件的 resource_id 在不同类型下会重复，
-			// 只按 id 集合过滤会跨类型误放行，所以不提供「全类型一次查完」
+			// 授权面：必须显式声明资源类型才能安全收窄——告警事件的 resource_code 在不同类型间可能重复，
+			// 只按 code 集合过滤会跨类型误放行，所以不提供「全类型一次查完」
 			if param.ResourceType == 0 {
 				return nil, tools.NewToolError(errors.New("resourceType is required to scope alert history"), tools.RecoverRetry)
 			}
-			typeKey, visibleIds, err := resolveVisibleType(ctx, param.ResourceType)
+			typeKey, visibleCodes, err := resolveVisibleType(ctx, param.ResourceType)
 			if err != nil {
 				return nil, err
 			}
 			cond := &alertentity.AlertEventQuery{ResourceType: param.ResourceType}
-			if param.ResourceId > 0 {
-				if !visibleIds[param.ResourceId] {
+			if param.ResourceCode != "" {
+				if !visibleCodes[param.ResourceCode] {
 					return nil, tools.NewToolError(
-						fmt.Errorf("resource %s:%d is not accessible by the run owner", typeKey, param.ResourceId), tools.RecoverNone)
+						fmt.Errorf("resource %s:%s is not accessible by the run owner", typeKey, param.ResourceCode), tools.RecoverNone)
 				}
-				cond.ResourceId = param.ResourceId
+				cond.ResourceCode = param.ResourceCode
 			} else {
-				if len(visibleIds) == 0 {
+				if len(visibleCodes) == 0 {
 					// 该类型下无可见资源：返回空结果。不能退化成「不加过滤」，那等于放开全库告警
 					return &AlertHistoryOutput{}, nil
 				}
-				cond.ResourceIds = sortedIds(visibleIds)
+				cond.ResourceCodes = collx.SortedKeys(visibleCodes)
 			}
 			if param.Status > 0 {
 				cond.Status = alertentity.AlertEventStatus(param.Status)
@@ -200,7 +200,7 @@ func GetAlertHistory() (tool.InvokableTool, error) {
 					Priority:       int8(ev.Priority),
 					Status:         int8(ev.Status),
 					ResourceType:   ev.ResourceType,
-					ResourceId:     ev.ResourceId,
+					ResourceCode:   ev.ResourceCode,
 					ResourceName:   ev.ResourceName,
 					Metric:         ev.Metric,
 					CurrentValue:   ev.CurrentValue,
@@ -212,14 +212,4 @@ func GetAlertHistory() (tool.InvokableTool, error) {
 			}
 			return out, nil
 		})
-}
-
-// sortedIds 把可见资源集合转为升序切片（固定顺序，使同一身份的多次调用输出可比较）
-func sortedIds(ids map[uint64]bool) []uint64 {
-	out := make([]uint64, 0, len(ids))
-	for id := range ids {
-		out = append(out, id)
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i] < out[j] })
-	return out
 }

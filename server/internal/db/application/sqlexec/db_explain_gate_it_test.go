@@ -33,8 +33,8 @@ const (
 	explainGateTable = "it_explain_gate"
 	// explainGateSecretTable 配了表级保护名单的表：分析请求同样要拒
 	explainGateSecretTable = "it_explain_gate_secret"
-	// explainGateDbId IT 里给连接赋的库 id，用于把规则快照钉到本用例独占的键上
-	explainGateDbId = 990077
+	// explainGateDbCode IT 里给连接赋的库 code，用于把规则快照钉到本用例独占的键上
+	explainGateDbCode = "it_explain_gate_db"
 )
 
 // explainGatePrepare 建两张本用例自有表并各灌一行，用完即删（IT 自有资源自清）
@@ -112,14 +112,14 @@ func TestITExplainGateKeepsTableAcl(t *testing.T) {
 	conn := appMysqlConn(t)
 	defer conn.Close()
 	explainGatePrepare(t, conn)
-	conn.Info.Id = explainGateDbId
+	conn.Info.DbCode = explainGateDbCode
 	ctx := context.Background()
 
 	// 只给 explainGateSecretTable 配保护规则（全员主体 = 对所有账号生效）
 	acl := newTestAcl(&fakeDecisionAccess{
 		deniedTables: map[string]struct{}{explainGateSecretTable: {}},
 		hasPolicies:  true,
-	}, newFakePolicyApp(), &entity.Db{Code: "itDbCode"})
+	}, newFakePolicyApp(), &entity.Db{Code: explainGateDbCode})
 	app := explainGateApp(acl)
 
 	err := app.AssertSqlsTableAcl(ctx, conn, []string{explainGateDelete(explainGateSecretTable)})

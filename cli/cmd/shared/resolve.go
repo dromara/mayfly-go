@@ -4,21 +4,23 @@ import (
 	"fmt"
 	"mayfly-go/cli/client"
 	"mayfly-go/cli/i18n"
-	"strconv"
 	"strings"
 
 	"github.com/spf13/cast"
 	"github.com/spf13/cobra"
 )
 
+// FlagCode 资源编码（统一资源模型的唯一对外标识）
+const FlagCode = "code"
+
 // --- 资源注册表 ---
 
-// resourceResolver 描述一种可通过名称解析 ID 的资源
+// resourceResolver 描述一种可通过名称解析资源编码的资源
 type resourceResolver struct {
 	listFn func(c *client.ApiClient) ([]map[string]interface{}, error)
 }
 
-// resourceRegistry 资源名称 → 解析器映射（消除 ResolveIdByName / RegisterIdCompletion 的重复 switch）
+// resourceRegistry 资源类型 → 列表解析器映射（列表接口统一走 /resources 或数据库列表接口，记录以 code 标识）
 var resourceRegistry = map[string]resourceResolver{
 	"machine": {listFn: func(c *client.ApiClient) ([]map[string]interface{}, error) {
 		pr, err := c.ListMachines()
@@ -50,37 +52,33 @@ var resourceRegistry = map[string]resourceResolver{
 	}},
 }
 
-// ResolveIdByName 通过名称解析资源 ID（支持 machine/db/redis/mongo/docker/tag）
-func ResolveIdByName(cmd *cobra.Command, resourceType, name string) (uint64, error) {
+// ResolveCodeByName 通过资源编码或名称解析资源编码（支持 machine/db/redis/mongo）
+func ResolveCodeByName(cmd *cobra.Command, resourceType, name string) (string, error) {
+	name = strings.TrimSpace(name)
 	if name == "" {
-		return 0, nil
-	}
-
-	// 如果已经是数字，直接返回
-	if id := cast.ToUint64(name); id != 0 {
-		return id, nil
+		return "", nil
 	}
 
 	resolver, ok := resourceRegistry[resourceType]
 	if !ok {
-		return 0, fmt.Errorf("%s", i18n.T(i18n.MsgResolveUnsupported, "type", resourceType))
+		return "", fmt.Errorf("%s", i18n.T(i18n.MsgResolveUnsupported, "type", resourceType))
 	}
 
 	apiClient := NewClient(cmd)
 	items, err := resolver.listFn(apiClient)
 	if err != nil {
-		return 0, err
+		return "", err
 	}
 
-	// 精确匹配
+	// 精确匹配编码或名称
 	var matched []map[string]interface{}
 	for _, item := range items {
-		if cast.ToString(item["name"]) == name {
+		if cast.ToString(item["code"]) == name || cast.ToString(item["name"]) == name {
 			matched = append(matched, item)
 		}
 	}
 
-	// 模糊匹配（唯一时才使用）
+	// 模糊匹配名称（唯一时才使用）
 	if len(matched) == 0 {
 		for _, item := range items {
 			if strings.Contains(cast.ToString(item["name"]), name) {
@@ -90,22 +88,22 @@ func ResolveIdByName(cmd *cobra.Command, resourceType, name string) (uint64, err
 	}
 
 	if len(matched) == 0 {
-		return 0, fmt.Errorf("%s", i18n.T(i18n.MsgResolveNotFound, "type", resourceType, "name", name))
+		return "", fmt.Errorf("%s", i18n.T(i18n.MsgResolveNotFound, "type", resourceType, "name", name))
 	}
 	if len(matched) > 1 {
-		return 0, fmt.Errorf("%s", i18n.T(i18n.MsgResolveMultiple, "type", resourceType, "name", name))
+		return "", fmt.Errorf("%s", i18n.T(i18n.MsgResolveMultiple, "type", resourceType, "name", name))
 	}
 
-	id := cast.ToUint64(matched[0]["id"])
-	if id == 0 {
-		return 0, fmt.Errorf("%s", i18n.T(i18n.MsgResolveCannotParse, "type", resourceType))
+	code := cast.ToString(matched[0]["code"])
+	if code == "" {
+		return "", fmt.Errorf("%s", i18n.T(i18n.MsgResolveCannotParse, "type", resourceType))
 	}
-	return id, nil
+	return code, nil
 }
 
-// RegisterIdCompletion 为 --id 标志注册智能补全（名称 → ID）
-func RegisterIdCompletion(cmd *cobra.Command, resourceType string) {
-	cmd.RegisterFlagCompletionFunc("id", func(c *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
+// registerCodeCompletion 为指定标志注册智能补全（编码 → 名称）
+func registerCodeCompletion(cmd *cobra.Command, flag, resourceType string) {
+	_ = cmd.RegisterFlagCompletionFunc(flag, func(c *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
 		resolver, ok := resourceRegistry[resourceType]
 		if !ok {
 			return nil, cobra.ShellCompDirectiveNoFileComp
@@ -118,42 +116,56 @@ func RegisterIdCompletion(cmd *cobra.Command, resourceType string) {
 		}
 
 		var completions []string
+		lowerToComplete := strings.ToLower(toComplete)
 		for _, item := range items {
+			code := cast.ToString(item["code"])
 			name := cast.ToString(item["name"])
-			id := cast.ToString(item["id"])
-			if toComplete == "" || strings.Contains(strings.ToLower(name), strings.ToLower(toComplete)) {
-				completions = append(completions, fmt.Sprintf("%s\t%s (%s)", id, name, resourceType))
+			if code == "" {
+				continue
+			}
+			if toComplete == "" || strings.HasPrefix(code, toComplete) || strings.Contains(strings.ToLower(name), lowerToComplete) {
+				completions = append(completions, fmt.Sprintf("%s\t%s (%s)", code, name, resourceType))
 			}
 		}
 		return completions, cobra.ShellCompDirectiveNoFileComp
 	})
 }
 
-// FormatId 将 interface{} 格式化为 ID 字符串
-func FormatId(v interface{}) string {
-	return cast.ToString(cast.ToUint64(v))
+// AddResourceCodeFlags 为命令添加资源编码标志 --code，并注册按名称模糊匹配的动态补全。
+func AddResourceCodeFlags(cmd *cobra.Command, resourceType, usage string) {
+	cmd.Flags().String(FlagCode, "", usage)
+	registerCodeCompletion(cmd, FlagCode, resourceType)
 }
 
-// GetIdFromFlags 从 --id 或 --name 标志获取资源 ID
-// 优先使用 --id，如果未设置则通过 --name 解析
-func GetIdFromFlags(cmd *cobra.Command, resourceType string) (uint64, error) {
-	// 优先使用 --id
-	if cmd.Flags().Changed("id") {
-		id, _ := cmd.Flags().GetUint64("id")
-		if id != 0 {
-			return id, nil
-		}
+// AddResourceCodesFlags 为支持批量操作命令添加多个资源编码标志 --codes（逗号分隔）。
+func AddResourceCodesFlags(cmd *cobra.Command, usage string) {
+	cmd.Flags().String("codes", "", usage)
+}
+
+// HasResourceCodeFlag 判断命令是否显式指定了资源编码
+func HasResourceCodeFlag(cmd *cobra.Command) bool {
+	return cmd.Flags().Lookup(FlagCode) != nil && cmd.Flags().Changed(FlagCode)
+}
+
+// GetCodeFromFlags 从 --code / --name 标志解析资源编码：
+// --code 优先；未给则用 --name 通过列表接口按名称解析编码。
+func GetCodeFromFlags(cmd *cobra.Command, resourceType string) (string, error) {
+	var code string
+	if cmd.Flags().Lookup(FlagCode) != nil && cmd.Flags().Changed(FlagCode) {
+		code, _ = cmd.Flags().GetString(FlagCode)
+	}
+	if code = strings.TrimSpace(code); code != "" {
+		return code, nil
 	}
 
-	// 尝试通过 --name 解析
-	if cmd.Flags().Changed("name") {
+	if cmd.Flags().Lookup("name") != nil && cmd.Flags().Changed("name") {
 		name, _ := cmd.Flags().GetString("name")
-		if name != "" {
-			return ResolveIdByName(cmd, resourceType, name)
+		if strings.TrimSpace(name) != "" {
+			return ResolveCodeByName(cmd, resourceType, name)
 		}
 	}
 
-	return 0, nil
+	return "", nil
 }
 
 // AddNameFlag 为命令添加 --name 标志
@@ -161,31 +173,30 @@ func AddNameFlag(cmd *cobra.Command, usage string) {
 	cmd.Flags().String("name", "", usage)
 }
 
-// ParseIds 解析逗号分隔的 ID 字符串
-func ParseIds(idsStr string) ([]uint64, error) {
-	if idsStr == "" {
-		return nil, nil
+// ParseCodes 解析逗号分隔的资源编码字符串
+func ParseCodes(codesStr string) []string {
+	if codesStr == "" {
+		return nil
 	}
-	parts := strings.Split(idsStr, ",")
-	ids := make([]uint64, 0, len(parts))
+	parts := strings.Split(codesStr, ",")
+	codes := make([]string, 0, len(parts))
 	for _, p := range parts {
 		p = strings.TrimSpace(p)
 		if p == "" {
 			continue
 		}
-		id, err := strconv.ParseUint(p, 10, 64)
-		if err != nil {
-			return nil, fmt.Errorf("invalid ID '%s': %w", p, err)
-		}
-		ids = append(ids, id)
+		codes = append(codes, p)
 	}
-	return ids, nil
+	return codes
 }
 
-// GetIdsFromFlags 从 --ids 标志获取多个 ID
-func GetIdsFromFlags(cmd *cobra.Command) ([]uint64, error) {
-	idsStr, _ := cmd.Flags().GetString("ids")
-	return ParseIds(idsStr)
+// GetCodesFromFlags 从 --codes 标志获取多个资源编码。
+func GetCodesFromFlags(cmd *cobra.Command) []string {
+	if cmd.Flags().Lookup("codes") == nil {
+		return nil
+	}
+	v, _ := cmd.Flags().GetString("codes")
+	return ParseCodes(strings.TrimSpace(v))
 }
 
 // Pagination 分页参数

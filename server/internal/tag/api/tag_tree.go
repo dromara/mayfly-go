@@ -2,7 +2,6 @@ package api
 
 import (
 	"fmt"
-	"github.com/spf13/cast"
 	"mayfly-go/internal/tag/api/form"
 	"mayfly-go/internal/tag/api/vo"
 	"mayfly-go/internal/tag/application"
@@ -12,13 +11,13 @@ import (
 	"mayfly-go/pkg/biz"
 	"mayfly-go/pkg/req"
 	"mayfly-go/pkg/utils/collx"
-	"sort"
 	"strings"
+
+	"github.com/spf13/cast"
 )
 
 type TagTree struct {
-	tagTreeApp       application.TagTree       `inject:"T"`
-	tagTreeRelateApp application.TagTreeRelate `inject:"T"`
+	tagTreeApp application.TagTree `inject:"T"`
 }
 
 func (t *TagTree) ReqConfs() *req.Confs {
@@ -32,15 +31,6 @@ func (t *TagTree) ReqConfs() *req.Confs {
 		req.NewPost("", t.SaveTagTree).Log(req.NewLogSaveI(imsg.LogTagSave)).RequiredPermissionCode("tag:save"),
 
 		req.NewDelete(":id", t.DelTagTree).Log(req.NewLogSaveI(imsg.LogTagDelete)).RequiredPermissionCode("tag:del"),
-
-		req.NewGet("/resource-tags", t.ListResourceTags),
-
-		req.NewGet("/resources/tag-paths", t.TagResources),
-
-		req.NewGet("/resources/count", t.CountTagResource),
-
-		// 获取关联的标签id列表
-		req.NewGet("/relate/:relateType/:relateId", t.GetRelateTagIds),
 	}
 
 	return req.NewConfs("/tag-trees", reqs[:]...)
@@ -134,59 +124,4 @@ func (p *TagTree) SaveTagTree(rc *req.Ctx) {
 
 func (p *TagTree) DelTagTree(rc *req.Ctx) {
 	biz.ErrIsNil(p.tagTreeApp.Delete(rc.MetaCtx, cast.ToUint64(rc.PathParam("id"))))
-}
-
-func (p *TagTree) ListResourceTags(rc *req.Ctx) {
-	resourceCode := rc.Query("resourceCode")
-	biz.NotEmpty(resourceCode, "resourceCode cannot be empty")
-	rc.ResData = p.tagTreeApp.ListResourceTagByCode(resourceCode)
-}
-
-// 获取用户可操作的标签路径
-func (p *TagTree) TagResources(rc *req.Ctx) {
-	resourceType := rc.Query("resourceType")
-	biz.NotEmpty(resourceType, "resourceType cannot be empty")
-	tagResources := p.tagTreeApp.GetAccountTags(rc.GetLoginAccount().Id, &entity.TagTreeQuery{TypePaths: collx.AsArray(entity.TypePath(resourceType))})
-
-	tagPath2Resource := collx.ArrayToMap(tagResources, func(tagResource *dto.SimpleTagTree) string {
-		return string(entity.CodePath(tagResource.CodePath).GetTag())
-	})
-
-	tagPaths := collx.MapKeys(tagPath2Resource)
-	sort.Strings(tagPaths)
-	rc.ResData = tagPaths
-}
-
-// 统计当前用户指定标签下关联的资源数量
-func (p *TagTree) CountTagResource(rc *req.Ctx) {
-	tagPath := rc.Query("tagPath")
-	accountId := rc.GetLoginAccount().Id
-
-	// 资源类型计数配置：key为返回字段名，Types为资源类型路径(机器/数据库实例需关联授权凭证，故路径含两段)
-	countResourceTypes := []struct {
-		Key   string
-		Types []entity.TagType
-	}{
-		{"machine", []entity.TagType{entity.TagTypeMachine, entity.TagTypeAuthCert}},
-		{"db", []entity.TagType{entity.TagTypeDbInstance, entity.TagTypeAuthCert}},
-		{"es", []entity.TagType{entity.TagTypeEsInstance}},
-		{"redis", []entity.TagType{entity.TagTypeRedis}},
-		{"mongo", []entity.TagType{entity.TagTypeMongo}},
-		{"container", []entity.TagType{entity.TagTypeContainer}},
-		{"kafka", []entity.TagType{entity.TagTypeMqKafka}},
-		{"milvus", []entity.TagType{entity.TagTypeMilvus}},
-	}
-
-	counts := make(collx.M, len(countResourceTypes))
-	for _, crt := range countResourceTypes {
-		counts[crt.Key] = len(p.tagTreeApp.GetAccountResourceCodes(accountId, tagPath, crt.Types...))
-	}
-	rc.ResData = counts
-}
-
-// 获取关联的标签id
-func (p *TagTree) GetRelateTagIds(rc *req.Ctx) {
-	tagPaths, err := p.tagTreeRelateApp.GetTagPathsByRelate(entity.TagRelateType(rc.PathParamInt("relateType")), cast.ToUint64(rc.PathParam("relateId")))
-	biz.ErrIsNil(err)
-	rc.ResData = tagPaths
 }

@@ -22,6 +22,7 @@
             <!-- 通用选项选择（ask_user options 模式） -->
             <OptionsParamInput
                 v-if="hasOptions"
+                :key="paramKey"
                 ref="paramInputRef"
                 :options="availableOptions"
                 :description="interrupt?.description"
@@ -33,6 +34,7 @@
             <component
                 :is="paramInputComponent"
                 v-else-if="paramInputComponent"
+                :key="paramKey"
                 ref="paramInputRef"
                 v-model:model-value="paramInputValues"
                 :params="missingParams"
@@ -43,12 +45,12 @@
             <div v-else class="param-completion-interrupt__unsupported">{{ t('ai.interrupt.paramCompletion.unsupportedType') }}: {{ paramType }}</div>
         </div>
 
-        <!-- 操作按钮 -->
+        <!-- 操作按钮：只读态或已决策后禁用写入口 -->
         <div class="param-completion-interrupt__footer">
-            <Button size="xs" variant="outline" :disabled="readonly" @click="handleCancel">
+            <Button size="xs" variant="outline" :disabled="readonly || decided" @click="handleCancel">
                 {{ t('ai.interrupt.paramCompletion.cancel') }}
             </Button>
-            <Button size="xs" :disabled="readonly || !formValid" @click="handleConfirm">
+            <Button size="xs" :disabled="readonly || decided || !formValid" @click="handleConfirm">
                 {{ t('ai.interrupt.paramCompletion.confirm') }}
             </Button>
         </div>
@@ -69,25 +71,35 @@ import MachineParamInput from './MachineParamInput.vue';
 import OptionsParamInput from './OptionsParamInput.vue';
 
 const { t } = useI18n();
-const { decided, badge } = useInterruptBadge(() => props.interrupt?.status);
 
 const props = withDefaults(defineProps<InterruptComponentProps>(), {
     readonly: false,
 });
 
-/** 从 metadata 提取参数信息 */
-const missingParams = computed(() => {
-    return (props.interrupt?.metadata?.payload as unknown[]) || [];
+const { decided, badge } = useInterruptBadge(() => props.interrupt?.status);
+
+/** 当前中断实例标识：actionId 变化时用于重置/重建子输入组件内部状态 */
+const paramKey = computed(() => props.interrupt?.actionId || props.interrupt?.toolCallId || '');
+
+/** 从 metadata 提取参数信息（非数组脏数据按空处理，避免模板 v-for 报错） */
+const missingParams = computed<unknown[]>(() => {
+    const payload = props.interrupt?.metadata?.payload;
+    return Array.isArray(payload) ? payload : [];
 });
 
 const paramType = computed(() => {
     return String(props.interrupt?.metadata?.paramType || '');
 });
 
-/** 后端传递的可选项列表（通用 ask_user 模式） */
+/** 后端传递的可选项列表（通用 ask_user 模式；逐项校验字段，排除非数组/脏项） */
 const availableOptions = computed(() => {
-    const opts = props.interrupt?.metadata?.options as Array<{ label: string; value: string }> | undefined;
-    return opts || [];
+    const opts: unknown = props.interrupt?.metadata?.options;
+    if (!Array.isArray(opts)) return [];
+    return (opts as unknown[]).filter((o): o is { label: string; value: string } => {
+        if (!o || typeof o !== 'object') return false;
+        const rec = o as Record<string, unknown>;
+        return typeof rec.label === 'string' && typeof rec.value === 'string';
+    });
 });
 
 /** 是否有可选项（优先使用通用选项模式） */
@@ -100,7 +112,8 @@ const paramInputComponents: Record<string, Component> = {
 
 const paramInputComponent = computed(() => {
     const type = paramType.value.toLowerCase();
-    return paramInputComponents[type] || markRaw(GenericParamInput);
+    // hasOwn：参数类型是后端数据，constructor/toString 等原型键不得命中组件表
+    return Object.hasOwn(paramInputComponents, type) ? paramInputComponents[type] : markRaw(GenericParamInput);
 });
 
 interface ParamInputInstance extends ComponentPublicInstance {
@@ -121,13 +134,19 @@ watch(
     { deep: true }
 );
 
+// 切换到另一条中断时重置表单值/校验态（子输入组件由 :key 重建，内部选中态一并清空）
+watch(paramKey, () => {
+    paramInputValues.value = {};
+    formValid.value = false;
+});
+
 const onParamChange = (values: Record<string, unknown>) => {
     paramInputValues.value = values;
     formValid.value = paramInputRef.value?.isValid?.() ?? Object.keys(values).length > 0;
 };
 
 const handleConfirm = () => {
-    if (props.readonly) return;
+    if (props.readonly || decided.value) return;
     formValid.value = paramInputRef.value?.isValid?.() ?? false;
     if (!formValid.value) return;
 
@@ -151,7 +170,7 @@ const handleConfirm = () => {
 };
 
 const handleCancel = () => {
-    if (props.readonly) return;
+    if (props.readonly || decided.value) return;
     props.onAction({
         turnId: props.turnId,
         interruptId: props.interrupt?.actionId || '',

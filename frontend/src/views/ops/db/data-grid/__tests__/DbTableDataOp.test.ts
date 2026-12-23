@@ -2,6 +2,7 @@ import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { mount, flushPromises } from '@vue/test-utils';
 import ElementPlus from 'element-plus';
 import { createI18n } from 'vue-i18n';
+import { createPinia } from 'pinia';
 
 /**
  * 数据网格的请求序号与分页下限
@@ -66,9 +67,9 @@ const pending: PendingQuery[] = [];
 
 const mountOp = async () => {
     const wrapper = mount(DbTableDataOp, {
-        props: { dbId: 1, dbName: 'db1', tableName: 't1' },
+        props: { dbCode: 'db_1', dbName: 'db1', tableName: 't1' },
         global: {
-            plugins: [i18n, ElementPlus],
+            plugins: [createPinia(), i18n, ElementPlus],
             stubs: {
                 DbTableData: true,
                 DbTableDataForm: true,

@@ -28,7 +28,7 @@ import type {
     DataType,
     DuplicateStrategy,
 } from '../types';
-import { matchType as _matchType, buildSchemaTable } from './utils';
+import { matchType as _matchType, buildSchemaTable, escapeSqlStringLiteral } from './utils';
 
 /**
  * Schema 型方言 DDL 共享基类。
@@ -44,9 +44,9 @@ import { matchType as _matchType, buildSchemaTable } from './utils';
 export abstract class SchemaDialectBase implements DbDialect {
     // ==================== 公共辅助方法（子类及外部均可调用） ====================
 
-    /** 双引号引用标识符（schema 型方言统一使用双引号） */
+    /** 双引号引用标识符（schema 型方言统一使用双引号；标识符内的双引号需加倍转义） */
     quoteIdentifier = (name: string): string => {
-        return `"${name}"`;
+        return `"${name.replace(/"/g, '""')}"`;
     };
 
     /** 类型名模式匹配（大小写不敏感），判断类型名是否命中给定模式列表 */
@@ -125,20 +125,23 @@ export abstract class SchemaDialectBase implements DbDialect {
             if (cl.valueIsExpression) {
                 return ` DEFAULT ${cl.value}`;
             }
+            // 类型名与类型列表统一转小写比较：Oracle/DM 类型清单是大写，matchType 本身大小写敏感
+            const lowerType = (cl.type || '').toLowerCase();
+            const quotedTypeNames = this.getDefaultValueQuotedTypeNames().map((name) => name.toLowerCase());
             let needsQuotes = false;
-            if (this.matchType(cl.type, this.getDefaultValueQuotedTypeNames())) {
+            if (this.matchType(lowerType, quotedTypeNames)) {
                 const lowerVal = cl.value.toLowerCase().replace(/\s+/g, '');
-                if (this.matchType(cl.type, ['time', 'date']) && this.getUnquotedDefaultFunctionNames().includes(lowerVal)) {
+                if (this.matchType(lowerType, ['time', 'date']) && this.getUnquotedDefaultFunctionNames().includes(lowerVal)) {
                     needsQuotes = false;
                 } else {
                     needsQuotes = true;
                 }
             }
             // 序列函数（如 nextval）不需要引号
-            if (this.matchType(cl.value, ['nextval'])) {
+            if (this.matchType(cl.value.toLowerCase(), ['nextval'])) {
                 needsQuotes = false;
             }
-            return ` DEFAULT ${needsQuotes ? "'" : ''}${cl.value}${needsQuotes ? "'" : ''}`;
+            return ` DEFAULT ${needsQuotes ? `'${escapeSqlStringLiteral(cl.value)}'` : cl.value}`;
         }
         return '';
     }

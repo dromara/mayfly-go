@@ -26,7 +26,7 @@ type RoleResource interface {
 	base.Repo[*entity.RoleResource]
 
 	// 获取角色拥有的资源id数组，从role_resource表获取
-	GetRoleResourceIds(roleId uint64) []uint64
+	GetRoleResourceIds(roleId uint64) ([]uint64, error)
 
 	GetRoleResources(ctx context.Context, roleId uint64, toEntity any) error
 }

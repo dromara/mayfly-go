@@ -100,7 +100,7 @@ func useOtp(account *sysentity.Account, otpIssuer, accessToken string, refreshTo
 		AccessToken:  accessToken,
 		RefreshToken: refreshToken,
 	}
-	cache.Set(fmt.Sprintf("otp:token:%s", token), otpInfo, time.Minute*time.Duration(3))
+	biz.ErrIsNilAppendErr(cache.Set(fmt.Sprintf("otp:token:%s", token), otpInfo, time.Minute*time.Duration(3)), "cache otp token failed: %s")
 	return otpInfo, otpUrl, token
 }
 

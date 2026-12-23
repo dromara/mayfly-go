@@ -40,7 +40,7 @@
                 </div>
 
                 <!-- 标签列表 -->
-                <div class="label-list" ref="labelListRef">
+                <div class="label-list">
                     <template v-if="displayedLabels.length > 0">
                         <div v-for="item in displayedLabels" :key="item.key" class="label-group">
                             <div class="group-header">
@@ -108,8 +108,7 @@ const emit = defineEmits<{
 const popoverVisible = ref(false);
 const searchText = ref('');
 const autocompleteData = ref<LabelAutocompleteItem[]>([]);
-const searchInputRef = ref();
-const labelListRef = ref();
+const searchInputRef = ref<{ focus: () => void } | null>(null);
 const displayLimit = ref(10); // 初始显示 10 个分组
 const pageSize = 10;
 
@@ -124,7 +123,7 @@ const loadAutocomplete = async () => {
 };
 
 onMounted(() => {
-    loadAutocomplete();
+    void loadAutocomplete();
 });
 
 // 弹窗打开时聚焦搜索框
@@ -174,10 +173,15 @@ const selectedCount = computed(() => {
     return props.modelValue?.length || 0;
 });
 
-// 获取过滤后的值
+// 获取过滤后的值：搜索命中的分组只在值/描述命中时收窄，若只有 key 命中（或命中值无描述）则展示该组全部值供选择
 const getFilteredValues = (item: LabelAutocompleteItem): LabelValueDetail[] => {
-    const details = item.valueDetails?.length ? item.valueDetails : item.values.map((v) => ({ value: v }));
-    return details;
+    const details: LabelValueDetail[] = item.valueDetails?.length ? item.valueDetails : item.values.map((v) => ({ value: v }));
+    const search = searchText.value.trim().toLowerCase();
+    if (!search) {
+        return details;
+    }
+    const matched = details.filter((d) => d.value.toLowerCase().includes(search) || d.description?.toLowerCase().includes(search));
+    return matched.length ? matched : details;
 };
 
 // 检查是否已选

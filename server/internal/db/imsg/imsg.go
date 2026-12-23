@@ -251,4 +251,19 @@ const (
 
 	// ErrViewReadDeniedByRule 视图依赖的表命中列/行规则，或视图定义无法解析时拒绝访问视图。追加在末尾：iota 连续。
 	ErrViewReadDeniedByRule
+
+	// 资源能力（归一化 / 校验 / 删除守卫）错误：追加在末尾，保持既有 id 不变
+	ErrDbTlsMaterialInvalid
+	ErrDbTlsModeUnsupported
+	ErrDbTypeUnsupported
+	ErrDbTlsModeNotSupportedByDialect
+	ErrDbInstanceHasDatabases
+
+	// 活动会话诊断：追加在末尾，保持既有 id 不变
+	ErrSessionsUnsupported
+	ErrSessionsListFailed
+
+	// 数据同步：互斥的配置组合（全量刷新 ↔ 双向冲突、删除对账 ↔ 过滤条件）
+	ErrSyncFullRefreshBidirConflict
+	ErrSyncReconcileWithFilter
 )

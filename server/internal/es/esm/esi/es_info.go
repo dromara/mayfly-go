@@ -9,7 +9,6 @@ import (
 	"mayfly-go/pkg/errorx"
 	"mayfly-go/pkg/httpx"
 	"mayfly-go/pkg/logx"
-	"mayfly-go/pkg/model"
 	"mayfly-go/pkg/utils/structx"
 	"net/http"
 	"strings"
@@ -18,10 +17,8 @@ import (
 type EsVersion string
 
 type EsInfo struct {
-	model.ExtraData // 连接需要的其他额外参数（json字符串）
-
-	InstanceId uint64 // 实例id
-	Name       string
+	Code string // 资源 code
+	Name string
 
 	Protocol string // 协议，默认http
 	Host     string
@@ -33,19 +30,15 @@ type EsInfo struct {
 	Version        EsVersion // 数据库版本信息，用于语法兼容
 	DefaultVersion bool      // 经过查询数据库版本信息后，是否仍然使用默认版本
 
-	CodePath           []string
-	SshTunnelMachineId int
-	RemoteAddr         string `json:"-"` // ssh隧道远程地址，格式 ip:port
+	CodePath             []string
+	SshTunnelMachineCode string
+	RemoteAddr           string `json:"-"` // ssh隧道远程地址，格式 ip:port
+	// Fingerprint 连接配置指纹：连接池键的一部分，修改名称/备注/自定义属性不改变指纹
+	Fingerprint string `json:"-"`
 
 	OriginUrl     string // 原始url
 	baseUrl       string // 发起http请求的基本url
 	authorization string // 发起http请求携带的认证信息
-}
-
-var _ (mcm.SshTunnelAble) = (*EsInfo)(nil)
-
-func (di *EsInfo) GetSshTunnelMachineId() int64 {
-	return int64(di.SshTunnelMachineId)
 }
 
 func (di *EsInfo) GetRemoteAddr() string {
@@ -57,10 +50,10 @@ func (di *EsInfo) GetRemoteAddr() string {
 
 // 获取记录日志的描述
 func (di *EsInfo) GetLogDesc() string {
-	return fmt.Sprintf("ES[id=%d, tag=%s, name=%s, ip=%s:%d]", di.InstanceId, di.CodePath, di.Name, di.Host, di.Port)
+	return fmt.Sprintf("ES[code=%s, tag=%s, name=%s, ip=%s:%d]", di.Code, di.CodePath, di.Name, di.Host, di.Port)
 }
 
-// 连接数据库
+// Conn 连接es
 func (di *EsInfo) Conn(ctx context.Context) (*EsConn, map[string]any, error) {
 	// 使用basic加密用户名和密码
 	if di.Username != "" && di.Password != "" {
@@ -77,8 +70,8 @@ func (di *EsInfo) Conn(ctx context.Context) (*EsConn, map[string]any, error) {
 
 	// 建连失败时回收已打开的 ssh 隧道引用，避免试探连接反复失败把隧道计数漏光
 	cleanupTunnel := func() {
-		if di.SshTunnelMachineId > 0 {
-			mcm.CloseSshTunnel(di)
+		if di.SshTunnelMachineCode != "" {
+			mcm.CloseSshTunnelByCode(di.SshTunnelMachineCode, di.GetRemoteAddr())
 		}
 	}
 
@@ -90,7 +83,7 @@ func (di *EsInfo) Conn(ctx context.Context) (*EsConn, map[string]any, error) {
 		return nil, nil, errorx.NewBizf("es ping failed: %s", err.Error())
 	}
 
-	esc := &EsConn{Id: di.InstanceId, Info: di}
+	esc := &EsConn{Code: di.Code, Info: di}
 	err = esc.StartProxy()
 	if err != nil {
 		cleanupTunnel()
@@ -152,14 +145,14 @@ func (di *EsInfo) IfUseSshTunnelChangeIpPort(ctx context.Context) error {
 		di.Protocol = "http"
 	}
 
-	// 开启ssh隧道
-	if di.SshTunnelMachineId > 0 {
+	// 开启ssh隧道（以机器 code 为身份，池键含连接配置指纹）
+	if di.SshTunnelMachineCode != "" {
 		di.RemoteAddr = di.GetRemoteAddr()
-		stm, err := GetSshTunnel(ctx, di.SshTunnelMachineId)
+		stm, err := machineapp.GetMachineApp().GetSshTunnelMachineByCode(ctx, di.SshTunnelMachineCode)
 		if err != nil {
 			return err
 		}
-		exposedIp, exposedPort, err := stm.OpenSshTunnel(di)
+		exposedIp, exposedPort, err := stm.OpenSshTunnelByCode(di.RemoteAddr)
 		if err != nil {
 			return err
 		}
@@ -170,9 +163,4 @@ func (di *EsInfo) IfUseSshTunnelChangeIpPort(ctx context.Context) error {
 		di.baseUrl = fmt.Sprintf("%s://%s:%d", di.Protocol, di.Host, di.Port)
 	}
 	return nil
-}
-
-// 根据ssh tunnel机器id返回ssh tunnel
-func GetSshTunnel(ctx context.Context, sshTunnelMachineId int) (*mcm.SshTunnelMachine, error) {
-	return machineapp.GetMachineApp().GetSshTunnelMachine(ctx, sshTunnelMachineId)
 }

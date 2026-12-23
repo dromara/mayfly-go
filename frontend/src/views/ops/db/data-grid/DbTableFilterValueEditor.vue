@@ -27,7 +27,7 @@ import { computed } from 'vue';
 
 import type { DbDialect } from '@/views/ops/db/dialect';
 import type { TableColumnDef } from '@/views/ops/db/types';
-import { datePickerType, DATE_VALUE_FORMAT, type TableFilterCondition } from './filterModel';
+import { datePickerType, DATE_VALUE_FORMAT, type TableFilterCondition } from './model/filterModel';
 
 /**
  * 条件值编辑器（类型感知）：按列类型切换 time-picker / date-picker / 文本输入，

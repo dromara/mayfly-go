@@ -7,7 +7,7 @@ import { useKeepALiveNames } from '@/store/keepAliveNames';
 import router from '.';
 import { RouteRecordRaw } from 'vue-router';
 import { LAYOUT_ROUTE_NAME } from './staticRouter';
-import { MenuRouteProblem, backEndRouterConverter, normalizeMenuRoutes, reportMenuRouteProblems } from './menuRouteResolver';
+import { MenuRouteProblem, backEndRouterConverter, collectMenuCodes, normalizeMenuRoutes, reportMenuRouteProblems } from './menuRouteResolver';
 
 /**
  * 获取目录下的 route.ts 全部文件
@@ -35,6 +35,9 @@ export async function initBackendRoutes() {
         const menuAndPermission = await openApi.getPermissions();
         useUserInfo().userInfo.permissions = menuAndPermission.permissions;
         const menuRoute = menuAndPermission.menus;
+        // 菜单授权单独保存：角色可能只勾菜单下子权限（父菜单半选落表）而缺入口基础码，
+        // 前端入口判定需要以菜单授权兜底（见 components/auth/auth.ts 的 hasMenu）
+        useUserInfo().userInfo.menuCodes = collectMenuCodes(menuRoute);
 
         const cacheList: string[] = [];
 

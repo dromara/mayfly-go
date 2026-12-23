@@ -13,5 +13,5 @@ type DbAiTerm interface {
 	//
 	// 不按 schema 过滤：一个资源下的条目数量级很小（词典是人工登记的），而「空 schema = 全库共用」
 	// 这条语义留在应用层判定更清楚，仓储无需理解它
-	ListByDb(dbId uint64) ([]*entity.DbAiTerm, error)
+	ListByDb(dbCode string) ([]*entity.DbAiTerm, error)
 }

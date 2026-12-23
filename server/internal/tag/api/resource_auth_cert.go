@@ -55,7 +55,7 @@ func (m *ResourceAuthCert) SimpleAc(rc *req.Ctx) {
 	biz.NotEmpty(acCodesStr, "codes不能为空")
 
 	var vos []vo.SimpleResourceAuthCert
-	m.resourceAuthCertApp.ListByCondToAny(model.NewCond().In("name", strings.Split(acCodesStr, ",")), &vos)
+	biz.ErrIsNil(m.resourceAuthCertApp.ListByCondToAny(model.NewCond().In("name", strings.Split(acCodesStr, ",")), &vos))
 	rc.ResData = vos
 }
 
@@ -67,7 +67,7 @@ func (r *ResourceAuthCert) GetCompleteAuthCert(rc *req.Ctx) {
 	res := &entity.ResourceAuthCert{Name: acName}
 	err := r.resourceAuthCertApp.GetByCond(res)
 	biz.ErrIsNil(err)
-	res.CiphertextDecrypt()
+	biz.ErrIsNil(res.CiphertextDecrypt())
 	rc.ResData = res
 }
 

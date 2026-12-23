@@ -75,11 +75,13 @@
 </template>
 
 <script lang="ts" setup>
-import { computed, reactive, Ref, ref, toRefs, watch, nextTick } from 'vue';
+import { computed, reactive, ref, toRefs, watch, nextTick, useTemplateRef } from 'vue';
 
 import DataTable from '@/components/data-table/DataTable.vue';
 import { TableColumn } from '@/components/data-table';
-import { LogViewer, SyncRunLogParser, type ParsedLogLine } from '@/components/log-viewer';
+import { LogViewer } from '@/components/log-viewer';
+import { useDbRunLog } from '@/views/ops/db/core/useDbRunLog';
+import { useLogPolling } from '@/views/ops/db/core/useLogPolling';
 import { dbSyncApi } from '@/views/ops/db/sync/api';
 import { DbDataSyncLogStatusEnum, DbDataSyncModeEnum } from '@/views/ops/db/sync/enums';
 import type { DataSyncLogListVO } from '@/views/ops/db/types';
@@ -121,63 +123,18 @@ const buildColumns = (validation: boolean) => {
 
 const columns = ref(buildColumns(false));
 
-// 运行日志解析器
-const runLogParser = new SyncRunLogParser();
-
-// 运行日志弹窗状态
-const runLogVisible = ref(false);
-const runLogLoading = ref(false);
-const currentRunLog = ref('');
-const runLogLines = computed<ParsedLogLine[]>(() => {
-    if (!currentRunLog.value) return [];
-    return runLogParser.parseAll(currentRunLog.value, 0);
+const { runLogVisible, runLogLoading, runLogLines, runLogTheme, showRunLog, loadRunLog, downloadRunLog } = useDbRunLog({
+    fetchRunLog: async (logId) => (await dbSyncApi.datasyncLogRun.request({ logId }))?.runLog,
+    downloadPrefix: 'run-log',
 });
 
-// 运行日志主题
-const runLogTheme = computed(() => ({
-    showLineNumbers: false,
-    showTimestamp: true,
-    showLevelIcon: true,
-}));
-
-const showRunLog = (data: DataSyncLogListVO) => {
-    runLogVisible.value = true;
-    loadRunLog(data.id);
-};
-
-// 拉取单条执行日志的运行日志内容（列表接口不返回该大文本，避免日志较多时响应体膨胀），返回日志文本供调用方判断是否展示
-const loadRunLog = async (logId: number): Promise<string> => {
-    if (!logId) return '';
-    runLogLoading.value = true;
-    try {
-        const res = await dbSyncApi.datasyncLogRun.request({ logId });
-        currentRunLog.value = res?.runLog || '';
-        return currentRunLog.value;
-    } finally {
-        runLogLoading.value = false;
-    }
-};
-
-// 下载运行日志
-const downloadRunLog = () => {
-    if (!currentRunLog.value) return;
-    const blob = new Blob([currentRunLog.value], { type: 'text/plain' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `run-log-${Date.now()}.txt`;
-    a.click();
-    URL.revokeObjectURL(url);
-};
-
-watch(dialogVisible, (newValue: any) => {
+watch(dialogVisible, (newValue) => {
     if (!newValue) {
-        state.polling = false;
         watchPolling(false);
         return;
     }
 
-    state.query.taskId = props.taskId!;
+    state.query.taskId = props.taskId ?? 0;
     state.syncMode = undefined;
     rebuildColumns(false);
     search();
@@ -185,9 +142,11 @@ watch(dialogVisible, (newValue: any) => {
     watchPolling(props.running);
     // 校验模式的统计行措辞与写路径模式不同；详情接口顺便带出 syncMode，失败则退回通用统计展示
     if (props.taskId) {
+        const seq = ++detailSeq;
         dbSyncApi.getDatasyncTask
             .request({ taskId: props.taskId })
             .then((task) => {
+                if (seq !== detailSeq) return;
                 state.syncMode = task?.syncMode;
                 rebuildColumns(isValidationMode.value);
             })
@@ -197,32 +156,16 @@ watch(dialogVisible, (newValue: any) => {
     }
 });
 
-const startPolling = () => {
-    if (!state.polling) {
-        state.polling = true;
-        state.pollingIndex = setInterval(search, 1000);
-    }
-};
-const stopPolling = () => {
-    if (state.polling) {
-        state.polling = false;
-        clearInterval(state.pollingIndex);
-    }
-};
+const { watchPolling } = useLogPolling(() => {
+    void search();
+});
 
-const watchPolling = (polling: boolean) => {
-    if (polling) {
-        startPolling();
-    } else {
-        stopPolling();
-    }
-};
-
-const logTableRef: Ref<any> = ref(null);
+const logTableRef = useTemplateRef<{ search: () => Promise<void> }>('logTableRef');
+let detailSeq = 0;
 
 const search = async () => {
     try {
-        logTableRef.value?.search();
+        void logTableRef.value?.search();
         // 实时模式下，获取最新一条执行日志的运行日志内容并自动更新展示
         if (state.realTime && state.query.taskId) {
             const res = await dbSyncApi.datasyncLogs.request({ taskId: state.query.taskId, pageNum: 1, pageSize: 1 });
@@ -259,8 +202,6 @@ const cancel = () => {
 };
 
 const state = reactive({
-    polling: false,
-    pollingIndex: 0 as any,
     realTime: props.running,
     latestLog: null as DataSyncLogListVO | null,
     syncMode: undefined as number | undefined,

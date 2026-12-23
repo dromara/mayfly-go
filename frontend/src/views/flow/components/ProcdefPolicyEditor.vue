@@ -139,7 +139,7 @@
                         <el-button
                             type="primary"
                             size="small"
-                            :loading="simulating === scenario.bizType"
+                            :loading="isSimulating(scenario.bizType)"
                             :disabled="!simulateReady(scenario.simulateFields, rawOf(scenario.bizType))"
                             @click="onSimulate(scenario)"
                         >
@@ -254,7 +254,8 @@ const activeTab = ref<'checks' | 'custom' | 'simulate'>('checks');
 // 试算按场景各自维护一份输入与结果：草稿未保存时也能带着当前策略去求值
 const rawInputs = ref<Record<string, Record<string, string>>>({});
 const simulations = ref<Record<string, SimulateResult>>({});
-const simulating = ref('');
+const simulating = ref<Record<string, boolean>>({});
+const isSimulating = (bizType: string) => !!simulating.value[bizType];
 
 const rawOf = (bizType: string) => {
     if (!rawInputs.value[bizType]) rawInputs.value[bizType] = {};
@@ -267,16 +268,29 @@ const onSimulateNamePicked = (bizType: string, input: PolicySimulateInput, name:
     rawOf(bizType)[input.nameKey] = name;
 };
 
+// 每个场景独立记序号：同一场景连续试算只保留最后一次结果，不同场景的 loading 互不干扰
+const simulateSeq: Record<string, number> = {};
+
 async function onSimulate(scenario: PolicyScenario) {
-    simulating.value = scenario.bizType;
+    const bizType = scenario.bizType;
+    const seq = (simulateSeq[bizType] ?? 0) + 1;
+    simulateSeq[bizType] = seq;
+    simulating.value[bizType] = true;
     try {
-        simulations.value[scenario.bizType] = await procdefApi.policySimulate.request({
-            bizType: scenario.bizType,
+        const result = await procdefApi.policySimulate.request({
+            bizType,
             policy: props.policy,
-            raw: rawOf(scenario.bizType),
+            raw: rawOf(bizType),
         });
+        if (simulateSeq[bizType] === seq && result) {
+            simulations.value[bizType] = result;
+        }
+    } catch {
+        // 失败提示由请求层统一 toast
     } finally {
-        simulating.value = '';
+        if (simulateSeq[bizType] === seq) {
+            simulating.value[bizType] = false;
+        }
     }
 }
 

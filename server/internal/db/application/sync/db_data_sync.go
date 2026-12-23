@@ -2,7 +2,6 @@ package sync
 
 import (
 	"context"
-	"fmt"
 	"mayfly-go/internal/db/application/sqlexec"
 	"mayfly-go/internal/db/dbm/dbi"
 	"mayfly-go/internal/db/domain/entity"
@@ -17,12 +16,10 @@ import (
 	"mayfly-go/pkg/taskx"
 	"mayfly-go/pkg/utils/stringx"
 	"regexp"
-	"time"
 )
 
 type DbApp interface {
-	GetDbConn(ctx context.Context, dbId uint64, dbName string) (*dbi.DbConn, error)
-	GetDbCodesByDbIds(dbIds []uint64) (map[uint64]string, error)
+	GetDbConn(ctx context.Context, dbCode string, dbName string) (*dbi.DbConn, error)
 }
 
 type DataSyncTask interface {
@@ -71,7 +68,7 @@ func (app *DataSyncAppImpl) GetPageList(condition *entity.DataSyncTaskQuery, ord
 }
 
 func (app *DataSyncAppImpl) Save(ctx context.Context, taskEntity *entity.DataSyncTask) error {
-	if taskEntity.SrcDbId <= 0 || taskEntity.TargetDbId <= 0 {
+	if taskEntity.SrcDbCode == "" || taskEntity.TargetDbCode == "" {
 		return errorx.NewBiz("source and target db are required")
 	}
 
@@ -83,27 +80,16 @@ func (app *DataSyncAppImpl) Save(ctx context.Context, taskEntity *entity.DataSyn
 		}
 	}
 
-	// code 是稳定资源身份，保存时按 dbId 从真源补齐，避免信任客户端传入的展示字段。
-	dbCodes, err := app.dbApp.GetDbCodesByDbIds([]uint64{uint64(taskEntity.SrcDbId), uint64(taskEntity.TargetDbId)})
-	if err != nil {
-		return err
-	}
-	taskEntity.SrcDbCode = dbCodes[uint64(taskEntity.SrcDbId)]
-	taskEntity.TargetDbCode = dbCodes[uint64(taskEntity.TargetDbId)]
-	if taskEntity.SrcDbCode == "" || taskEntity.TargetDbCode == "" {
-		return errorx.NewBiz("source or target db code not found")
-	}
-
 	// 保存时校验DataSQL与增量字段合法性（运行时Run内还会再校验，双重拦截）；
 	// P1：同一个 srcConn 上顺带做一次增量字段索引存在性探测，无索引直接拒保存，不重复开连接。
 	srcConn, err := app.getSrcConn(ctx, taskEntity)
 	if err != nil {
 		return err
 	}
-	if _, err := app.dbApp.GetDbConn(ctx, uint64(taskEntity.TargetDbId), taskEntity.TargetDbName); err != nil {
+	if _, err := app.dbApp.GetDbConn(ctx, taskEntity.TargetDbCode, taskEntity.TargetDbName); err != nil {
 		return errorx.NewBizf("failed to connect to the target database: %s", err.Error())
 	}
-	if err := validateDataSyncSQL(srcConn.GetDialect(), taskEntity); err != nil {
+	if err := validateDataSyncSQL(ctx, srcConn.GetDialect(), taskEntity); err != nil {
 		return err
 	}
 	if err := ValidateIncrementalFieldIndex(ctx, srcConn, taskEntity); err != nil {
@@ -146,7 +132,7 @@ func (app *DataSyncAppImpl) Delete(ctx context.Context, id uint64) error {
 	if err != nil {
 		return errorx.NewBiz("sync task not found")
 	}
-	if err := app.requestStopAndWait(ctx, id); err != nil {
+	if err := app.runGuard.RequestStopAndWait(ctx, id, "data sync task"); err != nil {
 		return err
 	}
 	scheduler.RemoveByKey(task.TaskKey)
@@ -171,7 +157,7 @@ func (app *DataSyncAppImpl) deleteReverseTask(ctx context.Context, reverseId uin
 	if err != nil {
 		return errorx.NewBiz("reverse sync task not found")
 	}
-	if err := app.requestStopAndWait(ctx, reverseId); err != nil {
+	if err := app.runGuard.RequestStopAndWait(ctx, reverseId, "data sync task"); err != nil {
 		return err
 	}
 	scheduler.RemoveByKey(reverseTask.TaskKey)
@@ -188,32 +174,6 @@ func (app *DataSyncAppImpl) deleteReverseTask(ctx context.Context, reverseId uin
 		return err
 	}
 	return nil
-}
-
-func (app *DataSyncAppImpl) requestStopAndWait(ctx context.Context, taskId uint64) error {
-	if err := app.runGuard.RequestStop(taskId); err != nil {
-		return fmt.Errorf("request stop for data sync task [%d] failed: %w", taskId, err)
-	}
-	deadline := time.NewTimer(10 * time.Second)
-	defer deadline.Stop()
-	ticker := time.NewTicker(50 * time.Millisecond)
-	defer ticker.Stop()
-	for {
-		running, err := app.runGuard.IsRunning(taskId)
-		if err != nil {
-			return fmt.Errorf("cannot confirm data sync task [%d] stopped: %w", taskId, err)
-		}
-		if !running {
-			return nil
-		}
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-deadline.C:
-			return errorx.NewBizf("data sync task [%d] did not stop in time", taskId)
-		case <-ticker.C:
-		}
-	}
 }
 
 func GetDataSyncTaskApp() DataSyncTask {

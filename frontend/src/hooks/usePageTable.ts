@@ -73,6 +73,14 @@ export const usePageTable = (
         }
     };
 
+    /**
+     * 事件入口统一吞掉失败：请求层已按错误码统一 toast，不吞会让事件回调产生未处理的 Promise rejection；
+     * getTableData 自身保持 reject 语义，供需要感知失败的调用方自行处理
+     */
+    const querySafely = () => {
+        getTableData().catch(() => {});
+    };
+
     const setPageNum = (pageNum: number) => {
         if (!pageable) {
             return;
@@ -86,7 +94,7 @@ export const usePageTable = (
      * */
     const search = () => {
         setPageNum(1);
-        getTableData();
+        querySafely();
     };
 
     /**
@@ -101,7 +109,7 @@ export const usePageTable = (
             }
             state.searchParams[prop] = null;
         }
-        getTableData();
+        querySafely();
     };
 
     /**
@@ -112,7 +120,7 @@ export const usePageTable = (
     const handlePageSizeChange = (val: number) => {
         setPageNum(1);
         state.searchParams.pageSize = val;
-        getTableData();
+        querySafely();
     };
 
     /**
@@ -122,7 +130,7 @@ export const usePageTable = (
      * */
     const handlePageNumChange = (val: number) => {
         state.searchParams.pageNum = val;
-        getTableData();
+        querySafely();
     };
 
     return {

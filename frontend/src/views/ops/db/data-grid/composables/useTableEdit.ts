@@ -34,7 +34,7 @@ class TableCellData {
 }
 
 interface UseTableEditOptions {
-    dbId: () => number;
+    dbCode: () => string;
     db: () => string;
     table: () => string;
     /** 只读（如视图）：禁止单元格编辑与提交 */
@@ -57,7 +57,7 @@ export function useTableEdit(options: UseTableEditOptions) {
     const hasUpdatedFields = computed(() => cellUpdateMap.value.size > 0);
 
     const getNowDbInst = () => {
-        return DbInst.getInst(options.dbId());
+        return DbInst.getInst(options.dbCode());
     };
 
     /**

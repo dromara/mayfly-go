@@ -16,28 +16,28 @@ type DbSQL struct {
 func (d *DbSQL) ReqConfs() *req.Confs {
 	reqs := [...]*req.Conf{
 		// 用户sql相关
-		req.NewPost(":dbId/sql", d.SaveSQL),
+		req.NewPost(":dbCode/sql", d.SaveSQL),
 
-		req.NewGet(":dbId/sql", d.GetSQL),
+		req.NewGet(":dbCode/sql", d.GetSQL),
 
-		req.NewDelete(":dbId/sql", d.DeleteSQL),
+		req.NewDelete(":dbCode/sql", d.DeleteSQL),
 
-		req.NewGet(":dbId/sql-names", d.GetSQLNames),
+		req.NewGet(":dbCode/sql-names", d.GetSQLNames),
 	}
 
 	return req.NewConfs("/dbs", reqs[:]...)
 }
 
-// @router /api/dbs/:dbId/sql [post]
+// @router /api/dbs/:dbCode/sql [post]
 func (d *DbSQL) SaveSQL(rc *req.Ctx) {
 	dbSQLForm := rc.BindJson[form.DbSQLSaveForm]()
 	rc.ReqParam = dbSQLForm
 
-	dbId := getDbId(rc)
+	dbCode := getDbCode(rc)
 
 	account := rc.GetLoginAccount()
 	// 获取用于是否有该dbsql的保存记录，有则更改，否则新增
-	dbSQL := &entity.DbSQL{Type: dbSQLForm.Type, DbId: dbId, Name: dbSQLForm.Name, Db: dbSQLForm.Db}
+	dbSQL := &entity.DbSQL{Type: dbSQLForm.Type, DbCode: dbCode, Name: dbSQLForm.Name, Db: dbSQLForm.Db}
 	dbSQL.CreatorId = account.Id
 	e := d.dbSQLApp.GetByCond(dbSQL)
 
@@ -52,10 +52,10 @@ func (d *DbSQL) SaveSQL(rc *req.Ctx) {
 
 // 获取所有保存的sql names
 func (d *DbSQL) GetSQLNames(rc *req.Ctx) {
-	dbId := getDbId(rc)
+	dbCode := getDbCode(rc)
 	dbName := getDbName(rc)
 	// 获取用于是否有该dbsql的保存记录，有则更改，否则新增
-	dbSQL := &entity.DbSQL{Type: 1, DbId: dbId, Db: dbName}
+	dbSQL := &entity.DbSQL{Type: 1, DbCode: dbCode, Db: dbName}
 	dbSQL.CreatorId = rc.GetLoginAccount().Id
 	sqls, err := d.dbSQLApp.ListByCond(model.NewModelCond(dbSQL).Columns("id", "name"))
 	biz.ErrIsNil(err)
@@ -65,7 +65,7 @@ func (d *DbSQL) GetSQLNames(rc *req.Ctx) {
 
 // 删除保存的sql
 func (d *DbSQL) DeleteSQL(rc *req.Ctx) {
-	dbSQL := &entity.DbSQL{Type: 1, DbId: getDbId(rc)}
+	dbSQL := &entity.DbSQL{Type: 1, DbCode: getDbCode(rc)}
 	dbSQL.CreatorId = rc.GetLoginAccount().Id
 	dbSQL.Name = rc.Query("name")
 	dbSQL.Db = rc.Query("db")
@@ -73,12 +73,12 @@ func (d *DbSQL) DeleteSQL(rc *req.Ctx) {
 	biz.ErrIsNil(d.dbSQLApp.DeleteByCond(rc.MetaCtx, dbSQL))
 }
 
-// @router /api/dbs/:dbId/sql [get]
+// @router /api/dbs/:dbCode/sql [get]
 func (d *DbSQL) GetSQL(rc *req.Ctx) {
-	dbId := getDbId(rc)
+	dbCode := getDbCode(rc)
 	dbName := getDbName(rc)
-	// 根据创建者id， 数据库id，以及sql模板名称查询保存的sql信息
-	dbSQL := &entity.DbSQL{Type: 1, DbId: dbId, Db: dbName}
+	// 根据创建者id， 数据库code，以及sql模板名称查询保存的sql信息
+	dbSQL := &entity.DbSQL{Type: 1, DbCode: dbCode, Db: dbName}
 	dbSQL.CreatorId = rc.GetLoginAccount().Id
 	dbSQL.Name = rc.Query("name")
 

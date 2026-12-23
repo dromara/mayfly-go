@@ -147,6 +147,3 @@ const btnOk = async () => {
     }
 };
 </script>
-<style scoped>
-
-</style>

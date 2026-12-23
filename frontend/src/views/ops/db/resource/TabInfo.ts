@@ -27,7 +27,8 @@ export enum TabType {
  */
 export interface TabParams {
     tagPath: string;
-    id: number;
+    /** 数据库资源 code（t_db.code） */
+    code: string;
     name: string;
     type: string;
     host: string;
@@ -69,9 +70,9 @@ export class TabInfo {
     treeNodeKey: string;
 
     /**
-     * 数据库实例id
+     * 数据库资源 code（t_db.code）
      */
-    dbId: number;
+    dbCode: string;
 
     /**
      * 库名
@@ -105,8 +106,8 @@ export class TabInfo {
      */
     dirty?: boolean;
 
-    /** 本 tab 所属的数据库实例 */
+    /** 本 tab 所属的数据库资源实例 */
     getNowDbInst() {
-        return DbInst.getInst(this.dbId);
+        return DbInst.getInst(this.dbCode);
     }
 }

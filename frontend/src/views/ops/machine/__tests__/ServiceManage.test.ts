@@ -1,5 +1,5 @@
 import { flushPromises, mount } from '@vue/test-utils';
-import { defineComponent } from 'vue';
+import { defineComponent, unref } from 'vue';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import ServiceManage from '../ServiceManage.vue';
 import { serviceApi } from '../api';
@@ -25,9 +25,9 @@ const deferred = <T>() => {
     return { promise, resolve };
 };
 
-const mountDialog = (machineId = 1, machineName = '') =>
+const mountDialog = (machineCode = 'machine_1', machineName = '') =>
     mount(ServiceManage, {
-        props: { visible: true, machineId, machineName },
+        props: { visible: true, machineCode, machineName },
         global: {
             mocks: { $t: (key: string) => key },
             directives: { loading: {} },
@@ -50,22 +50,23 @@ describe('ServiceManage 跨机器加载隔离', () => {
 
     it('以可见态直接挂载时立即加载当前机器服务', async () => {
         vi.mocked(serviceApi.list.request).mockResolvedValue([{ name: 'ssh.service' }] as any);
-        const wrapper = mountDialog(1, 'aliyun');
+        const wrapper = mountDialog('machine_1', 'aliyun');
         await flushPromises();
 
-        expect(serviceApi.list.request).toHaveBeenCalledWith({ id: 1 });
+        expect(serviceApi.list.request).toHaveBeenCalledWith({ machineCode: 'machine_1' });
         expect(wrapper.find('.service-data').text()).toBe('ssh.service');
     });
 
     it('切换机器后立即清空旧服务，旧请求晚到不得覆盖新机器', async () => {
         const first = deferred<any[]>();
         const second = deferred<any[]>();
-        vi.mocked(serviceApi.list.request).mockImplementation((params) => (params?.id === 1 ? first.promise : second.promise) as any);
+        // 入参声明为 MaybeRef（请求层执行时才 unref），断言同样先 unref
+        vi.mocked(serviceApi.list.request).mockImplementation((params) => (unref(params)?.machineCode === 'machine_1' ? first.promise : second.promise) as any);
 
-        const wrapper = mountDialog(1);
+        const wrapper = mountDialog('machine_1');
         await flushPromises();
         expect(wrapper.find('.ops-dialog-table').exists()).toBe(true);
-        await wrapper.setProps({ machineId: 2 });
+        await wrapper.setProps({ machineCode: 'machine_2' });
         expect(wrapper.find('.service-data').text()).toBe('');
 
         second.resolve([{ name: 'machine-b.service' }]);
@@ -78,7 +79,7 @@ describe('ServiceManage 跨机器加载隔离', () => {
     });
 
     it('标题携带机器上下文，刷新使用紧凑文字按钮', async () => {
-        const wrapper = mountDialog(1, 'aliyun');
+        const wrapper = mountDialog('machine_1', 'aliyun');
         await flushPromises();
         expect(wrapper.find('.dialog-title').text()).toBe('aliyun · machine.serviceManage');
         const refresh = wrapper.findAll('button').find((button) => button.text().includes('common.refresh'));
@@ -89,7 +90,7 @@ describe('ServiceManage 跨机器加载隔离', () => {
     it('关闭弹窗使在途请求失效并清空服务', async () => {
         const request = deferred<any[]>();
         vi.mocked(serviceApi.list.request).mockReturnValue(request.promise as any);
-        const wrapper = mountDialog(1);
+        const wrapper = mountDialog('machine_1');
         await flushPromises();
 
         await wrapper.setProps({ visible: false });

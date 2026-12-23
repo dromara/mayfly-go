@@ -5,6 +5,7 @@ import (
 
 	dbentity "mayfly-go/internal/db/domain/entity"
 	"mayfly-go/migration/migrations/migrationx"
+	"mayfly-go/pkg/gormx"
 
 	"github.com/go-gormigrate/gormigrate/v2"
 	"gorm.io/gorm"
@@ -19,22 +20,43 @@ func v1125() []*gormigrate.Migration {
 			// 存量行默认按整库基线处理，保留历史“新增表也算漂移”的行为；显式表范围由用户下次刷新写入。
 			ID: "v1.12.5-db-schema-baseline-scope",
 			Migrate: func(tx *gorm.DB) error {
-				if !tx.Migrator().HasTable(&dbentity.DbSchemaBaseline{}) {
-					return tx.AutoMigrate(&dbentity.DbSchemaBaseline{})
+				if !tx.Migrator().HasTable(&migrationx.LegacyV112DbSchemaBaseline{}) {
+					return tx.AutoMigrate(&migrationx.LegacyV112DbSchemaBaseline{})
 				}
-				if !tx.Migrator().HasColumn(&dbentity.DbSchemaBaseline{}, "scope_all") {
-					if err := tx.Migrator().AddColumn(&dbentity.DbSchemaBaseline{}, "ScopeAll"); err != nil {
+				if !tx.Migrator().HasColumn(&migrationx.LegacyV112DbSchemaBaseline{}, "scope_all") {
+					if err := tx.Migrator().AddColumn(&migrationx.LegacyV112DbSchemaBaseline{}, "ScopeAll"); err != nil {
 						return err
 					}
 				}
-				var rows []dbentity.DbSchemaBaseline
-				if err := tx.Order("id").Find(&rows).Error; err != nil {
+				// 兼容新旧两套列名：v1.12.5 执行期可能仍是 db_id，也可能是新装库的 db_code
+				type baselineScopeRow struct {
+					Id     uint64 `gorm:"column:id"`
+					DbId   uint64 `gorm:"column:db_id"`
+					DbCode string `gorm:"column:db_code"`
+					Db     string `gorm:"column:db"`
+					Table  string `gorm:"column:table"`
+				}
+				hasDbId := tx.Migrator().HasColumn("t_db_schema_baseline", "db_id")
+				hasDbCode := tx.Migrator().HasColumn("t_db_schema_baseline", "db_code")
+				selectCols := "id, db, " + gormx.QuoteIdent(tx, "table")
+				if hasDbId {
+					selectCols += ", db_id"
+				}
+				if hasDbCode {
+					selectCols += ", db_code"
+				}
+				var rows []baselineScopeRow
+				if err := tx.Table("t_db_schema_baseline").Select(selectCols).Order("id").Find(&rows).Error; err != nil {
 					return err
 				}
 				seen := make(map[string]struct{}, len(rows))
 				duplicates := make([]uint64, 0)
 				for _, row := range rows {
-					key := fmt.Sprintf("%d\x00%s\x00%s", row.DbId, row.Db, row.Table)
+					var scopeKey any = row.DbCode
+					if hasDbId {
+						scopeKey = row.DbId
+					}
+					key := fmt.Sprintf("%v\x00%s\x00%s", scopeKey, row.Db, row.Table)
 					if _, ok := seen[key]; ok {
 						duplicates = append(duplicates, row.Id)
 						continue
@@ -42,11 +64,11 @@ func v1125() []*gormigrate.Migration {
 					seen[key] = struct{}{}
 				}
 				if len(duplicates) > 0 {
-					if err := tx.Unscoped().Delete(&dbentity.DbSchemaBaseline{}, duplicates).Error; err != nil {
+					if err := tx.Unscoped().Delete(&migrationx.LegacyV112DbSchemaBaseline{}, duplicates).Error; err != nil {
 						return err
 					}
 				}
-				return tx.AutoMigrate(&dbentity.DbSchemaBaseline{})
+				return tx.AutoMigrate(&migrationx.LegacyV112DbSchemaBaseline{})
 			},
 			Rollback: migrationx.NoopRollback,
 		},
@@ -138,47 +160,60 @@ func v1125() []*gormigrate.Migration {
 
 // backfillDbTaskResourceCodes 补稳定 code 列并按 dbId 回填，幂等；code 是资源身份，不随 tag path 变化。
 func backfillDbTaskResourceCodes(tx *gorm.DB) error {
-	if !tx.Migrator().HasTable(&dbentity.DataSyncTask{}) {
-		if err := tx.AutoMigrate(&dbentity.DataSyncTask{}); err != nil {
+	if !tx.Migrator().HasTable(&migrationx.LegacyV112DataSyncTask{}) {
+		if err := tx.AutoMigrate(&migrationx.LegacyV112DataSyncTask{}); err != nil {
 			return err
 		}
 	}
-	if !tx.Migrator().HasColumn(&dbentity.DataSyncTask{}, "src_db_code") {
-		if err := tx.Migrator().AddColumn(&dbentity.DataSyncTask{}, "SrcDbCode"); err != nil {
+	if !tx.Migrator().HasColumn(&migrationx.LegacyV112DataSyncTask{}, "src_db_code") {
+		if err := tx.Migrator().AddColumn(&migrationx.LegacyV112DataSyncTask{}, "SrcDbCode"); err != nil {
 			return err
 		}
 	}
-	if !tx.Migrator().HasColumn(&dbentity.DataSyncTask{}, "target_db_code") {
-		if err := tx.Migrator().AddColumn(&dbentity.DataSyncTask{}, "TargetDbCode"); err != nil {
-			return err
-		}
-	}
-
-	if !tx.Migrator().HasTable(&dbentity.DbTransferTask{}) {
-		if err := tx.AutoMigrate(&dbentity.DbTransferTask{}); err != nil {
-			return err
-		}
-	}
-	if !tx.Migrator().HasColumn(&dbentity.DbTransferTask{}, "src_db_code") {
-		if err := tx.Migrator().AddColumn(&dbentity.DbTransferTask{}, "SrcDbCode"); err != nil {
-			return err
-		}
-	}
-	if !tx.Migrator().HasColumn(&dbentity.DbTransferTask{}, "target_db_code") {
-		if err := tx.Migrator().AddColumn(&dbentity.DbTransferTask{}, "TargetDbCode"); err != nil {
+	if !tx.Migrator().HasColumn(&migrationx.LegacyV112DataSyncTask{}, "target_db_code") {
+		if err := tx.Migrator().AddColumn(&migrationx.LegacyV112DataSyncTask{}, "TargetDbCode"); err != nil {
 			return err
 		}
 	}
 
-	statements := []string{
-		`UPDATE t_db_data_sync_task SET src_db_code = COALESCE((SELECT code FROM t_db WHERE t_db.id = t_db_data_sync_task.src_db_id), '') WHERE src_db_id > 0 AND (src_db_code IS NULL OR src_db_code = '')`,
-		`UPDATE t_db_data_sync_task SET target_db_code = COALESCE((SELECT code FROM t_db WHERE t_db.id = t_db_data_sync_task.target_db_id), '') WHERE target_db_id > 0 AND (target_db_code IS NULL OR target_db_code = '')`,
-		`UPDATE t_db_transfer_task SET src_db_code = COALESCE((SELECT code FROM t_db WHERE t_db.id = t_db_transfer_task.src_db_id), '') WHERE src_db_id > 0 AND (src_db_code IS NULL OR src_db_code = '')`,
-		`UPDATE t_db_transfer_task SET target_db_code = COALESCE((SELECT code FROM t_db WHERE t_db.id = t_db_transfer_task.target_db_id), '') WHERE mode = 1 AND target_db_id > 0 AND (target_db_code IS NULL OR target_db_code = '')`,
-		`UPDATE t_db_transfer_task SET target_db_code = '' WHERE mode = 2 AND (target_db_code IS NULL OR target_db_code <> '')`,
+	if !tx.Migrator().HasTable(&migrationx.LegacyV112DbTransferTask{}) {
+		if err := tx.AutoMigrate(&migrationx.LegacyV112DbTransferTask{}); err != nil {
+			return err
+		}
+	}
+	if !tx.Migrator().HasColumn(&migrationx.LegacyV112DbTransferTask{}, "src_db_code") {
+		if err := tx.Migrator().AddColumn(&migrationx.LegacyV112DbTransferTask{}, "SrcDbCode"); err != nil {
+			return err
+		}
+	}
+	if !tx.Migrator().HasColumn(&migrationx.LegacyV112DbTransferTask{}, "target_db_code") {
+		if err := tx.Migrator().AddColumn(&migrationx.LegacyV112DbTransferTask{}, "TargetDbCode"); err != nil {
+			return err
+		}
+	}
+
+	// 仅在旧列存在时回填（新装库没有 *_db_id 列，直接 UPDATE 会报错）
+	type guardedStatement struct {
+		table  string
+		column string
+		sql    string
+	}
+	statements := []guardedStatement{
+		{"t_db_data_sync_task", "src_db_id", `UPDATE t_db_data_sync_task SET src_db_code = COALESCE((SELECT code FROM t_db WHERE t_db.id = t_db_data_sync_task.src_db_id), '') WHERE src_db_id > 0 AND (src_db_code IS NULL OR src_db_code = '')`},
+		{"t_db_data_sync_task", "target_db_id", `UPDATE t_db_data_sync_task SET target_db_code = COALESCE((SELECT code FROM t_db WHERE t_db.id = t_db_data_sync_task.target_db_id), '') WHERE target_db_id > 0 AND (target_db_code IS NULL OR target_db_code = '')`},
+		{"t_db_transfer_task", "src_db_id", `UPDATE t_db_transfer_task SET src_db_code = COALESCE((SELECT code FROM t_db WHERE t_db.id = t_db_transfer_task.src_db_id), '') WHERE src_db_id > 0 AND (src_db_code IS NULL OR src_db_code = '')`},
+		{"t_db_transfer_task", "target_db_id", `UPDATE t_db_transfer_task SET target_db_code = COALESCE((SELECT code FROM t_db WHERE t_db.id = t_db_transfer_task.target_db_id), '') WHERE mode = 1 AND target_db_id > 0 AND (target_db_code IS NULL OR target_db_code = '')`},
 	}
 	for _, statement := range statements {
-		if err := tx.Exec(statement).Error; err != nil {
+		if !tx.Migrator().HasColumn(statement.table, statement.column) {
+			continue
+		}
+		if err := tx.Exec(statement.sql).Error; err != nil {
+			return err
+		}
+	}
+	if tx.Migrator().HasColumn("t_db_transfer_task", "target_db_code") {
+		if err := tx.Exec(`UPDATE t_db_transfer_task SET target_db_code = '' WHERE mode = 2 AND (target_db_code IS NULL OR target_db_code <> '')`).Error; err != nil {
 			return err
 		}
 	}
@@ -187,19 +222,30 @@ func backfillDbTaskResourceCodes(tx *gorm.DB) error {
 
 // backfillMaskColumnDbCodes 补数据库稳定 code 并按当前资源关系回填，幂等且不覆盖已有值。
 func backfillMaskColumnDbCodes(tx *gorm.DB) error {
-	if !tx.Migrator().HasTable(&dbentity.DbMaskColumn{}) {
-		if err := tx.AutoMigrate(&dbentity.DbMaskColumn{}); err != nil {
+	if !tx.Migrator().HasTable(&migrationx.LegacyV112DbMaskColumn{}) {
+		if err := tx.AutoMigrate(&migrationx.LegacyV112DbMaskColumn{}); err != nil {
 			return err
 		}
 	}
-	if !tx.Migrator().HasColumn(&dbentity.DbMaskColumn{}, "db_code") {
-		if err := tx.Migrator().AddColumn(&dbentity.DbMaskColumn{}, "DbCode"); err != nil {
+	if !tx.Migrator().HasColumn(&migrationx.LegacyV112DbMaskColumn{}, "db_code") {
+		if err := tx.Migrator().AddColumn(&migrationx.LegacyV112DbMaskColumn{}, "DbCode"); err != nil {
 			return err
 		}
 	}
 
-	var tags []dbentity.DbMaskColumn
-	if err := tx.Where("db_name <> ? AND (db_code IS NULL OR db_code = '')", "").Find(&tags).Error; err != nil {
+	// 兼容新旧列：旧库有 instance_id，新装库可能只有 instance_code
+	hasInstanceId := tx.Migrator().HasColumn("t_db_mask_column", "instance_id")
+	tagSelect := "id, db_name"
+	if hasInstanceId {
+		tagSelect += ", instance_id"
+	}
+	type maskTagRow struct {
+		Id         uint64 `gorm:"column:id"`
+		DbName     string `gorm:"column:db_name"`
+		InstanceId uint64 `gorm:"column:instance_id"`
+	}
+	var tags []maskTagRow
+	if err := tx.Table("t_db_mask_column").Select(tagSelect).Where("db_name <> ? AND (db_code IS NULL OR db_code = '')", "").Find(&tags).Error; err != nil {
 		return err
 	}
 	if len(tags) == 0 {
@@ -212,17 +258,22 @@ func backfillMaskColumnDbCodes(tx *gorm.DB) error {
 	}
 	updates := make([]codeUpdate, 0, len(tags))
 	unresolved := make([]uint64, 0)
+	canJoinInstance := hasInstanceId && tx.Migrator().HasColumn("t_db", "instance_id")
 	instanceIds := make(map[uint64]struct{})
 	for _, tag := range tags {
 		instanceIds[tag.InstanceId] = struct{}{}
 	}
 	for instanceId := range instanceIds {
-		var dbs []dbentity.Db
-		if err := tx.Table("t_db").Where("instance_id = ?", instanceId).Find(&dbs).Error; err != nil {
+		var dbs []migrationx.LegacyV112Db
+		q := tx.Table("t_db")
+		if canJoinInstance {
+			q = q.Where("instance_id = ?", instanceId)
+		}
+		if err := q.Find(&dbs).Error; err != nil {
 			return err
 		}
 		for _, tag := range tags {
-			if tag.InstanceId != instanceId {
+			if canJoinInstance && tag.InstanceId != instanceId {
 				continue
 			}
 			code := matchMaskColumnDbCode(tag.DbName, dbs)
@@ -238,17 +289,17 @@ func backfillMaskColumnDbCodes(tx *gorm.DB) error {
 		return fmt.Errorf("cannot uniquely backfill db_code for mask column tags %v; set db_code manually before upgrading", unresolved)
 	}
 	for _, update := range updates {
-		if err := tx.Model(&dbentity.DbMaskColumn{}).Where("id = ? AND (db_code IS NULL OR db_code = '')", update.id).Update("db_code", update.code).Error; err != nil {
+		if err := tx.Model(&migrationx.LegacyV112DbMaskColumn{}).Where("id = ? AND (db_code IS NULL OR db_code = '')", update.id).Update("db_code", update.code).Error; err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func matchMaskColumnDbCode(dbName string, dbs []dbentity.Db) string {
+func matchMaskColumnDbCode(dbName string, dbs []migrationx.LegacyV112Db) string {
 	// 自动获取模式无法从存量行反推具体物理库属于哪个资源；同实例存在多个资源时必须保持空 code。
 	for _, db := range dbs {
-		if db.GetDatabaseMode == dbentity.DbGetDatabaseModeAuto && len(dbs) > 1 {
+		if db.GetDatabaseMode == migrationx.LegacyV112DbGetDatabaseModeAuto && len(dbs) > 1 {
 			return ""
 		}
 	}

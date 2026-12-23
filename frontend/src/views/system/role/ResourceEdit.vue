@@ -5,10 +5,11 @@
             v-model="visible"
             :before-close="onCancel"
             :show-close="false"
-            width="400px"
+            destroy-on-close
+            width="520px"
         >
             <el-tree
-                style="height: 50vh; overflow: auto"
+                class="h-[50vh] overflow-auto"
                 ref="menuTree"
                 :data="resources"
                 show-checkbox
@@ -21,6 +22,9 @@
                         <SvgIcon :name="getMenuIcon(data)" class="mb-0.5 mr-0.5" />
                         <span v-if="data.type == ResourceTypeEnum.Menu.value">{{ $t(node.label) }}</span>
                         <span v-if="data.type == ResourceTypeEnum.Permission.value" class="text-success-readable">{{ $t(node.label) }}</span>
+                        <!-- 权限码原样展示：同名按钮（如「机器-删除」与「机器-删除机器」）只能靠码区分，
+                             也方便与代码里的 v-auth / RequiredPermissionCode 直接对账 -->
+                        <span v-if="data.code" class="ml-2 text-xs text-muted-foreground">{{ data.code }}</span>
                     </span>
                 </template>
             </el-tree>
@@ -76,17 +80,22 @@ const state = reactive({
 });
 
 const onConfirm = async () => {
+    if (!props.role) {
+        return;
+    }
     const menuIds = menuTree.value?.getCheckedKeys() ?? [];
     const halfMenuIds = menuTree.value?.getHalfCheckedKeys() ?? [];
     const resources = [...menuIds, ...halfMenuIds].join(',');
+    state.submiting = true;
     try {
-        state.submiting = true;
         await roleApi.saveResources.request({
-            id: props.role!.id,
+            id: props.role.id,
             resourceIds: resources,
         });
         Msg.saveSuccess();
         emit('cancel');
+    } catch {
+        // 失败提示已由请求层统一 toast
     } finally {
         state.submiting = false;
     }
@@ -97,5 +106,3 @@ const onCancel = () => {
     emit('cancel');
 };
 </script>
-
-<style></style>

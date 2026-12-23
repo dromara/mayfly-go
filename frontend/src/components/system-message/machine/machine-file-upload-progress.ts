@@ -4,6 +4,7 @@ import { i18n } from '@/i18n';
 import { completeNotification, createOrUpdateNotification } from '../global-notification-manager';
 import MachineFileUploadProgress from './MachineFileUploadProgress.vue';
 import { shouldApplyLocalProgress } from './upload-progress-source';
+import { toByteSize } from './byteSize';
 
 /**
  * 单文件上传进度（前端唯一真源）
@@ -36,19 +37,6 @@ const fileStates = reactive<Map<string, FileUploadProgress>>(new Map());
 
 /** 上传任务取消器 */
 const uploadAborters = new Map<string, () => void>();
-
-/**
- * 把 ws 消息里的数值字段收敛成「有限且非负」的字节数。
- * 非法值（undefined / NaN / 负数，如 HTTP 未知长度的 -1）一律视为无值，
- * 不能直接写进进度状态，否则界面会渲染出 NaN。
- */
-function toByteSize(value: unknown): number | undefined {
-    const num = typeof value === 'number' ? value : Number(value);
-    if (!Number.isFinite(num) || num < 0) {
-        return undefined;
-    }
-    return num;
-}
 
 /** 取任务状态（测试与调用方读取用） */
 export function getFileUploadState(uploadId: string): FileUploadProgress | undefined {

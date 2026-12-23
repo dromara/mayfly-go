@@ -55,7 +55,7 @@
             </el-form>
             <template #footer>
                 <el-button @click="editVisible = false">{{ $t('alert.cancel') }}</el-button>
-                <el-button type="primary" @click="onSave">{{ $t('alert.save') }}</el-button>
+                <el-button type="primary" :loading="saving" @click="onSave">{{ $t('alert.save') }}</el-button>
             </template>
         </el-dialog>
     </div>
@@ -66,8 +66,9 @@ import { computed, reactive, ref, useTemplateRef } from 'vue';
 import { TableColumn } from '@/components/data-table';
 import DataTable from '@/components/data-table/DataTable.vue';
 import { SearchItem } from '@/components/data-table/SearchForm';
-import { Msg, useI18nConfirm } from '@/hooks/useI18n';
+import { Msg } from '@/hooks/useI18n';
 import { alertSilenceApi } from '../api';
+import { createAlertRowHandlers, createAlertStatusActions } from '../alertListActions';
 import { AlertRuleStatusEnum } from '../enums';
 import type { AlertSilenceVO, AlertSilenceForm } from '../types';
 import EnumTag from '@/components/enum-tag/EnumTag.vue';
@@ -75,48 +76,12 @@ import LabelAssociation from '@/views/ops/label/components/LabelAssociation.vue'
 import { LabelTags } from '@/components/label-tags';
 import { useLabelFill } from '@/hooks/useLabelFill';
 
-const AlertRuleStatusEnable = AlertRuleStatusEnum.Enable.value;
-const AlertRuleStatusDisable = AlertRuleStatusEnum.Disable.value;
-
 // 标签批量填充
 const handleListData = useLabelFill<AlertSilenceVO>('alert_silence', { labelField: 'matchLabels' });
 
 const searchItems = [
     SearchItem.input('name', 'alert.silenceName').withPlaceholder('common.keyword'),
     SearchItem.select('status', 'alert.status').withOptions(Object.values(AlertRuleStatusEnum).map((e) => ({ value: e.value, label: e.label }))),
-];
-
-const columns = [
-    TableColumn.new('name', 'alert.silenceName'),
-    TableColumn.new('matchLabels', 'alert.matchLabels').isSlot().setMinWidth(200),
-    TableColumn.new('startTime', 'alert.startTime').isTime(),
-    TableColumn.new('endTime', 'alert.endTime').isTime(),
-    TableColumn.new('status', 'alert.status').isSlot().alignCenter(),
-    TableColumn.new('remark', 'alert.remark'),
-    TableColumn.new('action', 'common.operation')
-        .setActions<AlertSilenceVO>([
-            { key: 'edit', label: 'alert.edit', type: 'primary', onClick: (row) => onEdit(row) },
-            // 启用/禁用互斥：两格各自带行级条件与配色，计宽按同组最宽的一格
-            {
-                key: 'disable',
-                label: 'alert.disable',
-                type: 'warning',
-                group: 'status',
-                show: (row) => row.status === AlertRuleStatusEnable,
-                onClick: (row) => onToggleStatus(row),
-            },
-            {
-                key: 'enable',
-                label: 'alert.enable',
-                type: 'success',
-                group: 'status',
-                show: (row) => row.status !== AlertRuleStatusEnable,
-                onClick: (row) => onToggleStatus(row),
-            },
-            { key: 'del', label: 'alert.delete', type: 'danger', onClick: (row) => onDelete(row) },
-        ])
-        .fixedRight()
-        .alignCenter(),
 ];
 
 const dataTableRef = useTemplateRef<InstanceType<typeof DataTable>>('dataTableRef');
@@ -130,6 +95,7 @@ const query = ref({
 
 const editVisible = ref(false);
 const editTitle = ref('');
+const saving = ref(false);
 
 const createEmptyForm = (): AlertSilenceForm => ({
     id: null,
@@ -144,7 +110,22 @@ const createEmptyForm = (): AlertSilenceForm => ({
 const editForm = reactive<AlertSilenceForm>(createEmptyForm());
 
 const resetForm = (source?: AlertSilenceVO) => {
-    Object.assign(editForm, createEmptyForm(), source ? { ...source } : {});
+    const base = createEmptyForm();
+    Object.assign(
+        editForm,
+        source
+            ? {
+                  ...base,
+                  id: source.id,
+                  name: source.name,
+                  status: source.status,
+                  matchLabels: source.matchLabels || '',
+                  startTime: source.startTime,
+                  endTime: source.endTime,
+                  remark: source.remark || '',
+              }
+            : base
+    );
 };
 
 const onAdd = () => {
@@ -178,31 +159,48 @@ const onSave = async () => {
         Msg.error(errorKey);
         return;
     }
-    await alertSilenceApi.save.request({ ...editForm, matchLabels: editForm.matchLabels?.trim() || '{}' });
-    Msg.saveSuccess();
-    editVisible.value = false;
-    dataTableRef.value?.search();
-};
-
-const onToggleStatus = async (row: AlertSilenceVO) => {
-    const newStatus = row.status === AlertRuleStatusEnable ? AlertRuleStatusDisable : AlertRuleStatusEnable;
-    const i18nKey = newStatus === 1 ? 'alert.confirmEnable' : 'alert.confirmDisable';
-    if (!(await useI18nConfirm(i18nKey))) {
+    if (saving.value) {
         return;
     }
-    await alertSilenceApi.changeStatus.request({ id: row.id, status: newStatus });
-    Msg.operateSuccess();
-    dataTableRef.value?.search();
+    saving.value = true;
+    try {
+        await alertSilenceApi.save.request({ ...editForm, matchLabels: editForm.matchLabels?.trim() || '{}' });
+        Msg.saveSuccess();
+        editVisible.value = false;
+        void dataTableRef.value?.search();
+    } catch {
+        // 请求层已提示失败，保留弹窗
+    } finally {
+        saving.value = false;
+    }
 };
 
-const onDelete = async (row: AlertSilenceVO) => {
-    if (!(await useI18nConfirm('alert.confirmDelete'))) {
-        return;
-    }
-    await alertSilenceApi.del.request({ id: row.id });
-    Msg.deleteSuccess();
-    dataTableRef.value?.search();
-};
+const { onToggleStatus, onDelete } = createAlertRowHandlers<AlertSilenceVO>({
+    changeStatus: (params) => alertSilenceApi.changeStatus.request(params),
+    remove: (params) => alertSilenceApi.del.request(params),
+    refresh: () => void dataTableRef.value?.search(),
+});
+
+const columns = [
+    TableColumn.new('name', 'alert.silenceName'),
+    TableColumn.new('matchLabels', 'alert.matchLabels').isSlot().setMinWidth(200),
+    TableColumn.new('startTime', 'alert.startTime').isTime(),
+    TableColumn.new('endTime', 'alert.endTime').isTime(),
+    TableColumn.new('status', 'alert.status').isSlot().alignCenter(),
+    TableColumn.new('remark', 'alert.remark'),
+    TableColumn.new('action', 'common.operation')
+        .setActions<AlertSilenceVO>(
+            createAlertStatusActions<AlertSilenceVO>({
+                savePerm: 'alert:silence:save',
+                delPerm: 'alert:silence:del',
+                onEdit,
+                onToggleStatus,
+                onDelete,
+            })
+        )
+        .fixedRight()
+        .alignCenter(),
+];
 </script>
 
 <style scoped>

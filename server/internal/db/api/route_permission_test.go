@@ -23,7 +23,7 @@ import (
 // 豁免口径：要么语义上不是写（只读解析/个人草稿），要么鉴权无法静态表达、
 // 由 handler/应用层做资源可达或属主校验（对应断言在各 handler 的专项测试里）。
 var dbRouteExemptions = map[string]string{
-	`db.go|POST|":dbId/classify"`: "只读解析单条 SQL 的类型，不执行语句；资源可达由 GetDbConn 判定",
+	`db.go|POST|":dbCode/classify"`: "只读解析单条 SQL 的类型，不执行语句；资源可达由 GetDbConn 判定",
 
 	`db_schema_diff.go|POST|"/schema-diff"`:           "两侧库各取一次连接，资源可达由 GetDbConn 内部校验（见文件头设计注释）",
 	`db_schema_diff.go|POST|"/schema-baseline"`:       "Snapshot→GetDbConn 资源可达校验，与元数据入口同源不另设功能码",
@@ -32,8 +32,8 @@ var dbRouteExemptions = map[string]string{
 
 	`db_session.go|POST|"/cancel-exec"`: "应用层按登记的 accountId 做属主校验，跨账号 execId 不可操作",
 
-	`db_sql.go|POST|":dbId/sql"`:   "个人 SQL 工作区数据，按 CreatorId 属主隔离，非资源配置",
-	`db_sql.go|DELETE|":dbId/sql"`: "同上，删除条件绑定当前登录账号",
+	`db_sql.go|POST|":dbCode/sql"`:   "个人 SQL 工作区数据，按 CreatorId 属主隔离，非资源配置",
+	`db_sql.go|DELETE|":dbCode/sql"`: "同上，删除条件绑定当前登录账号",
 }
 
 type dbRouteEntry struct {
@@ -185,7 +185,7 @@ func TestDbSaveAndCopyTablePermissionLiterals(t *testing.T) {
 				assert.Contains(t, entry.Text, `RequiredPermissionCode("db:save")`,
 					"保存数据库必须与删除/前端门控同一权限码")
 			}
-		case `":dbId/copy-table"`:
+		case `":dbCode/copy-table"`:
 			assert.Contains(t, entry.Text, `RequiredPermissionCode("db:sqlscript:run")`,
 				"复制表是 DDL/写库，必须与 SQL 编辑器/数据导入同一权限码")
 			assert.Contains(t, entry.Text, "Log(", "写操作必须审计留痕")
@@ -233,19 +233,16 @@ var dbManagementPermissionCodes = map[string]bool{"db:save": true}
 // dbAdminCodedReadRoutes 确实该挂管理档的读路由及理由（键 = 文件|方法|路径）。
 // 登记口径：要么返回凭据原文，要么唯一调用入口在前端就按同一码门控（前后端同档）。
 var dbAdminCodedReadRoutes = map[string]string{
-	`db_instance.go|GET|":instanceId"`:    "GetInstance 回显实例凭证口令原文",
 	`db_ai_term.go|GET|"/ai-terms"`:       "AI 术语配置面板，入口按钮 v-auth='db:save'（DbTablesOp.vue）",
 	`db_column_acl.go|GET|"/column-acls"`: "列级权限配置面板，入口按钮 v-auth='db:save'",
 	`db_table_acl.go|GET|"/table-acls"`:   "表级访问控制配置面板，入口按钮 v-auth='db:save'",
-	`db_mask.go|GET|"/mask-rules"`:        "脱敏规则配置面板，handler 内另有 requireAdmin 双重把关",
-	`db_mask.go|GET|"/mask-columns"`:      "脱敏列标签配置面板，handler 内另有 requireAdmin 双重把关",
 }
 
 // dbBrowseReadRouteCodes 浏览链路读路由必须挂的查看档权限码（键同上）。
 // 钉住字面值而不是只判「不等于 db:save」：让「顺手把读接口提到管理档」直接变红。
 var dbBrowseReadRouteCodes = map[string]string{
-	`db_instance.go|GET|"/databases/:ac"`:          "db:base",
-	`db_instance.go|GET|":instanceId/server-info"`: "db:base",
+	`db_instance.go|GET|"/databases/:ac"`:            "db:base",
+	`db_instance.go|GET|":instanceCode/server-info"`: "db:base",
 }
 
 // TestDbReadRoutesDoNotRequireManagementCode 读路由不得挂管理档权限码，例外必须逐条登记理由。

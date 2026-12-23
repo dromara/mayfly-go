@@ -40,7 +40,7 @@ const (
 func withReviewConn(t *testing.T, conn *dbi.DbConn) {
 	t.Helper()
 	original := getDbConnForFacts
-	getDbConnForFacts = func(context.Context, uint64, string) (*dbi.DbConn, error) {
+	getDbConnForFacts = func(context.Context, string, string) (*dbi.DbConn, error) {
 		return conn, nil
 	}
 	t.Cleanup(func() { getDbConnForFacts = original })
@@ -75,7 +75,7 @@ func execReview(t *testing.T, conn *dbi.DbConn, sql string) {
 func reviewRun(t *testing.T, conn *dbi.DbConn, sql string) []*ReviewFinding {
 	t.Helper()
 	withReviewConn(t, conn)
-	findings, err := reviewStatement(context.Background(), conn.GetDialect(), 1, conn.Info.Database, sql)
+	findings, err := reviewStatement(context.Background(), conn.GetDialect(), "db_1", conn.Info.Database, sql)
 	require.NoError(t, err, "预检本身不得失败")
 	return findings
 }

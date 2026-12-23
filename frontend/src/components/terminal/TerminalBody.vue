@@ -1,6 +1,6 @@
 <template>
     <div class="h-full w-full flex">
-        <div ref="terminalRef" class="h-full w-full terminal-container" :style="terminalContainerStyle" />
+        <div ref="terminalRef" class="h-full w-full terminal-container" data-shortcut-local :style="terminalContainerStyle" />
 
         <TerminalSearch ref="terminalSearchRef" :search-addon="state.addon.search" @close="focus" />
 
@@ -17,22 +17,20 @@ import { FontWeight, ITheme, Terminal } from '@xterm/xterm';
 import '@xterm/xterm/css/xterm.css';
 
 import { createWebSocket } from '@/common/request';
-import { downloadFile } from '@/common/utils/file';
 import { copyToClipboard, pasteFromClipboard } from '@/common/utils/string';
 import { Contextmenu, ContextmenuItem } from '@/components/contextmenu';
-import { Msg, useI18nConfirm } from '@/hooks/useI18n';
+import { useI18nConfirm } from '@/hooks/useI18n';
 import { useThemeConfig } from '@/store/themeConfig';
-import { buildFileDownloadUrl, machineApi, uploadFile, uploadFolder } from '@/views/ops/machine/api';
 import { useDebounceFn, useEventListener } from '@vueuse/core';
 import { ElMessageBox } from 'element-plus';
 import { storeToRefs } from 'pinia';
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import TerminalSearch from './TerminalSearch.vue';
+import { useTerminalFileTransfer } from './useTerminalFileTransfer';
 import {
     buildTerminalSocketUrl,
     DefaultTerminalCharset,
-    resolveTerminalDownloadPath,
     shouldActivateTerminalConnection,
     shouldSendInitialCommand,
     TerminalCharsetOptions,
@@ -51,17 +49,17 @@ const props = withDefaults(
         /** 连接url */
         socketUrl?: string;
         /** 机器ID（用于文件传输） */
-        machineId?: number;
+        machineCode?: string;
         /** 授权凭证名（用于文件传输） */
         authCertName?: string;
         /** 文件ID（用于文件传输） */
         fileId?: number;
         /** 协议类型（用于文件传输） */
-        protocol?: number;
+        variant?: string;
         /** 追加到右键菜单的自定义菜单项（供容器层注入拆分等能力，本组件不感知具体业务，开闭原则扩展点） */
         extraMenuItems?: ContextmenuItem[];
     }>(),
-    { mountInit: true, machineId: 0, authCertName: '', fileId: 0, protocol: 1 }
+    { mountInit: true, machineCode: '', authCertName: '', fileId: 0, variant: 'ssh' }
 );
 
 const emit = defineEmits(['statusChange']);
@@ -96,6 +94,14 @@ let disposed = false;
 let silentMode = false;
 let silentResolve: ((value: string) => void) | null = null;
 let silentBuffer = '';
+let silentTimer: ReturnType<typeof setTimeout> | null = null;
+
+const clearSilentTimer = () => {
+    if (silentTimer) {
+        clearTimeout(silentTimer);
+        silentTimer = null;
+    }
+};
 let initialCmdSent = false;
 let connectionGeneration = 0;
 
@@ -206,9 +212,6 @@ const initTerm = async (skipInitialCmd = false, generation = connectionGeneratio
     state.addon.fit = fitAddon;
     currentTerm.loadAddon(fitAddon);
     fitTerminal();
-    // 注册窗口大小监听器
-    useEventListener('resize', useDebounceFn(fitTerminal, 400));
-
     if (!shouldActivateTerminalConnection(generation, connectionGeneration, term, currentTerm)) {
         if (term === currentTerm && !disposed) currentTerm.dispose();
         return;
@@ -271,7 +274,7 @@ const initSocket = async (skipInitialCmd = false, generation = connectionGenerat
         initialCmdSent = true;
     }
 
-    currentSocket.onclose = (e: CloseEvent) => {
+    currentSocket.onclose = () => {
         // 旧连接关闭事件可能晚于新连接到达，不能把新会话状态改成 Disconnected
         if (socket !== currentSocket) {
             return;
@@ -300,6 +303,7 @@ const initSocket = async (skipInitialCmd = false, generation = connectionGenerat
 
             if (pathMatch && pathMatch[1]) {
                 const path = pathMatch[1];
+                clearSilentTimer();
                 silentResolve(path);
                 silentMode = false;
                 silentResolve = null;
@@ -309,6 +313,7 @@ const initSocket = async (skipInitialCmd = false, generation = connectionGenerat
 
             // 如果缓冲区太大，超时处理
             if (silentBuffer.length > 500) {
+                clearSilentTimer();
                 silentResolve('~');
                 silentMode = false;
                 silentResolve = null;
@@ -358,17 +363,14 @@ const loadAddon = () => {
         sendResize(size.cols, size.rows);
     });
 
-    // enable drag files or directories to upload
-    terminalRef.value?.addEventListener('dragover', (event: Event) => event.preventDefault());
-    terminalRef.value?.addEventListener('drop', (event: DragEvent) => {
-        event.preventDefault();
-        if (event.dataTransfer) {
-            handleFileDrop(event.dataTransfer.items);
-        }
-    });
-
-    // 添加右键菜单支持文件下载和上传
-    setupContextMenu();
+    // 终端容器 DOM 监听只绑定一次：重连会再次经过 loadAddon，重复绑定会让一次拖拽触发多次上传、
+    // 右键菜单叠加多层
+    if (!domListenersBound && terminalRef.value) {
+        domListenersBound = true;
+        terminalRef.value.addEventListener('dragover', onTerminalDragOver);
+        terminalRef.value.addEventListener('drop', onTerminalDrop);
+        terminalRef.value.addEventListener('contextmenu', onTerminalContextmenu);
+    }
 };
 
 // 写入内容至终端
@@ -408,8 +410,25 @@ const fitTerminal = () => {
     state.addon.fit?.fit();
 };
 
+// 窗口大小监听在组件生命周期内只注册一次（setup 阶段），重连不重复挂；回调读取当前 fitAddon
+useEventListener('resize', useDebounceFn(fitTerminal, 400));
+
+/** 终端容器 DOM 事件是否已绑定（见 loadAddon） */
+let domListenersBound = false;
+const onTerminalDragOver = (event: Event) => event.preventDefault();
+const onTerminalDrop = (event: DragEvent) => {
+    event.preventDefault();
+    if (event.dataTransfer) {
+        handleFileDrop(event.dataTransfer.items);
+    }
+};
+const onTerminalContextmenu = (event: MouseEvent) => {
+    event.preventDefault();
+    showContextMenu(event, term.getSelection());
+};
+
 const focus = () => {
-    setTimeout(() => term.focus(), 300);
+    setTimeout(() => term?.focus(), 300);
 };
 
 const clear = () => {
@@ -471,15 +490,6 @@ const buildCharsetMenuItems = (): ContextmenuItem[] =>
         return item;
     });
 
-// 设置右键菜单
-const setupContextMenu = () => {
-    terminalRef.value?.addEventListener('contextmenu', async (event: MouseEvent) => {
-        event.preventDefault();
-
-        showContextMenu(event, term.getSelection());
-    });
-};
-
 // 显示组合右键菜单
 const showContextMenu = (event: MouseEvent, selectedText: string) => {
     state.contextmenu.selectedItem = selectedText;
@@ -530,14 +540,14 @@ const showContextMenu = (event: MouseEvent, selectedText: string) => {
             .withPermission('machine:file'),
         new ContextmenuItem('uploadFile', 'components.terminal.uploadFileToCurrentDir')
             .withIcon('Upload')
-            .withHideFunc(() => !props.machineId || !props.authCertName)
+            .withHideFunc(() => !props.machineCode || !props.authCertName)
             .withOnClick(() => {
                 triggerFilesUpload();
             })
             .withPermission('machine:file:upload'),
         new ContextmenuItem('uploadFolder', 'components.terminal.uploadFolderToCurrentDir')
             .withIcon('Upload')
-            .withHideFunc(() => !props.machineId || !props.authCertName)
+            .withHideFunc(() => !props.machineCode || !props.authCertName)
             .withOnClick(() => {
                 triggerFolderUpload();
             })
@@ -553,169 +563,11 @@ const showContextMenu = (event: MouseEvent, selectedText: string) => {
     contextmenuRef.value?.openContextmenu({});
 };
 
-// 下载选中的文件
-const downloadSelectedFile = async (filePath: string) => {
-    if (!props.machineId || !props.authCertName) {
-        Msg.error('components.terminal.downloadFailed', { error: '缺少机器信息' });
-        return;
-    }
-
-    try {
-        // 获取当前路径
-        const currentPath = await getCurrentPathOrDefault();
-
-        // 绝对路径与 ~ 路径按原值使用，相对路径才基于当前目录解析
-        const fullPath = resolveTerminalDownloadPath(filePath, currentPath);
-
-        // 先验证文件是否存在
-        try {
-            await machineApi.fileStat.request({
-                machineId: props.machineId,
-                protocol: props.protocol,
-                fileId: props.fileId,
-                authCertName: props.authCertName,
-                path: fullPath,
-            });
-        } catch (error: unknown) {
-            const msg = error instanceof Error ? error.message : String(error);
-            Msg.error('components.terminal.downloadFailed', { error: msg });
-            return;
-        }
-
-        // 下载文件
-        downloadFile(
-            buildFileDownloadUrl({
-                machineId: props.machineId,
-                fileId: props.fileId,
-                path: fullPath,
-                authCertName: props.authCertName,
-                protocol: props.protocol,
-            })
-        );
-
-        Msg.success('components.terminal.startDownload', { file: fullPath });
-    } catch (error: unknown) {
-        const msg = error instanceof Error ? error.message : String(error);
-        Msg.error('components.terminal.downloadFailed', { error: msg });
-    }
-};
-
-// 触发文件上传
-const triggerFilesUpload = () => {
-    const input = document.createElement('input');
-    input.type = 'file';
-    input.multiple = true;
-    input.style.display = 'none';
-
-    input.addEventListener('change', () => {
-        if (input.files && input.files.length > 0) {
-            uploadFilesToCurrentPath(input.files);
-        }
-        document.body.removeChild(input);
-    });
-
-    document.body.appendChild(input);
-    input.click();
-};
-
-// 触发文件夹上传
-const triggerFolderUpload = () => {
-    const input = document.createElement('input');
-    input.type = 'file';
-    input.multiple = true;
-    const htmlInput = input as HTMLInputElement & { webkitdirectory: boolean; directory: boolean };
-    htmlInput.webkitdirectory = true;
-    htmlInput.directory = true;
-    input.style.display = 'none';
-
-    input.addEventListener('change', () => {
-        if (input.files && input.files.length > 0) {
-            uploadFolderToCurrentPath(input.files);
-        }
-        document.body.removeChild(input);
-    });
-
-    document.body.appendChild(input);
-    input.click();
-};
-
-// 上传文件到当前路径
-const uploadFilesToCurrentPath = async (files: FileList | File[]) => {
-    try {
-        // 获取当前路径
-        const currentPath = await getCurrentPathOrDefault();
-
-        for (const file of Array.from(files)) {
-            uploadFile(
-                file,
-                {
-                    machineId: props.machineId as number,
-                    authCertName: props.authCertName as string,
-                    protocol: props.protocol,
-                    fileId: props.fileId as number,
-                    path: currentPath,
-                    filename: file.name,
-                },
-                {
-                    onSuccess: () => {
-                        Msg.success('components.terminal.uploadSuccess');
-                    },
-                    onError: (error) => {
-                        Msg.error('components.terminal.uploadFailed', { error: error.message });
-                    },
-                }
-            );
-        }
-    } catch (error: unknown) {
-        const msg = error instanceof Error ? error.message : String(error);
-        Msg.error('components.terminal.uploadFailed', { error: msg });
-    }
-};
-
-// 上传文件夹到当前路径
-const uploadFolderToCurrentPath = async (files: FileList) => {
-    try {
-        // 获取当前路径
-        const currentPath = await getCurrentPathOrDefault();
-
-        uploadFolder(
-            files,
-            {
-                machineId: props.machineId as number,
-                authCertName: props.authCertName as string,
-                protocol: props.protocol,
-                fileId: props.fileId as number,
-                path: currentPath,
-            },
-            {
-                onSuccess: () => {
-                    Msg.success('components.terminal.uploadSuccess');
-                },
-                onError: (error: Error) => {
-                    Msg.error('components.terminal.uploadFailed', { error: error.message });
-                },
-            }
-        );
-    } catch (error: unknown) {
-        const msg = error instanceof Error ? error.message : String(error);
-        Msg.error('components.terminal.uploadFailed', { error: msg });
-    }
-};
-
-// 获取当前路径（静默模式，失败返回默认值）
-const getCurrentPathOrDefault = async (): Promise<string> => {
-    try {
-        return await getCurrentPath();
-    } catch (e) {
-        return '~';
-    }
-};
-
 // 获取当前路径（静默模式，不在终端显示）
 const getCurrentPath = (): Promise<string> => {
     return new Promise((resolve, reject) => {
         if (!socket || socket.readyState !== WebSocket.OPEN) {
-            reject('WebSocket 未连接');
+            reject(new Error('WebSocket is not connected'));
             return;
         }
 
@@ -723,12 +575,14 @@ const getCurrentPath = (): Promise<string> => {
         silentMode = true;
         silentResolve = resolve;
         silentBuffer = '';
+        clearSilentTimer();
 
         // 发送 pwd 命令（使用 \r 模拟回车）
         sendData('pwd\r');
 
         // 设置超时，防止永远等待
-        setTimeout(() => {
+        silentTimer = setTimeout(() => {
+            silentTimer = null;
             if (silentMode) {
                 silentMode = false;
                 silentResolve = null;
@@ -739,28 +593,10 @@ const getCurrentPath = (): Promise<string> => {
     });
 };
 
-// 处理文件拖拽上传
-const handleFileDrop = async (items: DataTransferItemList) => {
-    if (!props.machineId || !props.authCertName) {
-        Msg.error('components.terminal.uploadFailed', { error: '缺少机器信息' });
-        return;
-    }
-
-    const files: File[] = [];
-    for (let i = 0; i < items.length; i++) {
-        const item = items[i];
-        if (item.kind === 'file') {
-            const file = item.getAsFile();
-            if (file) {
-                files.push(file);
-            }
-        }
-    }
-
-    if (files.length > 0) {
-        await uploadFilesToCurrentPath(files);
-    }
-};
+const { downloadSelectedFile, triggerFilesUpload, triggerFolderUpload, handleFileDrop } = useTerminalFileTransfer(
+    () => ({ machineCode: props.machineCode, authCertName: props.authCertName, fileId: props.fileId, variant: props.variant }),
+    getCurrentPath
+);
 
 const close = () => {
     if (disposed) {
@@ -768,6 +604,7 @@ const close = () => {
     }
     connectionGeneration++;
     disposed = true;
+    clearSilentTimer();
     closeSocket();
     if (term) {
         state.addon.search?.dispose();

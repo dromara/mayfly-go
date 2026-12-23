@@ -72,9 +72,9 @@ type snapshot struct {
 	// fkSeen 外键边去重（两端都被选中时同一条边会被读到两次）
 	fkSeen map[string]struct{}
 	// acl/dbId 按需补算列拒绝用：表清单阶段没有列名，通配列规则只能到取列时再判
-	acl  TableAcl
-	dbId uint64
-	fks  []fkEdge
+	acl    TableAcl
+	dbCode string
+	fks    []fkEdge
 }
 
 // TableAcl 表列权限切片（消费方窄接口：只声明本包真正用到的三个方法）
@@ -83,21 +83,21 @@ type snapshot struct {
 // 三件事，其余（规则 CRUD、结果裁剪）与本包无关。
 type TableAcl interface {
 	// VisibleTables 过滤出当前账号可见的表
-	VisibleTables(ctx context.Context, dbId uint64, tables []string) ([]string, error)
+	VisibleTables(ctx context.Context, dbCode string, tables []string) ([]string, error)
 	// DeniedColumns 当前账号在这些表上无权看到/使用的列名（小写）；
 	// 白名单/通配等不可枚举情形返回 ErrNamesNotEnumerable（buildSnapshot 降级到按表精确判定）。
-	DeniedColumns(ctx context.Context, dbId uint64, tables []string) (map[string]struct{}, error)
+	DeniedColumns(ctx context.Context, dbCode string, tables []string) (map[string]struct{}, error)
 	// DeniedColumnNames 已知列名时的精确拒绝集合（通配模式也能判定）
-	DeniedColumnNames(ctx context.Context, dbId uint64, tables, columns []string) (map[string]struct{}, error)
+	DeniedColumnNames(ctx context.Context, dbCode string, tables, columns []string) (map[string]struct{}, error)
 	// AssertStatementAllowed 语句级判定的 dry 调用（只用于提示，不拦截生成）
-	AssertStatementAllowed(ctx context.Context, dbId uint64, tables []string, resolvable bool, refs []sqlutil.ColumnRef) error
+	AssertStatementAllowed(ctx context.Context, dbCode string, tables []string, resolvable bool, refs []sqlutil.ColumnRef) error
 }
 
 // buildSnapshot 读取库结构并按权限裁剪。
 //
 // 只取表清单（轻）+ 无权列（一次），列明细留给 ensureColumns 按选中表拉取：
 // 大库上「先全量取列」会让一次生成退化成几秒的结构洪泛，而真正进上下文的表不超过 12 张。
-func buildSnapshot(ctx context.Context, meta metadataReader, dialect dbi.Dialect, dbType dbi.DbType, acl TableAcl, dbId uint64, db string) (*snapshot, error) {
+func buildSnapshot(ctx context.Context, meta metadataReader, dialect dbi.Dialect, dbType dbi.DbType, acl TableAcl, dbCode string, db string) (*snapshot, error) {
 	all, err := meta.GetTables()
 	if err != nil {
 		return nil, err
@@ -112,7 +112,7 @@ func buildSnapshot(ctx context.Context, meta metadataReader, dialect dbi.Dialect
 
 	visible := names
 	if acl != nil {
-		visible, err = acl.VisibleTables(ctx, dbId, names)
+		visible, err = acl.VisibleTables(ctx, dbCode, names)
 		if err != nil {
 			// 权限判定读不出来时不能退化成「全部可见」：那正是越权路径。宁可整次失败
 			return nil, err
@@ -136,7 +136,7 @@ func buildSnapshot(ctx context.Context, meta metadataReader, dialect dbi.Dialect
 
 	denied := map[string]struct{}{}
 	if acl != nil && len(visible) > 0 {
-		denied, err = acl.DeniedColumns(ctx, dbId, visible)
+		denied, err = acl.DeniedColumns(ctx, dbCode, visible)
 		if err != nil {
 			if errors.Is(err, accessapp.ErrNamesNotEnumerable) {
 				// 表清单阶段没有列名，通配/白名单列规则枚举不出具体列名：
@@ -158,7 +158,7 @@ func buildSnapshot(ctx context.Context, meta metadataReader, dialect dbi.Dialect
 		hidden:        hidden,
 		deniedColumns: denied,
 		acl:           acl,
-		dbId:          dbId,
+		dbCode:        dbCode,
 		colLoaded:     make(map[string]struct{}, len(tables)),
 		relLoaded:     make(map[string]struct{}, len(tables)),
 		fkSeen:        make(map[string]struct{}, len(tables)),
@@ -244,7 +244,7 @@ func (s *snapshot) ensureColumns(ctx context.Context, meta metadataReader, table
 			for _, column := range columns {
 				names = append(names, column.ColumnName)
 			}
-			denied, denyErr := s.acl.DeniedColumnNames(ctx, s.dbId, []string{info.Name}, names)
+			denied, denyErr := s.acl.DeniedColumnNames(ctx, s.dbCode, []string{info.Name}, names)
 			if denyErr != nil {
 				logx.WarnfContext(ctx, "[sqldraft] evaluate column rules of table %s failed: %s", info.Name, denyErr.Error())
 				// 判不出列权限时不能把列明细交给后续环节：宁可不给列（下游按未知降级），

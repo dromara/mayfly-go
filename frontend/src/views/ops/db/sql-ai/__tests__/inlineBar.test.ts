@@ -49,7 +49,7 @@ function mountBar(overrides: Record<string, unknown> = {}) {
     const cancel = vi.fn();
     const wrapper = mount(SqlAiBar, {
         props: {
-            dbId: 1,
+            dbCode: 'db_1',
             dbName: 'db1',
             materials: material(),
             draft: { state, generate, cancel },

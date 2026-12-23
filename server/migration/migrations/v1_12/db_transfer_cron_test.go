@@ -1,6 +1,7 @@
 package v112
 
 import (
+	"mayfly-go/migration/migrations/migrationx"
 	"testing"
 
 	dbentity "mayfly-go/internal/db/domain/entity"
@@ -60,7 +61,7 @@ func TestMigrateDbTransferCronColumnRename(t *testing.T) {
 		if err := migrate(db); err != nil {
 			t.Fatalf("rename cron_able to cron_enabled failed: %v", err)
 		}
-		if db.Migrator().HasColumn(&dbentity.DbTransferTask{}, "cron_able") {
+		if db.Migrator().HasColumn(&migrationx.LegacyV112DbTransferTask{}, "cron_able") {
 			t.Fatal("old column cron_able should be dropped")
 		}
 		if got := cronEnabledValue(t, db); got != 1 {
@@ -68,8 +69,8 @@ func TestMigrateDbTransferCronColumnRename(t *testing.T) {
 		}
 
 		// 迁移后列名与实体字段名一致，查询条件体可直接传查询dto（按字段名推导列名）
-		var tasks []*dbentity.DbTransferTask
-		if err := db.Model(&dbentity.DbTransferTask{}).Where(&dbentity.DbTransferTaskQuery{CronEnabled: dbentity.DbTransferTaskCronEnabled}).
+		var tasks []*migrationx.LegacyV112DbTransferTask
+		if err := db.Model(&migrationx.LegacyV112DbTransferTask{}).Where(&dbentity.DbTransferTaskQuery{CronEnabled: dbentity.DbTransferTaskCronEnabled}).
 			Select("id").Find(&tasks).Error; err != nil {
 			t.Fatalf("query with cron_enabled column failed: %v", err)
 		}
@@ -95,10 +96,10 @@ func TestMigrateDbTransferCronColumnRename(t *testing.T) {
 
 	t.Run("全新库自动建列无需处理", func(t *testing.T) {
 		db := openCronMigDB(t)
-		if err := db.AutoMigrate(new(dbentity.DbTransferTask)); err != nil {
+		if err := db.AutoMigrate(new(migrationx.LegacyV112DbTransferTask)); err != nil {
 			t.Fatalf("automigrate failed: %v", err)
 		}
-		if db.Migrator().HasColumn(&dbentity.DbTransferTask{}, "cron_able") {
+		if db.Migrator().HasColumn(&migrationx.LegacyV112DbTransferTask{}, "cron_able") {
 			t.Fatal("fresh table should not contain legacy column cron_able")
 		}
 		if err := migrate(db); err != nil {
@@ -120,7 +121,7 @@ func TestMigrateDbTransferCronColumnRename(t *testing.T) {
 		if err := migrate(db); err != nil {
 			t.Fatalf("migrate with both columns failed: %v", err)
 		}
-		if db.Migrator().HasColumn(&dbentity.DbTransferTask{}, "cron_able") {
+		if db.Migrator().HasColumn(&migrationx.LegacyV112DbTransferTask{}, "cron_able") {
 			t.Fatal("legacy column cron_able should be dropped")
 		}
 		if got := cronEnabledValue(t, db); got != 1 {

@@ -20,15 +20,16 @@ type AlertRule struct {
 }
 
 func (a *AlertRule) ReqConfs() *req.Confs {
+	// 权限码与「资源-菜单权限」页已登记的 alert:rule* 对齐：读接口用 alert:rule，写接口按保存/删除分档
 	reqs := [...]*req.Conf{
-		req.NewGet("", a.List),
+		req.NewGet("", a.List).RequiredPermissionCode("alert:rule"),
 		// Metrics 为静态路由，必须注册在 ":id" 之前，避免被通配参数吞掉
-		req.NewGet("metrics", a.Metrics),
-		req.NewGet(":id", a.GetById),
-		req.NewPost("", a.Save).Log(req.NewLogSaveI(imsg.LogAlertRuleSave)),
-		req.NewPut(":id", a.Update).Log(req.NewLogSaveI(imsg.LogAlertRuleSave)),
-		req.NewPut(":id/:status", a.ChangeStatus).Log(req.NewLogSaveI(imsg.LogAlertRuleChangeStatus)),
-		req.NewDelete(":id", a.Delete).Log(req.NewLogSaveI(imsg.LogAlertRuleDelete)),
+		req.NewGet("metrics", a.Metrics).RequiredPermissionCode("alert:rule"),
+		req.NewGet(":id", a.GetById).RequiredPermissionCode("alert:rule"),
+		req.NewPost("", a.Save).Log(req.NewLogSaveI(imsg.LogAlertRuleSave)).RequiredPermissionCode("alert:rule:save"),
+		req.NewPut(":id", a.Update).Log(req.NewLogSaveI(imsg.LogAlertRuleSave)).RequiredPermissionCode("alert:rule:save"),
+		req.NewPut(":id/:status", a.ChangeStatus).Log(req.NewLogSaveI(imsg.LogAlertRuleChangeStatus)).RequiredPermissionCode("alert:rule:save"),
+		req.NewDelete(":id", a.Delete).Log(req.NewLogSaveI(imsg.LogAlertRuleDelete)).RequiredPermissionCode("alert:rule:del"),
 	}
 	return req.NewConfs("alert-rules", reqs[:]...)
 }

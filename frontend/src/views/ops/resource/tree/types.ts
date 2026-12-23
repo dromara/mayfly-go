@@ -93,12 +93,30 @@ export interface LocateAccess {
     rootLoaded: boolean;
 }
 
+/** 下钻一段：kind=树节点类型，code=该 kind 的 locateCode 返回值 */
+export interface LocateChild {
+    kind: string;
+    code: string;
+}
+
+/**
+ * 外部跳转标识：先按标签路径定位到资源节点，再（可选）沿 path 逐段下钻。
+ *
+ * path 用于非 tag 资源的层级（如 redis 的库号：它不是标签树节点类型，
+ * 无法出现在 codePath 里），每段按 kind + 该 kind 声明的 locateCode 命中。
+ */
+export interface LocateIdentity {
+    codePath: string;
+    /** 资源节点之下要逐段下钻的子层（自浅到深） */
+    path?: LocateChild[];
+}
+
 /**
  * 「后端资源标识 → 树节点 key」解析器契约。
  * 由资产域实现、经 prop 注入容器：容器只负责展开/高亮，不认识任何具体协议（codePath 等），
  * 新增定位协议或新增资产类型均无需改动容器（开闭原则）
  */
-export type LocateResolver = (identity: string, access: LocateAccess) => Promise<LocateOutcome>;
+export type LocateResolver = (identity: LocateIdentity, access: LocateAccess) => Promise<LocateOutcome>;
 
 export interface TreeCommandCtx {
     node: TreeNode;

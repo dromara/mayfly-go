@@ -16,17 +16,16 @@ type fakeEvaluator struct {
 	err    error
 }
 
-func (f *fakeEvaluator) ResourceType() int8                   { return 1 }
-func (f *fakeEvaluator) Metrics() []service.MetricDefinition  { return nil }
-func (f *fakeEvaluator) ResourceName(uint64) string           { return "" }
-func (f *fakeEvaluator) ResourceExists(uint64) bool           { return true }
-func (f *fakeEvaluator) ResourceIdsByCodes([]string) []uint64 { return nil }
+func (f *fakeEvaluator) ResourceType() int8                  { return 1 }
+func (f *fakeEvaluator) Metrics() []service.MetricDefinition { return nil }
+func (f *fakeEvaluator) ResourceName(string) string          { return "" }
+func (f *fakeEvaluator) ResourceExists(string) bool          { return true }
 func (f *fakeEvaluator) Evaluate(context.Context, *service.EvalParam) (*service.EvalResult, error) {
 	return f.result, f.err
 }
 
 func newRow() *machineapp.MachineHealth {
-	return &machineapp.MachineHealth{MachineId: 1, Status: 1, Priority: machineapp.NoHealthHit, Triaged: true}
+	return &machineapp.MachineHealth{MachineCode: "res-1", Status: 1, Priority: machineapp.NoHealthHit, Triaged: true}
 }
 
 func diskRule(id uint64, name string, priority entity.AlertPriority) *entity.AlertRule {
@@ -46,7 +45,7 @@ func TestEvaluateRuleOnRecordsWorstPriorityAcrossRules(t *testing.T) {
 	row := newRow()
 
 	// P2 规则先命中
-	evaluateRuleOn(context.Background(), diskRule(10, "磁盘一般告警", entity.AlertPriorityMedium), 1,
+	evaluateRuleOn(context.Background(), diskRule(10, "磁盘一般告警", entity.AlertPriorityMedium), "res-1",
 		&fakeEvaluator{result: &service.EvalResult{Evaluated: true, Triggered: true, Items: []service.ConditionEval{
 			{Metric: "disk_usage", Compare: "gt", Threshold: 85, CurrentValue: 91.5, Satisfied: true},
 		}}}, row)
@@ -55,7 +54,7 @@ func TestEvaluateRuleOnRecordsWorstPriorityAcrossRules(t *testing.T) {
 	}
 
 	// 更严重的 P0 规则也命中：优先级必须取最差（数值更小）
-	evaluateRuleOn(context.Background(), diskRule(11, "磁盘紧急告警", entity.AlertPriorityCritical), 1,
+	evaluateRuleOn(context.Background(), diskRule(11, "磁盘紧急告警", entity.AlertPriorityCritical), "res-1",
 		&fakeEvaluator{result: &service.EvalResult{Evaluated: true, Triggered: true, Items: []service.ConditionEval{
 			{Metric: "disk_usage", Compare: "gt", Threshold: 85, CurrentValue: 96, Satisfied: true},
 		}}}, row)
@@ -78,7 +77,7 @@ func TestEvaluateRuleOnRecordsWorstPriorityAcrossRules(t *testing.T) {
 // 取不到当前值时必须标「未判定」：按未越线展示会让用户以为机器正常
 func TestEvaluateRuleOnFailClosedWhenUnreliable(t *testing.T) {
 	row := newRow()
-	evaluateRuleOn(context.Background(), diskRule(10, "r", entity.AlertPriorityHigh), 1,
+	evaluateRuleOn(context.Background(), diskRule(10, "r", entity.AlertPriorityHigh), "res-1",
 		&fakeEvaluator{result: &service.EvalResult{Evaluated: false, Triggered: false}}, row)
 
 	if row.Triaged {
@@ -91,7 +90,7 @@ func TestEvaluateRuleOnFailClosedWhenUnreliable(t *testing.T) {
 
 func TestEvaluateRuleOnSwallowsPerMachineError(t *testing.T) {
 	row := newRow()
-	evaluateRuleOn(context.Background(), diskRule(10, "r", entity.AlertPriorityHigh), 1,
+	evaluateRuleOn(context.Background(), diskRule(10, "r", entity.AlertPriorityHigh), "res-1",
 		&fakeEvaluator{err: errors.New("boom")}, row)
 
 	if row.Triaged {
@@ -104,7 +103,7 @@ func TestEvaluateRuleOnSwallowsPerMachineError(t *testing.T) {
 
 func TestEvaluateRuleOnNotTriggeredKeepsNormal(t *testing.T) {
 	row := newRow()
-	evaluateRuleOn(context.Background(), diskRule(10, "r", entity.AlertPriorityHigh), 1,
+	evaluateRuleOn(context.Background(), diskRule(10, "r", entity.AlertPriorityHigh), "res-1",
 		&fakeEvaluator{result: &service.EvalResult{Evaluated: true, Triggered: false, Items: []service.ConditionEval{
 			{Metric: "disk_usage", Compare: "gt", Threshold: 85, CurrentValue: 20, Satisfied: false},
 		}}}, row)

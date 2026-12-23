@@ -2,7 +2,6 @@ package application
 
 import (
 	"context"
-	"encoding/json"
 	"mayfly-go/internal/alert/domain/entity"
 	"mayfly-go/internal/alert/domain/repository"
 	"mayfly-go/internal/alert/domain/service"
@@ -31,6 +30,13 @@ type AlertEscalation interface {
 	StopEscalationLoop()
 }
 
+// eventLockEntry 事件级锁条目：引用计数归零后从 map 移除
+// （sync.Map 无法安全清理：解锁后 delete 时可能已有等待者持有旧锁，新调用会新建另一把锁并发进入）
+type eventLockEntry struct {
+	mu   sync.Mutex
+	refs int
+}
+
 type alertEscalationAppImpl struct {
 	base.AppImpl[*entity.AlertEscalation, repository.AlertEscalation]
 
@@ -40,7 +46,8 @@ type alertEscalationAppImpl struct {
 	labelBindingApp labelapp.LabelBinding `inject:"T"`
 
 	// 事件级锁，防止多个升级策略并发修改同一事件的 EscalationLvl
-	eventMu sync.Map // map[uint64]*sync.Mutex
+	eventLocksMu sync.Mutex
+	eventLocks   map[uint64]*eventLockEntry
 
 	// 升级扫描并发限制
 	escSem chan struct{}
@@ -65,25 +72,15 @@ func (a *alertEscalationAppImpl) SaveAlertEscalation(ctx context.Context, escala
 		if err := a.Insert(ctx, escalation); err != nil {
 			return err
 		}
-	} else {
-		if err := a.UpdateById(ctx, escalation); err != nil {
-			return err
-		}
+	} else if err := a.GetRepo().UpdateAllColumns(ctx, escalation); err != nil {
+		return err
 	}
 
-	// 仅当 MatchLabels 显式提供时才更新标签绑定（避免 ChangeStatus 等操作误清空）
+	// 仅当 MatchLabels 显式提供时才更新标签绑定（避免 ChangeStatus 等操作误清空）；
+	// 显式提供时全量覆盖，空集（"{}"/"null"）会清空旧绑定
 	if matchLabelsJSON != "" {
-		if matchLabelsJSON != "{}" {
-			var labels map[string]string
-			if err := json.Unmarshal([]byte(matchLabelsJSON), &labels); err == nil && len(labels) > 0 {
-				if err := a.labelBindingApp.SaveBindingsByLabels(ctx, labelentity.LabelTargetAlertEscalation, escalation.Id, labels); err != nil {
-					return err
-				}
-			}
-		} else {
-			if err := a.labelBindingApp.DeleteByTarget(ctx, labelentity.LabelTargetAlertEscalation, escalation.Id); err != nil {
-				return err
-			}
+		if err := saveTargetLabelBindings(ctx, a.labelBindingApp, labelentity.LabelTargetAlertEscalation, labelTargetCode(escalation.Id), matchLabelsJSON); err != nil {
+			return err
 		}
 	}
 
@@ -97,7 +94,7 @@ func (a *alertEscalationAppImpl) DeleteEscalation(ctx context.Context, id uint64
 		return errorx.NewBizI(ctx, imsg.ErrEscalationNotFound, "id", id)
 	}
 	// 清理标签绑定记录
-	if err := a.labelBindingApp.DeleteByTarget(ctx, labelentity.LabelTargetAlertEscalation, id); err != nil {
+	if err := a.labelBindingApp.DeleteByTarget(ctx, labelentity.LabelTargetAlertEscalation, labelTargetCode(id)); err != nil {
 		return err
 	}
 	return a.DeleteById(ctx, id)
@@ -113,7 +110,7 @@ func validateAlertEscalation(ctx context.Context, escalation *entity.AlertEscala
 		return errorx.NewBizI(ctx, imsg.ErrEscalationNameRequired)
 	}
 	if escalation.Status != entity.AlertEscalationStatusEnable && escalation.Status != entity.AlertEscalationStatusDisable {
-		return errorx.NewBizI(ctx, imsg.ErrRuleStatusInvalid)
+		return errorx.NewBizI(ctx, imsg.ErrEscalationStatusInvalid)
 	}
 	if len(escalation.Rules) == 0 {
 		return errorx.NewBizI(ctx, imsg.ErrEscalationRulesRequired)
@@ -127,11 +124,8 @@ func validateAlertEscalation(ctx context.Context, escalation *entity.AlertEscala
 			return errorx.NewBizI(ctx, imsg.ErrEscalationRuleReceiverRequired, "index", index)
 		}
 	}
-	if escalation.MatchLabels != "" && escalation.MatchLabels != "{}" {
-		var labels map[string]string
-		if err := json.Unmarshal([]byte(escalation.MatchLabels), &labels); err != nil {
-			return errorx.NewBizI(ctx, imsg.ErrEscalationMatchLabelsInvalid)
-		}
+	if _, err := parseLabelBindingJSON(escalation.MatchLabels); err != nil {
+		return errorx.NewBizI(ctx, imsg.ErrEscalationMatchLabelsInvalid)
 	}
 	return nil
 }
@@ -175,11 +169,11 @@ func (a *alertEscalationAppImpl) scanEscalations() {
 	}
 
 	// 批量加载所有升级策略的标签绑定（一次查询代替 N 次）
-	escIds := make([]uint64, len(escalations))
+	escCodes := make([]string, len(escalations))
 	for i, e := range escalations {
-		escIds[i] = e.Id
+		escCodes[i] = labelTargetCode(e.Id)
 	}
-	allLabels, err := a.labelBindingApp.ListByTargets(context.Background(), labelentity.LabelTargetAlertEscalation, escIds)
+	allLabels, err := a.labelBindingApp.ListByTargets(context.Background(), labelentity.LabelTargetAlertEscalation, escCodes)
 	if err != nil {
 		logx.Errorf("[alert] scan escalations load labels error: %s", err.Error())
 		return
@@ -187,7 +181,7 @@ func (a *alertEscalationAppImpl) scanEscalations() {
 
 	for _, esc := range escalations {
 		e := esc // capture loop variable
-		escLabels := bindingsToMap(allLabels[e.Id])
+		escLabels := bindingsToMap(allLabels[labelTargetCode(e.Id)])
 		a.escSem <- struct{}{}
 		gox.Go(func() {
 			defer func() { <-a.escSem }()
@@ -222,36 +216,50 @@ func (a *alertEscalationAppImpl) processEscalation(esc *entity.AlertEscalation, 
 	}
 }
 
-// lockEvent 获取事件级互斥锁
-func (a *alertEscalationAppImpl) lockEvent(eventId uint64) *sync.Mutex {
-	actual, _ := a.eventMu.LoadOrStore(eventId, &sync.Mutex{})
-	return actual.(*sync.Mutex)
+// lockEvent 获取事件级互斥锁（带引用计数，等待者共享同一把锁）
+func (a *alertEscalationAppImpl) lockEvent(eventId uint64) *eventLockEntry {
+	a.eventLocksMu.Lock()
+	if a.eventLocks == nil {
+		a.eventLocks = make(map[uint64]*eventLockEntry)
+	}
+	entry, ok := a.eventLocks[eventId]
+	if !ok {
+		entry = &eventLockEntry{}
+		a.eventLocks[eventId] = entry
+	}
+	entry.refs++
+	a.eventLocksMu.Unlock()
+
+	entry.mu.Lock()
+	return entry
 }
 
-// cleanupEventLock 清理已完成事件的锁，防止内存泄漏
-func (a *alertEscalationAppImpl) cleanupEventLock(eventId uint64) {
-	a.eventMu.Delete(eventId)
+// unlockEvent 释放事件级互斥锁；引用计数归零时移除条目，防止 map 无限增长
+func (a *alertEscalationAppImpl) unlockEvent(eventId uint64, entry *eventLockEntry) {
+	entry.mu.Unlock()
+	a.eventLocksMu.Lock()
+	entry.refs--
+	if entry.refs == 0 {
+		delete(a.eventLocks, eventId)
+	}
+	a.eventLocksMu.Unlock()
 }
 
 // checkAndEscalate 检查并执行升级通知
 // 通过 event.EscalationLevel 追踪已升级到的级别，避免重复升级
 // 使用事件级锁防止并发修改
 func (a *alertEscalationAppImpl) checkAndEscalate(esc *entity.AlertEscalation, rule *entity.AlertRule, event *entity.AlertEvent) {
-	mu := a.lockEvent(event.Id)
-	mu.Lock()
+	entry := a.lockEvent(event.Id)
+	defer a.unlockEvent(event.Id, entry)
 
 	// 重新从 DB 读取最新状态，避免使用过期的 EscalationLvl
 	freshEvent, err := a.eventApp.GetById(event.Id)
 	if err != nil {
-		mu.Unlock()
 		logx.Errorf("[alert] escalation re-read event error: event[%d] %s", event.Id, err.Error())
 		return
 	}
 	// 仅处理仍然活跃的事件
 	if freshEvent.Status != entity.AlertEventStatusFiring && freshEvent.Status != entity.AlertEventStatusAcknowledged {
-		// 事件已恢复/关闭，先解锁再清理防止 TOCTOU 竞态
-		mu.Unlock()
-		a.cleanupEventLock(event.Id)
 		return
 	}
 
@@ -301,5 +309,4 @@ func (a *alertEscalationAppImpl) checkAndEscalate(esc *entity.AlertEscalation, r
 			logx.Errorf("[alert] save escalation level error: event[%d] %s", freshEvent.Id, err.Error())
 		}
 	}
-	mu.Unlock()
 }

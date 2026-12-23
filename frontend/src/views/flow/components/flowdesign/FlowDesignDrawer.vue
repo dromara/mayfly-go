@@ -58,6 +58,3 @@ const cancel = () => {
     emit('cancel');
 };
 </script>
-<style>
-
-</style>

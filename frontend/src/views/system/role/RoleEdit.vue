@@ -7,7 +7,7 @@
         :confirm-api="onConfirm"
         @opened="onOpened"
         width="600px"
-        @submitted="emit('cancel')"
+        @submitted="emit('val-change')"
         @cancel="emit('cancel')"
     />
 </template>
@@ -51,14 +51,17 @@ const formItems = defineFormItems<RoleForm>([
 const { onOpened, requireForm } = useAutoFormModel<RoleForm>();
 
 const { execute: saveRoleExec } = roleApi.save.useApi();
+const { execute: updateRoleExec } = roleApi.update.useApi();
 
 // confirmApi 提交动作；成功提示与关闭弹窗由组件内置逻辑处理
 const onConfirm = async () => {
     const form = requireForm();
-    await saveRoleExec(form);
-    emit('val-change', form);
+    // 创建与更新分两条路由：后端按 role:add / role:update 分别鉴权（管理员可只授其一），
+    // 统一 POST 到创建入口会被「新建不许带 id」挡下
+    if (form.id) {
+        await updateRoleExec(form);
+    } else {
+        await saveRoleExec(form);
+    }
 };
 </script>
-<style>
-
-</style>

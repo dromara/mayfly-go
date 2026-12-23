@@ -235,6 +235,7 @@ export default {
             mcpPluginDesc: '接入 Streamable HTTP 传输的 MCP 服务器，注入其工具到 Agent',
             // 后端注册表下发了前端未登记的类型：不开任何表单，避免把新类型当旧类型编辑
             unknownPluginType: '暂不支持的插件类型：{type}，请先登记其表单与能力',
+            skillDataMissing: '技能数据缺失，请刷新后重试',
             // 技能编辑器
             newSkill: '新建技能',
             editSkill: '编辑技能',
@@ -253,6 +254,8 @@ export default {
             newResourcePlaceholder: '路径，Enter 确认 / Esc 取消',
             createPartialFailed: '技能已创建，但部分资源保存失败，请重试',
             resourceExists: '资源路径已存在',
+            resourcePathConflict: '路径与已有资源冲突：已存在同名文件或目录',
+            discardUnsavedConfirm: '当前文件有未保存修改，确定放弃并切换吗？',
             noResources: '暂无资源文件',
             unsaved: '未保存',
             deleteResourceConfirm: '确定删除资源文件「{name}」吗？',

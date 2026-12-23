@@ -7,35 +7,31 @@ import (
 
 // --- Redis 相关 API ---
 
-// ListRedis 获取 Redis 实例列表
+// ListRedis 获取 Redis 实例列表（统一资源接口，type=redis）
 func (c *ApiClient) ListRedis() (*PageResult, error) {
-	var result PageResult
-	if err := c.Get("/redis", &result); err != nil {
-		return nil, err
-	}
-	return &result, nil
+	return c.ListResources(ResourceTypeRedis)
 }
 
 // ExecRedisCmd 执行 Redis 命令
 // cmd 为完整的命令字符串，如 "PING" 或 "SET key value"，会自动解析为数组格式
-func (c *ApiClient) ExecRedisCmd(redisId uint64, db int, cmd string) (interface{}, error) {
+func (c *ApiClient) ExecRedisCmd(redisCode string, db int, cmd string) (interface{}, error) {
 	cmdArgs := parseRedisCmdString(cmd)
 
 	body := map[string]interface{}{
-		"id":  redisId,
 		"db":  db,
 		"cmd": cmdArgs,
 	}
 
 	var result interface{}
-	if err := c.Post(fmt.Sprintf("/redis/%d/%d/run-cmd", redisId, db), body, &result); err != nil {
+	path := fmt.Sprintf("/redis/%s/%d/run-cmd", url.PathEscape(redisCode), db)
+	if err := c.Post(path, body, &result); err != nil {
 		return nil, err
 	}
 	return result, nil
 }
 
 // ScanRedisKeys 扫描 Redis Key 列表
-func (c *ApiClient) ScanRedisKeys(redisId uint64, db int, match string, count int64, cursor map[string]uint64) (interface{}, error) {
+func (c *ApiClient) ScanRedisKeys(redisCode string, db int, match string, count int64, cursor map[string]uint64) (interface{}, error) {
 	if cursor == nil {
 		cursor = make(map[string]uint64)
 	}
@@ -45,7 +41,8 @@ func (c *ApiClient) ScanRedisKeys(redisId uint64, db int, match string, count in
 		"count":  count,
 	}
 	var result interface{}
-	if err := c.Post(fmt.Sprintf("/redis/%d/%d/scan", redisId, db), body, &result); err != nil {
+	path := fmt.Sprintf("/redis/%s/%d/scan", url.PathEscape(redisCode), db)
+	if err := c.Post(path, body, &result); err != nil {
 		return nil, err
 	}
 	return result, nil
@@ -80,8 +77,8 @@ func parseRedisCmdString(cmd string) []string {
 }
 
 // GetKeyMeta 获取 Redis Key 的元信息（类型、编码、TTL、内存、成员数、可用视角）
-func (c *ApiClient) GetKeyMeta(redisId uint64, db int, key string) (map[string]interface{}, error) {
-	path := fmt.Sprintf("/redis/%d/%d/key-meta?key=%s", redisId, db, url.QueryEscape(key))
+func (c *ApiClient) GetKeyMeta(redisCode string, db int, key string) (map[string]interface{}, error) {
+	path := fmt.Sprintf("/redis/%s/%d/key-meta?key=%s", url.PathEscape(redisCode), db, url.QueryEscape(key))
 	var result map[string]interface{}
 	if err := c.Get(path, &result); err != nil {
 		return nil, err

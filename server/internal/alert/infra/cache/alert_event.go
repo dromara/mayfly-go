@@ -8,7 +8,7 @@ import (
 )
 
 const (
-	firstBreachKey = "alert:first_breach:%d:%d"
+	firstBreachKey = "alert:first_breach:%d:%s"
 	// 首次越界时间的兜底存活时长。该 TTL 仅用于防止规则删除后 key 泄漏：
 	// 引擎在每个越界评估周期都会续写该值，因此正常运行的规则不会因过期而丢失首次越界时间。
 	// TTL 必须大于规则评估间隔上限（alert_rule.go 的 maxEvalInterval = 86400s），
@@ -28,8 +28,8 @@ func NewBreachTracker() *BreachTrackerImpl {
 	return &BreachTrackerImpl{}
 }
 
-func (b *BreachTrackerImpl) GetFirstBreach(ruleId, resourceId uint64) time.Time {
-	key := fmt.Sprintf(firstBreachKey, ruleId, resourceId)
+func (b *BreachTrackerImpl) GetFirstBreach(ruleId uint64, resourceCode string) time.Time {
+	key := fmt.Sprintf(firstBreachKey, ruleId, resourceCode)
 	val := global_cache.GetStr(key)
 	if val == "" {
 		return time.Time{}
@@ -41,13 +41,13 @@ func (b *BreachTrackerImpl) GetFirstBreach(ruleId, resourceId uint64) time.Time 
 	return t
 }
 
-func (b *BreachTrackerImpl) SetFirstBreach(ruleId, resourceId uint64, t time.Time) {
-	key := fmt.Sprintf(firstBreachKey, ruleId, resourceId)
+func (b *BreachTrackerImpl) SetFirstBreach(ruleId uint64, resourceCode string, t time.Time) {
+	key := fmt.Sprintf(firstBreachKey, ruleId, resourceCode)
 	_ = global_cache.Set(key, t.Format(time.RFC3339Nano), firstBreachTTL)
 }
 
-func (b *BreachTrackerImpl) DelFirstBreach(ruleId, resourceId uint64) {
-	key := fmt.Sprintf(firstBreachKey, ruleId, resourceId)
+func (b *BreachTrackerImpl) DelFirstBreach(ruleId uint64, resourceCode string) {
+	key := fmt.Sprintf(firstBreachKey, ruleId, resourceCode)
 	global_cache.Del(key)
 }
 

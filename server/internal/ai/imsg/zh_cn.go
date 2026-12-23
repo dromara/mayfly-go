@@ -15,12 +15,12 @@ var Zh_CN = map[i18n.MsgId]string{
 	ExecSQLToolDesc:         "ExecSql【数据库SQL执行】",
 	ExecSQLToolInfo:         "【数据库】SQL执行 - 执行非查询类 SQL 语句（如 INSERT、UPDATE、DELETE 等）。适用于执行数据变更操作的场景。注意：仅限变更操作，禁止执行 SELECT、SHOW、DESC、EXPLAIN 等查询类 SQL。调用时必须在 remark 参数中简要说明本次执行的目的与预期效果。",
 	DbQueryDataToolDesc:     "DbQueryData【数据库SQL查询】",
-	DbQueryDataToolInfo:     "【数据库】SQL查询 - 批量执行只读类 SQL 语句（如 SELECT、SHOW、DESC、EXPLAIN 等）。适用于查询表数据、分析执行计划等场景。支持一次查询多条SQL（最多10条），避免频繁调用。注意：仅限查询操作，禁止执行 INSERT、UPDATE、DELETE 等变更类 SQL。\n\n【重要】如果用户没有指定数据库ID(dbId)，请直接调用此工具并提供SQL语句数组，系统会自动弹出资产选择界面让用户选择数据库。不要询问用户数据库ID！",
+	DbQueryDataToolInfo:     "【数据库】SQL查询 - 批量执行只读类 SQL 语句（如 SELECT、SHOW、DESC、EXPLAIN 等）。适用于查询表数据、分析执行计划等场景。支持一次查询多条SQL（最多10条），避免频繁调用。注意：仅限查询操作，禁止执行 INSERT、UPDATE、DELETE 等变更类 SQL。\n\n【重要】如果用户没有指定数据库编码(dbCode)，请直接调用此工具并提供SQL语句数组，系统会自动弹出资产选择界面让用户选择数据库。不要询问用户数据库编码！",
 	DbQueryTableDDLToolDesc: "DbQueryTableDDL【查询数据库表DDL】",
-	DbQueryTableDDLToolInfo: "【数据库】表DDL查询工具 - 批量获取指定数据表的 DDL 定义，包含字段名、数据类型、约束、索引等完整元数据。支持一次查询多个表。适用于编写 SQL 前了解表结构、排查数据问题时查看表定义等场景。\n\n【重要】如果用户没有指定数据库ID(dbId)，请直接调用此工具并只提供表名列表，系统会自动弹出资产选择界面让用户选择数据库。不要询问用户数据库ID！",
+	DbQueryTableDDLToolInfo: "【数据库】表DDL查询工具 - 批量获取指定数据表的 DDL 定义，包含字段名、数据类型、约束、索引等完整元数据。支持一次查询多个表。适用于编写 SQL 前了解表结构、排查数据问题时查看表定义等场景。\n\n【重要】如果用户没有指定数据库编码(dbCode)，请直接调用此工具并只提供表名列表，系统会自动弹出资产选择界面让用户选择数据库。不要询问用户数据库编码！",
 	DbInfoIncomplete:        "缺少数据库信息，请完善参数",
 	DbQueryTablesToolDesc:   "DbQueryTables【查询数据库所有表】",
-	DbQueryTablesToolInfo:   "【数据库】表列表查询工具 - 获取指定数据库中的所有表基本信息，包括表名、表备注、数据行数、数据大小等。适用于需要了解数据库有哪些表、快速浏览库内表结构的场景。\n\n【重要】如果用户没有指定数据库ID(dbId)，请直接调用此工具，系统会自动弹出资产选择界面让用户选择数据库。不要询问用户数据库ID！",
+	DbQueryTablesToolInfo:   "【数据库】表列表查询工具 - 获取指定数据库中的所有表基本信息，包括表名、表备注、数据行数、数据大小等。适用于需要了解数据库有哪些表、快速浏览库内表结构的场景。\n\n【重要】如果用户没有指定数据库编码(dbCode)，请直接调用此工具，系统会自动弹出资产选择界面让用户选择数据库。不要询问用户数据库编码！",
 
 	// Machine tools
 	MachineCommandExecToolDesc: "MachineCommandExec【远程命令执行】",
@@ -32,7 +32,7 @@ var Zh_CN = map[i18n.MsgId]string{
 
 	// Resource tool
 	ResourceListToolDesc: "ListResources【资源清单查询】",
-	ResourceListToolInfo: "【资源】资源清单查询工具 - 查询当前用户有权限操作的全部资源（机器、数据库等）及定位信息（id/code/ip/库名等）。适用场景：\n1. 用户询问有哪些机器/数据库等资源，或要求检查所有机器状态、整体巡检前，先用本工具获取资源清单；\n2. 用户未明确指定目标资源时，先用本工具获取资源列表，再结合用户描述选定目标或让用户选择；\n3. 需要资源定位参数（如机器的 authCertName、数据库的 dbId）却未知时，先用本工具查询。返回的资源 id/code 可直接用于后续工具调用参数。",
+	ResourceListToolInfo: "【资源】资源清单查询工具 - 查询当前用户有权限操作的全部资源（机器、数据库等）及定位信息（code/ip/库名等）。适用场景：\n1. 用户询问有哪些机器/数据库等资源，或要求检查所有机器状态、整体巡检前，先用本工具获取资源清单；\n2. 用户未明确指定目标资源时，先用本工具获取资源列表，再结合用户描述选定目标或让用户选择；\n3. 需要资源定位参数（如机器的 authCertName、数据库的 dbCode）却未知时，先用本工具查询。返回的资源 code 可直接用于后续工具调用参数。",
 
 	// 面向用户的入口错误
 	ErrConvLoginRequired:  "请先登录后再操作会话",

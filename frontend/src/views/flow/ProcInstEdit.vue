@@ -117,31 +117,60 @@ const submitForm = computed(requireForm);
 
 const { execute: procinstStart } = procinstApi.start.useApi(submitForm);
 
+// 竞态序号：资源切换 / 流程定义详情请求返回顺序不受控，只有最新一次可回写
+let procdefLoadSeq = 0;
+
 watch(
     () => internalForm.value?.procdefId,
-    async () => {
-        const procdefId = internalForm.value?.procdefId;
-        if (!procdefId || state.flowProcdef) {
+    async (procdefId) => {
+        if (!procdefId) {
+            procdefLoadSeq++;
+            state.flowProcdef = null;
             return;
         }
-        state.flowProcdef = await procdefApi.detail.request({ id: procdefId });
+        if (state.flowProcdef?.id === procdefId) {
+            return;
+        }
+        const seq = ++procdefLoadSeq;
+        try {
+            const detail = await procdefApi.detail.request({ id: procdefId });
+            if (seq === procdefLoadSeq) {
+                state.flowProcdef = detail ?? null;
+            }
+        } catch {
+            if (seq === procdefLoadSeq) {
+                state.flowProcdef = null;
+            }
+        }
     }
 );
 
 const changeResourceCode = async (resourceType: string, code: string) => {
-    state.flowProcdef = await procdefApi.getByResource.request({ resourceType, resourceCode: code });
-    if (!internalForm.value) {
-        return;
-    }
-    if (!state.flowProcdef) {
-        internalForm.value.procdefId = 0;
-    } else {
-        internalForm.value.procdefId = state.flowProcdef.id;
+    const seq = ++procdefLoadSeq;
+    try {
+        const procdef = await procdefApi.getByResource.request({ resourceType, resourceCode: code });
+        if (seq !== procdefLoadSeq) {
+            return;
+        }
+        state.flowProcdef = procdef ?? null;
+        if (!internalForm.value) {
+            return;
+        }
+        internalForm.value.procdefId = state.flowProcdef ? state.flowProcdef.id : 0;
+    } catch {
+        // 失败提示由请求层统一 toast；清空流程定义避免沿用上一次资源的结果
+        if (seq === procdefLoadSeq) {
+            state.flowProcdef = null;
+            if (internalForm.value) {
+                internalForm.value.procdefId = 0;
+            }
+        }
     }
 };
 
 const changeBizType = (form: ProcInstStartForm) => {
-    //重置流程定义ID
+    // 重置流程定义ID，并使在途的资源/流程定义请求失效
+    procdefLoadSeq++;
     form.procdefId = 0;
     state.flowProcdef = null;
     form.bizForm = {};
@@ -151,7 +180,7 @@ const changeBizType = (form: ProcInstStartForm) => {
 const btnOk = async () => {
     try {
         await bizFormRef.value?.validateBizForm();
-    } catch (e: unknown) {
+    } catch {
         Msg.error('flow.procinstFormError');
         throw new Error('biz form invalid');
     }
@@ -189,6 +218,3 @@ const onCancel = () => {
     resetState();
 };
 </script>
-<style>
-
-</style>

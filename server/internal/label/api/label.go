@@ -17,21 +17,24 @@ type Label struct {
 }
 
 func (l *Label) ReqConfs() *req.Confs {
+	// 标签页的「创建」按钮已用 v-auth='label:save' 挡着，后端必须同样校验，否则那道拦截只是
+	// 视觉上的：任何登录账号直接调接口就能改全平台的标签与绑定关系
 	reqs := [...]*req.Conf{
-		req.NewGet("", l.List),
-		req.NewGet("keys", l.ListKeys),
-		req.NewGet("values", l.ListValues),
-		req.NewGet("autocomplete", l.Autocomplete),
-		req.NewPost("", l.Save).Log(req.NewLogSaveI(imsg.LogLabelSave)),
-		req.NewPut(":id", l.Update).Log(req.NewLogSaveI(imsg.LogLabelSave)),
-		req.NewDelete(":id", l.Delete).Log(req.NewLogSaveI(imsg.LogLabelDelete)),
+		req.NewGet("", l.List).RequiredPermissionCode("label:base"),
+		req.NewGet("keys", l.ListKeys).RequiredPermissionCode("label:base"),
+		req.NewGet("values", l.ListValues).RequiredPermissionCode("label:base"),
+		req.NewGet("autocomplete", l.Autocomplete).RequiredPermissionCode("label:base"),
+		req.NewPost("", l.Save).Log(req.NewLogSaveI(imsg.LogLabelSave)).RequiredPermissionCode("label:save"),
+		req.NewPut(":id", l.Update).Log(req.NewLogSaveI(imsg.LogLabelSave)).RequiredPermissionCode("label:save"),
+		req.NewDelete(":id", l.Delete).Log(req.NewLogSaveI(imsg.LogLabelDelete)).RequiredPermissionCode("label:del"),
 
-		// 绑定相关
-		req.NewGet("bindings/:targetType/:targetId", l.ListBindings),
-		req.NewPost("bindings", l.SaveBindings),
-		req.NewDelete("bindings/:labelId/:targetType/:targetId", l.DeleteBinding),
-		// 批量填充标签（类似 TagTree.FillTagInfo）
-		req.NewPost("bindings/fill", l.FillBindings),
+		// 绑定相关（目标统一以 targetCode 标识：资源 code 或非资源目标的十进制 id 字符串）
+		req.NewGet("bindings/:targetType/:targetCode", l.ListBindings).RequiredPermissionCode("label:base"),
+		req.NewPost("bindings", l.SaveBindings).RequiredPermissionCode("label:save"),
+		req.NewDelete("bindings/:labelId/:targetType/:targetCode", l.DeleteBinding).RequiredPermissionCode("label:del"),
+		// 批量填充标签（类似 TagTree.FillTagInfo）：虽然走 POST，但是只读聚合（按目标查已有绑定），
+		// 因此按查看权判定，不能要求写权——否则只会看列表的账号在告警规则页就看不到标签列
+		req.NewPost("bindings/fill", l.FillBindings).RequiredPermissionCode("label:base"),
 	}
 	return req.NewConfs("labels", reqs[:]...)
 }
@@ -85,8 +88,8 @@ func (l *Label) Delete(rc *req.Ctx) {
 
 func (l *Label) ListBindings(rc *req.Ctx) {
 	targetType := rc.PathParam("targetType")
-	targetId := cast.ToUint64(rc.PathParam("targetId"))
-	bindings, err := l.labelBindingApp.ListByTarget(rc.MetaCtx, targetType, targetId)
+	targetCode := rc.PathParam("targetCode")
+	bindings, err := l.labelBindingApp.ListByTarget(rc.MetaCtx, targetType, targetCode)
 	biz.ErrIsNil(err)
 	rc.ResData = bindings
 }
@@ -99,7 +102,7 @@ func (l *Label) SaveBindings(rc *req.Ctx) {
 		ptrBindings[i] = &(*bindings)[i]
 	}
 	if len(ptrBindings) > 0 {
-		rc.ReqParam = collx.Kvs("targetType", ptrBindings[0].TargetType, "targetId", ptrBindings[0].TargetId)
+		rc.ReqParam = collx.Kvs("targetType", ptrBindings[0].TargetType, "targetCode", ptrBindings[0].TargetCode)
 	}
 	biz.ErrIsNil(l.labelBindingApp.SaveBindings(rc.MetaCtx, ptrBindings))
 }
@@ -107,22 +110,22 @@ func (l *Label) SaveBindings(rc *req.Ctx) {
 func (l *Label) DeleteBinding(rc *req.Ctx) {
 	labelId := cast.ToUint64(rc.PathParam("labelId"))
 	targetType := rc.PathParam("targetType")
-	targetId := cast.ToUint64(rc.PathParam("targetId"))
-	rc.ReqParam = collx.Kvs("labelId", labelId, "targetType", targetType, "targetId", targetId)
-	biz.ErrIsNil(l.labelBindingApp.DeleteBinding(rc.MetaCtx, labelId, targetType, targetId))
+	targetCode := rc.PathParam("targetCode")
+	rc.ReqParam = collx.Kvs("labelId", labelId, "targetType", targetType, "targetCode", targetCode)
+	biz.ErrIsNil(l.labelBindingApp.DeleteBinding(rc.MetaCtx, labelId, targetType, targetCode))
 }
 
 // FillBindings 批量填充标签绑定信息（类似 TagTree.FillTagInfo）
-// 请求体：{"targetType": "alert_rule", "targetIds": [1, 2, 3]}
-// 返回：map[targetId]LabelBindingVO[]
+// 请求体：{"targetType": "alert_rule", "targetCodes": ["1", "2", "3"]}
+// 返回：map[targetCode]LabelBindingVO[]
 func (l *Label) FillBindings(rc *req.Ctx) {
 	type fillReq struct {
-		TargetType string   `json:"targetType"`
-		TargetIds  []uint64 `json:"targetIds"`
+		TargetType  string   `json:"targetType"`
+		TargetCodes []string `json:"targetCodes"`
 	}
 	reqBody := rc.BindJson[fillReq]()
 
-	result, err := l.labelBindingApp.ListByTargets(rc.MetaCtx, reqBody.TargetType, reqBody.TargetIds)
+	result, err := l.labelBindingApp.ListByTargets(rc.MetaCtx, reqBody.TargetType, reqBody.TargetCodes)
 	biz.ErrIsNil(err)
 	rc.ResData = result
 }

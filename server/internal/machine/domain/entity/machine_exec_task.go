@@ -17,7 +17,7 @@ const (
 type MachineExecTask struct {
 	model.Model
 
-	MachineId      uint64     `json:"machineId" form:"machineId" gorm:"not null;index:idx_machine_exec_task_machine;comment:机器id"`
+	MachineCode    string     `json:"machineCode" form:"machineCode" gorm:"size:32;not null;default:'';index:idx_machine_exec_task_machine;comment:机器code"`
 	AuthCertName   string     `json:"authCertName" form:"authCertName" gorm:"not null;size:64;comment:授权凭证名"`
 	Name           string     `json:"name" form:"name" gorm:"not null;size:100;comment:任务名称"`
 	Cmd            string     `json:"cmd" form:"cmd" gorm:"type:text;not null;comment:执行命令"`

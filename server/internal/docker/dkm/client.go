@@ -10,7 +10,6 @@ import (
 	"mayfly-go/pkg/logx"
 	"mayfly-go/pkg/pool"
 
-	"github.com/docker/docker/api/types"
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/filters"
 	"github.com/docker/docker/api/types/image"
@@ -29,7 +28,8 @@ const (
 )
 
 type ContainerServer struct {
-	Id   uint64
+	// Code 资源编码（连接池键与日志标识使用，不再暴露内部自增 id）
+	Code string
 	Addr string
 }
 
@@ -54,30 +54,44 @@ func (c *Client) Close() error {
 }
 
 func (c *Client) Ping() error {
+	return c.PingContext(context.Background())
+}
+
+// PingContext 带上下文预算的连通性检查
+func (c *Client) PingContext(ctx context.Context) error {
 	if c == nil || c.DockerClient == nil {
 		return fmt.Errorf("docker client is nil")
 	}
-	_, err := c.DockerClient.Ping(context.Background())
+	_, err := c.DockerClient.Ping(ctx)
 	return err
 }
 
-// GetCli get docker cli
-func GetCli(id uint64, getContainer func(uint64) (*ContainerServer, error)) (*Client, error) {
-	pool, err := poolGroup.GetCachePool(fmt.Sprintf("%d", id), func(context.Context) (*Client, error) {
-		containerServer, err := getContainer(id)
+// PoolKey 连接池键：资源 code + 连接配置指纹（修改名称/备注/自定义属性不改变指纹，不重建连接）
+func PoolKey(code, fingerprint string) string {
+	return "container:" + code + ":" + fingerprint
+}
+
+// GetCli 按 (code, fingerprint) 获取或创建 Docker 客户端连接池
+func GetCli(ctx context.Context, code, fingerprint string, getServer func() (*ContainerServer, error)) (*Client, error) {
+	p, err := poolGroup.GetCachePool(PoolKey(code, fingerprint), func(context.Context) (*Client, error) {
+		server, err := getServer()
 		if err != nil {
 			return nil, err
 		}
-		return NewClient(containerServer)
+		return NewClient(server)
 	})
 	if err != nil {
 		return nil, err
 	}
-	return pool.Get(context.Background())
+	return p.Get(ctx)
 }
 
-func CloseCli(id uint64) error {
-	return poolGroup.Close(fmt.Sprintf("%d", id))
+// CloseResource 关闭资源全部指纹对应的连接池（配置变更/删除后回收旧池）
+func CloseResource(code string) int {
+	if code == "" {
+		return 0
+	}
+	return poolGroup.CloseByPrefix("container:" + code + ":")
 }
 
 // NewClient new docker client
@@ -213,14 +227,19 @@ func (c Client) ContainerAttach(containerID string, wsConn *websocket.Conn, rows
 			switch msgObj.Type {
 			case mcm.MsgTypeResize:
 				if msgObj.Cols > 0 && msgObj.Rows > 0 {
-					c.DockerClient.ContainerExecResize(ctx, execID.ID, container.ResizeOptions{
+					if err := c.DockerClient.ContainerExecResize(ctx, execID.ID, container.ResizeOptions{
 						Height: cast.ToUint(msgObj.Rows),
 						Width:  cast.ToUint(msgObj.Cols),
-					})
+					}); err != nil {
+						logx.Debug("resize docker exec failed:", err)
+					}
 				}
 			case mcm.MsgTypeData:
 				data := []byte(msgObj.Msg)
-				hijackedResp.Conn.Write(data)
+				if _, err := hijackedResp.Conn.Write(data); err != nil {
+					logx.ErrorTrace("write container input error:", err)
+					return nil
+				}
 			case mcm.MsgTypePing:
 
 			}
@@ -232,7 +251,7 @@ func (c Client) ContainerRemove(containerID string) error {
 	return c.DockerClient.ContainerRemove(context.Background(), containerID, container.RemoveOptions{Force: true, RemoveVolumes: true})
 }
 
-func (c Client) ContainerInspect(containerID string) (types.ContainerJSON, error) {
+func (c Client) ContainerInspect(containerID string) (container.InspectResponse, error) {
 	return c.DockerClient.ContainerInspect(context.Background(), containerID)
 }
 
@@ -245,8 +264,7 @@ func (c Client) ImageRemove(imageID string) error {
 
 func (c Client) ImageList() ([]image.Summary, error) {
 	return c.DockerClient.ImageList(context.Background(), image.ListOptions{
-		All:            false,
-		ContainerCount: true,
+		All: false,
 	})
 }
 

@@ -37,6 +37,7 @@ func (r *Redis) ScanKeys(rc *req.Ctx) {
 	keys := make([]string, 0)
 	var cursorRes map[string]uint64 = make(map[string]uint64)
 
+	// DbSize 仅用于展示：取不到（如实例限制 DBSIZE）不阻断 key 扫描
 	size, _ := cmd.DBSize(ctx).Result()
 
 	if form.Match != "" && !strings.ContainsAny(form.Match, "*") {
@@ -69,18 +70,20 @@ func (r *Redis) ScanKeys(rc *req.Ctx) {
 	} else if mode == rdm.ClusterMode {
 		mu := &sync.Mutex{}
 		// 遍历所有master节点，并执行scan命令，合并keys；预算 deadline 全节点共享
-		ri.ClusterCli.ForEachMaster(ctx, func(ctx context.Context, client *redis.Client) error {
+		err := ri.ClusterCli.ForEachMaster(ctx, func(ctx context.Context, client *redis.Client) error {
 			redisAddr := client.Options().Addr
 			nowCursor := form.Cursor[redisAddr]
 			for {
-				ks, cursor, _ := client.Scan(ctx, nowCursor, form.Match, form.Count).Result()
-				var done bool
+				ks, cursor, scanErr := client.Scan(ctx, nowCursor, form.Match, form.Count).Result()
+				if scanErr != nil {
+					return scanErr
+				}
 				// 遍历节点的内部回调函数使用异步调用：keys 的追加与退出判据都须在锁内，避免并发 append 的读竞争
 				mu.Lock()
 				cursorRes[redisAddr] = cursor
 				nowCursor = cursor
 				keys = append(keys, ks...)
-				done = scanShouldStop(int64(len(keys)), form.Count, cursor, time.Since(start), scanBudget)
+				done := scanShouldStop(int64(len(keys)), form.Count, cursor, time.Since(start), scanBudget)
 				mu.Unlock()
 				if done {
 					break
@@ -88,8 +91,8 @@ func (r *Redis) ScanKeys(rc *req.Ctx) {
 			}
 			return nil
 		})
+		biz.ErrIsNil(err)
 	}
-
 	rc.ResData = &vo.Keys{Cursor: cursorRes, Keys: keys, DbSize: size, Summaries: r.summarizeBatch(rc, ri, keys)}
 }
 

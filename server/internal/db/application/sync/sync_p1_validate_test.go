@@ -1,6 +1,7 @@
 package sync
 
 import (
+	"context"
 	"strings"
 	"testing"
 
@@ -77,12 +78,12 @@ func TestValidateRejectsFullRefreshWithBidirectional(t *testing.T) {
 		BiDirEnabled:        true,
 		BiDirTimestampField: "updated_at",
 	}
-	err := validateDataSyncSQL(dialect, task)
+	err := validateDataSyncSQL(context.Background(), dialect, task)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "全量刷新")
 
 	task.BiDirEnabled = false
-	require.NoError(t, validateDataSyncSQL(dialect, task))
+	require.NoError(t, validateDataSyncSQL(context.Background(), dialect, task))
 }
 
 // TestValidateRejectsFilterWithDeleteReconcile 过滤条件 × 删除对账不可共存。
@@ -93,13 +94,13 @@ func TestValidateRejectsFullRefreshWithBidirectional(t *testing.T) {
 func TestValidateRejectsFilterWithDeleteReconcile(t *testing.T) {
 	for _, mode := range []entity.DataSyncMode{entity.DataSyncModeIncrementalSoftDel, entity.DataSyncModeIncrementalHardDel} {
 		task := &entity.DataSyncTask{FilterCondition: "status = 1", SyncMode: mode}
-		if err := validateDataSyncSQL(nil, task); err == nil {
+		if err := validateDataSyncSQL(context.Background(), nil, task); err == nil {
 			t.Fatalf("mode=%d 配置过滤条件时应拒绝，实际通过", mode)
 		}
 	}
 	// 对照组：无过滤条件时不应被这条守卫拦下（其它校验可能因字段缺失报错，这里只要求不是该守卫）
 	task := &entity.DataSyncTask{SyncMode: entity.DataSyncModeIncrementalHardDel}
-	err := validateDataSyncSQL(nil, task)
+	err := validateDataSyncSQL(context.Background(), nil, task)
 	if err != nil && strings.Contains(err.Error(), "不能同时配置过滤条件") {
 		t.Fatal("无过滤条件时不应命中该守卫")
 	}

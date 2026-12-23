@@ -20,7 +20,7 @@ func newMachineExecTaskRepo() repository.MachineExecTask {
 }
 
 func (m *machineExecTaskRepoImpl) GetPageList(condition *entity.MachineExecTask, pageParam model.PageParam, orderBy ...string) (*model.PageResult[*entity.MachineExecTask], error) {
-	qd := model.NewCond().Like("name", condition.Name).Eq("machine_id", condition.MachineId).Eq("status", condition.Status).OrderBy(orderBy...)
+	qd := model.NewCond().Like("name", condition.Name).Eq("machine_code", condition.MachineCode).Eq("status", condition.Status).OrderBy(orderBy...)
 	return m.PageByCond(qd, pageParam)
 }
 

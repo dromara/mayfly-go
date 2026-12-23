@@ -3,6 +3,8 @@ import { defineComponent, h, onMounted, type PropType } from 'vue';
 import { flushPromises, mount } from '@vue/test-utils';
 import ElementPlus from 'element-plus';
 import { createI18n } from 'vue-i18n';
+import { createPinia, setActivePinia } from 'pinia';
+import { useUserInfo } from '@/store/userInfo';
 import MaskRuleList from '../MaskRuleList.vue';
 import zhDb from '@/i18n/zh-cn/db';
 import enDb from '@/i18n/en/db';
@@ -42,7 +44,7 @@ vi.mock('@/hooks/useI18n', () => ({
 
 type TestApi = { request: (params: Record<string, unknown>) => Promise<unknown> };
 
-/** 保留 DataTable 的挂载即查询契约，便于验证页面是否仍会发出缺少 instanceId 的请求。 */
+/** 保留 DataTable 的挂载即查询契约，便于验证页面是否仍会发出缺少 instanceCode 的请求。 */
 const DataTableStub = defineComponent({
     name: 'DataTableStub',
     props: {
@@ -76,14 +78,14 @@ const DataTableStub = defineComponent({
         return () =>
             h('div', { class: 'data-table-stub' }, [
                 h('div', { class: 'search-slots' }, slots.tagDatabaseFilter?.() ?? []),
-                ...(slots.instanceId
+                ...(slots.instanceCode
                     ? [
                           h(
                               'div',
                               { class: 'instance-cell' },
-                              slots.instanceId({
+                              slots.instanceCode({
                                   data: {
-                                      instanceId: 7,
+                                      instanceCode: 'inst-7',
                                       dbCode: 'db-7',
                                   },
                               })
@@ -100,36 +102,35 @@ const DataTableStub = defineComponent({
 const DbSelectTreeStub = defineComponent({
     name: 'DbSelectTreeStub',
     emits: {
-        'update:dbId': (value: number | undefined) => true,
-        'update:code': (value: string) => true,
+        'update:dbCode': (value: string) => true,
         'update:instName': (value: string) => true,
-        'update:instanceId': (value: number | undefined) => true,
+        'update:instanceCode': (value: string | undefined) => true,
         'update:dbName': (value: string) => true,
         'update:dbType': (value: string) => true,
         'update:tagPath': (value: string) => true,
         selectDb: (value: Record<string, unknown>) => true,
     },
     setup(_, { emit }) {
-        const select = (instanceId: number, dbName: string) => {
-            emit('update:dbId', instanceId === 7 ? 11 : 12);
-            emit('update:code', instanceId === 7 ? 'right' : 'other');
-            emit('update:instanceId', instanceId);
+        const select = (instanceCode: string, dbCode: string, dbName: string) => {
+            emit('update:dbCode', dbCode);
+            emit('update:instanceCode', instanceCode);
             emit('update:dbName', dbName);
-            emit('update:instName', `instance-${instanceId}`);
+            emit('update:instName', `instance-${instanceCode}`);
             emit('update:dbType', 'mysql');
             emit('update:tagPath', 'default/');
             emit('selectDb', {
-                id: instanceId === 7 ? 11 : 12,
-                instanceId,
-                dbCode: instanceId === 7 ? 'right' : 'other',
+                instCode: instanceCode,
+                dbCode,
                 db: dbName,
-                nodeKey: `inst-${instanceId}.${instanceId === 7 ? 'right' : 'other'}.${dbName}`,
+                name: `instance-${instanceCode}`,
+                type: 'mysql',
+                tagPath: 'default/',
+                nodeKey: `${instanceCode}.${dbCode}.${dbName}`,
             });
         };
         const clear = () => {
-            emit('update:dbId', undefined);
-            emit('update:code', '');
-            emit('update:instanceId', undefined);
+            emit('update:dbCode', '');
+            emit('update:instanceCode', undefined);
             emit('update:dbName', '');
             emit('update:instName', '');
             emit('update:dbType', '');
@@ -137,8 +138,8 @@ const DbSelectTreeStub = defineComponent({
         };
         return () =>
             h('div', { class: 'db-select-tree-stub' }, [
-                h('button', { class: 'select-db-7', onClick: () => select(7, 'app') }),
-                h('button', { class: 'select-db-8', onClick: () => select(8, 'other') }),
+                h('button', { class: 'select-db-7', onClick: () => select('inst-7', 'right', 'app') }),
+                h('button', { class: 'select-db-8', onClick: () => select('inst-8', 'other', 'other') }),
                 h('button', { class: 'clear-db', onClick: clear }),
             ]);
     },
@@ -159,11 +160,15 @@ const i18n = createI18n({
     messages: { 'zh-cn': { db: zhDb.db, common }, en: { db: enDb.db, common } },
 });
 
-const mountList = () =>
-    mount(MaskRuleList, {
+const mountList = () => {
+    const pinia = createPinia();
+    setActivePinia(pinia);
+    // 权限门控（v-auth / canSave）按真实授权态走：本套用例覆盖的是编辑态交互
+    useUserInfo().userInfo.permissions = ['db:mask:save', 'db:mask:del'];
+    return mount(MaskRuleList, {
         attachTo: document.body,
         global: {
-            plugins: [ElementPlus, i18n],
+            plugins: [pinia, ElementPlus, i18n],
             stubs: {
                 DataTable: DataTableStub,
                 DbSelectTree: DbSelectTreeStub,
@@ -171,6 +176,7 @@ const mountList = () =>
             },
         },
     });
+};
 
 describe('MaskRuleList 列标签实例查询', () => {
     beforeEach(() => {
@@ -187,12 +193,12 @@ describe('MaskRuleList 列标签实例查询', () => {
 
         expect(apiMocks.maskRules).toHaveBeenCalledTimes(1);
         expect(apiMocks.maskColumns).toHaveBeenCalledTimes(1);
-        expect(apiMocks.maskColumns.mock.calls[0][0]).not.toHaveProperty('instanceId');
-        expect(apiMocks.maskColumns.mock.calls[0][0]).not.toHaveProperty('dbId');
+        expect(apiMocks.maskColumns.mock.calls[0][0]).not.toHaveProperty('instanceCode');
+        expect(apiMocks.maskColumns.mock.calls[0][0]).not.toHaveProperty('dbCode');
         expect(wrapper.findAllComponents(DataTableStub)).toHaveLength(2);
         expect(wrapper.find('.el-empty').exists()).toBe(false);
         expect(wrapper.findComponent(DbSelectTreeStub).exists()).toBe(true);
-        expect(wrapper.findAllComponents(DataTableStub)[1].props('searchItems')?.[0]).toMatchObject({ prop: 'dbId', slot: 'tagDatabaseFilter' });
+        expect(wrapper.findAllComponents(DataTableStub)[1].props('searchItems')?.[0]).toMatchObject({ prop: 'dbCode', slot: 'tagDatabaseFilter' });
         expect(wrapper.findComponent({ name: 'ElSelect' }).exists()).toBe(false);
         wrapper.unmount();
     });
@@ -216,7 +222,7 @@ describe('MaskRuleList 列标签实例查询', () => {
         wrapper.unmount();
     });
 
-    it('选中数据库后按 instanceId 筛选列标签', async () => {
+    it('选中数据库后按 instanceCode 筛选列标签', async () => {
         const wrapper = mountList();
         await flushPromises();
 
@@ -229,8 +235,8 @@ describe('MaskRuleList 列标签实例查询', () => {
         await flushPromises();
 
         expect(apiMocks.maskColumns).toHaveBeenCalledTimes(2);
-        expect(apiMocks.maskColumns).toHaveBeenLastCalledWith(expect.objectContaining({ instanceId: 7, pageNum: 1 }));
-        expect(apiMocks.maskColumns.mock.calls[1][0]).not.toHaveProperty('dbId');
+        expect(apiMocks.maskColumns).toHaveBeenLastCalledWith(expect.objectContaining({ instanceCode: 'inst-7', pageNum: 1 }));
+        expect(apiMocks.maskColumns.mock.calls[1][0]).not.toHaveProperty('dbCode');
         expect(wrapper.findAllComponents(DataTableStub)).toHaveLength(2);
         wrapper.unmount();
     });
@@ -247,10 +253,10 @@ describe('MaskRuleList 列标签实例查询', () => {
         await flushPromises();
 
         expect(apiMocks.maskColumns).toHaveBeenCalledTimes(2);
-        expect(apiMocks.maskColumns.mock.calls[1][0]).not.toHaveProperty('instanceId');
-        expect(apiMocks.maskColumns.mock.calls[1][0]).not.toHaveProperty('dbId');
+        expect(apiMocks.maskColumns.mock.calls[1][0]).not.toHaveProperty('instanceCode');
+        expect(apiMocks.maskColumns.mock.calls[1][0]).not.toHaveProperty('dbCode');
         expect(apiMocks.maskColumns).toHaveBeenLastCalledWith(expect.objectContaining({ dbName: null, pageNum: 1 }));
-        expect(tagTable.props('queryForm').dbId).toBeNull();
+        expect(tagTable.props('queryForm').dbCode).toBeNull();
         wrapper.unmount();
     });
 
@@ -278,8 +284,14 @@ describe('MaskRuleList 列标签实例查询', () => {
         await createButton.trigger('click');
 
         const editor = wrapper.findComponent({ name: 'MaskColumnTagEditStub' });
-        expect(editor.props('data')).toEqual({ instanceId: 7, dbCode: 'right', dbName: 'app' });
-        expect(editor.props('initialDb')).toMatchObject({ dbId: 11, instanceId: 7, dbName: 'app', nodeKey: 'inst-7.right.app', instName: 'instance-7' });
+        expect(editor.props('data')).toEqual({ instanceCode: 'inst-7', dbCode: 'right', dbName: 'app' });
+        expect(editor.props('initialDb')).toMatchObject({
+            dbCode: 'right',
+            instanceCode: 'inst-7',
+            dbName: 'app',
+            nodeKey: 'inst-7.right.app',
+            instName: 'instance-inst-7',
+        });
         wrapper.unmount();
     });
 
@@ -303,7 +315,7 @@ describe('MaskRuleList 列标签实例查询', () => {
 
         expect(apiMocks.maskColumns).toHaveBeenCalledTimes(3);
         expect(apiMocks.maskColumns).toHaveBeenLastCalledWith(
-            expect.objectContaining({ instanceId: 8, dbName: '', tableName: '', columnName: '', pageNum: 1 })
+            expect.objectContaining({ instanceCode: 'inst-8', dbName: '', tableName: '', columnName: '', pageNum: 1 })
         );
 
         await wrapper.find('.clear-db').trigger('click');
@@ -312,7 +324,7 @@ describe('MaskRuleList 列标签实例查询', () => {
         await flushPromises();
 
         expect(apiMocks.maskColumns).toHaveBeenCalledTimes(4);
-        expect(apiMocks.maskColumns.mock.calls[3][0]).not.toHaveProperty('instanceId');
+        expect(apiMocks.maskColumns.mock.calls[3][0]).not.toHaveProperty('instanceCode');
         expect(wrapper.findAllComponents(DataTableStub)).toHaveLength(2);
         expect(wrapper.find('.el-empty').exists()).toBe(false);
         wrapper.unmount();

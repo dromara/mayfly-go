@@ -158,19 +158,20 @@ export interface NegotiatedCapabilities extends DialectCapabilities {
 export function negotiateCapabilities(dialect: DbDialect, backend: BackendCapabilities): NegotiatedCapabilities {
     // 1. 静态方言声明为起点（天花板）
     const staticCaps = getDialectCapabilities(dialect);
+    const features = backend.features ?? [];
     const negotiated: NegotiatedCapabilities = {
         ...staticCaps,
-        backendFeatures: backend.features,
+        backendFeatures: features,
         namespace: backend.namespace,
     };
 
     // 2. 后端 feature 经映射桥翻译为前端能力位覆盖
     const backendEnabled: Record<string, boolean> = {};
-    for (const feature of backend.features) {
+    for (const feature of features) {
         const override = featureCapabilityMap[feature];
         if (!override) continue;
         for (const [key, value] of Object.entries(override)) {
-            backendEnabled[key] = value && true;
+            backendEnabled[key] = Boolean(value);
         }
     }
 

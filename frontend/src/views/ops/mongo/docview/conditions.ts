@@ -8,7 +8,7 @@
  * 摘要里的符号（`↑`/`↓`/`+`/`-`）不参与翻译：它们是排序方向与包含/排除的通用记号。
  */
 import type { MongoDoc } from '../types';
-import { parseDocText } from './extjson';
+import { isPlainObject, parseDocText } from './extjson';
 import { nextSort, withEquality } from './schema';
 
 /** 条件名，取值与 API 的 filter/sort/projection 参数一致 */
@@ -46,10 +46,6 @@ export const MAX_CHIP_VALUE = 40;
 
 const ASC_MARK = '↑';
 const DESC_MARK = '↓';
-
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-    return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
 
 /** 空条件判定：空串、纯空白、以及等价于「不过滤」的 `{}`（`{ }` 也算） */
 export function isEmptyCondition(text: string): boolean {
@@ -99,9 +95,15 @@ export function projectionSummary(text: string): string {
         return compactValue(text);
     }
 
+    const entries = Object.entries(parsed);
+    // 投影值只能是 1/0 或 true/false：别的取值后端会拒绝，chip 也不能把它伪装成包含/排除
+    if (entries.some(([, flag]) => flag !== 1 && flag !== 0 && flag !== true && flag !== false)) {
+        return compactValue(text);
+    }
+
     const included: string[] = [];
     const excluded: string[] = [];
-    Object.entries(parsed).forEach(([field, flag]) => {
+    entries.forEach(([field, flag]) => {
         (flag === 1 || flag === true ? included : excluded).push(field);
     });
 

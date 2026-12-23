@@ -46,18 +46,7 @@ type PgsqlMetadata struct {
 }
 
 func (pd *PgsqlMetadata) GetDbServer() (*dbi.DbServer, error) {
-	_, res, err := pd.di.Query("SELECT version() as server_version")
-	if err != nil {
-		return nil, err
-	}
-	if len(res) == 0 {
-		return nil, errorx.NewBiz("failed to get database version: empty result")
-	}
-	ds := &dbi.DbServer{
-		Version: cast.ToString(res[0]["server_version"]),
-	}
-	dbi.ParseDbVersion(ds)
-	return ds, nil
+	return dbi.QueryDbServer(pd.di, "SELECT version() as server_version", "server_version")
 }
 
 // GetCompatibleDbVersion 兼容库方言返回对应的 PostgreSQL 兼容版本语义
@@ -66,17 +55,7 @@ func (pd *PgsqlMetadata) GetCompatibleDbVersion() dbi.DbVersion {
 }
 
 func (pd *PgsqlMetadata) GetDbNames() ([]string, error) {
-	_, res, err := pd.di.Query("SELECT datname AS dbname FROM pg_database WHERE datistemplate = false AND has_database_privilege(datname, 'CONNECT')")
-	if err != nil {
-		return nil, err
-	}
-
-	databases := make([]string, 0)
-	for _, re := range res {
-		databases = append(databases, cast.ToString(re["dbname"]))
-	}
-
-	return databases, nil
+	return dbi.QueryDbNames(pd.di, "SELECT datname AS dbname FROM pg_database WHERE datistemplate = false AND has_database_privilege(datname, 'CONNECT')", "dbname")
 }
 
 func (pd *PgsqlMetadata) GetTables(tableNames ...string) ([]dbi.Table, error) {

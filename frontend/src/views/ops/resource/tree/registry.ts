@@ -53,14 +53,30 @@ export interface TreeContributor {
 const contributors = new Map<NodeKind, TreeContributor>();
 /** 后端资源类型 → 根节点 kind（标签展开时按类型路由到根贡献者的依据） */
 const resourceTypeIndex = new Map<string, NodeKind>();
+/**
+ * 资源类型 → 声明过该类型的全部 kind（冲突诊断用）。
+ * 不能只靠 resourceTypeIndex 反查：两个贡献者声明同一 resourceType 时后者会覆盖前者，
+ * 只留索引的话前者会静默失去根身份，启动自检也看不出来。
+ */
+const resourceTypeOwners = new Map<string, Set<NodeKind>>();
 
 export function registerContributor(contributor: TreeContributor) {
+    if (!contributor?.kind) {
+        throw new Error('[tree] registerContributor 缺少 kind：贡献者必须声明唯一的节点类型');
+    }
     if (contributors.has(contributor.kind)) {
         reportDuplicateRegistration('tree-contributor', contributor.kind);
     }
     // 资源根贡献者声明 resourceType 即自动登记类型映射（根 kind 单一事实源在贡献者）
     if (contributor.resourceType !== undefined) {
-        resourceTypeIndex.set(String(contributor.resourceType), contributor.kind);
+        const key = String(contributor.resourceType);
+        const owners = resourceTypeOwners.get(key) ?? new Set<NodeKind>();
+        owners.add(contributor.kind);
+        resourceTypeOwners.set(key, owners);
+        if (owners.size > 1) {
+            reportDuplicateRegistration('tree-contributor-resource-type', key);
+        }
+        resourceTypeIndex.set(key, contributor.kind);
     }
     contributors.set(contributor.kind, contributor);
 }
@@ -73,6 +89,18 @@ export function getContributor(kind: NodeKind): TreeContributor | undefined {
 export function resetContributorsForTest() {
     contributors.clear();
     resourceTypeIndex.clear();
+    resourceTypeOwners.clear();
+}
+
+/** 自检：同一资源类型被多个贡献者声明为根（后者覆盖前者，前者静默失效） */
+export function validateContributorResourceTypes(): string[] {
+    const problems: string[] = [];
+    for (const [type, owners] of resourceTypeOwners) {
+        if (owners.size > 1) {
+            problems.push(`资源类型 ${type} 被多个贡献者声明为根：${Array.from(owners).join(', ')}（仅最后注册者生效）`);
+        }
+    }
+    return problems;
 }
 
 export function getRootContributor(resourceType: number | string): TreeContributor | undefined {

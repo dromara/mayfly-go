@@ -260,6 +260,10 @@ async function loadTree(type: number) {
             return;
         }
         tree.value = nodes;
+    } catch {
+        if (seq === loadSeq) {
+            tree.value = [];
+        }
     } finally {
         if (seq === loadSeq) {
             loading.value = false;
@@ -269,10 +273,10 @@ async function loadTree(type: number) {
 
 watch(
     () => props.tagType,
-    async (type) => {
+    (type) => {
         // 换资源类型后旧关键字属于上一棵树，留着会筛出一棵空树，看起来像「资源被删了」
         filterText.value = '';
-        await loadTree(type);
+        void loadTree(type);
     },
     { immediate: true }
 );

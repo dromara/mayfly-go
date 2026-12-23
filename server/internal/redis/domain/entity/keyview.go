@@ -2,6 +2,7 @@ package entity
 
 import (
 	"encoding/json"
+	"mayfly-go/internal/pkg/formschema"
 	"strings"
 
 	"github.com/spf13/cast"
@@ -142,10 +143,10 @@ type Column struct {
 
 // OpSpec 视角扩展操作描述
 type OpSpec struct {
-	Name  string      `json:"name"`  // 操作标识，请求时回传
-	Label string      `json:"label"` // 前端 i18n key
-	Form  *FormSchema `json:"form"`  // 操作入参表单，为空表示无需入参直接执行
-	Write bool        `json:"write"` // 是否为写操作（写操作受保存权限与审批流约束）
+	Name  string                 `json:"name"`  // 操作标识，请求时回传
+	Label string                 `json:"label"` // 前端 i18n key
+	Form  *formschema.FormSchema `json:"form"`  // 操作入参表单，为空表示无需入参直接执行
+	Write bool                   `json:"write"` // 是否为写操作（写操作受保存权限与审批流约束）
 }
 
 // ViewDescriptor 数据视角自描述信息。
@@ -158,13 +159,13 @@ type ViewDescriptor struct {
 	Types   []KeyType `json:"types"`   // 可服务的 Redis 原生类型
 	Default bool      `json:"default"` // 是否为所属原生类型的默认视角
 	// Layout 成员区的布局：table 表格（多行成员）| value 单值面板（整键只有一个值）
-	Layout  string       `json:"layout"`
-	Caps    Capabilities `json:"caps"`
-	Columns []Column     `json:"columns"`
-	Form    *FormSchema  `json:"form"` // 成员新增表单结构
+	Layout  string                 `json:"layout"`
+	Caps    Capabilities           `json:"caps"`
+	Columns []Column               `json:"columns"`
+	Form    *formschema.FormSchema `json:"form"` // 成员新增表单结构
 	// UpdateForm 成员修改表单结构；为空表示与新增同构（前端用行数据回填，prop 命中 Member 字段名或 Extra key）
-	UpdateForm *FormSchema `json:"updateForm,omitempty"`
-	Ops        []OpSpec    `json:"ops"` // 扩展操作
+	UpdateForm *formschema.FormSchema `json:"updateForm,omitempty"`
+	Ops        []OpSpec               `json:"ops"` // 扩展操作
 	// ConsoleHints 命令控制台的快捷命令模板，{key} 为占位符、执行时换成当前 key 名。
 	// 由各视角自行声明（哪些命令对该类型有意义只有该处理器知道），前端只负责渲染
 	ConsoleHints []string `json:"consoleHints"`
@@ -189,45 +190,6 @@ type CommandSpec struct {
 	Step     int      `json:"step"`     // 键参数的步长
 	// NeedConfirm 执行前需要二次确认，与执行侧的高危命令判定同源，前端不再另立一份名单
 	NeedConfirm bool `json:"needConfirm"`
-}
-
-// FormSchema AutoForm v1 表单结构（可序列端子集），由前端编译层渲染。
-// 放在后端定义意味着「某个类型需要哪些入参」这一知识与该类型的处理器同处一地
-type FormSchema struct {
-	Version int         `json:"version"`
-	Cols    int         `json:"cols,omitempty"`
-	Fields  []FormField `json:"fields"`
-}
-
-// FormField 表单字段，Type 取值需在前端 CONTROL_REGISTRY 白名单内
-type FormField struct {
-	Prop         string       `json:"prop"`
-	Label        string       `json:"label"`
-	Type         string       `json:"type,omitempty"`
-	Placeholder  string       `json:"placeholder,omitempty"`
-	Description  string       `json:"description,omitempty"`
-	DefaultValue any          `json:"defaultValue,omitempty"`
-	Rows         int          `json:"rows,omitempty"`
-	Span         int          `json:"span,omitempty"`
-	Min          *float64     `json:"min,omitempty"`
-	Max          *float64     `json:"max,omitempty"`
-	Options      []FormOption `json:"options,omitempty"`
-	Rules        *FormRules   `json:"rules,omitempty"`
-}
-
-// FormOption 选项类控件的选项
-type FormOption struct {
-	Value any    `json:"value"`
-	Label string `json:"label"`
-}
-
-// FormRules 字段校验规则（结构化子集）
-type FormRules struct {
-	Required  bool   `json:"required,omitempty"`
-	MinLength int    `json:"minLength,omitempty"`
-	MaxLength int    `json:"maxLength,omitempty"`
-	Pattern   string `json:"pattern,omitempty"`
-	Message   string `json:"message,omitempty"`
 }
 
 // KeyMeta key 元信息，与具体视角无关的部分 + 当前视角下的统计

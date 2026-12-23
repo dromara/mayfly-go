@@ -26,7 +26,7 @@ const (
 type MachineProbe struct {
 	model.Model
 
-	MachineId       uint64     `json:"machineId" form:"machineId" gorm:"not null;index:idx_machine_probe_machine;comment:机器id"`
+	MachineCode     string     `json:"machineCode" form:"machineCode" gorm:"size:32;not null;default:'';index:idx_machine_probe_machine;comment:机器code"`
 	Name            string     `json:"name" form:"name" gorm:"not null;size:100;comment:名称"`
 	Type            int8       `json:"type" form:"type" gorm:"not null;comment:1TCP 2HTTP 3TLS"`
 	Target          string     `json:"target" form:"target" gorm:"not null;size:500;comment:目标地址"`

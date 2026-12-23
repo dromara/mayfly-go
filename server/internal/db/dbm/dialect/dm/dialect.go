@@ -1,8 +1,6 @@
 package dm
 
 import (
-	"context"
-	"errors"
 	"fmt"
 	"strings"
 
@@ -10,7 +8,6 @@ import (
 	"mayfly-go/internal/db/dbm/sqlparser"
 	"mayfly-go/internal/db/dbm/sqlparser/dm"
 	"mayfly-go/pkg/errorx"
-	"mayfly-go/pkg/logx"
 )
 
 var _ dbi.Dialect = (*DMDialect)(nil)
@@ -110,29 +107,9 @@ func dmCopyIndexName(newTableName, oldIndexName string) string {
 // IDENTITY_INSERT 是会话级开关，连接来自连接池、跨 Exec 可能落到不同连接；
 // 统一在同一个 *sql.Conn 上执行，并在返回前还原开关，避免会话状态泄漏。
 func (dd *DMDialect) execWithIdentityInsert(tableRef, insertSQL string) error {
-	conn, err := dd.di.GetDb().Conn(context.Background())
-	if err != nil {
-		return err
-	}
-	defer func() {
-		if closeErr := conn.Close(); closeErr != nil {
-			logx.Errorf("close dm connection failed: %v", closeErr)
-		}
-	}()
-	ctx := context.Background()
 	onSQL := "set identity_insert " + tableRef + " on"
 	offSQL := "set identity_insert " + tableRef + " off"
-	if _, err := conn.ExecContext(ctx, onSQL); err != nil {
-		return err
-	}
-	_, insertErr := conn.ExecContext(ctx, insertSQL)
-	if _, offErr := conn.ExecContext(ctx, offSQL); offErr != nil {
-		if insertErr != nil {
-			return errors.Join(insertErr, offErr)
-		}
-		return offErr
-	}
-	return insertErr
+	return dbi.ExecWithIdentityInsert(dd.di, onSQL, insertSQL, offSQL)
 }
 
 func (dd *DMDialect) GetDumpTxnWrapper() dbi.DumpTxnWrapper {

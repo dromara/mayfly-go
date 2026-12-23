@@ -1,6 +1,6 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 
-import { getContributor, getRootContributor, isNodeSelectable, registerContributor, resolveHasChildren, toNodeMatcher } from '../registry';
+import { getContributor, getRootContributor, isNodeSelectable, registerContributor, resolveHasChildren, toNodeMatcher, validateContributorResourceTypes } from '../registry';
 import type { TreeNode } from '../types';
 
 const makeNode = (kind: string, key = kind): TreeNode => ({ key, kind, label: key, hasChildren: false, params: {} });
@@ -71,5 +71,25 @@ describe('tree/registry 贡献者注册表', () => {
         const byFn = toNodeMatcher((n) => n.key.startsWith('k'));
         expect(byFn(makeNode('x', 'key1'))).toBe(true);
         expect(byFn(makeNode('x', 'no'))).toBe(false);
+    });
+
+    it('registerContributor 缺 kind 直接抛错（fail-fast，不写入 undefined 键）', () => {
+        // @ts-expect-error 故意传空 kind
+        expect(() => registerContributor({})).toThrow(/kind/);
+        expect(() => registerContributor({ kind: '' })).toThrow(/kind/);
+    });
+
+    it('多个贡献者声明同一 resourceType：开发期告警且自检报出冲突（后者覆盖前者不再静默）', async () => {
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        registerContributor({ kind: 'test-root-a', resourceType: 202, loadRoots: async () => [] });
+        registerContributor({ kind: 'test-root-b', resourceType: 202, loadRoots: async () => [] });
+        await flushPendingWarnings();
+
+        expect(warn).toHaveBeenCalled();
+        expect(String(warn.mock.calls[0][0])).toContain('tree-contributor-resource-type');
+        const problems = validateContributorResourceTypes();
+        expect(problems.some((p) => p.includes('202') && p.includes('test-root-a') && p.includes('test-root-b'))).toBe(true);
+        // 最后注册者生效（与其它注册表覆盖语义一致）
+        expect(getRootContributor(202)?.kind).toBe('test-root-b');
     });
 });

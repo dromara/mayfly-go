@@ -102,21 +102,31 @@ func GenerateAndSaveRSAKey() (string, string, error) {
 	// 如果使用了redis缓存，则优先存入redis
 	if cache.UseRedisCache() {
 		logx.Debug("系统配置了redis, rsa存入redis")
-		cache.Set(privateKeyK, privateKey, -1)
-		cache.Set(publicKeyK, publicKey, -1)
+		if err := cache.Set(privateKeyK, privateKey, -1); err != nil {
+			return "", "", err
+		}
+		if err := cache.Set(publicKeyK, publicKey, -1); err != nil {
+			return "", "", err
+		}
 		return privateKey, publicKey, nil
 	}
 
 	err = os.WriteFile(privateKeyFile, []byte(privateKey), 0644)
 	if err != nil {
 		logx.ErrorTrace("RSA私钥写入磁盘文件失败, 使用缓存存储该私钥", err)
-		cache.Set(privateKeyK, privateKey, -1)
+		if cacheErr := cache.Set(privateKeyK, privateKey, -1); cacheErr != nil {
+			logx.Errorf("RSA私钥写入缓存失败: %v", cacheErr)
+			return "", "", cacheErr
+		}
 	}
 
 	err = os.WriteFile(publicKeyFile, []byte(publicKey), 0644)
 	if err != nil {
 		logx.ErrorTrace("RSA公钥写入磁盘文件失败, 使用缓存存储该公钥", err)
-		cache.Set(publicKeyK, publicKey, -1)
+		if cacheErr := cache.Set(publicKeyK, publicKey, -1); cacheErr != nil {
+			logx.Errorf("RSA公钥写入缓存失败: %v", cacheErr)
+			return "", "", cacheErr
+		}
 	}
 
 	return privateKey, publicKey, nil

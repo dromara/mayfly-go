@@ -159,14 +159,17 @@ const columns = ref([
 
 const dataTableRef = useTemplateRef<InstanceType<typeof DataTable>>('dataTableRef');
 
+/** query 值可能是 string / string[] / null；只取单个非空字符串（重复参数不猜取哪一项） */
+const queryText = (v: unknown): string | null => (typeof v === 'string' && v ? v : null);
+
 const state = reactive({
     // triggerRef/triggerType 支持从任务列表「执行记录」跳转时经 route.query 预填（setup 期同步读取，
     // 早于 DataTable 子组件 onMounted 的首次加载，故首屏即带过滤）
     params: {
         pageNum: 1,
         pageSize: 0,
-        triggerRef: (route.query.triggerRef as string) || null,
-        triggerType: (route.query.triggerType as string) || null,
+        triggerRef: queryText(route.query.triggerRef),
+        triggerType: queryText(route.query.triggerType),
         status: null,
         profileId: null,
     },
@@ -197,8 +200,8 @@ watch(
         if (route.name !== 'AgentopsRunList') {
             return;
         }
-        state.params.triggerRef = (q.triggerRef as string) || null;
-        state.params.triggerType = (q.triggerType as string) || null;
+        state.params.triggerRef = queryText(q.triggerRef);
+        state.params.triggerType = queryText(q.triggerType);
         search();
     }
 );
@@ -220,13 +223,17 @@ const cancelRun = async (row: AgentRun) => {
     if (!(await useI18nConfirm('agentops.cancelRunConfirm'))) {
         return;
     }
-    await agentRunApi.cancel.request({ id: row.id });
-    Msg.success('agentops.cancelRunSuccess');
-    search();
+    try {
+        await agentRunApi.cancel.request({ id: row.id });
+        Msg.success('agentops.cancelRunSuccess');
+        search();
+    } catch {
+        // 失败提示已由请求层统一 toast
+    }
 };
 
 const search = () => {
-    dataTableRef.value?.search();
+    void dataTableRef.value?.search();
 };
 
 /** 打开发起编排对话框（重置上一次输入） */
@@ -241,6 +248,9 @@ const openOrchDialog = () => {
 
 /** 发起编排：异步执行，成功后提示并刷新列表（父运行与子运行都会出现在执行历史） */
 const submitOrchestration = async () => {
+    if (state.orchDialog.submitting || !state.orchDialog.goal.trim()) {
+        return;
+    }
     state.orchDialog.submitting = true;
     try {
         await agentOrchestrationApi.orchestrate.request({
@@ -253,6 +263,8 @@ const submitOrchestration = async () => {
         Msg.success('agentops.orchestrationStarted');
         state.orchDialog.visible = false;
         search();
+    } catch {
+        // 失败提示已由请求层统一 toast
     } finally {
         state.orchDialog.submitting = false;
     }
@@ -271,9 +283,13 @@ const feedback = async (row: AgentRun, value: 'up' | 'down') => {
     } catch {
         return; // 取消
     }
-    await agentRunApi.feedback.request({ id: row.id, feedback: value, note: note || undefined });
-    Msg.success('agentops.feedbackSaved');
-    search();
+    try {
+        await agentRunApi.feedback.request({ id: row.id, feedback: value, note: note || undefined });
+        Msg.success('agentops.feedbackSaved');
+        search();
+    } catch {
+        // 失败提示已由请求层统一 toast
+    }
 };
 
 /** 离线评测回放：诊断档重跑原始输入 + 审查档对比打分（异步执行） */
@@ -281,8 +297,12 @@ const replayEval = async (row: AgentRun) => {
     if (!(await useI18nConfirm('agentops.evalConfirm'))) {
         return;
     }
-    await agentRunApi.eval.request({ id: row.id });
-    Msg.success('agentops.evalStarted');
-    search();
+    try {
+        await agentRunApi.eval.request({ id: row.id });
+        Msg.success('agentops.evalStarted');
+        search();
+    } catch {
+        // 失败提示已由请求层统一 toast
+    }
 };
 </script>

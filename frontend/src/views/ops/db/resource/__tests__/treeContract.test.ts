@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, expectTypeOf, it, vi } from 'vitest';
-import { getContributor, type TreeNode } from '@/views/ops/resource/tree';
+import { getContributor, type TreeNode } from '@/views/ops/resource';
 import type { DbNodeParams, DbTableNodeParams } from '../../types';
 import { DbDbsKind, DbKind, DbTableKind, buildDbNodeKey, buildDbResourceNodeKey, dbNodeParams, dbTableNodeParams, toTableCallbackData, type DbOpTabApi } from '../helpers';
 
@@ -121,7 +121,7 @@ describe('节点 params 单点收窄', () => {
         expect(params.tableName).toBe('t_user');
     });
 
-    it('库粒度节点继续传播 instanceId，供选库回填与脱敏标签保存', async () => {
+    it('库粒度节点继续传播实例 code（instanceCode/instCode），供选库回填与脱敏标签保存', async () => {
         treeApiMocks.getDbNames.mockResolvedValue(['app']);
         treeApiMocks.getCompatibleDbVersion.mockResolvedValue('8.0');
         const contributor = getContributor(DbDbsKind);
@@ -132,10 +132,11 @@ describe('节点 params 单点收窄', () => {
             kind: DbDbsKind,
             label: 'db-code',
             hasChildren: true,
-            params: { id: 11, instanceId: 7, code: 'db-code', instCode: 'inst-code', dbCode: 'db-code', name: 'app', type: 'mysql' },
+            params: { code: 'db-code', instCode: 'inst-code', dbCode: 'db-code', name: 'app', type: 'mysql' },
         });
 
-        expect(children[0].params?.instanceId).toBe(7);
+        expect(children[0].params?.instanceCode).toBe('inst-code');
+        expect(children[0].params?.instCode).toBe('inst-code');
         expect(children[0].key).toBe(buildDbNodeKey('inst-code', 'db-code', 'app'));
         expect(buildDbResourceNodeKey('inst-code', 'db-code')).toBe('inst-code.db-code');
     });

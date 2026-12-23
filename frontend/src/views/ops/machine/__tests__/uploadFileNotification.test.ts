@@ -56,9 +56,9 @@ vi.mock('@/components/system-message/machine/machine-folder-upload-progress', ()
 const { machineApi, uploadFile, uploadFolder } = await import('../api');
 
 const UPLOAD_PARAMS = {
-    machineId: 1,
+    machineCode: 'machine_1',
     authCertName: 'ac1',
-    protocol: 1,
+    variant: 'ssh',
     fileId: 1,
     path: '/tmp',
     filename: 'a.txt',
@@ -172,7 +172,7 @@ describe('uploadFile 的通知接线', () => {
 });
 
 describe('uploadFolder 的通知接线', () => {
-    const FOLDER_PARAMS = { machineId: 1, authCertName: 'ac1', protocol: 1, fileId: 1, path: '/tmp' };
+    const FOLDER_PARAMS = { machineCode: 'machine_1', authCertName: 'ac1', variant: 'ssh', fileId: 1, path: '/tmp' };
 
     it('每个文件的本地进度与终态都接到通知上', () => {
         const calls = stubUploadRawMulti();

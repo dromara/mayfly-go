@@ -41,7 +41,13 @@ const reason = ref('');
 const error = ref('');
 
 watch(visible, (val) => {
-    if (val) error.value = '';
+    if (val) {
+        error.value = '';
+        return;
+    }
+    // 取消/点外关闭同样清空：下次打开不残留上次未提交的文案或错误提示
+    reason.value = '';
+    error.value = '';
 });
 
 const handleConfirm = () => {

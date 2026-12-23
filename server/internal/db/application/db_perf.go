@@ -22,11 +22,11 @@ import (
 const perfLimitMax = 100
 
 // SlowQueries 返回该库所属实例的慢查询聚合（按累计耗时降序）
-func (d *dbAppImpl) SlowQueries(ctx context.Context, dbId uint64, dbName string, limit int) ([]*dbi.SlowQuery, error) {
+func (d *dbAppImpl) SlowQueries(ctx context.Context, dbCode string, dbName string, limit int) ([]*dbi.SlowQuery, error) {
 	if limit <= 0 || limit > perfLimitMax {
 		limit = 20
 	}
-	conn, err := d.GetDbConn(ctx, dbId, dbName)
+	conn, err := d.GetDbConn(ctx, dbCode, dbName)
 	if err != nil {
 		return nil, err
 	}
@@ -38,8 +38,8 @@ func (d *dbAppImpl) SlowQueries(ctx context.Context, dbId uint64, dbName string,
 }
 
 // LockWaits 返回该库所属实例当前的锁等待链
-func (d *dbAppImpl) LockWaits(ctx context.Context, dbId uint64, dbName string) ([]*dbi.LockWait, error) {
-	conn, err := d.GetDbConn(ctx, dbId, dbName)
+func (d *dbAppImpl) LockWaits(ctx context.Context, dbCode string, dbName string) ([]*dbi.LockWait, error) {
+	conn, err := d.GetDbConn(ctx, dbCode, dbName)
 	if err != nil {
 		return nil, err
 	}

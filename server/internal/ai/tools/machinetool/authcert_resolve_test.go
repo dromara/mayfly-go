@@ -11,9 +11,9 @@ import (
 )
 
 // machineResource 构造一条机器资源：真实凭证名放在 Extra（machine_provider 由标签路径解析得到）
-func machineResource(id, code, name, ipPort, ip, certName string) *resource.Resource {
+func machineResource(code, name, ipPort, ip, certName string) *resource.Resource {
 	return &resource.Resource{
-		Type: resource.TypeMachine, Id: id, Code: code, Name: name, Description: ipPort,
+		Type: resource.TypeMachine, Code: code, Name: name, Description: ipPort,
 		Detail: map[string]string{resource.ExtraKeyIp: ip, resource.ExtraKeyAuthCertName: certName},
 		Extra:  map[string]any{resource.ExtraKeyAuthCertName: certName},
 	}
@@ -22,7 +22,7 @@ func machineResource(id, code, name, ipPort, ip, certName string) *resource.Reso
 // aliyunLike 真实形态：机器 code=UMaq3B2KHkKg 与凭证 name=tVUcRFKwOC 是两个不同的值
 // （旧代码把前者当后者用，导致 MachineCommandExec 必然 ac not found）
 func aliyunLike(cert string) *resource.Resource {
-	return machineResource("1", "UMaq3B2KHkKg", "aliyun", "59.110.115.25:22", "59.110.115.25", cert)
+	return machineResource("UMaq3B2KHkKg", "aliyun", "59.110.115.25:22", "59.110.115.25", cert)
 }
 
 // TestPickUniqueCertCorrectsMachineNameToSoleCert 唯一凭证时把机器标识纠正为真实凭证名。
@@ -64,7 +64,7 @@ func TestPickUniqueCertRefusesAmbiguousMachine(t *testing.T) {
 //
 // 否则「凭证名恰好等于某台机器名」这种数据会走一条无意义的替换路径
 func TestPickUniqueCertNoSelfReferenceOnValidCert(t *testing.T) {
-	resources := []*resource.Resource{machineResource("1", "code1", "aliyun", "1.1.1.1:22", "1.1.1.1", "tVUcRFKwOC")}
+	resources := []*resource.Resource{machineResource("code1", "aliyun", "1.1.1.1:22", "1.1.1.1", "tVUcRFKwOC")}
 
 	_, ok := pickUniqueCert(resources, "tVUcRFKwOC")
 	require.False(t, ok, "已经是凭证名就不该再纠正，该值由调用方直接用于建连")
@@ -125,8 +125,8 @@ func TestResolveUniqueAuthCertFailClosedWithoutLogin(t *testing.T) {
 // 的前置，被改错的值会直接写进提案，审批人批准的就是与实际不同的目标机器
 func TestPickUniqueCertDoesNotRewriteValidCertName(t *testing.T) {
 	resources := []*resource.Resource{
-		machineResource("1", "codeA", "机器A", "10.0.0.1:22", "10.0.0.1", "prod-cert"),
-		machineResource("2", "codeB", "prod-cert", "10.0.0.2:22", "10.0.0.2", "b-cert"),
+		machineResource("codeA", "机器A", "10.0.0.1:22", "10.0.0.1", "prod-cert"),
+		machineResource("codeB", "prod-cert", "10.0.0.2:22", "10.0.0.2", "b-cert"),
 	}
 
 	_, ok := pickUniqueCert(resources, "prod-cert")

@@ -117,7 +117,7 @@ describe('分段与候选引导文案双语齐备', () => {
         expect(policy.patternCascadeLastPlaceholder).toContain('{field}');
         // 对象种类用用户可懂的专用译文，界面不裸露技术键
         const kindLabels = policy.kindLabels as Record<string, string>;
-        for (const kind of ['machine.command', 'db.table', 'db.column', 'db.row', 'mongo.collection']) {
+        for (const kind of ['machine.command', 'db.table', 'db.column', 'db.row', 'mongo.collection', 'mongo.row']) {
             const leaf = kindLabelKey(kind).split('.').pop() as string;
             expect(kindLabels?.[leaf], `${lang}.kindLabels.${leaf}（${kind}）`).toBeTruthy();
             expect(kindLabels[leaf], `${lang}.kindLabels.${leaf} 不应裸露技术键`).not.toBe(kind);

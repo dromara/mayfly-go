@@ -1,11 +1,12 @@
 package api
 
 import (
-	"github.com/spf13/cast"
 	"mayfly-go/internal/sys/application"
 	"mayfly-go/internal/sys/domain/entity"
 	"mayfly-go/pkg/biz"
 	"mayfly-go/pkg/req"
+
+	"github.com/spf13/cast"
 )
 
 type Syslog struct {
@@ -14,8 +15,9 @@ type Syslog struct {
 
 func (s *Syslog) ReqConfs() *req.Confs {
 	reqs := [...]*req.Conf{
-		req.NewGet("", s.Syslogs),
-		req.NewGet("/:id", s.SyslogDetail),
+		// 操作日志记录「谁在什么时候改了什么」（含请求体），属审计面，仅系统管理页消费
+		req.NewGet("", s.Syslogs).RequiredPermissionCode("syslog"),
+		req.NewGet("/:id", s.SyslogDetail).RequiredPermissionCode("syslog"),
 	}
 
 	return req.NewConfs("syslogs", reqs[:]...)

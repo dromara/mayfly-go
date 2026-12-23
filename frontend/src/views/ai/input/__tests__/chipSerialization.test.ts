@@ -16,7 +16,7 @@ describe('芯片文本形态 toText', () => {
     });
 
     it('资源芯片输出 @标签（定位信息在段 extra 里，派发时展开）', () => {
-        expect(getChipType('resource')!.toText({ label: 'aliyun', data: { resourceType: 'machine', id: 11 } })).toBe('@aliyun');
+        expect(getChipType('resource')!.toText({ label: 'aliyun', data: { resourceType: 'machine', code: 'm11' } })).toBe('@aliyun');
     });
 });
 
@@ -63,15 +63,16 @@ describe('芯片回填 fromSegment', () => {
         expect(getChipType('skill')!.fromSegment(seg)).toEqual({ type: 'skill', label: '数据库操作手册', data: { id: 'db-ops-guide' } });
     });
 
-    it('资源段保留完整定位信息（machineId/ip/port/db 等一个都不能掉）', () => {
-        const attrs = { type: 'resource', label: 'aliyun', data: { resourceType: 'machine', id: '11', code: 'm11', ip: '10.0.0.11', port: '22' } };
+    it('资源段保留完整定位信息（code/ip/port/db 等一个都不能掉）', () => {
+        const attrs = { type: 'resource', label: 'aliyun', data: { resourceType: 'machine', code: 'm11', ip: '10.0.0.11', port: '22' } };
         const restored = getChipType('resource')!.fromSegment(getChipType('resource')!.extractSegment(attrs))!;
 
         expect(restored.type).toBe('resource');
         expect(restored.label).toBe('aliyun');
         // 逐字段断言而非整体相等：注册表按定位白名单归一（未提供的字段补空串），
         // 那是「渲染器要读哪些键」的契约，不是数据丢失
-        expect(restored.data).toMatchObject({ resourceType: 'machine', id: '11', code: 'm11', ip: '10.0.0.11', port: '22' });
+        expect(restored.data).toMatchObject({ resourceType: 'machine', code: 'm11', ip: '10.0.0.11', port: '22' });
+        expect(restored.data).not.toHaveProperty('id');
     });
 
     it('缺定位信息的段返回 null（调用方按纯文本降级，不造假芯片）', () => {

@@ -15,7 +15,6 @@ export interface MongoListParam extends PageParam {
 
 /** Mongo 实例（对应 vo.Mongo） */
 export interface Mongo extends BaseModel {
-    id: number;
     code: string;
     name: string;
     /** 脱敏后的连接串（密码固定为 ****）。明文凭证不回传前端，改连接串时需在编辑表单重新输入 */
@@ -134,7 +133,7 @@ export interface MongoCollectionMeta {
 
 /** 聚合入参 */
 export interface AggParam {
-    id: number;
+    code: string;
     database: string;
     collection: string;
     pipeline: unknown[];
@@ -144,7 +143,7 @@ export interface AggParam {
 
 /** 批量更新入参 */
 export interface BatchUpdateParam {
-    id: number;
+    code: string;
     database: string;
     collection: string;
     filter?: unknown;
@@ -156,7 +155,7 @@ export interface BatchUpdateParam {
 
 /** 批量删除入参 */
 export interface BatchDeleteParam {
-    id: number;
+    code: string;
     database: string;
     collection: string;
     filter?: unknown;
@@ -165,7 +164,7 @@ export interface BatchDeleteParam {
 
 /** 导出入参（没有 limit：条数上限由服务端配置决定） */
 export interface ExportParam {
-    id: number;
+    code: string;
     database: string;
     collection: string;
     filter?: unknown;
@@ -189,7 +188,7 @@ export interface MongoExportResult {
 
 /** 文档查询入参 */
 export interface QueryDocsParam {
-    id: number;
+    code: string;
     database: string;
     collection: string;
     filter?: unknown;
@@ -202,7 +201,7 @@ export interface QueryDocsParam {
 
 /** 文档插入入参 */
 export interface InsertDocsParam {
-    id: number;
+    code: string;
     database: string;
     collection: string;
     /** 单个文档或文档数组 */
@@ -211,7 +210,7 @@ export interface InsertDocsParam {
 
 /** 文档更新入参 */
 export interface UpdateDocParam {
-    id: number;
+    code: string;
     database: string;
     collection: string;
     idToken: string;
@@ -221,7 +220,7 @@ export interface UpdateDocParam {
 
 /** 文档批量删除入参 */
 export interface DeleteDocsParam {
-    id: number;
+    code: string;
     database: string;
     collection: string;
     idTokens: string[];
@@ -229,7 +228,7 @@ export interface DeleteDocsParam {
 
 /** 管理命令入参 */
 export interface RunCommandParam {
-    id: number;
+    code: string;
     database: string;
     /** 命令 JSON 原文，字段顺序与类型包装按字面提交 */
     command: unknown;
@@ -237,7 +236,7 @@ export interface RunCommandParam {
 
 /** 集合级操作的路径参数 */
 export interface CollectionParam {
-    id: number;
+    code: string;
     database: string;
     collection: string;
 }

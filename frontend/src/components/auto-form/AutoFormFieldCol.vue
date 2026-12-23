@@ -2,20 +2,20 @@
     <ACol v-if="visible" :span="toGridSpan(effectiveSpan)" :class="{ 'is-fill': item.fill }">
         <!-- 分隔标题（非字段） -->
         <ADivider v-if="item.type == 'divider'" content-position="left">
-            {{ item.label ? $t(item.label, item.labelParams ?? {}) : '' }}
+            {{ labelText(item) }}
         </ADivider>
 
         <AFormItem
             v-else
             :prop="item.prop"
-            :label="item.label ? $t(item.label, item.labelParams ?? {}) : ''"
+            :label="labelText(item)"
             :required="isRequired || undefined"
             :class="{ 'is-narrow-col': effectiveSpan < 24, 'has-tooltip-label': !!item.tooltip, 'is-fill': item.fill }"
         >
             <!-- 标签旁 tooltip 提示 -->
             <template v-if="item.tooltip" #label>
                 <div class="flex items-center">
-                    {{ item.label ? $t(item.label, item.labelParams ?? {}) : '' }}
+                    {{ labelText(item) }}
                     <ATooltip placement="top" popper-class="auto-form-label-tooltip">
                         <template #content>
                             <span class="whitespace-pre-line">{{ tooltipContent }}</span>
@@ -59,6 +59,9 @@ const props = defineProps<{
 const slots = useSlots();
 
 const { t, tm } = useI18n();
+
+/** 标签文本：rawLabel 声明时按原文展示（自定义属性名可能含点号被误当 i18n key 路径） */
+const labelText = (item: AutoFormItem): string => (item.label ? (item.rawLabel ? item.label : t(item.label, item.labelParams ?? {})) : '');
 
 /** tooltip 内容：
  *  - item.tooltip 为单个 i18n key 或 key 数组；

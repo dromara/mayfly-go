@@ -4,6 +4,7 @@ import (
 	sysentity "mayfly-go/internal/sys/domain/entity"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // ConfigRowSpec 单例配置行的归一口径
@@ -29,7 +30,8 @@ func NormalizeSingleConfigRow(tx *gorm.DB, spec ConfigRowSpec) error {
 	// 迁移层直接用 gorm，没有基座的 is_deleted = 0 自动条件：必须显式过滤，
 	// 否则历史软删行会被当成存活行参与「保留/继承最新值」的判定
 	var rows []sysentity.Config
-	if err := tx.Where("`key` = ? AND is_deleted = 0", spec.Key).Order("id ASC").Find(&rows).Error; err != nil {
+	if err := tx.Where(clause.Eq{Column: "key", Value: spec.Key}).
+		Where("is_deleted = 0").Order("id ASC").Find(&rows).Error; err != nil {
 		return err
 	}
 

@@ -31,28 +31,24 @@ func TestRouteRegistration(t *testing.T) {
 	sort.Strings(routes)
 
 	for _, want := range []string{
-		"DELETE /api/mongos/:id",
-		"DELETE /api/mongos/:id/databases/:db",
-		"DELETE /api/mongos/:id/databases/:db/collections/:coll",
-		"GET /api/mongos",
-		"GET /api/mongos/:id/commands",
-		"GET /api/mongos/:id/databases",
-		"GET /api/mongos/:id/databases/:db/collections",
-		"GET /api/mongos/:id/databases/:db/collections/:coll/meta",
-		"POST /api/mongos",
-		"POST /api/mongos/:id/aggregate",
-		"POST /api/mongos/:id/databases/:db/collections",
-		"POST /api/mongos/:id/databases/:db/collections/:coll/indexes",
-		"DELETE /api/mongos/:id/databases/:db/collections/:coll/indexes/:index",
-		"POST /api/mongos/:id/docs",
-		"POST /api/mongos/:id/docs/delete",
-		"POST /api/mongos/:id/docs/delete-by-filter",
-		"POST /api/mongos/:id/docs/update",
-		"POST /api/mongos/:id/export",
-		"POST /api/mongos/:id/query",
-		"POST /api/mongos/:id/run-command",
-		"POST /api/mongos/test-conn",
-		"PUT /api/mongos/:id/doc",
+		"DELETE /api/mongos/:code/databases/:db",
+		"DELETE /api/mongos/:code/databases/:db/collections/:coll",
+		"GET /api/mongos/:code/commands",
+		"GET /api/mongos/:code/databases",
+		"GET /api/mongos/:code/databases/:db/collections",
+		"GET /api/mongos/:code/databases/:db/collections/:coll/meta",
+		"POST /api/mongos/:code/aggregate",
+		"POST /api/mongos/:code/databases/:db/collections",
+		"POST /api/mongos/:code/databases/:db/collections/:coll/indexes",
+		"DELETE /api/mongos/:code/databases/:db/collections/:coll/indexes/:index",
+		"POST /api/mongos/:code/docs",
+		"POST /api/mongos/:code/docs/delete",
+		"POST /api/mongos/:code/docs/delete-by-filter",
+		"POST /api/mongos/:code/docs/update",
+		"POST /api/mongos/:code/export",
+		"POST /api/mongos/:code/query",
+		"POST /api/mongos/:code/run-command",
+		"PUT /api/mongos/:code/doc",
 	} {
 		if !containsStr(routes, want) {
 			t.Fatalf("route [%s] is not registered, routes: %s", want, strings.Join(routes, ", "))
@@ -62,11 +58,15 @@ func TestRouteRegistration(t *testing.T) {
 	// 被取代的旧数据面入口不允许复活：它们以 map[string]any 承载文档，
 	// 既丢字段顺序（复合排序键随机化）又丢 BSON 类型（读写往返静默损坏）
 	for _, gone := range []string{
-		"POST /api/mongos/:id/command/find",
-		"POST /api/mongos/:id/command/insert",
-		"POST /api/mongos/:id/command/update-by-id",
-		"POST /api/mongos/:id/command/delete-by-id",
-		"GET /api/mongos/:id/collections",
+		"GET /api/mongos",
+		"POST /api/mongos",
+		"POST /api/mongos/test-conn",
+		"DELETE /api/mongos/:code",
+		"POST /api/mongos/:code/command/find",
+		"POST /api/mongos/:code/command/insert",
+		"POST /api/mongos/:code/command/update-by-id",
+		"POST /api/mongos/:code/command/delete-by-id",
+		"GET /api/mongos/:code/collections",
 	} {
 		if containsStr(routes, gone) {
 			t.Fatalf("route [%s] should be removed, it is replaced by the typed data-plane api", gone)
@@ -80,13 +80,12 @@ func TestRouteRegistration(t *testing.T) {
 // 「鉴权口径无法静态确定」的入口。新增此类路由必须同时在此登记理由，否则本测试失败；
 // 豁免为动态鉴权的入口还必须真的在 handler 内做分级校验（见末尾断言）。
 var nonStaticPermRoutes = map[string]string{
-	`"/test-conn"`: "只探测连通性，不改动任何数据",
 	// 查询条件文档可能很长且含任意符号，只能走请求体而不能走 query string
-	`":id/query"`: "只读查询，仅用 POST 承载 filter/sort/projection 文档",
+	`":code/query"`: "只读查询，仅用 POST 承载 filter/sort/projection 文档",
 	// 聚合是否写数据取决于 stage：含 $out/$merge 才是写操作，explain 根本不执行
-	`":id/aggregate"`: "聚合权限取决于 stage（写出/只读），由 handler 内 requireCmdPerm 动态判定",
+	`":code/aggregate"`: "聚合权限取决于 stage（写出/只读），由 handler 内 requireCmdPerm 动态判定",
 	// 透传型入口能做什么都取决于命令本身，权限必须按命令语义动态判定
-	`":id/run-command"`: "透传型入口，权限取决于命令语义，由 handler 内 requireCmdPerm 动态判定",
+	`":code/run-command"`: "透传型入口，权限取决于命令语义，由 handler 内 requireCmdPerm 动态判定",
 }
 
 // TestMutatingRoutesDeclarePermission 每个会改数据的静态路由都必须声明权限码。

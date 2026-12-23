@@ -22,9 +22,11 @@ import (
 // fakeCollectionAccess 只覆写集合判定用到的方法，其余嵌入 nil 接口
 type fakeCollectionAccess struct {
 	accessapp.Access
-	deny     map[string]bool
-	scope    accessentity.Scope
-	hasRules bool
+	deny       map[string]bool
+	scope      accessentity.Scope
+	hasRules   bool
+	hasRow     bool
+	rowFilters map[string][]string
 }
 
 func (f *fakeCollectionAccess) Decide(ctx context.Context, obj accessentity.Object) accessentity.Verdict {
@@ -45,7 +47,29 @@ func (f *fakeCollectionAccess) DecideAll(ctx context.Context, objs []accessentit
 
 func (f *fakeCollectionAccess) HasObjectPolicies(ctx context.Context, scope accessentity.Scope, kinds ...string) (bool, error) {
 	f.scope = scope
-	return f.hasRules, nil
+	for _, kind := range kinds {
+		if kind == AccessKindMongoRow {
+			if f.hasRow {
+				return true, nil
+			}
+			continue
+		}
+		if f.hasRules {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func (f *fakeCollectionAccess) RowFilters(ctx context.Context, scope accessentity.Scope, kind string, action accessentity.Action, parents []string) (map[string][]string, error) {
+	f.scope = scope
+	out := map[string][]string{}
+	for _, parent := range parents {
+		if filters, ok := f.rowFilters[parent]; ok {
+			out[parent] = filters
+		}
+	}
+	return out, nil
 }
 
 type fakeTagPaths struct{ paths []string }
@@ -57,7 +81,7 @@ func newCollectionAcl(access accessapp.Access, paths ...string) *collectionAclAp
 }
 
 func testMongoInfo() *mgm.MongoInfo {
-	return &mgm.MongoInfo{Id: 1, Code: "mongo1", Name: "local"}
+	return &mgm.MongoInfo{Code: "mongo1", Name: "local"}
 }
 
 func TestCollectionAclAssertUsesInstanceScope(t *testing.T) {
@@ -135,6 +159,32 @@ func TestCollectionAclWithoutInstanceCodeIsNoop(t *testing.T) {
 	assert.NoError(t, acl.AssertAllowed(context.Background(), &mgm.MongoInfo{}, "app", "secret"))
 }
 
+// TestCollectionAclRowFiltersAndHasRowRules 行级过滤（mongo.row）判定接线：
+// 按「库.集合」取过滤文档；HasRowRules 只看行级种类；HasRules 把行级也视作集合策略（删库/脚本 fail-closed）。
+func TestCollectionAclRowFiltersAndHasRowRules(t *testing.T) {
+	fake := &fakeCollectionAccess{rowFilters: map[string][]string{"app.users": {`{"tenant":"t1"}`}}, hasRow: true}
+	acl := newCollectionAcl(fake, "/prod")
+
+	filters, err := acl.RowFilters(context.Background(), testMongoInfo(), "app", "users")
+	require.NoError(t, err)
+	assert.Equal(t, []string{`{"tenant":"t1"}`}, filters)
+	assert.Equal(t, "mongo1", fake.scope.Ref)
+	assert.Equal(t, []string{"/prod"}, fake.scope.Paths)
+
+	filters, err = acl.RowFilters(context.Background(), testMongoInfo(), "app", "orders")
+	require.NoError(t, err)
+	assert.Empty(t, filters)
+
+	hasRow, err := acl.HasRowRules(context.Background(), testMongoInfo())
+	require.NoError(t, err)
+	assert.True(t, hasRow)
+	// 只有行级策略时 HasRules 也必须为真（删库/脚本等无法静态应用行过滤的动作要 fail-closed）
+	hasRules, err := acl.HasRules(context.Background(), testMongoInfo())
+	require.NoError(t, err)
+	assert.True(t, hasRules)
+	assert.NoError(t, acl.AssertAllowed(context.Background(), testMongoInfo(), "app", "users"))
+}
+
 func TestRegisterAccessKinds(t *testing.T) {
 	RegisterAccessKinds()
 	kind, ok := accessentity.GetKind(AccessKindMongoCollection)
@@ -153,6 +203,15 @@ func TestRegisterAccessKinds(t *testing.T) {
 	assert.Equal(t, AccessKindMongoCollection, kind.Pattern.CodecKey)
 	assert.Equal(t, ".", kind.Pattern.SeparatorOrDefault(kind.QualifierSep))
 	assert.Empty(t, kind.QualifierSep, "集合判定不得拆限定符（输入形态与判定形态两回事）")
+
+	rowKind, ok := accessentity.GetKind(AccessKindMongoRow)
+	require.True(t, ok, "mongo.row 必须随 RegisterAccessKinds 一并注册")
+	assert.Equal(t, accessentity.FilterRequired, rowKind.FilterMode)
+	assert.True(t, rowKind.AllowListExempt)
+	assert.Equal(t, accessentity.DefaultDefer, rowKind.DefaultEffect)
+	assert.Equal(t, []int8{int8(tagentity.TagTypeMongo)}, rowKind.Parent)
+	assert.Equal(t, "app.users", rowKind.Normalize(" app.users "))
+	assert.Equal(t, AccessKindMongoRow, rowKind.Pattern.CodecKey)
 }
 
 func TestRunCommandTargets(t *testing.T) {

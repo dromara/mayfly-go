@@ -9,47 +9,30 @@ import (
 	"mayfly-go/internal/pkg/utils"
 	"mayfly-go/internal/redis/application/dto"
 	"mayfly-go/internal/redis/domain/entity"
-	"mayfly-go/internal/redis/domain/repository"
 	"mayfly-go/internal/redis/imsg"
 	"mayfly-go/internal/redis/rdm"
+	resourceapp "mayfly-go/internal/resource/application"
 	tagapp "mayfly-go/internal/tag/application"
-	tagdto "mayfly-go/internal/tag/application/dto"
 	tagentity "mayfly-go/internal/tag/domain/entity"
-	"mayfly-go/pkg/base"
 	"mayfly-go/pkg/errorx"
 	"mayfly-go/pkg/logx"
-	"mayfly-go/pkg/model"
 	"mayfly-go/pkg/utils/collx"
 	"mayfly-go/pkg/utils/jsonx"
-	"mayfly-go/pkg/utils/stringx"
-	"strconv"
 	"strings"
 
 	"github.com/redis/go-redis/v9"
 	"github.com/spf13/cast"
 )
 
+// Redis redis 资源应用服务：资源的增删改查/启停/列表由资源模块统一提供，
+// 本模块保留运行期能力（按 code 获取连接、命令执行与审批流程联动）。
 type Redis interface {
-	base.App[*entity.Redis]
 	flowapp.FlowBizHandler
 
-	// 分页获取机器脚本信息列表
-	GetPageList(condition *entity.RedisQuery, orderBy ...string) (*model.PageResult[*entity.Redis], error)
+	// GetRedisConn 获取数据库连接实例（code 为资源编码）
+	GetRedisConn(ctx context.Context, code string, db int) (*rdm.RedisConn, error)
 
-	// 测试连接
-	TestConn(re *dto.SaveRedis) error
-
-	SaveRedis(ctx context.Context, param *dto.SaveRedis) error
-
-	// 删除数据库信息
-	Delete(ctx context.Context, id uint64) error
-
-	// 获取数据库连接实例
-	// id: 数据库实例id
-	// db: 库号
-	GetRedisConn(ctx context.Context, id uint64, db int) (*rdm.RedisConn, error)
-
-	// 执行redis命令
+	// RunCmd 执行redis命令
 	RunCmd(ctx context.Context, redisConn *rdm.RedisConn, cmdParam *dto.RunCmd) (any, error)
 
 	// CheckCmdFlow 按已绑定流程定义的触发策略判定该命令能否直接执行：命令名与完整命令文本作为策略字段，
@@ -107,195 +90,34 @@ func WarnAckDirectOf(acknowledged bool) WarnAck {
 var _ Redis = (*redisAppImpl)(nil)
 
 type redisAppImpl struct {
-	base.AppImpl[*entity.Redis, repository.Redis]
-
+	resourceApp         resourceapp.Resource    `inject:"T"`
 	tagApp              tagapp.TagTreeService   `inject:"T"`
 	accessApp           accessapp.Access        `inject:"T"`
 	procdefApp          flowapp.Procdef         `inject:"T"`
 	resourceAuthCertApp tagapp.ResourceAuthCert `inject:"T"`
 }
 
-// 分页获取redis列表
-func (r *redisAppImpl) GetPageList(condition *entity.RedisQuery, orderBy ...string) (*model.PageResult[*entity.Redis], error) {
-	return r.GetRepo().GetRedisList(condition, orderBy...)
-}
-
-func (r *redisAppImpl) TestConn(param *dto.SaveRedis) error {
-	db := 0
-	re := param.Redis
-	if re.Db != "" {
-		db = cast.ToInt(strings.Split(re.Db, ",")[0])
-	}
-
-	authCert, err := r.resourceAuthCertApp.GetRealAuthCert(param.AuthCert)
-	if err != nil {
-		return err
-	}
-
-	rc, err := re.ToRedisInfo(db, authCert).Conn()
-	if err != nil {
-		return err
-	}
-	rc.Close()
-	return nil
-}
-
-func (r *redisAppImpl) SaveRedis(ctx context.Context, param *dto.SaveRedis) error {
-	re := param.Redis
-	tagCodePaths := param.TagCodePaths
-	// 查找是否存在该库
-	oldRedis := &entity.Redis{
-		Host:               re.Host,
-		SshTunnelMachineId: re.SshTunnelMachineId,
-	}
-	err := r.GetByCond(oldRedis)
-
-	if re.Id == 0 {
-		if err == nil {
-			return errorx.NewBizI(ctx, imsg.ErrRedisInfoExist)
-		}
-		// 生成随机编号
-		re.Code = stringx.RandLower(10)
-
-		return r.Tx(ctx, func(ctx context.Context) error {
-			return r.Insert(ctx, re)
-		}, func(ctx context.Context) error {
-			return r.tagApp.SaveResourceTag(ctx, &tagdto.SaveResourceTag{
-				ResourceTag: &tagdto.ResourceTag{
-					Type: tagentity.TagTypeRedis,
-					Code: re.Code,
-					Name: re.Name,
-				},
-				ParentTagCodePaths: tagCodePaths,
-			})
-		}, func(ctx context.Context) error {
-			return r.resourceAuthCertApp.RelateAuthCert(ctx, &tagdto.RelateAuthCert{
-				ResourceCode: re.Code,
-				ResourceType: tagentity.TagTypeRedis,
-				AuthCerts:    []*tagentity.ResourceAuthCert{param.AuthCert},
-			})
-		})
-	}
-
-	// 如果存在该库，则校验修改的库是否为该库
-	if err == nil && oldRedis.Id != re.Id {
-		return errorx.NewBizI(ctx, imsg.ErrRedisInfoExist)
-	}
-	// 如果调整了host sshid等会查不到旧数据，故需要根据id获取旧信息将code赋值给标签进行关联
-	if oldRedis.Code == "" {
-		loaded, loadErr := r.GetById(re.Id)
-		if loadErr != nil {
-			return errorx.NewBiz("redis not found")
-		}
-		oldRedis = loaded
-	}
-
-	// 校验当前操作者是否有权操作该资源，防止越权修改他人资源信息
-	if err := r.accessApp.CheckByCode(ctx, consts.ResourceTypeRedis, oldRedis.Code); err != nil {
-		return err
-	}
-
-	re.Code = ""
-	if err := r.Tx(ctx, func(ctx context.Context) error {
-		return r.UpdateById(ctx, re)
-	}, func(ctx context.Context) error {
-		if oldRedis.Name != re.Name {
-			if err := r.tagApp.UpdateTagName(ctx, tagentity.TagTypeRedis, oldRedis.Code, re.Name); err != nil {
-				return err
-			}
-		}
-		return r.tagApp.SaveResourceTag(ctx, &tagdto.SaveResourceTag{
-			ResourceTag: &tagdto.ResourceTag{
-				Type: tagentity.TagTypeRedis,
-				Code: oldRedis.Code,
-				Name: re.Name,
-			},
-			ParentTagCodePaths: tagCodePaths,
-		})
-	}, func(ctx context.Context) error {
-		return r.resourceAuthCertApp.RelateAuthCert(ctx, &tagdto.RelateAuthCert{
-			ResourceCode: oldRedis.Code,
-			ResourceType: tagentity.TagTypeRedis,
-			AuthCerts:    []*tagentity.ResourceAuthCert{param.AuthCert},
-		})
-	}); err != nil {
-		return err
-	}
-
-	// 提交成功后关闭该实例各库的连接池：host/端口/密码/模式/库位任一变化都会改变建连参数，
-	// 池里缓存的仍是按旧配置建的连接；事务失败时配置未变，不得拆活跃会话的池。
-	// 池键是 id/库位，按旧配置的库位清单逐条回收
-	closeRedisConnPools(re.Id, oldRedis.Db)
-	return nil
-}
-
-// 删除Redis信息
-func (r *redisAppImpl) Delete(ctx context.Context, id uint64) error {
-	re, err := r.GetById(id)
-	if err != nil {
-		return errorx.NewBiz("redis not found")
-	}
-	if err := r.Tx(ctx, func(ctx context.Context) error {
-		return r.DeleteById(ctx, id)
-	}, func(ctx context.Context) error {
-		return r.tagApp.SaveResourceTag(ctx, &tagdto.SaveResourceTag{
-			ResourceTag: &tagdto.ResourceTag{
-				Type: tagentity.TagTypeRedis,
-				Code: re.Code,
-			},
-		})
-	}, func(ctx context.Context) error {
-		return r.resourceAuthCertApp.RelateAuthCert(ctx, &tagdto.RelateAuthCert{
-			ResourceCode: re.Code,
-			ResourceType: tagentity.TagTypeRedis,
-		})
-	}); err != nil {
-		return err
-	}
-
-	// 提交成功后再关闭该实例各库的连接池：池键是 id/库位，按实例配置的库位清单逐条回收
-	closeRedisConnPools(re.Id, re.Db)
-	return nil
-}
-
-// closeRedisConnPools 按库位清单逐条回收实例连接池；空清单对应默认库 0。
-// 非法库位跳过并记录告警，避免 cast 静默转 0 而误关默认库。
-func closeRedisConnPools(id uint64, dbList string) {
-	if strings.TrimSpace(dbList) == "" {
-		rdm.CloseConn(id, 0)
-		return
-	}
-	for _, dbStr := range strings.Split(dbList, ",") {
-		dbStr = strings.TrimSpace(dbStr)
-		if dbStr == "" {
-			continue
-		}
-		db, err := strconv.Atoi(dbStr)
-		if err != nil {
-			logx.Warnf("close redis conn pools: invalid db %q, redisId: %d", dbStr, id)
-			continue
-		}
-		rdm.CloseConn(id, db)
-	}
-}
-
-// 获取数据库连接实例
-func (r *redisAppImpl) GetRedisConn(ctx context.Context, id uint64, db int) (*rdm.RedisConn, error) {
+// GetRedisConn 按资源 code 获取连接（含数据权限校验与连接配置指纹）。
+func (r *redisAppImpl) GetRedisConn(ctx context.Context, code string, db int) (*rdm.RedisConn, error) {
 	// 连接层统一进行数据权限校验，避免各操作接口遗漏鉴权
-	re, err := r.GetById(id)
-	if err != nil {
-		return nil, errorx.NewBiz("redis not found")
-	}
-	if err := r.accessApp.CheckByCode(ctx, consts.ResourceTypeRedis, re.Code); err != nil {
+	if err := r.accessApp.CheckByCode(ctx, consts.ResourceTypeRedis, code); err != nil {
 		return nil, err
 	}
-
-	return rdm.GetRedisConn(ctx, id, db, func() (*rdm.RedisInfo, error) {
-		authCert, err := r.resourceAuthCertApp.GetResourceAuthCert(tagentity.TagTypeRedis, re.Code)
-		if err != nil {
-			return nil, err
-		}
-		return re.ToRedisInfo(db, authCert, r.tagApp.ListTagPathByTypeAndCode(consts.ResourceTypeRedis, re.Code)...), nil
+	snap, err := r.resourceApp.GetSnapshotByCode(ctx, consts.ResourceTypeRedis, code)
+	if err != nil {
+		return nil, err
+	}
+	authCert, err := r.resourceAuthCertApp.GetResourceAuthCert(tagentity.TagTypeRedis, code)
+	if err != nil {
+		return nil, err
+	}
+	re, err := entity.NewRedis(snap)
+	if err != nil {
+		return nil, err
+	}
+	fp := resourceapp.Fingerprint(snap, authCert)
+	return rdm.GetRedisConn(ctx, code, fp, db, func() (*rdm.RedisInfo, error) {
+		return re.ToRedisInfo(db, authCert, fp, r.tagApp.ListTagPathByTypeAndCode(consts.ResourceTypeRedis, code)...), nil
 	})
 }
 
@@ -351,9 +173,9 @@ func (r *redisAppImpl) CheckCmdTrigger(ctx context.Context, procdef *flowentity.
 }
 
 type FlowRedisRunCmdBizForm struct {
-	Id  uint64 `json:"id"`  // redis id
-	Db  int    `json:"db"`  // redis db
-	Cmd string `json:"cmd"` // redis cmd
+	Code string `json:"code"` // redis 资源 code（迁移已将历史工单 biz_form 的 id 改写为 code）
+	Db   int    `json:"db"`   // redis db
+	Cmd  string `json:"cmd"`  // redis cmd
 }
 
 func (r *redisAppImpl) FlowBizHandle(ctx context.Context, bizHandleParam *flowapp.BizHandleParam) (any, error) {
@@ -376,7 +198,7 @@ func (r *redisAppImpl) FlowBizHandle(ctx context.Context, bizHandleParam *flowap
 	// 留下「审批通过却执行失败」的结果；执行归属也应记在发起人身上
 	ctx = flowapp.BizOperatorContext(ctx, bizHandleParam)
 
-	redisConn, err := r.GetRedisConn(ctx, runCmdParam.Id, runCmdParam.Db)
+	redisConn, err := r.GetRedisConn(ctx, runCmdParam.Code, runCmdParam.Db)
 	if err != nil {
 		return nil, err
 	}
@@ -384,7 +206,7 @@ func (r *redisAppImpl) FlowBizHandle(ctx context.Context, bizHandleParam *flowap
 	handleRes := make([]map[string]any, 0)
 	hasErr := false
 
-	utils.SplitStmts(strings.NewReader(runCmdParam.Cmd), ';', func(stmt string) error {
+	if err := utils.SplitStmts(strings.NewReader(runCmdParam.Cmd), ';', func(stmt string) error {
 		cmd := strings.TrimSpace(stmt)
 		runRes := collx.Kvs("cmd", cmd)
 		if res, err := redisConn.RunCmd(ctx, collx.ArrayMap[string, any](parseRedisCommand(cmd), func(val string) any { return val })...); err != nil {
@@ -395,7 +217,9 @@ func (r *redisAppImpl) FlowBizHandle(ctx context.Context, bizHandleParam *flowap
 		}
 		handleRes = append(handleRes, runRes)
 		return nil
-	})
+	}); err != nil {
+		return nil, err
+	}
 
 	if hasErr {
 		return handleRes, errorx.NewBizI(ctx, imsg.ErrHasRunFailCmd)

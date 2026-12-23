@@ -5,6 +5,7 @@ import { completeNotification, createOrUpdateNotification } from '../global-noti
 import MachineFolderUploadProgress from './MachineFolderUploadProgress.vue';
 import { formatByteSize } from '@/common/utils/format';
 import { shouldApplyLocalProgress } from './upload-progress-source';
+import { toByteSize } from './byteSize';
 
 /** 单个文件的上传状态 */
 export interface FolderFileProgress {
@@ -51,18 +52,6 @@ const folderUploadAborters = new Map<string, () => void>();
 
 /** 文件夹上传状态表 */
 const folderStates = reactive<Map<string, FolderUploadProgress>>(new Map());
-
-/**
- * 把数值字段收敛成「有限且非负」的字节数。
- * 非法值（undefined / NaN / 负数）一律视为无值，避免界面渲染出 NaN。
- */
-function toByteSize(value: unknown): number | undefined {
-    const num = typeof value === 'number' ? value : Number(value);
-    if (!Number.isFinite(num) || num < 0) {
-        return undefined;
-    }
-    return num;
-}
 
 /**
  * 结束文件夹上传任务：写入终态 → 延迟关闭通知 → 清理状态（幂等）

@@ -1,4 +1,5 @@
 import EnumValue from './Enum';
+import { RESOURCE_TYPE_META, RESOURCE_TYPE_META_BY_VALUE, type ResourceTypeMeta } from './resourceTypes.generated';
 // element plus 自带国际化
 import zhcnLocale from 'element-plus/es/locale/lang/zh-cn';
 import enLocale from 'element-plus/es/locale/lang/en';
@@ -15,19 +16,62 @@ export const LinkTypeEnum = {
 };
 
 // 资源类型
-export const ResourceTypeEnum = {
-    Machine: EnumValue.of(1, 'tag.machine').setExtra({ icon: 'icon machine/machine', iconColor: 'var(--el-color-primary)' }).tagTypeSuccess(),
-    Db: EnumValue.of(2, 'tag.db').setExtra({ icon: 'icon db/db', iconColor: 'var(--el-color-warning)' }).tagTypeWarning(),
-    Redis: EnumValue.of(3, 'tag.redis').setExtra({ icon: 'icon redis/redis', iconColor: 'var(--el-color-danger)' }).tagTypeInfo(),
-    Mongo: EnumValue.of(4, 'tag.mongo').setExtra({ icon: 'icon mongo/mongo', iconColor: 'var(--el-color-success)' }).tagTypeDanger(),
-    AuthCert: EnumValue.of(5, 'ac.ac').setExtra({ icon: 'Ticket', iconColor: 'var(--el-color-success)' }),
-    Es: EnumValue.of(6, 'tag.es').setExtra({ icon: 'icon es/es-color', iconColor: 'var(--el-color-warning)' }).tagTypeWarning(),
-    Container: EnumValue.of(7, 'tag.container').setExtra({ icon: 'icon docker/docker', iconColor: 'var(--el-color-primary)' }),
-    MqKafka: EnumValue.of(8, 'tag.mq.kafka').setExtra({ icon: 'icon mq/kafka', iconColor: 'var(--el-color-primary)' }),
-    Milvus: EnumValue.of(9, 'tag.milvus').setExtra({ icon: 'icon milvus/milvus', iconColor: 'var(--el-color-primary)' }),
+//
+// 真源是后端 consts 中心元数据（server/internal/pkg/consts/resource_type_manifest.go），
+// 由 `go run ./cmd/contractgen` 生成 resourceTypes.generated.ts；这里只把元数据包装成
+// EnumValue，不再手写数值/文案键/图标/配色（新增类型改后端 manifest 一处即可）。
+const enumValueFromMeta = (meta: ResourceTypeMeta): EnumValue<number> => {
+    const value = EnumValue.of(meta.value, meta.labelKey);
+    const extra: Record<string, string> = {};
+    if (meta.icon) {
+        extra.icon = meta.icon;
+    }
+    if (meta.iconColor) {
+        extra.iconColor = meta.iconColor;
+    }
+    if (Object.keys(extra).length) {
+        value.setExtra(extra);
+    }
+    if (meta.tagType) {
+        value.setTagType(meta.tagType);
+    }
+    return value;
 };
 
-// 标签关联的资源类型
+const metaByValue = (value: number): ResourceTypeMeta => {
+    const meta = RESOURCE_TYPE_META_BY_VALUE[value];
+    if (!meta) {
+        throw new Error(`[resource] 资源类型 ${value} 未在中心元数据登记`);
+    }
+    return meta;
+};
+
+const buildResourceTypeEnum = (): Record<string, EnumValue<number>> => {
+    const out: Record<string, EnumValue<number>> = {};
+    for (const meta of RESOURCE_TYPE_META) {
+        if (meta.enumName) {
+            out[meta.enumName] = enumValueFromMeta(meta);
+        }
+    }
+    return out;
+};
+
+export interface ResourceTypeEnumMap {
+    [key: string]: EnumValue<number>;
+    Machine: EnumValue<number>;
+    Db: EnumValue<number>;
+    Redis: EnumValue<number>;
+    Mongo: EnumValue<number>;
+    AuthCert: EnumValue<number>;
+    Es: EnumValue<number>;
+    Container: EnumValue<number>;
+    MqKafka: EnumValue<number>;
+    Milvus: EnumValue<number>;
+}
+
+export const ResourceTypeEnum: ResourceTypeEnumMap = buildResourceTypeEnum() as unknown as ResourceTypeEnumMap;
+
+// 标签关联的资源类型（8 类资源主体复用 ResourceTypeEnum；凭证/标签/库名是标签树节点类型）
 export const TagResourceTypeEnum = {
     PublicAuthCert: EnumValue.of(-2, 'tag.ac.publicAc').setExtra({ icon: 'Ticket' }),
     Tag: EnumValue.of(-1, 'tag.tag').setExtra({ icon: 'CollectionTag' }),
@@ -44,7 +88,7 @@ export const TagResourceTypeEnum = {
 
     Milvus: ResourceTypeEnum.Milvus,
 
-    Db: EnumValue.of(22, 'tag.db').setExtra({ icon: 'icon db/db' }),
+    Db: enumValueFromMeta(metaByValue(22)),
 };
 
 // 标签关联的资源类型路径

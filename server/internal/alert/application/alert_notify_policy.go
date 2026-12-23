@@ -56,24 +56,15 @@ func (a *alertNotifyPolicyAppImpl) SaveAlertNotifyPolicy(ctx context.Context, po
 	if policy.Id == 0 {
 		err = a.Insert(ctx, policy)
 	} else {
-		err = a.UpdateById(ctx, policy)
+		err = a.GetRepo().UpdateAllColumns(ctx, policy)
 	}
 	if err != nil {
 		return err
 	}
 
-	// 保存标签绑定到 t_label_binding 表
-	if matchLabelsJSON != "" && matchLabelsJSON != "{}" {
-		var labels map[string]string
-		if err := json.Unmarshal([]byte(matchLabelsJSON), &labels); err == nil && len(labels) > 0 {
-			if err := a.labelBindingApp.SaveBindingsByLabels(ctx, labelentity.LabelTargetAlertNotifyPolicy, policy.Id, labels); err != nil {
-				return err
-			}
-		}
-	} else {
-		if err := a.labelBindingApp.DeleteByTarget(ctx, labelentity.LabelTargetAlertNotifyPolicy, policy.Id); err != nil {
-			return err
-		}
+	// 全量覆盖标签绑定：SaveBindingsByLabels 对空集（含 "{}"）自动清空旧绑定
+	if err := saveTargetLabelBindings(ctx, a.labelBindingApp, labelentity.LabelTargetAlertNotifyPolicy, labelTargetCode(policy.Id), matchLabelsJSON); err != nil {
+		return err
 	}
 
 	// 回填 MatchLabels 以便 API 响应包含标签信息
@@ -89,7 +80,7 @@ func (a *alertNotifyPolicyAppImpl) DeleteNotifyPolicy(ctx context.Context, id ui
 	if _, err := a.GetById(id); err != nil {
 		return errorx.NewBizI(ctx, imsg.ErrNotifyPolicyNotFound, "id", id)
 	}
-	if err := a.labelBindingApp.DeleteByTarget(ctx, labelentity.LabelTargetAlertNotifyPolicy, id); err != nil {
+	if err := a.labelBindingApp.DeleteByTarget(ctx, labelentity.LabelTargetAlertNotifyPolicy, labelTargetCode(id)); err != nil {
 		return err
 	}
 	return a.DeleteById(ctx, id)
@@ -101,10 +92,10 @@ func (a *alertNotifyPolicyAppImpl) ChangeStatus(ctx context.Context, id uint64, 
 		return errorx.NewBizI(ctx, imsg.ErrNotifyPolicyNotFound, "id", id)
 	}
 	if status != entity.AlertNotifyPolicyStatusEnable && status != entity.AlertNotifyPolicyStatusDisable {
-		return errorx.NewBizI(ctx, imsg.ErrRuleStatusInvalid)
+		return errorx.NewBizI(ctx, imsg.ErrNotifyPolicyStatusInvalid)
 	}
 	policy.Status = status
-	return a.UpdateById(ctx, policy)
+	return a.GetRepo().UpdateById(ctx, policy, "status")
 }
 
 // ListEnabledWithLabels 返回所有启用策略并回填各策略的 MatchLabels（JSON）。
@@ -120,17 +111,17 @@ func (a *alertNotifyPolicyAppImpl) ListEnabledWithLabels(ctx context.Context) ([
 	}
 
 	// 批量加载所有启用策略的标签绑定
-	policyIds := make([]uint64, len(policies))
+	policyCodes := make([]string, len(policies))
 	for i, p := range policies {
-		policyIds[i] = p.Id
+		policyCodes[i] = labelTargetCode(p.Id)
 	}
-	allLabels, err := a.labelBindingApp.ListByTargets(ctx, labelentity.LabelTargetAlertNotifyPolicy, policyIds)
+	allLabels, err := a.labelBindingApp.ListByTargets(ctx, labelentity.LabelTargetAlertNotifyPolicy, policyCodes)
 	if err != nil {
 		return nil, err
 	}
 
 	for _, p := range policies {
-		if labels := bindingsToMap(allLabels[p.Id]); len(labels) > 0 {
+		if labels := bindingsToMap(allLabels[labelTargetCode(p.Id)]); len(labels) > 0 {
 			b, err := json.Marshal(labels)
 			if err != nil {
 				return nil, err
@@ -216,17 +207,18 @@ func validateAlertNotifyPolicy(ctx context.Context, policy *entity.AlertNotifyPo
 		return errorx.NewBizI(ctx, imsg.ErrNotifyPolicyNameRequired)
 	}
 	if policy.Status != entity.AlertNotifyPolicyStatusEnable && policy.Status != entity.AlertNotifyPolicyStatusDisable {
-		return errorx.NewBizI(ctx, imsg.ErrRuleStatusInvalid)
+		return errorx.NewBizI(ctx, imsg.ErrNotifyPolicyStatusInvalid)
 	}
 	if len(policy.ChannelIds) == 0 && len(policy.ReceiverIds) == 0 {
 		return errorx.NewBizI(ctx, imsg.ErrNotifyPolicyChannelRequired)
 	}
 
-	if policy.MatchLabels != "" && policy.MatchLabels != "{}" {
-		var labels map[string]string
-		if err := json.Unmarshal([]byte(policy.MatchLabels), &labels); err != nil {
-			return errorx.NewBizI(ctx, imsg.ErrNotifyPolicyMatchLabelsInvalid)
-		}
+	labels, err := parseLabelBindingJSON(policy.MatchLabels)
+	if err != nil {
+		return errorx.NewBizI(ctx, imsg.ErrNotifyPolicyMatchLabelsInvalid)
+	}
+	if len(labels) == 0 {
+		policy.MatchLabels = "{}"
 	}
 	return nil
 }

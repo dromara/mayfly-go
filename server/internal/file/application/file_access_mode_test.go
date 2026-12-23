@@ -19,6 +19,7 @@ import (
 
 	"mayfly-go/internal/file/domain/entity"
 	"mayfly-go/internal/file/domain/repository"
+	filestorage "mayfly-go/internal/file/infra/storage"
 	"mayfly-go/pkg/base"
 	"mayfly-go/pkg/global"
 
@@ -34,8 +35,12 @@ type stubFileRepo struct {
 }
 
 func newFileApp() *fileAppImpl {
-	// 内嵌的 AppImpl 以接口参数实例化（与 IOC 注入后的运行时形状一致），故 Repo 字段装的是 stub
-	return &fileAppImpl{AppImpl: base.AppImpl[*entity.File, repository.File]{Repo: &stubFileRepo{RepoImpl: &base.RepoImpl[*entity.File]{}}}}
+	// 内嵌的 AppImpl 以接口参数实例化（与 IOC 注入后的运行时形状一致），故 Repo 字段装的是 stub；
+	// 存储解析器用真实实现（本地存储指向 setupFileStorage 指定的临时目录）
+	return &fileAppImpl{
+		AppImpl:         base.AppImpl[*entity.File, repository.File]{Repo: &stubFileRepo{RepoImpl: &base.RepoImpl[*entity.File]{}}},
+		storageResolver: &filestorage.Resolver{},
+	}
 }
 
 // setupFileDb 内存 sqlite 建表并接管全局 db（仓储默认取 global.Db）

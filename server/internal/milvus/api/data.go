@@ -637,8 +637,10 @@ func generateArrayValue(field *entity.Field) interface{} {
 func getDimension(field *entity.Field) int64 {
 	if field.TypeParams != nil {
 		if dimStr, ok := field.TypeParams["dim"]; ok {
-			var dim int64
-			fmt.Sscanf(dimStr, "%d", &dim)
+			dim, err := strconv.ParseInt(dimStr, 10, 64)
+			if err != nil {
+				return 0
+			}
 			return dim
 		}
 	}

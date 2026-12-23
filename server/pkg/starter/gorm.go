@@ -3,11 +3,12 @@ package starter
 import (
 	"fmt"
 	"log"
-	"mayfly-go/pkg/gormx"
-	"mayfly-go/pkg/logx"
 	"strconv"
 	"strings"
 	"time"
+
+	"mayfly-go/pkg/gormx"
+	"mayfly-go/pkg/logx"
 
 	"github.com/glebarez/sqlite"
 	"gorm.io/driver/mysql"
@@ -15,37 +16,28 @@ import (
 	"gorm.io/gorm/logger"
 )
 
-func initDB(dbConf DBConf) (*gorm.DB, error) {
-	if dbConf.Dialect == DialectMySQL {
-		return initMysql(dbConf)
-	}
-
-	return initSQLite(dbConf)
+// dialectorFactories 元数据库各方言的连接构造入口。新增方言只需实现一个构造器并登记到
+// 本表，连接池、日志与 GORM 配置由 initDB 统一处理，不复制一份新的初始化流程。
+var dialectorFactories = map[DbDialect]func(DBConf) gorm.Dialector{
+	DialectMySQL:    mysqlDialector,
+	DialectPostgres: postgresDialector,
+	DialectSQLite:   sqliteDialector,
 }
 
-func initMysql(dbConf DBConf) (*gorm.DB, error) {
-	logx.Infof("connecting to mysql [%s]", dbConf.Address)
-	if dbConf.Config == "" {
-		dbConf.Config = "charset=utf8&loc=Local&parseTime=true"
+func initDB(dbConf DBConf) (*gorm.DB, error) {
+	factory, ok := dialectorFactories[dbConf.Dialect]
+	if !ok {
+		return nil, fmt.Errorf("unsupported database dialect: %q", dbConf.Dialect)
 	}
-
-	mysqlConfig := mysql.Config{
-		DSN:                       dbConf.Username + ":" + dbConf.Password + "@tcp(" + dbConf.Address + ")/" + dbConf.Name + "?" + dbConf.Config, // DSN data source name
-		DefaultStringSize:         191,                                                                                                           // string 类型字段的默认长度
-		DisableDatetimePrecision:  true,                                                                                                          // 禁用 datetime 精度，MySQL 5.6 之前的数据库不支持
-		DontSupportRenameIndex:    true,                                                                                                          // 重命名索引时采用删除并新建的方式，MySQL 5.7 之前的数据库和 MariaDB 不支持重命名索引
-		DontSupportRenameColumn:   true,                                                                                                          // 用 `change` 重命名列，MySQL 8 之前的数据库和 MariaDB 不支持重命名列
-		SkipInitializeWithVersion: false,                                                                                                         // 根据版本自动配置
-	}
-
-	db, err := gorm.Open(mysql.New(mysqlConfig), getGormConfig())
+	logx.Infof("connecting to %s [%s]", dbConf.Dialect, dbConf.Address)
+	db, err := gorm.Open(factory(dbConf), getGormConfig())
 	if err != nil {
-		logx.Errorf("failed to connect to mysql! [%s]", err.Error())
+		logx.Errorf("failed to connect to %s! [%s]", dbConf.Dialect, err.Error())
 		return nil, err
 	}
 	sqlDB, err := db.DB()
 	if err != nil {
-		return nil, fmt.Errorf("failed to get mysql handle: %w", err)
+		return nil, fmt.Errorf("failed to get %s handle: %w", dbConf.Dialect, err)
 	}
 	sqlDB.SetMaxIdleConns(dbConf.MaxIdleConns)
 	sqlDB.SetMaxOpenConns(dbConf.MaxOpenConns)
@@ -55,6 +47,25 @@ func initMysql(dbConf DBConf) (*gorm.DB, error) {
 		db = db.Debug()
 	}
 	return db, nil
+}
+
+func mysqlDialector(dbConf DBConf) gorm.Dialector {
+	if dbConf.Config == "" {
+		dbConf.Config = "charset=utf8&loc=Local&parseTime=true"
+	}
+	mysqlConfig := mysql.Config{
+		DSN:                       dbConf.Username + ":" + dbConf.Password + "@tcp(" + dbConf.Address + ")/" + dbConf.Name + "?" + dbConf.Config, // DSN data source name
+		DefaultStringSize:         191,                                                                                                           // string 类型字段的默认长度
+		DisableDatetimePrecision:  true,                                                                                                          // 禁用 datetime 精度，MySQL 5.6 之前的数据库不支持
+		DontSupportRenameIndex:    true,                                                                                                          // 重命名索引时采用删除并新建的方式，MySQL 5.7 之前的数据库和 MariaDB 不支持重命名索引
+		DontSupportRenameColumn:   true,                                                                                                          // 用 `change` 重命名列，MySQL 8 之前的数据库和 MariaDB 不支持重命名列
+		SkipInitializeWithVersion: false,                                                                                                         // 根据版本自动配置
+	}
+	return mysql.New(mysqlConfig)
+}
+
+func postgresDialector(dbConf DBConf) gorm.Dialector {
+	return gormx.NewPostgresDialector(pgDSN(dbConf))
 }
 
 // sqliteBusyTimeoutMs 锁冲突时的等待上限：SQLite 是单写者引擎，元数据库的写入大量来自请求与
@@ -70,24 +81,12 @@ func sqliteDsn(address string) string {
 	return address + "?" + pragma
 }
 
-func initSQLite(dbConf DBConf) (*gorm.DB, error) {
-	logx.Infof("connecting to sqlite [%s]", dbConf.Address)
+func sqliteDialector(dbConf DBConf) gorm.Dialector {
 	// 连接池沿用配置值，**刻意不收成一条连接**：单连接确实能让写入完全串行、从根上避开锁冲突，
 	// 但代价是「事务内的读」永远等不到第二条连接而永久挂死 —— 基座那批不收 ctx 的历史读入口在
 	// 业务事务链上大量存在（架构守卫只能看见直接写在 Tx 闭包里的那些，经仓储方法间接发生的读看不见），
 	// 而永久挂死比一次可重试的锁错误严重得多。锁冲突改由 busy_timeout 排队解决
-	db, err := gorm.Open(sqlite.Open(sqliteDsn(dbConf.Address)), getGormConfig())
-	if err != nil {
-		logx.Errorf("failed to connect to sqlite! [%s]", err.Error())
-		return nil, err
-	}
-	sqlDB, err := db.DB()
-	if err != nil {
-		return nil, fmt.Errorf("failed to get sqlite handle: %w", err)
-	}
-	sqlDB.SetMaxIdleConns(dbConf.MaxIdleConns)
-	sqlDB.SetMaxOpenConns(dbConf.MaxOpenConns)
-	return db, nil
+	return sqlite.Open(sqliteDsn(dbConf.Address))
 }
 
 func getGormConfig() *gorm.Config {

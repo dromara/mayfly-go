@@ -11,7 +11,7 @@ import type {
     SqlSnippetTemplate,
 } from './types';
 import { createDefaultColumns, defaultColumnConfigs } from './shared/defaultColumns';
-import { buildSchemaTable, extractSchema, matchNumericType, QuoteEscape, wrapValueOracle } from './shared/utils';
+import { buildSchemaTable, extractSchema, getDefaultDataType, QuoteEscape, wrapValueOracle } from './shared/utils';
 import { defineCapabilities, plsqlSplitOptions } from './shared/capabilities';
 import { diffPrimaryKey } from './shared/primaryKey';
 import { rownumPageSnippet } from './shared/snippets';
@@ -62,7 +62,7 @@ const replaceFunctions: EditorCompletionItem[] = [
     //  字符函数
     { label: 'ASCII', insertText: 'ASCII(x)', description: '返回字符X的ASCII码' },
     { label: 'CONCAT', insertText: 'CONCAT(x,y)', description: '连接字符串X和Y' },
-    { label: 'INSTR', insertText: 'INSTR(X,STR[,START][,N)', description: '从X中查找str，可以指定从start开始，也可以指定从n开始' },
+    { label: 'INSTR', insertText: 'INSTR(X,STR[,START][,N])', description: '从X中查找str，可以指定从start开始，也可以指定从n开始' },
     { label: 'LENGTH', insertText: 'LENGTH(x)', description: '返回X的长度' },
     { label: 'LOWER', insertText: 'LOWER(X)', description: 'X转换成小写' },
     { label: 'UPPER', insertText: 'UPPER(X)', description: 'X转换成大写' },
@@ -80,7 +80,7 @@ const replaceFunctions: EditorCompletionItem[] = [
     { label: 'LOG', insertText: 'LOG(X,Y)', description: 'X为底Y的对数' },
     { label: 'MOD', insertText: 'MOD(X,Y)', description: 'X除以Y的余数' },
     { label: 'POWER', insertText: 'POWER(X,Y)', description: 'X的Y次幂' },
-    { label: 'ROUND', insertText: 'ROUND(X [,Y]})', description: 'X在第Y位四舍五入' },
+    { label: 'ROUND', insertText: 'ROUND(X [,Y])', description: 'X在第Y位四舍五入' },
     { label: 'SQRT', insertText: 'SQRT(n)', description: '求数值 n 的平方根' },
     { label: 'TRUNC', insertText: 'TRUNC(n [,m])', description: "截取数值函数，str 内只能为数字和'-', '+', '.' 的组合" },
     //日期时间函数
@@ -88,11 +88,11 @@ const replaceFunctions: EditorCompletionItem[] = [
     { label: 'LAST_DAY', insertText: 'LAST_DAY(date)', description: '返回输入日期所在月份最后一天的日期' },
     { label: 'EXTRACT', insertText: 'EXTRACT(fmt FROM d)', description: '提取日期中的特定部分' },
     { label: 'CURRENT_DATE', insertText: 'CURRENT_DATE', description: '获取当前日期' },
-    { label: 'CURRENT_TIMESTAMP', insertText: 'TIMESTAMP', description: '获取当前时间' },
+    { label: 'CURRENT_TIMESTAMP', insertText: 'CURRENT_TIMESTAMP', description: '获取当前时间' },
     // 转换函数
     { label: 'TO_CHAR', insertText: `TO_CHAR(d|n, 'yyyy-MM-dd HH24:mi:ss')`, description: '把日期和数字转换为制定格式的字符串' },
     { label: 'TO_DATE', insertText: `TO_DATE(X, 'yyyy-MM-dd HH24:mi:ss')`, description: '把一个字符串以fmt格式转换成一个日期类型' },
-    { label: 'TO_NUMBER', insertText: `TO_NUMBER(X, 'yyyy-MM-dd HH24:mi:ss')`, description: '把一个字符串以fmt格式转换为一个数字' },
+    { label: 'TO_NUMBER', insertText: `TO_NUMBER(X, 'fmt')`, description: '把一个字符串以fmt格式转换为一个数字' },
     { label: 'TO_TIMESTAMP', insertText: `TO_TIMESTAMP(X, 'yyyy-MM-dd HH24:mi:ss.ff')`, description: '把一个字符串以fmt格式转换为日期类型' },
     // 其他
     { label: 'NVL', insertText: 'NVL(X,VALUE)', description: '如果X为空，返回value，否则返回X' },
@@ -154,7 +154,7 @@ export class OracleDialect extends SchemaDialectBase {
             icon: 'icon db/oracle',
             defaultPort: 1521,
             formatSqlDialect: 'plsql',
-            columnTypes: ORACLE_TYPE_LIST.sort((a, b) => a.udtName.localeCompare(b.udtName)),
+            columnTypes: [...ORACLE_TYPE_LIST].sort((a, b) => a.udtName.localeCompare(b.udtName)),
         };
         return oracleDialectInfo;
     }
@@ -169,7 +169,6 @@ export class OracleDialect extends SchemaDialectBase {
         let { keywords, operators, builtinVariables } = sqlLanguage;
         let functionNames = replaceFunctions.map((a) => a.label);
         let excludeKeywords = new Set(functionNames.concat(operators));
-        excludeKeywords.add('SELECT');
 
         oracleCompletions = {
             keywords: keywords
@@ -191,13 +190,14 @@ export class OracleDialect extends SchemaDialectBase {
     }
 
     getDefaultSelectSql(db: string, table: string, condition: string, orderBy: string, pageNum: number, limit: number) {
+        // ROWNUM 先于 ORDER BY 生效：先在内层排序，再由外层截断，否则会先截行再排序拿错页
+        const inner = `SELECT * FROM ${this.quoteIdentifier(table)} ${condition ? 'WHERE ' + condition : ''} ${orderBy ? orderBy : ''}`.trim();
         return `
         SELECT *
         FROM (
             SELECT t.*, ROWNUM AS rn
-            FROM "${table}" t
-            WHERE ROWNUM <=${pageNum * limit} ${condition ? ' and ' + condition : ''}
-            ${orderBy ? orderBy : ''}
+            FROM (${inner}) t
+            WHERE ROWNUM <=${pageNum * limit}
         )
         WHERE rn > ${(pageNum - 1) * limit}
         `;
@@ -208,9 +208,9 @@ export class OracleDialect extends SchemaDialectBase {
     }
 
     getPreviewSql(sql: string, limit = 1): string {
-        // Oracle 11g 及以前无 OFFSET/FETCH，以 ROWNUM 伪列限行
-        const hasCondition = /where/i.test(sql);
-        return `${sql} ${hasCondition ? 'AND' : 'WHERE'} ROWNUM <= ${limit}`;
+        // Oracle 11g 及以前无 OFFSET/FETCH，以 ROWNUM 伪列限行；包一层子查询才能兼容 ORDER BY/尾分号
+        const inner = sql.trim().replace(/;+\s*$/, '');
+        return `SELECT * FROM (${inner}) WHERE ROWNUM <= ${limit}`;
     }
 
     getPageSnippet(): SqlSnippetTemplate {
@@ -225,7 +225,7 @@ export class OracleDialect extends SchemaDialectBase {
 
     /** Oracle 默认值需加引号的类型名（额外包含 LONG/CLOB/BLOB 等大对象类型） */
     protected getDefaultValueQuotedTypeNames(): string[] {
-        return ['CHAR', 'TIME', 'DATE', 'LONG', 'CLOB', 'BLOB', 'BFILE'];
+        return ['char', 'time', 'date', 'long', 'clob', 'blob', 'bfile'];
     }
 
     /** Oracle 时间/日期列的默认值中不加引号的函数名（基类统一转小写比较） */
@@ -240,17 +240,20 @@ export class OracleDialect extends SchemaDialectBase {
      * create=true 时自增列生成 `generated by default as IDENTITY`；create=false 时忽略自增。
      */
     private genOracleColumnSql(cl: ColumnDefinition, create: boolean): string {
+        const name = this.resolveColumnName(cl);
+        if (cl.autoIncrement && create) {
+            // IDENTITY 列不写类型长度/DEFAULT，也不能改写入参 cl.type（会污染表编辑模型）
+            return ` ${this.quoteIdentifier(name)} number generated by default as IDENTITY ${cl.nullable ? 'NULL' : 'NOT NULL'} `;
+        }
         const length = this.getTypeLengthSql(cl);
         const defVal = this.getDefaultValueSql(cl);
-        let incr = '';
-        if (cl.autoIncrement && create) {
-            cl.type = 'number';
-            incr = 'generated by default as IDENTITY';
-        }
-        const name = this.resolveColumnName(cl);
-        const baseSql = ` ${this.quoteIdentifier(name)} ${cl.type}${incr ? '' : this.getTypeLengthSql(cl)} ${incr}`;
         // NOT NULL 在 Oracle 里是列约束，MODIFY 时省略可空性不会撤销既有约束，故可空必须显式写出 NULL
-        return incr ? baseSql : ` ${this.quoteIdentifier(name)} ${cl.type}${length} ${defVal} ${cl.nullable ? 'NULL' : 'NOT NULL'} `;
+        return ` ${this.quoteIdentifier(name)} ${cl.type}${length} ${defVal} ${cl.nullable ? 'NULL' : 'NOT NULL'} `;
+    }
+
+    /** 建表列 DDL 钩子：Oracle 11g 子类覆写以改用序列默认值（而非 IDENTITY） */
+    protected createTableColumnSql(cl: ColumnDefinition, _data: TableEditContext): string {
+        return this.genOracleColumnSql(cl, true);
     }
 
     /** 基类 genColumnBasicSql 的 Oracle 适配：默认按 ALTER 语义（不生成 IDENTITY） */
@@ -273,7 +276,7 @@ export class OracleDialect extends SchemaDialectBase {
         // 创建表结构
         let fields: string[] = [];
         data.fields.res.forEach((item: ColumnDefinition) => {
-            item.name && fields.push(this.genOracleColumnSql(item, true));
+            item.name && fields.push(this.createTableColumnSql(item, data));
             // 列注释
             if (item.comment) {
                 columCommentSql += `COMMENT ON COLUMN ${dbTable}.${this.quoteIdentifier(item.name)} IS '${QuoteEscape(item.comment)}';`;
@@ -329,16 +332,15 @@ export class OracleDialect extends SchemaDialectBase {
 
         if (changeData.upd.length > 0) {
             changeData.upd.forEach((a) => {
-                let commentSql = `COMMENT ON COLUMN ${dbTable}.${this.quoteIdentifier(a.name)} IS '${QuoteEscape(a.comment)}'`;
-                if (a.comment && a.oldName === a.name) {
-                    commentArr.push(commentSql);
-                }
+                const renamed = !!a.oldName && a.name !== a.oldName;
+                const old = tableData.fields.oldFields.find((f) => f.name === (a.oldName || a.name));
                 // 修改了字段名
-                if (a.oldName !== a.name) {
+                if (renamed) {
                     renameArr.push(`${baseSql} RENAME COLUMN ${this.quoteIdentifier(a.oldName!)} TO ${this.quoteIdentifier(a.name)}`);
-                    if (a.comment) {
-                        commentArr.push(commentSql);
-                    }
+                }
+                // 注释变化（含清空）才下发；Oracle 空串等同 NULL，可撤销旧注释
+                if ((old?.comment ?? '') !== (a.comment ?? '')) {
+                    commentArr.push(`COMMENT ON COLUMN ${dbTable}.${this.quoteIdentifier(a.name)} IS '${QuoteEscape(a.comment)}'`);
                 }
                 modifyArr.push(`${baseSql} MODIFY (${this.genOracleColumnSql(a, false)})`);
             });
@@ -380,6 +382,8 @@ export class OracleDialect extends SchemaDialectBase {
     }
 
     getModifyIndexSql(tableData: TableEditContext, tableName: string, changeData: ChangeDiff<IndexDefinition>): string {
+        const dbTable = buildSchemaTable(this.quoteIdentifier, tableData.db, tableName);
+        const schema = extractSchema(tableData.db);
         let dropIndexNames: string[] = [];
         let addIndexes: IndexDefinition[] = [];
 
@@ -406,14 +410,15 @@ export class OracleDialect extends SchemaDialectBase {
             let sql: string[] = [];
             if (dropIndexNames.length > 0) {
                 dropIndexNames.forEach((a) => {
-                    sql.push(`DROP INDEX ${this.quoteIdentifier(a)}`);
+                    const idxRef = schema ? `${this.quoteIdentifier(schema)}.${this.quoteIdentifier(a)}` : this.quoteIdentifier(a);
+                    sql.push(`DROP INDEX ${idxRef}`);
                 });
             }
 
             if (addIndexes.length > 0) {
                 addIndexes.forEach((a) => {
                     const cols = a.columnNames.map((c) => this.quoteIdentifier(c)).join(',');
-                    sql.push(`CREATE ${a.unique ? 'UNIQUE ' : ''}INDEX ${this.quoteIdentifier(a.indexName)} ON ${this.quoteIdentifier(tableName)} (${cols})`);
+                    sql.push(`CREATE ${a.unique ? 'UNIQUE ' : ''}INDEX ${this.quoteIdentifier(a.indexName)} ON ${dbTable} (${cols})`);
                 });
             }
             return sql.join(';');
@@ -437,14 +442,12 @@ export class OracleDialect extends SchemaDialectBase {
     }
 
     getDataType(columnType: string): DataType {
-        if (matchNumericType(columnType)) {
-            return DataType.Number;
-        }
-        // 日期时间类型 oracle只有date和timestamp类型
-        if (/timestamp|date/gi.test(columnType)) {
+        const lower = (columnType || '').toLowerCase();
+        // Oracle 的 DATE 含时分秒，TIMESTAMP 亦然，统一归 DateTime；数值判据走共享整词匹配
+        if (/timestamp|^date$/.test(lower)) {
             return DataType.DateTime;
         }
-        return DataType.String;
+        return getDefaultDataType(columnType) as DataType;
     }
 
     wrapValue(columnType: string, value: unknown): string | number {

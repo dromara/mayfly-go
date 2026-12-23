@@ -12,6 +12,8 @@ import { type PolicyScenario, type PolicySchema } from './policyModel';
 const schema = ref<PolicySchema | null>(null);
 const loading = ref(false);
 let pending: Promise<PolicySchema> | null = null;
+// 请求代次：reload 后旧请求仍在途时，其回调不得覆盖新结果或清掉新请求的 loading/pending
+let generation = 0;
 
 type SchemaLoader = () => Promise<PolicySchema>;
 
@@ -25,15 +27,20 @@ export function usePolicySchema(loader: SchemaLoader): {
     const load = async () => {
         if (schema.value) return;
         if (!pending) {
+            const currentGeneration = ++generation;
             loading.value = true;
             pending = loader()
                 .then((res) => {
-                    schema.value = res;
+                    if (currentGeneration === generation) {
+                        schema.value = res;
+                    }
                     return res;
                 })
                 .finally(() => {
-                    loading.value = false;
-                    pending = null;
+                    if (currentGeneration === generation) {
+                        loading.value = false;
+                        pending = null;
+                    }
                 });
         }
         await pending;
@@ -42,8 +49,10 @@ export function usePolicySchema(loader: SchemaLoader): {
     // 只清缓存不重取是不够的：宿主组件已经挂载，onMounted 不会再跑一次，
     // 结果就是列表摘要降级成「未配置条件」、编辑抽屉永远停在加载中
     const reload = async () => {
+        generation++;
         schema.value = null;
         pending = null;
+        loading.value = false;
         await load();
     };
 

@@ -54,14 +54,14 @@
 
         <div class="layout-navbars-breadcrumb-user-icon mr-2" @click="onScreenfullClick">
             <SvgIcon v-if="!state.isScreenfull" name="full-screen" :title="$t('layout.user.fullScreenOff')" />
-            <SvgIcon v-else name="crop" />
+            <SvgIcon v-else name="crop" :title="$t('layout.user.fullScreenOn')" />
         </div>
 
         <el-dropdown trigger="click" :show-timeout="70" :hide-timeout="50" @command="onHandleCommandClick">
             <span class="layout-navbars-breadcrumb-user-link cursor-pointer">
                 <img :src="userInfo.photo" class="layout-navbars-breadcrumb-user-link-photo mr-1" />
                 {{ userInfo.name || userInfo.username }}
-                <i class="el-icon-arrow-down el-icon--right"></i>
+                <SvgIcon name="ArrowDown" :size="12" />
             </span>
             <template #dropdown>
                 <el-dropdown-menu>
@@ -89,7 +89,7 @@ import { useUserInfo } from '@/store/userInfo';
 import { useDark, usePreferredDark } from '@vueuse/core';
 import { ElMessageBox } from 'element-plus';
 import { storeToRefs } from 'pinia';
-import { computed, onMounted, reactive, ref, useTemplateRef, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, reactive, ref, useTemplateRef, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRouter } from 'vue-router';
 
@@ -104,7 +104,6 @@ const newsPopperOptions = {
 
 const state = reactive({
     isScreenfull: false,
-    disabledSize: '',
     unreadMsgCount: 0,
 });
 const { userInfo } = storeToRefs(useUserInfo());
@@ -121,16 +120,26 @@ const layoutUserFlexNum = computed(() => {
     return num;
 });
 
+const syncScreenfull = () => {
+    state.isScreenfull = !!document.fullscreenElement;
+};
+
 // 页面加载时
 onMounted(() => {
     const themeConfig = getThemeConfig();
     if (themeConfig) {
-        initComponentSize();
         isDark.value = themeConfig.isDark;
     }
 
     // 获取未读消息数量
     state.unreadMsgCount = 0;
+    // 浏览器 ESC 退出或外部触发全屏切换时，图标状态必须跟随真实全屏状态
+    document.addEventListener('fullscreenchange', syncScreenfull);
+    syncScreenfull();
+});
+
+onBeforeUnmount(() => {
+    document.removeEventListener('fullscreenchange', syncScreenfull);
 });
 
 const onShowMsgs = () => {
@@ -138,17 +147,23 @@ const onShowMsgs = () => {
 };
 
 // 全屏点击时
-const onScreenfullClick = () => {
+const onScreenfullClick = async () => {
     if (!document.fullscreenEnabled) {
-        Msg.warning('暂不不支持全屏');
-        return false;
+        Msg.warning('layout.user.fullScreenUnsupported');
+        return;
     }
-    if (document.fullscreenElement) {
-        document.exitFullscreen();
-    } else {
-        document.documentElement.requestFullscreen();
+    try {
+        if (document.fullscreenElement) {
+            await document.exitFullscreen();
+        } else {
+            await document.documentElement.requestFullscreen();
+        }
+    } catch (error) {
+        console.error('toggle fullscreen failed:', error);
+        Msg.error('layout.user.fullScreenUnsupported');
+    } finally {
+        syncScreenfull();
     }
-    state.isScreenfull = !state.isScreenfull;
 };
 // 布局配置 icon 点击时
 const onLayoutSetingClick = () => {
@@ -207,37 +222,9 @@ const switchDark = () => {
     themeConfigStore.switchDark(isDark.value);
 };
 
-// // 菜单搜索点击
+// 菜单搜索点击
 const onSearchClick = () => {
     searchRef.value?.openSearch();
-};
-
-// 组件大小改变
-// const onComponentSizeChange = (size: string) => {
-//     removeLocal('themeConfig');
-//     themeConfig.value.globalComponentSize = size;
-//     saveThemeConfig(themeConfig.value);
-//     // proxy.$ELEMENT.size = size;
-//     initComponentSize();
-//     window.location.reload();
-// };
-
-// 初始化全局组件大小
-const initComponentSize = () => {
-    switch (getThemeConfig().globalComponentSize) {
-        case '':
-            state.disabledSize = '';
-            break;
-        case 'default':
-            state.disabledSize = 'default';
-            break;
-        case 'small':
-            state.disabledSize = 'small';
-            break;
-        case 'large':
-            state.disabledSize = 'large';
-            break;
-    }
 };
 
 // 语言切换

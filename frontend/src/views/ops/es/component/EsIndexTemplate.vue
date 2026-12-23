@@ -10,14 +10,13 @@
         :title="t('es.templates')"
     >
         <el-auto-resizer>
-            <template #default="{ height, width }">
+            <template #default="{ height }">
                 <el-space class="mb-3">
                     <el-input :placeholder="t('es.temp.filter')" v-model.trim="state.filterTableName" @input="onFilterTemplates" />
-                    <el-button type="primary" @click="onAddTemplate" icon="plus">{{ t('common.add') }}</el-button>
-                    <SvgIcon name="refresh" @click="fetchTemplates" :size="20" />
+                    <el-button v-auth="'es:data:save'" type="primary" @click="onAddTemplate" icon="plus">{{ t('common.add') }}</el-button>
+                    <SvgIcon name="refresh" class="cursor-pointer" @click="fetchTemplates" :size="20" />
                     <el-dropdown :hide-on-click="false">
-                        <SvgIcon name="setting" :size="20" />
-                        <el-button link icon="setting" />
+                        <SvgIcon name="setting" class="cursor-pointer" :size="20" />
 
                         <template #dropdown>
                             <el-dropdown-menu>
@@ -44,7 +43,7 @@
                         <template #default="scope">
                             <el-space>
                                 <el-button link type="primary" size="small" @click="onViewTemplate(scope.row)">{{ t('common.detail') }}</el-button>
-                                <el-button link type="danger" size="small" @click="onDelTemplate(scope.row.name)">{{ t('common.delete') }}</el-button>
+                                <el-button link type="danger" v-auth="'es:data:del'" size="small" @click="onDelTemplate(scope.row.name)">{{ t('common.delete') }}</el-button>
                             </el-space>
                         </template>
                     </el-table-column>
@@ -79,7 +78,7 @@
         </el-auto-resizer>
         <template #footer>
             <el-button @click="state.addVisible = false">{{ t('common.close') }}</el-button>
-            <el-button v-if="!state.formReadonly" type="primary" @click="doAddTemplate">{{ t('common.confirm') }}</el-button>
+            <el-button v-if="!state.formReadonly" v-auth="'es:data:save'" type="primary" :loading="state.saving" @click="doAddTemplate">{{ t('common.confirm') }}</el-button>
         </template>
     </el-drawer>
 </template>
@@ -88,17 +87,22 @@
 import MonacoEditor from '@/components/monaco/MonacoEditor.vue';
 import SvgIcon from '@/components/svg-icon/index.vue';
 import { AutoForm, type AutoFormItem } from '@/components/auto-form';
-import { Msg, useI18nConfirm, useI18nDeleteConfirm } from '@/hooks/useI18n';
+import { hasPerm } from '@/components/auth/auth';
+import { Msg, useI18nDeleteConfirm } from '@/hooks/useI18n';
 import { esApi } from '@/views/ops/es/api';
-import { nextTick, reactive, useTemplateRef, watch } from 'vue';
+import { computed, reactive, useTemplateRef, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 
 const { t } = useI18n();
 
+// 模板保存（PUT）需 es:data:save，删除（DELETE）需 es:data:del
+const canSave = computed(() => hasPerm('es:data:save'));
+const canDel = computed(() => hasPerm('es:data:del'));
+
 const visible = defineModel<boolean>();
 
 interface Props {
-    instId: number;
+    instCode: string;
     version: string;
 }
 const props = defineProps<Props>();
@@ -128,10 +132,11 @@ const state = reactive({
     filterTableName: '',
     addVisible: false,
     formReadonly: false,
+    saving: false,
     form: {
         name: '',
         priority: 100,
-        index_patterns: [],
+        index_patterns: [] as string[],
         template: '',
         description: '',
     },
@@ -161,32 +166,34 @@ const getDefaultTemplate = () => {
     };
 };
 
-watch(visible, async (x) => {
-    if (x) {
-        // 初始化状态
-        state.filterTableName = '';
-        state.originTemplates = [];
-        state.templates = [];
-        state.showHideTemps = false;
+watch(visible, (x) => {
+    if (!x) return;
+    // 初始化状态
+    state.filterTableName = '';
+    state.originTemplates = [];
+    state.templates = [];
+    state.showHideTemps = false;
 
-        state.v.oldVersion = isVersionBefore7_8_0(props.version);
-        if (state.v.oldVersion) {
-            state.v.api = '_template';
-            state.v.priority = 'order';
-        } else {
-            state.v.api = '_index_template';
-            state.v.priority = 'priority';
-        }
-
-        await nextTick(fetchTemplates);
+    state.v.oldVersion = isVersionBefore7_8_0(props.version);
+    if (state.v.oldVersion) {
+        state.v.api = '_template';
+        state.v.priority = 'order';
+    } else {
+        state.v.api = '_index_template';
+        state.v.priority = 'priority';
     }
+
+    void fetchTemplates();
 });
 
 const isVersionBefore7_8_0 = (version: string) => {
     if (!version) {
         return false;
     }
-    const v1 = version.split('.').map(Number);
+    const v1 = version
+        .replace(/^v/i, '')
+        .split('.')
+        .map((part) => Number.parseInt(part, 10) || 0);
     const v2 = [7, 8, 0]; // 比较目标版本
 
     for (let i = 0; i < 3; i++) {
@@ -199,7 +206,7 @@ const isVersionBefore7_8_0 = (version: string) => {
 /** _index_template 接口返回的模板项 */
 interface EsIndexTemplateItem {
     name: string;
-    index_template: {
+    index_template?: {
         priority?: number;
         index_patterns?: string[];
         template?: Record<string, unknown>;
@@ -207,28 +214,59 @@ interface EsIndexTemplateItem {
     };
 }
 
-const fetchTemplates = async () => {
-    const data = await esApi.proxyReq<{ index_templates?: EsIndexTemplateItem[] }>('get', props.instId, `/${state.v.api}`);
-    state.originTemplates = (data.index_templates || [])
-        .map((a) => {
-            return {
-                name: a.name,
-                priority: a.index_template.priority || 'NULL',
-                index_patterns: JSON.stringify(a.index_template.index_patterns || '[]'),
-                template: JSON.stringify(a.index_template.template || {}, null, 2),
-                description: a.index_template._meta?.description || '',
-            };
-        })
-        .sort((a, b) => a.name.localeCompare(b.name));
+/** 7.8 之前 _template 接口返回的旧版模板项 */
+interface EsLegacyTemplate {
+    order?: number;
+    index_patterns?: string[];
+    settings?: unknown;
+    mappings?: unknown;
+    aliases?: unknown;
+    [key: string]: unknown;
+}
 
-    onSwitchShowHide();
+type TemplateRow = { name: string; priority: string | number; index_patterns: string; template: string; description: string };
+
+const fetchTemplates = async () => {
+    try {
+        const data = await esApi.proxyReq<Record<string, unknown>>('get', props.instCode, `/${state.v.api}`);
+        let rows: TemplateRow[];
+        if (state.v.oldVersion) {
+            // 旧版 _template 响应是 { 模板名: { order, index_patterns, settings, mappings, aliases... } }
+            const legacy = (data ?? {}) as Record<string, EsLegacyTemplate>;
+            rows = Object.entries(legacy).map(([name, tpl]) => {
+                const { order, index_patterns, ...body } = tpl ?? {};
+                return {
+                    name,
+                    priority: order ?? 'NULL',
+                    index_patterns: JSON.stringify(index_patterns ?? []),
+                    template: JSON.stringify(body, null, 2),
+                    description: '',
+                };
+            });
+        } else {
+            const items = ((data ?? {}) as { index_templates?: EsIndexTemplateItem[] }).index_templates ?? [];
+            rows = items.map((a) => ({
+                name: a.name,
+                priority: a.index_template?.priority ?? 'NULL',
+                index_patterns: JSON.stringify(a.index_template?.index_patterns ?? []),
+                template: JSON.stringify(a.index_template?.template ?? {}, null, 2),
+                description: a.index_template?._meta?.description || '',
+            }));
+        }
+        state.originTemplates = rows.sort((a, b) => a.name.localeCompare(b.name));
+        onSwitchShowHide();
+    } catch {
+        // 失败原因由 esApi.alertError 弹窗展示；这里吞掉拒绝避免未处理 Promise 拒绝
+        state.originTemplates = [];
+        state.templates = [];
+    }
 };
 
 const onSwitchShowHide = () => {
     if (state.showHideTemps) {
         state.templates = state.originTemplates;
     } else {
-        state.templates = state.originTemplates.filter((item: { name: string }) => item.name.indexOf('.') < 0);
+        state.templates = state.originTemplates.filter((item: { name: string }) => !item.name.startsWith('.'));
     }
 };
 const onFilterTemplates = () => {
@@ -244,18 +282,24 @@ function createPattern(str: string): RegExp {
     return new RegExp(`.*${pattern}.*`);
 }
 
-const onViewTemplate = async (data: { name: string; priority: string | number; index_patterns: string; template: string; description: string }) => {
+const onViewTemplate = (data: { name: string; priority: string | number; index_patterns: string; template: string; description: string }) => {
     state.addVisible = true;
     state.formReadonly = true;
 
     state.form.name = data.name;
     state.form.priority = typeof data.priority === 'number' ? data.priority : Number(data.priority) || 0;
-    state.form.index_patterns = JSON.parse(data.index_patterns);
+    try {
+        const patterns = JSON.parse(data.index_patterns);
+        state.form.index_patterns = Array.isArray(patterns) ? patterns.filter((p): p is string => typeof p === 'string') : [];
+    } catch {
+        state.form.index_patterns = [];
+    }
     state.form.template = data.template;
     state.form.description = data.description;
 };
 
 const onAddTemplate = () => {
+    if (!canSave.value) return;
     state.addVisible = true;
     state.formReadonly = false;
 
@@ -267,40 +311,57 @@ const onAddTemplate = () => {
 };
 
 const doAddTemplate = async () => {
-    await formRef.value?.validate();
-    let data = {
-        index_patterns: state.form.index_patterns,
-        [state.v.priority]: state.form.priority,
-        template: JSON.parse(state.form.template),
-        _meta: {
-            description: state.form.description,
-        },
-    };
-    await esApi.proxyReq('put', props.instId, `/${state.v.api}/${state.form.name}`, data);
-    Msg.operateSuccess();
-
-    setTimeout(async () => {
+    if (!canSave.value || !formRef.value || state.saving) return;
+    const valid = await Promise.resolve(formRef.value.validate())
+        .then(() => true)
+        .catch(() => false);
+    if (!valid) return;
+    let template: unknown;
+    try {
+        template = JSON.parse(state.form.template);
+    } catch {
+        Msg.error('es.docJsonError');
+        return;
+    }
+    if (template === null || typeof template !== 'object' || Array.isArray(template)) {
+        Msg.error('es.docJsonError');
+        return;
+    }
+    // 旧版 _template 以 settings/mappings 等字段平铺在顶层；新版 _index_template 将主体包在 template 下
+    const data: Record<string, unknown> = state.v.oldVersion
+        ? { ...(template as Record<string, unknown>), index_patterns: state.form.index_patterns, [state.v.priority]: state.form.priority }
+        : {
+              index_patterns: state.form.index_patterns,
+              [state.v.priority]: state.form.priority,
+              template,
+              _meta: {
+                  description: state.form.description,
+              },
+          };
+    state.saving = true;
+    try {
+        await esApi.proxyReq('put', props.instCode, `/${state.v.api}/${encodeURIComponent(state.form.name)}`, data);
+        Msg.saveSuccess();
         state.addVisible = false;
         await fetchTemplates();
-    }, 500);
+    } catch {
+        // 失败原因由 esApi.alertError 弹窗展示
+    } finally {
+        state.saving = false;
+    }
 };
 
 const onDelTemplate = async (name: string) => {
+    if (!canDel.value) return;
     if (!(await useI18nDeleteConfirm(name))) {
         return;
     }
-    if (!(await useI18nConfirm('es.deleteTemplateConfirm', { name: name }))) {
-        return;
-    }
-    await esApi.proxyReq('delete', props.instId, `/${state.v.api}/${name}`);
-    Msg.deleteSuccess();
-
-    setTimeout(async () => {
+    try {
+        await esApi.proxyReq('delete', props.instCode, `/${state.v.api}/${encodeURIComponent(name)}`);
+        Msg.deleteSuccess();
         await fetchTemplates();
-    }, 500);
+    } catch {
+        // 失败原因由 esApi.alertError 弹窗展示
+    }
 };
 </script>
-
-<style scoped>
-
-</style>

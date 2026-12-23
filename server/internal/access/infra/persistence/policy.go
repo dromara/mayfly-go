@@ -176,16 +176,16 @@ func applyKeywordFilter(cond *model.QueryCond, keyword string) *model.QueryCond 
 		}
 	}
 	if len(segments) <= 1 {
-		return cond.And("(pattern like ? or remark like ?)", like, like)
+		return cond.And("(LOWER(pattern) LIKE LOWER(?) OR LOWER(remark) LIKE LOWER(?))", like, like)
 	}
 	parts := make([]string, 0, len(segments))
 	args := make([]any, 0, len(segments)+1)
 	args = append(args, like)
 	for _, segment := range segments {
-		parts = append(parts, "pattern like ?")
+		parts = append(parts, "LOWER(pattern) LIKE LOWER(?)")
 		args = append(args, "%"+segment+"%")
 	}
-	return cond.And("(remark like ? or ("+strings.Join(parts, " and ")+"))", args...)
+	return cond.And("(LOWER(remark) LIKE LOWER(?) OR ("+strings.Join(parts, " and ")+"))", args...)
 }
 
 // ListByGroups 取若干分组的全部记录（按 id 升序，组内顺序稳定）

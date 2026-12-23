@@ -124,8 +124,8 @@ func endsWithToken(tokens []string, column string) bool {
 }
 
 // ScanSensitiveColumns 扫描指定库的敏感列候选
-func (d *dbAppImpl) ScanSensitiveColumns(ctx context.Context, dbId uint64, dbName string) (*SensitiveScanResult, error) {
-	conn, err := d.GetDbConn(ctx, dbId, dbName)
+func (d *dbAppImpl) ScanSensitiveColumns(ctx context.Context, dbCode string, dbName string) (*SensitiveScanResult, error) {
+	conn, err := d.GetDbConn(ctx, dbCode, dbName)
 	if err != nil {
 		return nil, err
 	}
@@ -138,7 +138,7 @@ func (d *dbAppImpl) ScanSensitiveColumns(ctx context.Context, dbId uint64, dbNam
 	for _, table := range tables {
 		names = append(names, table.TableName)
 	}
-	visible, err := sqlexec.GetTableAclGate().VisibleTables(ctx, dbId, names)
+	visible, err := sqlexec.GetTableAclGate().VisibleTables(ctx, dbCode, names)
 	if err != nil {
 		return nil, err
 	}
@@ -162,7 +162,7 @@ func (d *dbAppImpl) ScanSensitiveColumns(ctx context.Context, dbId uint64, dbNam
 
 	// 已受保护的列：一次取库级规则，避免逐列回表
 	protected := make(map[string]struct{})
-	columnRules, err := sqlexec.GetColumnAclAdmin().ListColumns(ctx, dbId)
+	columnRules, err := sqlexec.GetColumnAclAdmin().ListColumns(ctx, dbCode)
 	if err != nil {
 		// 规则读不出来不影响「发现」本身，但要在日志里留痕：
 		// 否则界面上所有列都显示「未保护」，运维会重复配一遍
@@ -184,7 +184,7 @@ func (d *dbAppImpl) ScanSensitiveColumns(ctx context.Context, dbId uint64, dbNam
 		for _, column := range columns {
 			names = append(names, column.ColumnName)
 		}
-		denied, denyErr := sqlexec.GetTableAclGate().DeniedColumnNames(ctx, dbId, []string{table.TableName}, names)
+		denied, denyErr := sqlexec.GetTableAclGate().DeniedColumnNames(ctx, dbCode, []string{table.TableName}, names)
 		if denyErr != nil {
 			return nil, denyErr
 		}

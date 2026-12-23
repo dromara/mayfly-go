@@ -45,7 +45,7 @@ func TestSaveDbAccessWiring(t *testing.T) {
 	}
 
 	// 新建分支：凭证可达校验必须先于 Insert/Tx（被拒时不得落任何行）
-	createStart := strings.Index(fn, "if dbEntity.Id == 0 {")
+	createStart := strings.Index(fn, "if isCreate {")
 	if createStart == -1 {
 		t.Fatal("SaveDb 新建分支应存在")
 	}
@@ -54,12 +54,12 @@ func TestSaveDbAccessWiring(t *testing.T) {
 		createSeg = createSeg[:end]
 	}
 	certPos := strings.Index(createSeg, certCheck)
-	insertPos := strings.Index(createSeg, "d.Insert(")
+	insertPos := strings.Index(createSeg, "d.Tx(")
 	if certPos == -1 {
 		t.Fatal("新建分支必须校验目标授权凭证的资源可达性，否则任何登录账号可把库挂进他人凭证下")
 	}
 	if insertPos == -1 || certPos > insertPos {
-		t.Fatal("凭证可达校验必须先于 Insert")
+		t.Fatal("凭证可达校验必须先于写入事务")
 	}
 
 	// 编辑分支：换挂凭证必须判新凭证可达，且先于关连接等副作用

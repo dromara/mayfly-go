@@ -27,7 +27,7 @@ var Zh_CN = map[i18n.MsgId]string{
 	ErrRuleOperatorInvalid:               "条件组合方式必须为 and 或 or",
 	ErrRuleScopeTypeInvalid:              "关联范围类型非法",
 	ErrRuleScopeValueRequired:            "关联范围值不能为空",
-	ErrRuleScopeValueInvalid:             "关联范围值[{{.value}}]非法：指定资源需为正整数ID，标签路径需为非空JSON数组",
+	ErrRuleScopeValueInvalid:             "关联范围值[{{.value}}]非法：指定资源需为资源编码（字母/数字/下划线，最长 32），标签路径需为非空JSON数组",
 	ErrRuleEvalIntervalInvalid:           "评估间隔需在 10~86400 秒之间",
 	ErrRuleCountInvalid:                  "触发次数与恢复次数需在 1~1000 之间",
 	ErrRuleStatusInvalid:                 "规则状态必须为 1(启用) 或 -1(禁用)",
@@ -103,4 +103,10 @@ var Zh_CN = map[i18n.MsgId]string{
 	MetricDbSchemaDrift:       "与结构基线不一致的表数",
 	MetricDbPitrNotReady:      "不具备时间点恢复前提（1=未就绪）",
 	MetricDbTlsCertDaysLeft:   "TLS 证书剩余有效天数",
+
+	ErrRuleLabelsInvalid:      "规则标签格式错误，需为合法的 JSON key-value 对象",
+	ErrSilenceStatusInvalid:   "静默规则状态必须为 1(启用) 或 -1(禁用)",
+	ErrInhibitionNameRequired: "抑制规则名称不能为空",
+	ErrInhibitionNotFound:     "抑制规则[{{.id}}]不存在或已被删除",
+	ErrInhibitionEqualInvalid: "相等标签必须为非空的 JSON 字符串数组，如 [\"cluster\"]",
 }

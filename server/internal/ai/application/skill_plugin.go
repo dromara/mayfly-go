@@ -484,7 +484,7 @@ func extractZipContents(archive *zip.Reader) (string, []zipResource, error) {
 			return "", nil, errorx.NewBizf("open zip entry failed: %v", err)
 		}
 		content, err := readZipContent(rc)
-		rc.Close()
+		_ = rc.Close()
 		if err != nil {
 			return "", nil, err
 		}

@@ -1,123 +1,22 @@
-import { notBlank } from '@/common/assert';
 import { Msg } from '@/hooks/useI18n';
+import { asReactiveValue } from '@/common/utils/reactiveValue';
 import type { editor, IRange } from 'monaco-editor';
-import { ref, unref, type Ref, type UnwrapNestedRefs } from 'vue';
+import { ref, unref } from 'vue';
 import { useI18n } from 'vue-i18n';
 
 import { DbInst } from '../../db';
 import { dbApi } from '../../api';
 import { getDialectCapabilities } from '../../dialect';
+import { extractAllSql, extractSelectedSql } from './sqlEditorSelection';
+import { createSqlExecTabOps } from './sqlExecTabOps';
+import { ExecResTab, toExecResTabState, type DbTableDataRef, type ExecResTabLike, type ExecResTabState, type SqlRunBatchToken } from './sqlExecTab';
+export { ExecResTab, type DbTableDataRef, type ExecResTabLike, type ExecResTabState } from './sqlExecTab';
 import { isDdlSql } from '../../core/sqlKind';
 import { confirmWarnAck } from '@/views/flow/warnAck';
 import type { PolicyNotice, SqlExecRes, SqlExecResColumn, TableColumnDef } from '../../types';
-import { getCurrentStatement, splitSqlStatements } from '../utils/sqlParser';
-
-/** DbTableData 组件通过 defineExpose 暴露的方法 */
-export interface DbTableDataRef {
-    active: () => void;
-    submitUpdateFields: () => void;
-    cancelUpdateFields: () => void;
-}
-
-/** 多条 SQL 的一轮执行令牌：任一段取消后，外层循环必须立即停止，不能继续写库 */
-interface SqlRunBatchToken {
-    cancelled: boolean;
-}
-
-export class ExecResTab {
-    id: number;
-
-    /**
-     * 当前结果集对应的sql
-     */
-    sql: string;
-
-    /**
-     * 响应式loading
-     */
-    loading: Ref<boolean>;
-
-    dbTableRef: DbTableDataRef | null = null;
-
-    abortFn?: Function;
-
-    tableColumn: TableColumnDef[] = [];
-
-    data: Record<string, unknown>[] = [];
-
-    execTime: number;
-
-    /**
-     * 当前单表操作sql关联的表信息
-     */
-    table: string;
-
-    /**
-     * 是否有更新字段
-     */
-    hasUpdatedFields: boolean;
-
-    errorMsg: string;
-
-    /**
-     * 本次执行是否被操作者取消（点了取消按钮，请求被中断）。
-     *
-     * 与 errorMsg 分开存：取消不是失败，不能渲染成红色「执行失败」；
-     * 也不能什么都不显示——结果页签会落进「成功」分支，看起来像正常跑完了
-     */
-    cancelled = false;
-
-    /**
-     * 被触发策略要求审批的语句原文。
-     *
-     * 与 errorMsg 分开存：失败提示可能是语法错误、权限不足等任何原因，
-     * 只有这一列非空才该出现「提交工单」入口
-     */
-    needApprovalSqls: string[] = [];
-
-    /**
-     * 命中「仅提醒」后操作者选择先不执行时的提示。
-     *
-     * 与 errorMsg 分开存：语句根本没跑，不是执行失败。混在 errorMsg 里会渲染成红色「执行失败」，
-     * 操作者会以为语句出了错，而真实情况只是「等你确认或提单」
-     */
-    notice = '';
-
-    /**
-     * 结果集是否被行数上限截断（只由服务端给的 truncated 决定，不按行数反推）
-     */
-    truncated = false;
-
-    /** 本次生效的行数上限，截断时用于告诉用户「只显示了前 N 行」 */
-    rowLimit = 0;
-
-    /**
-     * 产出该结果集的那一条语句（只单条执行路径有值）。
-     *
-     * 全量导出需要重跑它；批量路径一个 tab 里是多条语句，导出哪一条没有答案，
-     * 因此不供导出入口而不是「猜第一条」
-     */
-    exportSql = '';
-
-    constructor(id: number) {
-        this.id = id;
-    }
-}
-
-/** reactive 解包后的结果集tab类型 (loading 字段的 Ref 被解包为 boolean) */
-export type ExecResTabState = UnwrapNestedRefs<ExecResTab>;
-
-/** 事件处理函数参数用的tab结构 (不含 loading，兼容原始与解包两种类型) */
-export interface ExecResTabLike {
-    id: number;
-    dbTableRef: DbTableDataRef | null;
-    hasUpdatedFields: boolean;
-    data: Record<string, unknown>[];
-    table: string;
-}
 
 interface UseSqlExecOptions {
-    dbId: number;
+    dbCode: string;
     dbName: string;
     state: {
         execResTabs: ExecResTabState[];
@@ -143,7 +42,7 @@ export function useSqlExec(options: UseSqlExecOptions) {
      * 让「有提醒」成为这一列里唯一需要读的东西
      */
     const noticeTexts = (notices: PolicyNotice[] | undefined): string => (notices ?? []).map((notice) => t(notice.title)).join('；');
-    const { dbId, dbName, state, atomic, onNeedApproval, askExecRemark } = options;
+    const { dbCode, dbName, state, atomic, onNeedApproval, askExecRemark } = options;
 
     /**
      * 每个结果tab的运行代号。
@@ -189,7 +88,7 @@ export function useSqlExec(options: UseSqlExecOptions) {
     };
 
     const getNowDbInst = () => {
-        return DbInst.getInst(dbId);
+        return DbInst.getInst(dbCode);
     };
 
     /**
@@ -228,10 +127,36 @@ export function useSqlExec(options: UseSqlExecOptions) {
      */
     const pushNewTab = (id: number): ExecResTabState => {
         const tab = new ExecResTab(id);
-        // 写入 reactive 数组后，Vue 在代理层将实例内的 Ref 字段解包（loading: Ref<boolean> → boolean），
-        // 对外形状即 ExecResTabState；该解包无法由「推入原始实例」这一静态行为推知，故在此唯一入口跨一次
-        state.execResTabs.push(tab as unknown as ExecResTabState);
+        state.execResTabs.push(toExecResTabState(tab));
         return state.execResTabs[state.execResTabs.length - 1];
+    };
+
+    /**
+     * 获取/新建本次执行写入的结果页签并切为激活态；当前页签仍在执行时提示并返回 null。
+     * runSql 与 runNonQuerySqls 共用，避免两处各自维护「新建/复用」判定后漂移。
+     */
+    const acquireExecTab = (newTab: boolean): { execRes: ExecResTabState; id: number } | null => {
+        let execRes: ExecResTabState;
+        let id: number;
+        // 新 tab 执行，或当前没有任何结果页签时新建；否则复用当前激活页签
+        if (newTab || state.execResTabs.length == 0) {
+            id = state.execResTabs.length == 0 ? 1 : state.execResTabs[state.execResTabs.length - 1].id + 1;
+            execRes = pushNewTab(id);
+        } else {
+            let idx = state.execResTabs.findIndex((x) => x.id == state.activeTab);
+            if (idx < 0) {
+                // activeTab 指向已不存在的页签（状态未同步）：回落到最后一个，避免 undefined 崩溃
+                idx = state.execResTabs.length - 1;
+            }
+            execRes = state.execResTabs[idx];
+            if (unref(execRes.loading)) {
+                Msg.error('db.currentSqlTabIsRunning');
+                return null;
+            }
+            id = execRes.id;
+        }
+        state.activeTab = id;
+        return { execRes, id };
     };
 
     /**
@@ -260,7 +185,7 @@ export function useSqlExec(options: UseSqlExecOptions) {
                 if (remark === null) return;
                 execRemark = remark;
             }
-            runSql(oneSql, execRemark, newTab);
+            await runSql(oneSql, execRemark, newTab);
             return;
         }
 
@@ -352,33 +277,14 @@ export function useSqlExec(options: UseSqlExecOptions) {
      * 这里直接用传入的 remark 逐条/原子执行，不再重复弹窗
      */
     const runNonQuerySqls = async (sqls: string[], newTab: boolean, remark: string, batch?: SqlRunBatchToken) => {
-        let execRes: ExecResTabState;
-        let i = 0;
-        let id;
-
-        // 获取或创建结果标签页
-        if (newTab || state.execResTabs.length == 0) {
-            id = state.execResTabs.length == 0 ? 1 : state.execResTabs[state.execResTabs.length - 1].id + 1;
-            execRes = pushNewTab(id);
-            i = state.execResTabs.length - 1;
-        } else {
-            i = state.execResTabs.findIndex((x) => x.id == state.activeTab);
-            execRes = state.execResTabs[i];
-            if (unref(execRes.loading)) {
-                Msg.error('db.currentSqlTabIsRunning');
-                return;
-            }
-            id = execRes.id;
-        }
-
-        state.activeTab = id;
+        const execTab = acquireExecTab(newTab);
+        if (!execTab) return;
+        const { execRes, id } = execTab;
         const startTime = new Date().getTime();
         const gen = beginRun(id);
-        // loading 用自有可写 ref，见 runSql 同处注释：为何不把 vueuse 的 isFetching 原样存入。
-        // 类型上 ExecResTabState 已把 loading 解包为 boolean，但运行时页签字段仍是 Ref 形状
-        // （reactive set 会写穿到 oldValue.value），与 pushNewTab 同理在此唯一写入点跨一次类型
+        // loading 用自有可写 ref（见 runSql 同处注释）；reactive 代理会把字段写穿到 ref.value
         const loadingRef = ref(false);
-        execRes.loading = loadingRef as unknown as boolean;
+        execRes.loading = asReactiveValue(loadingRef);
         // 批量取消标记：取消后逐条循环必须停发新语句
         let batchCancelled = false;
         // 取消收尾：同步让页签离开「执行中」并把代号加一，使旧请求的迟到结算不能再写页签
@@ -470,10 +376,9 @@ export function useSqlExec(options: UseSqlExecOptions) {
             if (results.some((r) => r.notices)) {
                 cols.push({ columnName: t('db.policyNotices'), key: 'notices', columnType: 'string', show: true });
             }
-            state.execResTabs[i].tableColumn = cols;
-
-            state.execResTabs[i].data = results;
-            state.execResTabs[i].needApprovalSqls = needApprovalSqls;
+            execRes.tableColumn = cols;
+            execRes.data = results;
+            execRes.needApprovalSqls = needApprovalSqls;
             // 批量（含原子）检测到需审批语句：合并成一张工单（同一次请求里已收集全部），审批通过后整单一起回放
             if (needApprovalSqls.length) {
                 onNeedApproval?.(needApprovalSqls.join(';\n'));
@@ -492,9 +397,9 @@ export function useSqlExec(options: UseSqlExecOptions) {
             execRes.table = '';
             if (isAbortError(e) || batchCancelled) {
                 // 操作者点了取消（请求被中断）：不是失败，置为已取消，让结果区如实显示状态
-                state.execResTabs[i].cancelled = true;
+                execRes.cancelled = true;
             } else {
-                state.execResTabs[i].errorMsg = errorText(e);
+                execRes.errorMsg = errorText(e);
             }
             return;
         } finally {
@@ -518,27 +423,9 @@ export function useSqlExec(options: UseSqlExecOptions) {
      * @param newTab 是否新建tab
      */
     const runSql = async (sql: string, remark = '', newTab = false, batch?: SqlRunBatchToken) => {
-        let execRes: ExecResTabState;
-        let i = 0;
-        let id;
-        // 新tab执行，或者tabs为0，则新建tab执行sql
-        if (newTab || state.execResTabs.length == 0) {
-            // 取最后一个tab的id + 1
-            id = state.execResTabs.length == 0 ? 1 : state.execResTabs[state.execResTabs.length - 1].id + 1;
-            execRes = pushNewTab(id);
-            i = state.execResTabs.length - 1;
-        } else {
-            // 不是新建tab执行，则在当前激活的tab上执行sql
-            i = state.execResTabs.findIndex((x) => x.id == state.activeTab);
-            execRes = state.execResTabs[i];
-            if (unref(execRes.loading)) {
-                Msg.error('db.currentSqlTabIsRunning');
-                return;
-            }
-            id = execRes.id;
-        }
-
-        state.activeTab = id;
+        const execTab = acquireExecTab(newTab);
+        if (!execTab) return;
+        const { execRes, id } = execTab;
         const startTime = new Date().getTime();
         const gen = beginRun(id);
         /**
@@ -549,7 +436,8 @@ export function useSqlExec(options: UseSqlExecOptions) {
          * 自有 ref 的值完全由本运行器驱动：发起前置 true，结算/取消收尾置 false
          */
         const loadingRef = ref(false);
-        execRes.loading = loadingRef as unknown as boolean;
+        // 同上：交给 reactive 代理里的值类型字段，跨型只走 asReactiveValue
+        execRes.loading = asReactiveValue(loadingRef);
         // 取消收尾：同步让页签离开「执行中」并把代号加一，使旧请求的迟到结算不能抹掉新一轮运行的状态
         const terminate = () => {
             if (batch) {
@@ -589,7 +477,7 @@ export function useSqlExec(options: UseSqlExecOptions) {
                     return await retry(true);
                 }
                 // needApprovalSqls 是提单按钮的唯一出现条件，改它必须先于任何提示分支
-                state.execResTabs[i].needApprovalSqls = choice === 'ticket' ? [sql] : [];
+                execRes.needApprovalSqls = choice === 'ticket' ? [sql] : [];
                 if (choice === 'ticket') {
                     onNeedApproval?.(sql);
                 }
@@ -609,15 +497,15 @@ export function useSqlExec(options: UseSqlExecOptions) {
             }
             // 单条路径此前会丢掉策略结论：批量路径有提醒列而单条没有，
             // 「仅提醒」级别在最常用的单条执行场景下等于没有出口
-            state.execResTabs[i].needApprovalSqls = colAndData.needApproval ? [sql] : [];
+            execRes.needApprovalSqls = colAndData.needApproval ? [sql] : [];
             // 单条命中需审批：自动打开预填好的提单抽屉（不再只靠结果区的按钮）
             if (colAndData.needApproval) {
                 onNeedApproval?.(sql);
             }
             // 截断事实与源语句一起记下：没有它们，界面无法告知「这只是前 N 行」也发不出全量导出
-            state.execResTabs[i].truncated = !!colAndData.truncated;
-            state.execResTabs[i].rowLimit = colAndData.rowLimit ?? 0;
-            state.execResTabs[i].exportSql = sql;
+            execRes.truncated = !!colAndData.truncated;
+            execRes.rowLimit = colAndData.rowLimit ?? 0;
+            execRes.exportSql = sql;
             if (colAndData.errorMsg) {
                 throw { msg: colAndData.errorMsg };
             }
@@ -629,9 +517,9 @@ export function useSqlExec(options: UseSqlExecOptions) {
             // 要实时响应，故需要用索引改变数据才生效
             const noticeText = noticeTexts(colAndData.notices);
             const rows = (colAndData.res ?? []).map((row: Record<string, unknown>) => ({ ...row, policyNotice: noticeText }));
-            state.execResTabs[i].data = rows.length > 0 || !noticeText ? rows : [{ policyNotice: noticeText }];
+            execRes.data = rows.length > 0 || !noticeText ? rows : [{ policyNotice: noticeText }];
             // 兼容表格字段配置
-            state.execResTabs[i].tableColumn = (colAndData.columns ?? []).map((x: SqlExecResColumn) => {
+            execRes.tableColumn = (colAndData.columns ?? []).map((x: SqlExecResColumn) => {
                 return {
                     columnName: x.name,
                     key: x.key,
@@ -642,7 +530,7 @@ export function useSqlExec(options: UseSqlExecOptions) {
             });
             // 提醒列只在真有提醒时出现：查询结果的列由语句自身决定，凭空挂一列恒空会被误读成表字段
             if (noticeText) {
-                state.execResTabs[i].tableColumn.push({ columnName: t('db.policyNotices'), key: 'policyNotice', columnType: 'string', show: true });
+                execRes.tableColumn.push({ columnName: t('db.policyNotices'), key: 'policyNotice', columnType: 'string', show: true });
             }
             cancelUpdateFields(execRes);
             // 执行了 DDL：失效补全元数据缓存，使表名/字段/注释联想反映最新结构
@@ -656,17 +544,17 @@ export function useSqlExec(options: UseSqlExecOptions) {
             execRes.data = [];
             execRes.tableColumn = [];
             execRes.table = '';
-            const err = e as Record<string, unknown>;
+            const err = e && typeof e === 'object' ? (e as Record<string, unknown>) : {};
             // 要实时响应，故需要用索引改变数据才生效
             if (isAbortError(e)) {
                 // 操作者点了取消（请求被中断）：不是失败也不产出结果，
                 // 落到取消分支如实显示，而不是空的 errorMsg 被当成执行成功
-                state.execResTabs[i].cancelled = true;
+                execRes.cancelled = true;
             } else if (err.warnAck) {
                 // 「仅提醒」命中而未执行：走提醒语义，不能渲染成红色的执行失败
-                state.execResTabs[i].notice = err.msg as string;
+                execRes.notice = err.msg as string;
             } else {
-                state.execResTabs[i].errorMsg = errorText(e);
+                execRes.errorMsg = errorText(e);
             }
             return;
         } finally {
@@ -697,132 +585,15 @@ export function useSqlExec(options: UseSqlExecOptions) {
     /**
      * 获取sql，如果有鼠标选中，则返回选中内容，否则返回当前光标附近的sql
      */
-    const getSql = (): string[] => {
-        const monacoEditor = options.monacoEditor;
-        // 编辑器还没初始化
-        if (!monacoEditor?.getModel()) {
-            return [];
-        }
+    const getSql = (): string[] => extractSelectedSql(options.monacoEditor, getNowDbInst().getDialect());
 
-        // 按方言切割语义，感知反引号/#注释/dollar-quote/字符串转义中的分号（切割错误会导致执行错误SQL）
-        const splitOpts = getDialectCapabilities(getNowDbInst().getDialect()).sqlSplitOptions;
+    const getAllSql = (): string[] => extractAllSql(options.monacoEditor, getNowDbInst().getDialect());
 
-        let sql = '' as string | undefined;
-        // 选择选中的sql
-        let selection = monacoEditor.getSelection();
-        if (selection) {
-            sql = monacoEditor.getModel()?.getValueInRange(selection);
-            sql = sql?.replace(/(^\s*)/g, '');
-        }
-
-        // 如果有选中的内容且不为空，直接返回
-        if (sql && sql.trim()) {
-            return splitSqlStatements(sql, ';', splitOpts).map((x) => x.text);
-        }
-
-        // 没有选中任何内容时，自动选择当前光标所在的SQL语句行
-        const currentPosition = monacoEditor.getPosition();
-        if (currentPosition) {
-            const model = monacoEditor.getModel();
-            if (model) {
-                const fullSql = model.getValue();
-                const sqlStatement = getCurrentStatement(fullSql, currentPosition, model, splitOpts);
-                if (sqlStatement) {
-                    return [sqlStatement];
-                }
-            }
-        }
-
-        return [];
-    };
-
-    /**
-     * 获取编辑器内的全部 SQL 语句：忽略选区与光标，按方言切割语义拆分为多条。
-     * 供「执行全部」使用，与 getSql（选区优先、否则光标所在单条）互补。
-     */
-    const getAllSql = (): string[] => {
-        const monacoEditor = options.monacoEditor;
-        // 编辑器还没初始化
-        if (!monacoEditor?.getModel()) {
-            return [];
-        }
-
-        // 按方言切割语义，感知反引号/#注释/dollar-quote/字符串转义中的分号（切割错误会导致执行错误SQL）
-        const splitOpts = getDialectCapabilities(getNowDbInst().getDialect()).sqlSplitOptions;
-        const fullSql = monacoEditor.getModel()?.getValue();
-        if (!fullSql || !fullSql.trim()) {
-            return [];
-        }
-        return splitSqlStatements(fullSql, ';', splitOpts).map((x) => x.text);
-    };
-
-    const changeUpdatedField = (hasUpdatedFields: boolean, dt: ExecResTabLike) => {
-        // 存在待提交的单元格变更时，该结果页签才显示提交和取消按钮
-        dt.hasUpdatedFields = hasUpdatedFields;
-    };
-
-    /**
-     * 数据删除事件：真实 DELETE 已由数据网格按全主键列生成并执行，
-     * 此处仅把被删行从当前结果页签的本地数据里剔除。
-     * 必须按【全部主键列】联合匹配——只按首列会在联合主键下误删共享首列值的其它显示行；
-     * 无主键无法可靠定位单行，跳过本地剔除（不兜底首列），交由刷新兜底。
-     */
-    const onDeleteData = async (deleteDatas: Record<string, unknown>[], dt: ExecResTabLike) => {
-        const dbInst = getNowDbInst();
-        const keyColumns = await dbInst.loadPrimaryKeys(dbName, dt.table);
-        if (keyColumns.length === 0) {
-            return;
-        }
-        const keyNames = keyColumns.map((c) => c.columnName);
-        const rowKey = (row: Record<string, unknown>) => keyNames.map((k) => String(row[k])).join('\u0000');
-        const deletedKeys = new Set(deleteDatas.map(rowKey));
-        dt.data = dt.data.filter((d: Record<string, unknown>) => !deletedKeys.has(rowKey(d)));
-    };
-
-    const submitUpdateFields = (dt: ExecResTabLike) => {
-        dt?.dbTableRef?.submitUpdateFields();
-    };
-
-    const cancelUpdateFields = (dt: ExecResTabLike) => {
-        dt?.dbTableRef?.cancelUpdateFields();
-    };
-
-    const onRemoveTab = (targetId: number) => {
-        let activeTab = state.activeTab;
-        const tabs = [...state.execResTabs];
-        for (let i = 0; i < tabs.length; i++) {
-            const tabId = tabs[i].id;
-            if (tabId !== targetId) {
-                continue;
-            }
-            // 关闭运行中的结果页签必须先取消：否则语句继续在库里跑，
-            // 页签却已经没了——用户既看不到结果也不知道它还在执行，
-            // 下次再执行同一批语句时还可能与上一次的残留事务撞上。
-            tabs[i].abortFn?.();
-            const nextTab = tabs[i + 1] || tabs[i - 1];
-            if (nextTab) {
-                activeTab = nextTab.id;
-            } else {
-                activeTab = 0;
-            }
-            state.execResTabs.splice(i, 1);
-            state.activeTab = activeTab;
-        }
-    };
-
-    /**
-     * 页签切换回调：把「当前激活页签」同步成用户点中的那个（tab-change 带来新页签 name，即 tab id）。
-     *
-     * 不同步的话，state.activeTab 会停在「上一次运行写入的页签」上——用户在结果-1 里执行，结果却被
-     * 写进结果-2。找页签一律按 id（不能用 activeTab-1 当下标：删过页签后 id 与下标不再对齐）。
-     */
-    const activeTab = (name?: string | number) => {
-        if (name !== undefined && name !== '') {
-            state.activeTab = Number(name);
-        }
-        const resTab = state.execResTabs.find((x) => x.id === state.activeTab);
-        resTab?.dbTableRef?.active();
-    };
+    const { changeUpdatedField, onDeleteData, submitUpdateFields, cancelUpdateFields, onRemoveTab, activeTab } = createSqlExecTabOps(
+        state,
+        dbName,
+        getNowDbInst
+    );
 
     return {
         getNowDbInst,

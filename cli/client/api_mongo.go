@@ -7,18 +7,14 @@ import (
 
 // --- MongoDB 相关 API ---
 
-// ListMongo 获取 MongoDB 实例列表
+// ListMongo 获取 MongoDB 实例列表（统一资源接口，type=mongo）
 func (c *ApiClient) ListMongo() (*PageResult, error) {
-	var result PageResult
-	if err := c.Get("/mongos", &result); err != nil {
-		return nil, err
-	}
-	return &result, nil
+	return c.ListResources(ResourceTypeMongo)
 }
 
 // GetMongoDatabases 获取 MongoDB 数据库列表
-func (c *ApiClient) GetMongoDatabases(mongoId uint64) (interface{}, error) {
-	path := fmt.Sprintf("/mongos/%d/databases", mongoId)
+func (c *ApiClient) GetMongoDatabases(mongoCode string) (interface{}, error) {
+	path := fmt.Sprintf("/mongos/%s/databases", url.PathEscape(mongoCode))
 	var result interface{}
 	if err := c.Get(path, &result); err != nil {
 		return nil, err
@@ -27,8 +23,8 @@ func (c *ApiClient) GetMongoDatabases(mongoId uint64) (interface{}, error) {
 }
 
 // GetMongoCollections 获取 MongoDB 集合列表
-func (c *ApiClient) GetMongoCollections(mongoId uint64, database string) (interface{}, error) {
-	path := fmt.Sprintf("/mongos/%d/collections?database=%s", mongoId, url.QueryEscape(database))
+func (c *ApiClient) GetMongoCollections(mongoCode string, database string) (interface{}, error) {
+	path := fmt.Sprintf("/mongos/%s/databases/%s/collections", url.PathEscape(mongoCode), url.PathEscape(database))
 	var result interface{}
 	if err := c.Get(path, &result); err != nil {
 		return nil, err
@@ -37,29 +33,32 @@ func (c *ApiClient) GetMongoCollections(mongoId uint64, database string) (interf
 }
 
 // MongoRunCommand 执行 MongoDB 命令
-func (c *ApiClient) MongoRunCommand(mongoId uint64, database string, command map[string]interface{}) (interface{}, error) {
+func (c *ApiClient) MongoRunCommand(mongoCode string, database string, command map[string]interface{}) (interface{}, error) {
 	body := map[string]interface{}{
 		"database": database,
 		"command":  command,
 	}
 	var result interface{}
-	if err := c.Post(fmt.Sprintf("/mongos/%d/run-command", mongoId), body, &result); err != nil {
+	path := fmt.Sprintf("/mongos/%s/run-command", url.PathEscape(mongoCode))
+	if err := c.Post(path, body, &result); err != nil {
 		return nil, err
 	}
 	return result, nil
 }
 
 // MongoFind 执行 MongoDB 查询
-func (c *ApiClient) MongoFind(mongoId uint64, database, collection string, filter map[string]interface{}, limit int64, skip int64) (interface{}, error) {
+func (c *ApiClient) MongoFind(mongoCode string, database, collection string, filter map[string]interface{}, limit int64, skip int64) (interface{}, error) {
 	body := map[string]interface{}{
 		"database":   database,
 		"collection": collection,
 		"filter":     filter,
 		"limit":      limit,
 		"skip":       skip,
+		"withCount":  true,
 	}
 	var result interface{}
-	if err := c.Post(fmt.Sprintf("/mongos/%d/command/find", mongoId), body, &result); err != nil {
+	path := fmt.Sprintf("/mongos/%s/query", url.PathEscape(mongoCode))
+	if err := c.Post(path, body, &result); err != nil {
 		return nil, err
 	}
 	return result, nil

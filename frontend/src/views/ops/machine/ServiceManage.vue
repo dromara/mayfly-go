@@ -41,7 +41,7 @@ import type { MachineServiceInfo } from './types';
 
 const { t } = useI18n();
 const visible = defineModel<boolean>('visible', { default: false });
-const machineId = defineModel<number>('machineId', { default: 0 });
+const machineCode = defineModel<string>('machineCode', { default: '' });
 const machineName = defineModel<string>('machineName', { default: '' });
 
 const keyword = ref('');
@@ -60,24 +60,28 @@ const serviceActiveType = (active: string) => (active === 'active' ? 'success' :
 const serviceUnitFileType = (state: string) => (state === 'enabled' ? 'success' : state === 'disabled' ? 'info' : 'warning');
 
 const load = async () => {
-    const targetMachineId = machineId.value;
-    if (!targetMachineId) return;
+    const targetMachineCode = machineCode.value;
+    if (!targetMachineCode) return;
     const generation = ++loadGeneration;
     loading.value = true;
     try {
-        const result = await serviceApi.list.request({ id: targetMachineId });
-        if (generation === loadGeneration && visible.value && machineId.value === targetMachineId) {
+        const result = await serviceApi.list.request({ machineCode: targetMachineCode });
+        if (generation === loadGeneration && visible.value && machineCode.value === targetMachineCode) {
             services.value = result || [];
         }
+    } catch {
+        // 命令被策略拦下（如「该命令已被禁用」）或机器不可达时：失败文案已由请求层提示，
+        // 这里必须接住——否则 rejection 无人处理冒成 pageerror，且面板会停在空表无提示
+        if (generation === loadGeneration) services.value = [];
     } finally {
         if (generation === loadGeneration) loading.value = false;
     }
 };
 
 const runAction = async (service: MachineServiceInfo, action: string) => {
-    const targetMachineId = machineId.value;
+    const targetMachineCode = machineCode.value;
     const generation = loadGeneration;
-    if (!targetMachineId || loading.value) return;
+    if (!targetMachineCode || loading.value) return;
     if (
         action !== 'status' &&
         !(await useI18nConfirm('machine.serviceActionConfirm', {
@@ -87,15 +91,17 @@ const runAction = async (service: MachineServiceInfo, action: string) => {
     ) {
         return;
     }
-    if (!visible.value || machineId.value !== targetMachineId || generation !== loadGeneration) return;
+    if (!visible.value || machineCode.value !== targetMachineCode || generation !== loadGeneration) return;
     const pendingKey = `${service.name}:${action}`;
     if (actionPending.value) return;
     actionPending.value = pendingKey;
     try {
-        await serviceApi.action.request({ id: targetMachineId, serviceName: service.name, action });
-        if (machineId.value !== targetMachineId) return;
+        await serviceApi.action.request({ machineCode: targetMachineCode, serviceName: service.name, action });
+        if (machineCode.value !== targetMachineCode) return;
         Msg.success('machine.serviceActionSuccess');
         await load();
+    } catch {
+        // 动作失败（被拦/权限不足）只由请求层弹一次提示，此处不重新抛出
     } finally {
         if (actionPending.value === pendingKey) actionPending.value = '';
     }
@@ -166,12 +172,12 @@ const columns: TableColumn[] = [
 ];
 
 watch(
-    [visible, machineId],
+    [visible, machineCode],
     ([isVisible]) => {
         loadGeneration++;
         services.value = [];
         loading.value = false;
-        if (isVisible && machineId.value) load();
+        if (isVisible && machineCode.value) load();
     },
     { flush: 'sync', immediate: true }
 );

@@ -88,15 +88,15 @@ func (d *DbSQLExecAppImpl) GenRollback(ctx context.Context, execRecordId uint64)
 		return nil, errorx.NewBizI(ctx, imsg.ErrRollbackNoOldValue)
 	}
 
-	conn, err := d.dbApp.GetDbConn(ctx, record.DbId, record.Db)
+	conn, err := d.dbApp.GetDbConn(ctx, record.DbCode, record.Db)
 	if err != nil {
 		return nil, err
 	}
 	// 回滚文本包含受保护表的整行旧值，必须与数据出口同档判表/列权限。
-	if err := d.tableAcl.AssertTablesAllowed(ctx, record.DbId, []string{record.Table}); err != nil {
+	if err := d.tableAcl.AssertTablesAllowed(ctx, record.DbCode, []string{record.Table}); err != nil {
 		return nil, err
 	}
-	if err := d.tableAcl.AssertWholeTableAllowed(ctx, record.DbId, []string{record.Table}); err != nil {
+	if err := d.tableAcl.AssertWholeTableAllowed(ctx, record.DbCode, []string{record.Table}); err != nil {
 		return nil, err
 	}
 

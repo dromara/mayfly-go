@@ -1,5 +1,5 @@
 <template>
-    <el-dialog v-model="visible" :title="dialogTitle" width="720px">
+    <el-dialog v-model="visible" :title="dialogTitle" width="720px" append-to-body>
         <div class="mb-2 flex flex-wrap items-center gap-2">
             <el-tag size="small" type="info">{{ $t('db.binaryBytes', { bytes: String(byteCount) }) }}</el-tag>
             <el-radio-group v-model="form" size="small" :disabled="!decodable">

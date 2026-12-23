@@ -50,7 +50,7 @@ func (m *machineTermOpAppImpl) TermConn(ctx context.Context, cli *mcm.Cli, wsCon
 	var termOpRecord *entity.MachineTermOp
 
 	// 开启终端操作记录
-	if cli.Info.EnableRecorder == 1 {
+	if cli.Info.EnableRecorder {
 		now := time.Now()
 		la := contextx.GetLoginAccount(ctx)
 
@@ -60,14 +60,14 @@ func (m *machineTermOpAppImpl) TermConn(ctx context.Context, cli *mcm.Cli, wsCon
 		termOpRecord.Creator = la.Username
 		termOpRecord.CreatorId = la.Id
 
-		termOpRecord.MachineId = cli.Info.Id
+		termOpRecord.MachineCode = cli.Info.Code
 		termOpRecord.Username = cli.Info.Username
 
 		// 录像回放在前端由 AsciinemaPlayer 直接按文件地址取流（无法附带 Authorization 头），故保持 public
 		// 文件记录先登记（而非等写入结束再登记）：录像写入可能持续很久，
 		// 进程中途被杀时物理文件仍「有主」，清理任务能按记录回收它；
 		// 否则它成了无主孤儿 —— 没人能下载，也永远不会被回收
-		fileKey, wc, closeFunc, err := m.fileApp.NewWriterWithRecord(ctx, fmt.Sprintf("mto_%d_%s.cast", termOpRecord.MachineId, timex.TimeNo()), fileentity.FileAccessModePublic)
+		fileKey, wc, closeFunc, err := m.fileApp.NewWriterWithRecord(ctx, fmt.Sprintf("mto_%s_%s.cast", termOpRecord.MachineCode, timex.TimeNo()), fileentity.FileAccessModePublic)
 		if err != nil {
 			return errorx.NewBizf("failed to create a terminal playback log file: %v", err)
 		}
@@ -92,7 +92,7 @@ func (m *machineTermOpAppImpl) TermConn(ctx context.Context, cli *mcm.Cli, wsCon
 		Cols:      cols,
 		Charset:   charset,
 		Recorder:  recorder,
-		LogCmd:    cli.Info.EnableRecorder == 1,
+		LogCmd:    cli.Info.EnableRecorder,
 		// 提示文案的语言在会话建立时从请求上下文取一次：
 		// 会话比请求活得久，不能把请求上下文直接带进会话里
 		Lang: i18n.GetLangFromCtx(ctx),

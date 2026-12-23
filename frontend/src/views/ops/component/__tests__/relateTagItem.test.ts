@@ -5,7 +5,8 @@
  * 前端一旦漏声明，界面上既没有星号、也不会拦截空分组——用户以为可选，直到提交才被后端 400 顶回来。
  * 本用例锁两件事：
  *  1. 工厂产出的字段确实带必填规则（且文案是下拉式控件的「请选择」，不是默认的「请输入」）；
- *  2. 所有使用 TagTreeSelect 的资源编辑表单都引用该工厂，不再各写一份（防止新增资源类型时漏标）。
+ *  2. 8 类资源编辑表单已收敛为统一编辑抽屉（ResourceEditDrawer + ResourceCommonSection），
+ *     资源分组声明仍只经该工厂引用一处，不再按类型各写一份（防止后续重新散落）。
  */
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -41,15 +42,12 @@ describe('资源分组字段声明', () => {
         expect(rules[0].message).toBe('请选择资源分组');
     });
 
-    it('每个使用 TagTreeSelect 的资源编辑表单都引用 relateTagItem', () => {
-        const forms = collectVueFiles(OPS_DIR).filter((file) => readFileSync(file, 'utf8').includes('TagTreeSelect'));
+    it('资源分组声明只在统一编辑抽屉的公共分组组件中引用 relateTagItem', () => {
+        const forms = collectVueFiles(OPS_DIR).filter((file) => readFileSync(file, 'utf8').includes('relateTagItem<'));
 
-        // 当前 8 类资源：机器 / 数据库 / Redis / MongoDB / ES / Milvus / Kafka / 容器
-        expect(forms.length).toBe(8);
-
-        for (const file of forms) {
-            const source = readFileSync(file, 'utf8');
-            expect(source, `${file} 的资源分组未走 relateTagItem（必填声明唯一出处）`).toContain('relateTagItem<');
-        }
+        // 8 类资源（机器 / 数据库 / Redis / MongoDB / ES / Milvus / Kafka / 容器）已收敛到统一抽屉，
+        // 公共分组组件是资源分组的唯一入口；若又出现第二处说明有表单在绕过统一模型自行维护
+        expect(forms.length).toBe(1);
+        expect(forms[0]).toContain('ResourceCommonSection.vue');
     });
 });

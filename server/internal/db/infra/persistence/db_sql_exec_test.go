@@ -1,6 +1,6 @@
 package persistence
 
-// 执行记录读取面的资源范围收敛：ScopeDbIds 是必填的可见库集合，
+// 执行记录读取面的资源范围收敛：ScopeDbCodes 是必填的可见库集合，
 // 未注入时必须返回空页而不是退化成「全平台可见」。
 //
 // 这条用例盯的是数据外泄面而不是分页细节：执行记录里含 SQL 原文与行级旧/新值，
@@ -48,8 +48,8 @@ func TestDbSQLExecScopeIsFailClosed(t *testing.T) {
 	repo := newDbSQLExecRepo()
 
 	rows := []*entity.DbSQLExec{
-		{DbId: 1, Db: "shop", SQL: "update t set a = 1", Type: entity.DbSQLExecTypeUpdate},
-		{DbId: 2, Db: "crm", SQL: "delete from u", Type: entity.DbSQLExecTypeDelete},
+		{DbCode: "db_1", Db: "shop", SQL: "update t set a = 1", Type: entity.DbSQLExecTypeUpdate},
+		{DbCode: "db_2", Db: "crm", SQL: "delete from u", Type: entity.DbSQLExecTypeDelete},
 	}
 	// 走仓储 Insert，让 fillBaseInfo 补齐 create_time/creator 等 NOT NULL 审计列
 	ctx := contextx.WithLoginAccount(context.Background(), &model.LoginAccount{Id: 7, Username: "tester"})
@@ -70,16 +70,16 @@ func TestDbSQLExecScopeIsFailClosed(t *testing.T) {
 	}
 
 	// 注入单个库：只返回该库的记录
-	scoped, err := repo.GetPageList(&entity.DbSQLExecQuery{PageParam: page, ScopeDbIds: []uint64{1}})
+	scoped, err := repo.GetPageList(&entity.DbSQLExecQuery{PageParam: page, ScopeDbCodes: []string{"db_1"}})
 	if err != nil {
 		t.Fatalf("query with scope: %v", err)
 	}
-	if scoped.Total != 1 || len(scoped.List) != 1 || scoped.List[0].DbId != 1 {
+	if scoped.Total != 1 || len(scoped.List) != 1 || scoped.List[0].DbCode != "db_1" {
 		t.Fatalf("scope [1] must only return records of db 1, got total=%d", scoped.Total)
 	}
 
 	// 显式指定他人库：范围与条件取交集后为空，不因为「传了 dbId」而绕过范围
-	denied, err := repo.GetPageList(&entity.DbSQLExecQuery{PageParam: page, DbId: 2, ScopeDbIds: []uint64{1}})
+	denied, err := repo.GetPageList(&entity.DbSQLExecQuery{PageParam: page, DbCode: "db_2", ScopeDbCodes: []string{"db_1"}})
 	if err != nil {
 		t.Fatalf("query with foreign db id: %v", err)
 	}
@@ -95,9 +95,9 @@ func TestDbSQLExecDeniedTablesFilteredBeforePagination(t *testing.T) {
 	repo := newDbSQLExecRepo()
 	ctx := contextx.WithLoginAccount(context.Background(), &model.LoginAccount{Id: 7, Username: "tester"})
 	rows := []*entity.DbSQLExec{
-		{DbId: 1, Db: "shop", Table: "secret", SQL: "update secret set a=1", Type: entity.DbSQLExecTypeUpdate},
-		{DbId: 1, Db: "shop", Table: "visible_a", SQL: "update visible_a set a=1", Type: entity.DbSQLExecTypeUpdate},
-		{DbId: 1, Db: "shop", Table: "visible_b", SQL: "update visible_b set a=1", Type: entity.DbSQLExecTypeUpdate},
+		{DbCode: "db_1", Db: "shop", Table: "secret", SQL: "update secret set a=1", Type: entity.DbSQLExecTypeUpdate},
+		{DbCode: "db_1", Db: "shop", Table: "visible_a", SQL: "update visible_a set a=1", Type: entity.DbSQLExecTypeUpdate},
+		{DbCode: "db_1", Db: "shop", Table: "visible_b", SQL: "update visible_b set a=1", Type: entity.DbSQLExecTypeUpdate},
 	}
 	for _, row := range rows {
 		if err := repo.Insert(ctx, row); err != nil {
@@ -105,7 +105,7 @@ func TestDbSQLExecDeniedTablesFilteredBeforePagination(t *testing.T) {
 		}
 	}
 
-	tables, err := repo.ListAuditTables(ctx, []uint64{1})
+	tables, err := repo.ListAuditTables(ctx, []string{"db_1"})
 	if err != nil {
 		t.Fatalf("list audit tables: %v", err)
 	}
@@ -116,8 +116,8 @@ func TestDbSQLExecDeniedTablesFilteredBeforePagination(t *testing.T) {
 	for pageNum := 1; pageNum <= 2; pageNum++ {
 		page, err := repo.GetPageList(&entity.DbSQLExecQuery{
 			PageParam:    model.PageParam{PageNum: pageNum, PageSize: 1},
-			ScopeDbIds:   []uint64{1},
-			DeniedTables: map[uint64][]string{1: {"secret"}},
+			ScopeDbCodes: []string{"db_1"},
+			DeniedTables: map[string][]string{"db_1": {"secret"}},
 		}, "id asc")
 		if err != nil {
 			t.Fatalf("page %d: %v", pageNum, err)
@@ -134,8 +134,8 @@ func TestDbSQLExecCreatorFilterBoundFromQuery(t *testing.T) {
 	repo := newDbSQLExecRepo()
 
 	rows := []*entity.DbSQLExec{
-		{DbId: 1, Db: "shop", SQL: "update t set a = 1", Type: entity.DbSQLExecTypeUpdate, CreatorId: 7},
-		{DbId: 1, Db: "shop", SQL: "update t set a = 2", Type: entity.DbSQLExecTypeUpdate, CreatorId: 8},
+		{DbCode: "db_1", Db: "shop", SQL: "update t set a = 1", Type: entity.DbSQLExecTypeUpdate, CreatorId: 7},
+		{DbCode: "db_1", Db: "shop", SQL: "update t set a = 2", Type: entity.DbSQLExecTypeUpdate, CreatorId: 8},
 	}
 	ctx := contextx.WithLoginAccount(context.Background(), &model.LoginAccount{Id: 7, Username: "tester"})
 	for i, row := range rows {
@@ -150,9 +150,9 @@ func TestDbSQLExecCreatorFilterBoundFromQuery(t *testing.T) {
 	}
 
 	res, err := repo.GetPageList(&entity.DbSQLExecQuery{
-		PageParam:  model.PageParam{PageNum: 1, PageSize: 10},
-		ScopeDbIds: []uint64{1},
-		CreatorId:  7,
+		PageParam:    model.PageParam{PageNum: 1, PageSize: 10},
+		ScopeDbCodes: []string{"db_1"},
+		CreatorId:    7,
 	})
 	if err != nil {
 		t.Fatalf("query by creator: %v", err)
@@ -170,8 +170,8 @@ func TestDbSQLExecDeleteBeforeRemovesOnlyExpired(t *testing.T) {
 	repo := newDbSQLExecRepo()
 	ctx := contextx.WithLoginAccount(context.Background(), &model.LoginAccount{Id: 7, Username: "tester"})
 
-	oldRow := &entity.DbSQLExec{DbId: 1, Db: "shop", SQL: "update t set a = 1", Type: entity.DbSQLExecTypeUpdate}
-	freshRow := &entity.DbSQLExec{DbId: 1, Db: "shop", SQL: "update t set a = 2", Type: entity.DbSQLExecTypeUpdate}
+	oldRow := &entity.DbSQLExec{DbCode: "db_1", Db: "shop", SQL: "update t set a = 1", Type: entity.DbSQLExecTypeUpdate}
+	freshRow := &entity.DbSQLExec{DbCode: "db_1", Db: "shop", SQL: "update t set a = 2", Type: entity.DbSQLExecTypeUpdate}
 	for _, row := range []*entity.DbSQLExec{oldRow, freshRow} {
 		if err := repo.Insert(ctx, row); err != nil {
 			t.Fatalf("insert exec record: %v", err)

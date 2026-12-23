@@ -16,23 +16,26 @@ var lsCmd = &cobra.Command{
 	Short: i18n.T(i18n.MsgSshLsShort),
 	Long:  i18n.T(i18n.MsgSshLsLong),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		machineId, _ := cmd.Flags().GetUint64("id")
+		machineCode, err := shared.GetCodeFromFlags(cmd, "machine")
+		if err != nil {
+			return shared.Fail(i18n.MsgSshLsFailed, err)
+		}
 		dirPath, _ := cmd.Flags().GetString("path")
 		authCert, _ := cmd.Flags().GetString("auth-cert")
 		longFormat, _ := cmd.Flags().GetBool("long")
 
-		if machineId == 0 || dirPath == "" {
+		if machineCode == "" || dirPath == "" {
 			return shared.Fail(i18n.MsgSshLsRequired, nil)
 		}
 
 		apiClient := shared.NewClient(cmd)
-		authCert, err := resolveAuthCert(apiClient, machineId, authCert)
+		authCert, err = resolveAuthCert(apiClient, machineCode, authCert)
 		if err != nil {
 			return shared.Fail(i18n.MsgSshExecNotFound, err)
 		}
 
 		if longFormat {
-			result, err := apiClient.RunMachineCmd(machineId, authCert, fmt.Sprintf("ls -la %s", dirPath))
+			result, err := apiClient.RunMachineCmd(machineCode, authCert, fmt.Sprintf("ls -la %s", dirPath))
 			if err != nil {
 				return shared.Fail(i18n.MsgSshLsFailed, err)
 			}
@@ -46,7 +49,7 @@ var lsCmd = &cobra.Command{
 			return nil
 		}
 
-		result, err := apiClient.ListDir(machineId, authCert, dirPath)
+		result, err := apiClient.ListDir(machineCode, authCert, dirPath)
 		if err != nil {
 			return shared.Fail(i18n.MsgSshLsFailed, err)
 		}
@@ -66,21 +69,24 @@ var catCmd = &cobra.Command{
 	Short: i18n.T(i18n.MsgSshCatShort),
 	Long:  i18n.T(i18n.MsgSshCatLong),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		machineId, _ := cmd.Flags().GetUint64("id")
+		machineCode, err := shared.GetCodeFromFlags(cmd, "machine")
+		if err != nil {
+			return shared.Fail(i18n.MsgSshCatFailed, err)
+		}
 		filePath, _ := cmd.Flags().GetString("path")
 		authCert, _ := cmd.Flags().GetString("auth-cert")
 
-		if machineId == 0 || filePath == "" {
+		if machineCode == "" || filePath == "" {
 			return shared.Fail(i18n.MsgSshCatRequired, nil)
 		}
 
 		apiClient := shared.NewClient(cmd)
-		authCert, err := resolveAuthCert(apiClient, machineId, authCert)
+		authCert, err = resolveAuthCert(apiClient, machineCode, authCert)
 		if err != nil {
 			return shared.Fail(i18n.MsgSshExecNotFound, err)
 		}
 
-		content, err := apiClient.ReadRemoteFile(machineId, authCert, filePath)
+		content, err := apiClient.ReadRemoteFile(machineCode, authCert, filePath)
 		if err != nil {
 			return shared.Fail(i18n.MsgSshCatFailed, err)
 		}
@@ -100,22 +106,25 @@ var downloadCmd = &cobra.Command{
 	Short: i18n.T(i18n.MsgSshDownloadShort),
 	Long:  i18n.T(i18n.MsgSshDownloadLong),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		machineId, _ := cmd.Flags().GetUint64("id")
+		machineCode, err := shared.GetCodeFromFlags(cmd, "machine")
+		if err != nil {
+			return shared.Fail(i18n.MsgSshDownloadFailed, err)
+		}
 		remotePath, _ := cmd.Flags().GetString("path")
 		localPath, _ := cmd.Flags().GetString("output")
 		authCert, _ := cmd.Flags().GetString("auth-cert")
 
-		if machineId == 0 || remotePath == "" {
+		if machineCode == "" || remotePath == "" {
 			return shared.Fail(i18n.MsgSshDownloadRequired, nil)
 		}
 
 		apiClient := shared.NewClient(cmd)
-		authCert, err := resolveAuthCert(apiClient, machineId, authCert)
+		authCert, err = resolveAuthCert(apiClient, machineCode, authCert)
 		if err != nil {
 			return shared.Fail(i18n.MsgSshExecNotFound, err)
 		}
 
-		data, err := apiClient.DownloadFile(machineId, authCert, remotePath)
+		data, err := apiClient.DownloadFile(machineCode, authCert, remotePath)
 		if err != nil {
 			return shared.Fail(i18n.MsgSshDownloadFailed, err)
 		}
@@ -149,12 +158,15 @@ var uploadCmd = &cobra.Command{
 	Short: i18n.T(i18n.MsgSshUploadShort),
 	Long:  i18n.T(i18n.MsgSshUploadLong),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		machineId, _ := cmd.Flags().GetUint64("id")
+		machineCode, err := shared.GetCodeFromFlags(cmd, "machine")
+		if err != nil {
+			return shared.Fail(i18n.MsgSshUploadFailed, err)
+		}
 		remoteDir, _ := cmd.Flags().GetString("path")
 		localFile, _ := cmd.Flags().GetString("file")
 		authCert, _ := cmd.Flags().GetString("auth-cert")
 
-		if machineId == 0 || remoteDir == "" || localFile == "" {
+		if machineCode == "" || remoteDir == "" || localFile == "" {
 			return shared.Fail(i18n.MsgSshUploadRequired, nil)
 		}
 
@@ -164,13 +176,13 @@ var uploadCmd = &cobra.Command{
 		}
 
 		apiClient := shared.NewClient(cmd)
-		authCert, err = resolveAuthCert(apiClient, machineId, authCert)
+		authCert, err = resolveAuthCert(apiClient, machineCode, authCert)
 		if err != nil {
 			return shared.Fail(i18n.MsgSshExecNotFound, err)
 		}
 
 		filename := filepath.Base(localFile)
-		if err := apiClient.UploadFile(machineId, authCert, remoteDir, filename, content); err != nil {
+		if err := apiClient.UploadFile(machineCode, authCert, remoteDir, filename, content); err != nil {
 			return shared.Fail(i18n.MsgSshUploadFailed, err)
 		}
 
@@ -193,22 +205,25 @@ var writeCmd = &cobra.Command{
 	Short: i18n.T(i18n.MsgSshWriteShort),
 	Long:  i18n.T(i18n.MsgSshWriteLong),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		machineId, _ := cmd.Flags().GetUint64("id")
+		machineCode, err := shared.GetCodeFromFlags(cmd, "machine")
+		if err != nil {
+			return shared.Fail(i18n.MsgSshWriteFailed, err)
+		}
 		filePath, _ := cmd.Flags().GetString("path")
 		content, _ := cmd.Flags().GetString("content")
 		authCert, _ := cmd.Flags().GetString("auth-cert")
 
-		if machineId == 0 || filePath == "" || content == "" {
+		if machineCode == "" || filePath == "" || content == "" {
 			return shared.Fail(i18n.MsgSshWriteRequired, nil)
 		}
 
 		apiClient := shared.NewClient(cmd)
-		authCert, err := resolveAuthCert(apiClient, machineId, authCert)
+		authCert, err = resolveAuthCert(apiClient, machineCode, authCert)
 		if err != nil {
 			return shared.Fail(i18n.MsgSshExecNotFound, err)
 		}
 
-		if err := apiClient.WriteRemoteFile(machineId, authCert, filePath, content); err != nil {
+		if err := apiClient.WriteRemoteFile(machineCode, authCert, filePath, content); err != nil {
 			return shared.Fail(i18n.MsgSshWriteFailed, err)
 		}
 
@@ -227,11 +242,14 @@ var rmCmd = &cobra.Command{
 	Short: i18n.T(i18n.MsgSshRmShort),
 	Long:  i18n.T(i18n.MsgSshRmLong),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		machineId, _ := cmd.Flags().GetUint64("id")
+		machineCode, err := shared.GetCodeFromFlags(cmd, "machine")
+		if err != nil {
+			return shared.Fail(i18n.MsgSshRmFailed, err)
+		}
 		path, _ := cmd.Flags().GetString("path")
 		authCert, _ := cmd.Flags().GetString("auth-cert")
 
-		if machineId == 0 || path == "" {
+		if machineCode == "" || path == "" {
 			return shared.Fail(i18n.MsgSshRmRequired, nil)
 		}
 
@@ -241,7 +259,7 @@ var rmCmd = &cobra.Command{
 				"dry_run":       true,
 				"operation":     "rm",
 				"would_execute": "rm -rf " + path,
-				"target":        map[string]interface{}{"machine_id": machineId, "path": path},
+				"target":        map[string]interface{}{"machine_code": machineCode, "path": path},
 			}
 			if shared.JsonOutput {
 				shared.PrintJSONSuccess(result)
@@ -252,12 +270,12 @@ var rmCmd = &cobra.Command{
 		}
 
 		apiClient := shared.NewClient(cmd)
-		authCert, err := resolveAuthCert(apiClient, machineId, authCert)
+		authCert, err = resolveAuthCert(apiClient, machineCode, authCert)
 		if err != nil {
 			return shared.Fail(i18n.MsgSshExecNotFound, err)
 		}
 
-		if err := apiClient.RemoveRemoteFile(machineId, authCert, []string{path}); err != nil {
+		if err := apiClient.RemoveRemoteFile(machineCode, authCert, []string{path}); err != nil {
 			return shared.Fail(i18n.MsgSshRmFailed, err)
 		}
 
@@ -266,7 +284,7 @@ var rmCmd = &cobra.Command{
 				"operation": "rm",
 				"path":      path,
 				"removed":   true,
-				"target":    map[string]interface{}{"machine_id": machineId, "path": path},
+				"target":    map[string]interface{}{"machine_code": machineCode, "path": path},
 			})
 			return nil
 		}
@@ -281,10 +299,13 @@ var killCmd = &cobra.Command{
 	Short: i18n.T(i18n.MsgSshKillShort),
 	Long:  i18n.T(i18n.MsgSshKillLong),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		machineId, _ := cmd.Flags().GetUint64("id")
+		machineCode, err := shared.GetCodeFromFlags(cmd, "machine")
+		if err != nil {
+			return shared.Fail(i18n.MsgSshKillFailed, err)
+		}
 		pid, _ := cmd.Flags().GetInt("pid")
 
-		if machineId == 0 || pid <= 0 {
+		if machineCode == "" || pid <= 0 {
 			return shared.Fail(i18n.MsgSshKillRequired, nil)
 		}
 
@@ -294,7 +315,7 @@ var killCmd = &cobra.Command{
 				"dry_run":       true,
 				"operation":     "kill",
 				"would_execute": fmt.Sprintf("kill -9 %d", pid),
-				"target":        map[string]interface{}{"machine_id": machineId, "pid": pid},
+				"target":        map[string]interface{}{"machine_code": machineCode, "pid": pid},
 			}
 			if shared.JsonOutput {
 				shared.PrintJSONSuccess(result)
@@ -305,7 +326,7 @@ var killCmd = &cobra.Command{
 		}
 
 		apiClient := shared.NewClient(cmd)
-		if err := apiClient.KillProcess(machineId, pid); err != nil {
+		if err := apiClient.KillProcess(machineCode, pid); err != nil {
 			return shared.Fail(i18n.MsgSshKillFailed, err)
 		}
 
@@ -314,7 +335,7 @@ var killCmd = &cobra.Command{
 				"operation": "kill",
 				"pid":       pid,
 				"killed":    true,
-				"target":    map[string]interface{}{"machine_id": machineId, "pid": pid},
+				"target":    map[string]interface{}{"machine_code": machineCode, "pid": pid},
 			})
 			return nil
 		}
@@ -329,22 +350,25 @@ var cpCmd = &cobra.Command{
 	Short: i18n.T(i18n.MsgSshCpShort),
 	Long:  i18n.T(i18n.MsgSshCpLong),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		machineId, _ := cmd.Flags().GetUint64("id")
+		machineCode, err := shared.GetCodeFromFlags(cmd, "machine")
+		if err != nil {
+			return shared.Fail(i18n.MsgSshOpFailed, err)
+		}
 		src, _ := cmd.Flags().GetString("src")
 		dst, _ := cmd.Flags().GetString("dst")
 		authCert, _ := cmd.Flags().GetString("auth-cert")
 
-		if machineId == 0 || src == "" || dst == "" {
+		if machineCode == "" || src == "" || dst == "" {
 			return shared.Fail(i18n.MsgSshOpRequired, nil)
 		}
 
 		apiClient := shared.NewClient(cmd)
-		authCert, err := resolveAuthCert(apiClient, machineId, authCert)
+		authCert, err = resolveAuthCert(apiClient, machineCode, authCert)
 		if err != nil {
 			return shared.Fail(i18n.MsgSshExecNotFound, err)
 		}
 
-		_, err = apiClient.RunMachineCmd(machineId, authCert, fmt.Sprintf("cp -r %s %s", src, dst))
+		_, err = apiClient.RunMachineCmd(machineCode, authCert, fmt.Sprintf("cp -r %s %s", src, dst))
 		if err != nil {
 			return shared.Fail(i18n.MsgSshOpFailed, err)
 		}
@@ -364,22 +388,25 @@ var mvCmd = &cobra.Command{
 	Short: i18n.T(i18n.MsgSshMvShort),
 	Long:  i18n.T(i18n.MsgSshMvLong),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		machineId, _ := cmd.Flags().GetUint64("id")
+		machineCode, err := shared.GetCodeFromFlags(cmd, "machine")
+		if err != nil {
+			return shared.Fail(i18n.MsgSshOpFailed, err)
+		}
 		src, _ := cmd.Flags().GetString("src")
 		dst, _ := cmd.Flags().GetString("dst")
 		authCert, _ := cmd.Flags().GetString("auth-cert")
 
-		if machineId == 0 || src == "" || dst == "" {
+		if machineCode == "" || src == "" || dst == "" {
 			return shared.Fail(i18n.MsgSshOpRequired, nil)
 		}
 
 		apiClient := shared.NewClient(cmd)
-		authCert, err := resolveAuthCert(apiClient, machineId, authCert)
+		authCert, err = resolveAuthCert(apiClient, machineCode, authCert)
 		if err != nil {
 			return shared.Fail(i18n.MsgSshExecNotFound, err)
 		}
 
-		_, err = apiClient.RunMachineCmd(machineId, authCert, fmt.Sprintf("mv %s %s", src, dst))
+		_, err = apiClient.RunMachineCmd(machineCode, authCert, fmt.Sprintf("mv %s %s", src, dst))
 		if err != nil {
 			return shared.Fail(i18n.MsgSshOpFailed, err)
 		}
@@ -398,23 +425,26 @@ var renameCmd = &cobra.Command{
 	Use:   "rename",
 	Short: i18n.T(i18n.MsgSshRenameShort),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		machineId, _ := cmd.Flags().GetUint64("id")
+		machineCode, err := shared.GetCodeFromFlags(cmd, "machine")
+		if err != nil {
+			return shared.Fail(i18n.MsgSshOpFailed, err)
+		}
 		path, _ := cmd.Flags().GetString("path")
 		newName, _ := cmd.Flags().GetString("name")
 		authCert, _ := cmd.Flags().GetString("auth-cert")
 
-		if machineId == 0 || path == "" || newName == "" {
+		if machineCode == "" || path == "" || newName == "" {
 			return shared.Fail(i18n.MsgSshOpRequired, nil)
 		}
 
 		apiClient := shared.NewClient(cmd)
-		authCert, err := resolveAuthCert(apiClient, machineId, authCert)
+		authCert, err = resolveAuthCert(apiClient, machineCode, authCert)
 		if err != nil {
 			return shared.Fail(i18n.MsgSshExecNotFound, err)
 		}
 
 		dir := path[:strings.LastIndex(path, "/")+1]
-		_, err = apiClient.RunMachineCmd(machineId, authCert, fmt.Sprintf("mv %s %s%s", path, dir, newName))
+		_, err = apiClient.RunMachineCmd(machineCode, authCert, fmt.Sprintf("mv %s %s%s", path, dir, newName))
 		if err != nil {
 			return shared.Fail(i18n.MsgSshOpFailed, err)
 		}
@@ -434,21 +464,24 @@ var mkdirCmd = &cobra.Command{
 	Short: i18n.T(i18n.MsgSshMkdirShort),
 	Long:  i18n.T(i18n.MsgSshMkdirLong),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		machineId, _ := cmd.Flags().GetUint64("id")
+		machineCode, err := shared.GetCodeFromFlags(cmd, "machine")
+		if err != nil {
+			return shared.Fail(i18n.MsgSshOpFailed, err)
+		}
 		path, _ := cmd.Flags().GetString("path")
 		authCert, _ := cmd.Flags().GetString("auth-cert")
 
-		if machineId == 0 || path == "" {
+		if machineCode == "" || path == "" {
 			return shared.Fail(i18n.MsgSshOpRequired, nil)
 		}
 
 		apiClient := shared.NewClient(cmd)
-		authCert, err := resolveAuthCert(apiClient, machineId, authCert)
+		authCert, err = resolveAuthCert(apiClient, machineCode, authCert)
 		if err != nil {
 			return shared.Fail(i18n.MsgSshExecNotFound, err)
 		}
 
-		if err := apiClient.CreateRemoteFile(machineId, authCert, path, true); err != nil {
+		if err := apiClient.CreateRemoteFile(machineCode, authCert, path, true); err != nil {
 			return shared.Fail(i18n.MsgSshOpFailed, err)
 		}
 
@@ -465,22 +498,26 @@ var mkdirCmd = &cobra.Command{
 var touchCmd = &cobra.Command{
 	Use:   "touch",
 	Short: i18n.T(i18n.MsgSshTouchShort),
+	Long:  i18n.T(i18n.MsgSshTouchLong),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		machineId, _ := cmd.Flags().GetUint64("id")
+		machineCode, err := shared.GetCodeFromFlags(cmd, "machine")
+		if err != nil {
+			return shared.Fail(i18n.MsgSshOpFailed, err)
+		}
 		path, _ := cmd.Flags().GetString("path")
 		authCert, _ := cmd.Flags().GetString("auth-cert")
 
-		if machineId == 0 || path == "" {
+		if machineCode == "" || path == "" {
 			return shared.Fail(i18n.MsgSshOpRequired, nil)
 		}
 
 		apiClient := shared.NewClient(cmd)
-		authCert, err := resolveAuthCert(apiClient, machineId, authCert)
+		authCert, err = resolveAuthCert(apiClient, machineCode, authCert)
 		if err != nil {
 			return shared.Fail(i18n.MsgSshExecNotFound, err)
 		}
 
-		_, err = apiClient.RunMachineCmd(machineId, authCert, fmt.Sprintf("touch %s", path))
+		_, err = apiClient.RunMachineCmd(machineCode, authCert, fmt.Sprintf("touch %s", path))
 		if err != nil {
 			return shared.Fail(i18n.MsgSshOpFailed, err)
 		}
@@ -499,21 +536,24 @@ var statCmd = &cobra.Command{
 	Use:   "stat",
 	Short: i18n.T(i18n.MsgSshStatShort),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		machineId, _ := cmd.Flags().GetUint64("id")
+		machineCode, err := shared.GetCodeFromFlags(cmd, "machine")
+		if err != nil {
+			return shared.Fail(i18n.MsgSshOpFailed, err)
+		}
 		path, _ := cmd.Flags().GetString("path")
 		authCert, _ := cmd.Flags().GetString("auth-cert")
 
-		if machineId == 0 || path == "" {
+		if machineCode == "" || path == "" {
 			return shared.Fail(i18n.MsgSshOpRequired, nil)
 		}
 
 		apiClient := shared.NewClient(cmd)
-		authCert, err := resolveAuthCert(apiClient, machineId, authCert)
+		authCert, err = resolveAuthCert(apiClient, machineCode, authCert)
 		if err != nil {
 			return shared.Fail(i18n.MsgSshExecNotFound, err)
 		}
 
-		result, err := apiClient.GetFileStat(machineId, authCert, path)
+		result, err := apiClient.GetFileStat(machineCode, authCert, path)
 		if err != nil {
 			return shared.Fail(i18n.MsgSshOpFailed, err)
 		}
@@ -543,100 +583,80 @@ func init() {
 	Cmd.AddCommand(touchCmd)
 	Cmd.AddCommand(statCmd)
 
+	addRequiredCodeFlag := func(c *cobra.Command) {
+		shared.AddResourceCodeFlags(c, "machine", i18n.T(i18n.MsgSshFlagId))
+		c.MarkFlagRequired(shared.FlagCode)
+	}
+
 	// ssh ls
-	lsCmd.Flags().Uint64("id", 0, i18n.T(i18n.MsgSshFlagId))
+	addRequiredCodeFlag(lsCmd)
 	lsCmd.Flags().String("path", "", i18n.T(i18n.MsgSshFlagPath))
 	lsCmd.Flags().String("auth-cert", "", i18n.T(i18n.MsgSshFlagAuthCert))
 	lsCmd.Flags().BoolP("long", "l", false, "Long format (permissions, size, time)")
-	lsCmd.MarkFlagRequired("id")
 	lsCmd.MarkFlagRequired("path")
 
 	// ssh cat
-	catCmd.Flags().Uint64("id", 0, i18n.T(i18n.MsgSshFlagId))
+	addRequiredCodeFlag(catCmd)
 	catCmd.Flags().String("path", "", i18n.T(i18n.MsgSshFlagPath))
 	catCmd.Flags().String("auth-cert", "", i18n.T(i18n.MsgSshFlagAuthCert))
-	catCmd.MarkFlagRequired("id")
 	catCmd.MarkFlagRequired("path")
 
 	// ssh download
-	downloadCmd.Flags().Uint64("id", 0, i18n.T(i18n.MsgSshFlagId))
+	addRequiredCodeFlag(downloadCmd)
 	downloadCmd.Flags().String("path", "", i18n.T(i18n.MsgSshFlagPath))
 	downloadCmd.Flags().StringP("output", "o", "", i18n.T(i18n.MsgSshFlagOutput))
 	downloadCmd.Flags().String("auth-cert", "", i18n.T(i18n.MsgSshFlagAuthCert))
-	downloadCmd.MarkFlagRequired("id")
 	downloadCmd.MarkFlagRequired("path")
 
 	// ssh upload
-	uploadCmd.Flags().Uint64("id", 0, i18n.T(i18n.MsgSshFlagId))
+	addRequiredCodeFlag(uploadCmd)
 	uploadCmd.Flags().String("path", "", i18n.T(i18n.MsgSshFlagRemoteDir))
 	uploadCmd.Flags().String("file", "", i18n.T(i18n.MsgSshFlagLocalFile))
 	uploadCmd.Flags().String("auth-cert", "", i18n.T(i18n.MsgSshFlagAuthCert))
-	uploadCmd.MarkFlagRequired("id")
 	uploadCmd.MarkFlagRequired("file")
 
 	// ssh write
-	writeCmd.Flags().Uint64("id", 0, i18n.T(i18n.MsgSshFlagId))
+	addRequiredCodeFlag(writeCmd)
 	writeCmd.Flags().String("path", "", i18n.T(i18n.MsgSshFlagPath))
 	writeCmd.Flags().String("content", "", i18n.T(i18n.MsgSshFlagContent))
 	writeCmd.Flags().String("auth-cert", "", i18n.T(i18n.MsgSshFlagAuthCert))
-	writeCmd.MarkFlagRequired("id")
 	writeCmd.MarkFlagRequired("path")
 	writeCmd.MarkFlagRequired("content")
 
 	// ssh rm
-	rmCmd.Flags().Uint64("id", 0, i18n.T(i18n.MsgSshFlagId))
+	addRequiredCodeFlag(rmCmd)
 	rmCmd.Flags().String("path", "", i18n.T(i18n.MsgSshFlagPath))
 	rmCmd.Flags().String("auth-cert", "", i18n.T(i18n.MsgSshFlagAuthCert))
-	rmCmd.MarkFlagRequired("id")
 	rmCmd.MarkFlagRequired("path")
 
 	// ssh kill
-	killCmd.Flags().Uint64("id", 0, i18n.T(i18n.MsgSshFlagId))
+	addRequiredCodeFlag(killCmd)
 	killCmd.Flags().Int("pid", 0, i18n.T(i18n.MsgSshFlagPid))
-	killCmd.MarkFlagRequired("id")
 	killCmd.MarkFlagRequired("pid")
 
 	// ssh cp / mv
 	for _, c := range []*cobra.Command{cpCmd, mvCmd} {
-		c.Flags().Uint64("id", 0, i18n.T(i18n.MsgSshFlagId))
+		addRequiredCodeFlag(c)
 		c.Flags().String("src", "", i18n.T(i18n.MsgSshFlagSrc))
 		c.Flags().String("dst", "", i18n.T(i18n.MsgSshFlagDst))
 		c.Flags().String("auth-cert", "", i18n.T(i18n.MsgSshFlagAuthCert))
-		c.MarkFlagRequired("id")
 		c.MarkFlagRequired("src")
 		c.MarkFlagRequired("dst")
 	}
 
 	// ssh rename
-	renameCmd.Flags().Uint64("id", 0, i18n.T(i18n.MsgSshFlagId))
+	addRequiredCodeFlag(renameCmd)
 	renameCmd.Flags().String("path", "", i18n.T(i18n.MsgSshFlagPath))
 	renameCmd.Flags().String("name", "", i18n.T(i18n.MsgSshFlagName))
 	renameCmd.Flags().String("auth-cert", "", i18n.T(i18n.MsgSshFlagAuthCert))
-	renameCmd.MarkFlagRequired("id")
 	renameCmd.MarkFlagRequired("path")
 	renameCmd.MarkFlagRequired("name")
 
 	// ssh mkdir / touch / stat
 	for _, c := range []*cobra.Command{mkdirCmd, touchCmd, statCmd} {
-		c.Flags().Uint64("id", 0, i18n.T(i18n.MsgSshFlagId))
+		addRequiredCodeFlag(c)
 		c.Flags().String("path", "", i18n.T(i18n.MsgSshFlagPath))
 		c.Flags().String("auth-cert", "", i18n.T(i18n.MsgSshFlagAuthCert))
-		c.MarkFlagRequired("id")
 		c.MarkFlagRequired("path")
 	}
-
-	// 动态补全
-	shared.RegisterIdCompletion(lsCmd, "machine")
-	shared.RegisterIdCompletion(catCmd, "machine")
-	shared.RegisterIdCompletion(downloadCmd, "machine")
-	shared.RegisterIdCompletion(uploadCmd, "machine")
-	shared.RegisterIdCompletion(writeCmd, "machine")
-	shared.RegisterIdCompletion(rmCmd, "machine")
-	shared.RegisterIdCompletion(killCmd, "machine")
-	shared.RegisterIdCompletion(cpCmd, "machine")
-	shared.RegisterIdCompletion(mvCmd, "machine")
-	shared.RegisterIdCompletion(renameCmd, "machine")
-	shared.RegisterIdCompletion(mkdirCmd, "machine")
-	shared.RegisterIdCompletion(touchCmd, "machine")
-	shared.RegisterIdCompletion(statCmd, "machine")
 }

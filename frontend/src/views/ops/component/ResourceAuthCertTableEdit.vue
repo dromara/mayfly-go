@@ -1,44 +1,30 @@
 <template>
-    <div class="auth-cert-manage">
-        <el-table :data="authCerts" :max-height="180" stripe size="small" style="width: 100%">
-            <el-table-column min-width="90px">
-                <template #header>
-                    <el-button v-auth="'authcert:save'" class="ml0" type="primary" circle size="small" icon="Plus" @click="edit(null)"> </el-button>
-                </template>
-                <template #default="scope">
-                    <el-button v-auth="'authcert:save'" @click="edit(scope.row, scope.$index)" type="primary" icon="edit" link></el-button>
-                    <el-button class="ml-0.5!" v-auth="'authcert:del'" type="danger" @click="deleteRow(scope.$index)" icon="delete" link></el-button>
-
-                    <el-button
-                        :title="$t('ac.testConn')"
-                        :loading="props.testConnBtnLoading && scope.$index == state.idx"
-                        :disabled="props.testConnBtnLoading"
-                        class="ml-0.5!"
-                        type="success"
-                        @click="testConn(scope.row, scope.$index)"
-                        icon="Link"
-                        link
-                    ></el-button>
-                </template>
-            </el-table-column>
-
-            <el-table-column prop="username" :label="$t('common.username')" min-width="100px" show-overflow-tooltip> </el-table-column>
-            <el-table-column prop="ciphertextType" :label="$t('ac.ciphertextType')" min-width="80px">
-                <template #default="scope">
-                    <EnumTag :value="scope.row.ciphertextType" :enums="AuthCertCiphertextTypeEnum" />
-                </template>
-            </el-table-column>
-            <el-table-column prop="type" :label="$t('ac.credentialType')" min-width="80px">
-                <template #default="scope">
-                    <EnumTag :value="scope.row.type" :enums="AuthCertTypeEnum" />
-                </template>
-            </el-table-column>
-            <el-table-column prop="remark" :label="$t('common.remark')" show-overflow-tooltip min-width="80px"> </el-table-column>
-        </el-table>
+    <div class="auth-cert-manage h-[200px]">
+        <data-table
+            :data="rows"
+            :columns="columns"
+            :pageable="false"
+            :card="false"
+            :tool-button="false"
+            :search-items="[]"
+            size="small"
+            stripe
+        >
+            <template #tableHeader>
+                <el-button v-auth="'authcert:save'" type="primary" circle size="small" icon="Plus" @click="edit(null)"> </el-button>
+            </template>
+            <template #ciphertextType="{ data }">
+                <EnumTag :value="data.ciphertextType" :enums="AuthCertCiphertextTypeEnum" />
+            </template>
+            <template #type="{ data }">
+                <EnumTag :value="data.type" :enums="AuthCertTypeEnum" />
+            </template>
+        </data-table>
 
         <ResourceAuthCertEdit
             v-model:visible="state.dvisible"
             :auth-cert="state.form"
+            :resource-type="props.resourceType"
             @confirm="btnOk"
             @cancel="cancelEdit"
             :disable-type="[AuthCertTypeEnum.Public.value]"
@@ -48,9 +34,12 @@
 </template>
 
 <script lang="ts" setup>
+import DataTable from '@/components/data-table/DataTable.vue';
+import { TableColumn, toTableRows } from '@/components/data-table';
 import EnumTag from '@/components/enum-tag/EnumTag.vue';
 import { Msg } from '@/hooks/useI18n';
-import { onMounted, reactive } from 'vue';
+import { fetchAllPages } from '@/common/utils/pageFetch';
+import { computed, onMounted, reactive } from 'vue';
 import { resourceAuthCertApi } from '../tag/api';
 import { AuthCertCiphertextTypeEnum, AuthCertTypeEnum } from '../tag/enums';
 import ResourceAuthCertEdit from './ResourceAuthCertEdit.vue';
@@ -66,30 +55,83 @@ const props = defineProps({
 });
 
 const authCerts = defineModel<ResourceAuthCert[]>('modelValue', { required: true, default: () => [] });
-const emit = defineEmits(['testConn']);
+const emit = defineEmits<{ testConn: [row: ResourceAuthCert] }>();
 
 const state = reactive({
     dvisible: false,
-    params: [] as Record<string, unknown>[],
-    form: {} as ResourceAuthCert,
+    form: null as Partial<ResourceAuthCert> | null,
     idx: -1,
 });
 
+/** DataTable 静态数据入参（保持响应式：authCerts 变化时重算行数据；行形状桥接只走 toTableRows） */
+const rows = computed(() => toTableRows(authCerts.value));
+
+const idxOf = (row: ResourceAuthCert) => authCerts.value.indexOf(row);
+
+const columns = [
+    // 操作列居右与全站列表同位；纯图标格需求宽很小，但无弹性列时 DataTable 退回全员均摊，
+    // 会把操作列撑成大片空白——备注列声明弹性，富余空间集中给它，其余列贴内容
+    TableColumn.new('action', 'common.operation')
+        .alignCenter()
+        .setActions<ResourceAuthCert>([
+            {
+                key: 'edit',
+                label: 'common.edit',
+                icon: 'edit',
+                iconOnly: true,
+                perm: 'authcert:save',
+                onClick: (row) => edit(row, idxOf(row)),
+            },
+            {
+                key: 'del',
+                label: 'common.delete',
+                icon: 'delete',
+                iconOnly: true,
+                type: 'danger',
+                perm: 'authcert:del',
+                onClick: (row) => deleteRow(idxOf(row)),
+            },
+            {
+                key: 'testConn',
+                label: 'ac.testConn',
+                icon: 'Link',
+                iconOnly: true,
+                loading: (row) => !!props.testConnBtnLoading && idxOf(row) === state.idx,
+                disabled: () => !!props.testConnBtnLoading,
+                onClick: (row) => testConn(row, idxOf(row)),
+            },
+        ]),
+    TableColumn.new('username', 'common.username'),
+    TableColumn.new('ciphertextType', 'ac.ciphertextType')
+        .isSlot('ciphertextType')
+        .setSlotText<ResourceAuthCert>((row) => String(row.ciphertextType ?? '')),
+    TableColumn.new('type', 'ac.credentialType')
+        .isSlot('type')
+        .setSlotText<ResourceAuthCert>((row) => String(row.type ?? '')),
+    TableColumn.new('remark', 'common.remark').setFlexible(),
+];
+
 onMounted(() => {
-    getAuthCerts();
+    // 失败由统一请求层 toast；避免 onMounted 里产生未处理 Promise rejection
+    void getAuthCerts().catch(() => undefined);
 });
 
 const getAuthCerts = async () => {
     if (!props.resourceCode || !props.resourceType) {
         return;
     }
-    const res = await resourceAuthCertApi.listByQuery.request({
-        resourceCode: props.resourceCode,
-        resourceType: props.resourceType as number,
-        pageNum: 1,
-        pageSize: 100,
-    });
-    authCerts.value = res.list?.reverse() || [];
+    // 循环翻页取全：保存时凭证列表以本页为准，截断等于把其余凭证从资源上摘掉
+    const all = await fetchAllPages<ResourceAuthCert>(
+        (pageNum, pageSize) => resourceAuthCertApi.listByQuery.request({
+            resourceCode: props.resourceCode,
+            resourceType: props.resourceType as number,
+            pageNum,
+            pageSize,
+        }),
+        100,
+    );
+    // 接口按最新在前返回，表格按录入顺序展示
+    authCerts.value = all.reverse();
 };
 
 const testConn = async (row: ResourceAuthCert, idx: number) => {
@@ -102,13 +144,16 @@ const edit = (form: ResourceAuthCert | null, idx = -1) => {
     if (form) {
         state.form = form;
     } else {
-        state.form = { ciphertextType: AuthCertCiphertextTypeEnum.Password.value, type: AuthCertTypeEnum.Private.value, extra: {} } as ResourceAuthCert;
+        state.form = { ciphertextType: AuthCertCiphertextTypeEnum.Password.value, type: AuthCertTypeEnum.Private.value, extra: {} };
     }
     state.dvisible = true;
 };
 
 const deleteRow = (idx: number) => {
-    authCerts.value.splice(idx, 1);
+    if (idx < 0) {
+        return;
+    }
+    authCerts.value = authCerts.value.filter((_, i) => i !== idx);
 };
 
 const cancelEdit = () => {
@@ -119,7 +164,7 @@ const btnOk = async (authCert: ResourceAuthCert) => {
     const isEdit = authCert.id;
 
     if (isEdit || state.idx >= 0) {
-        authCerts.value[state.idx] = authCert;
+        authCerts.value = authCerts.value.map((item, i) => (i === state.idx ? authCert : item));
         cancelEdit();
         return;
     }
@@ -129,10 +174,7 @@ const btnOk = async (authCert: ResourceAuthCert) => {
         return;
     }
 
-    authCerts.value.push(authCert);
+    authCerts.value = [...authCerts.value, authCert];
     cancelEdit();
 };
 </script>
-<style>
-
-</style>

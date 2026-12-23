@@ -32,6 +32,9 @@ const DENSE_EXCEPTIONS: Record<string, string> = {
     'views/ops/db/transfer/DbTransferLog.vue': '传输运行日志（行多列密的日志网格）',
     'views/ops/db/sync/SyncTaskLog.vue': '同步运行日志（同上）',
     'views/ops/milvus/components/PrivilegeGroups.vue': '抽屉内嵌的权限组表',
+    'views/ops/component/ResourceAuthCertTableEdit.vue': '资源编辑抽屉内嵌的授权凭证编辑表',
+    'views/ops/resource/edit/ResourceChangeTab.vue': '资源编辑抽屉内的变更记录表',
+    'views/ops/resource/edit/ResourceConnTestResult.vue': '连接测试结果弹窗内的诊断项表',
 };
 
 const dataTableTag = /<data-table\b[^>]*>/gis;

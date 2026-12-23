@@ -27,8 +27,8 @@ import (
 const columnValuesMax = 200
 
 // ColumnValues 返回某列出现过的去重值（不含 NULL），最多 columnValuesMax 个。
-func (d *dbAppImpl) ColumnValues(ctx context.Context, dbId uint64, dbName, table, column string, limit int) ([]string, error) {
-	conn, err := d.GetDbConn(ctx, dbId, dbName)
+func (d *dbAppImpl) ColumnValues(ctx context.Context, dbCode string, dbName, table, column string, limit int) ([]string, error) {
+	conn, err := d.GetDbConn(ctx, dbCode, dbName)
 	if err != nil {
 		return nil, err
 	}
@@ -39,11 +39,11 @@ func (d *dbAppImpl) ColumnValues(ctx context.Context, dbId uint64, dbName, table
 	// 值补全读的是真实数据（SELECT DISTINCT 具体列），绕过表级权限就等于给了
 	// 一个逐列取值的旁路：编辑器里被挡住，输入框补全却把值捞出来
 	tableAcl := sqlexec.GetTableAclGate()
-	if err := tableAcl.AssertTablesAllowed(ctx, dbId, []string{table}); err != nil {
+	if err := tableAcl.AssertTablesAllowed(ctx, dbCode, []string{table}); err != nil {
 		return nil, err
 	}
 	// 采样会把这些值直接回填到输入框，列级保护必须与查询同口径
-	if err := tableAcl.AssertColumnsAllowed(ctx, dbId, []string{table}, []sqlexec.ColumnRef{{Table: table, Column: column}}); err != nil {
+	if err := tableAcl.AssertColumnsAllowed(ctx, dbCode, []string{table}, []sqlexec.ColumnRef{{Table: table, Column: column}}); err != nil {
 		return nil, err
 	}
 

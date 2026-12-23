@@ -119,7 +119,9 @@ const queuedMessages = computed(() => store.getSlice(props.convId)?.queuedMessag
  * 并生成回复），此时把队列消息发过去必被 `conversation has a running turn` 拒掉——
  * 而乐观气泡已经渲染，用户看到「已发送」、库里却没有这条消息（实测复现过两次）。
  */
-const shouldQueue = computed(() => props.senderLoading || props.interrupts.length > 0);
+const shouldQueue = computed(() =>
+    props.senderLoading || props.interrupts.length > 0 || store.isConvRunning(props.convId)
+);
 
 const scrollAnchor = computed(() => store.getScrollAnchor(props.convId));
 
@@ -159,6 +161,13 @@ let flushBaseTurnId: string | null = null;
 let flushTimer = 0;
 
 const tryFlush = () => {
+    // 队首被用户删除/编辑时清掉已失效的 flush 闸门，避免永久阻塞后续出队
+    const queued = store.getSlice(props.convId)?.queuedMessages ?? [];
+    if (flushingId && !queued.some((m) => m.id === flushingId)) {
+        flushingId = null;
+        flushBaseTurnId = null;
+        window.clearTimeout(flushTimer);
+    }
     if (shouldQueue.value || flushingId) return;
     const first = store.peekQueuedMessage(props.convId);
     if (!first) return;
@@ -251,6 +260,8 @@ onBeforeUnmount(() => {
     }
     // flush 的两个定时器必须在卸载时清掉：否则回调会在已销毁组件上继续 emit('send')
     window.clearTimeout(flushTimer);
+    flushingId = null;
+    flushBaseTurnId = null;
 });
 
 watch(
@@ -264,6 +275,17 @@ watch(
 // ==================== 用户消息原地编辑（editingMessageId） ====================
 
 const editingMessageId = ref<string | null>(null);
+
+// 会话切换：丢弃跨会话的编辑态与队列 flush 确认态（旧回调/定时器不得作用于新会话）
+watch(
+    () => props.convId,
+    () => {
+        editingMessageId.value = null;
+        flushingId = null;
+        flushBaseTurnId = null;
+        window.clearTimeout(flushTimer);
+    }
+);
 
 const onEditMessage = (messageId: string) => {
     editingMessageId.value = messageId;

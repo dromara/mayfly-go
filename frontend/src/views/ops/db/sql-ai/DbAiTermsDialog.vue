@@ -54,7 +54,7 @@
                         class="w-full"
                         :placeholder="$t('db.aiTerms.tablesTip')"
                     >
-                        <el-option v-for="table in tableOptions" :key="table.tableName" :value="table.tableName" :label="tableLabel(table)" />
+                        <el-option v-for="table in tables" :key="table.tableName" :value="table.tableName" :label="tableLabel(table)" />
                     </el-select>
                     <div class="text-xs text-muted-foreground mt-1">{{ $t('db.aiTerms.tablesTip') }}</div>
                 </el-form-item>
@@ -83,19 +83,20 @@ export const MAX_AI_TERMS = 50;
 </script>
 
 <script lang="ts" setup>
-import { computed, onMounted, reactive, ref } from 'vue';
+import { computed, reactive, ref, watch } from 'vue';
 import { Msg, useI18nConfirm } from '@/hooks/useI18n';
 import { aiTermApi } from './api';
 import type { AiTerm } from './types';
 import { DbInst } from '../db';
 import type { DbTableInfo } from '../types';
 
-const props = defineProps<{ dbId: number; dbName: string }>();
+const props = defineProps<{ dbCode: string; dbName: string }>();
 const visible = defineModel<boolean>('visible', { default: false });
 
 const terms = ref<AiTerm[]>([]);
 const loading = ref(false);
 const saving = ref(false);
+const removing = ref(false);
 const formVisible = ref(false);
 const tables = ref<DbTableInfo[]>([]);
 
@@ -105,8 +106,6 @@ const form = reactive<{ id?: number; schema: string; term: string; tables: strin
     tables: [],
     details: '',
 });
-
-const tableOptions = computed(() => tables.value);
 
 // 库候选：当前库 + 已登记过的其它库（同名术语在不同库口径不同时，要能一眼看到）
 const schemaOptions = computed(() => {
@@ -124,6 +123,27 @@ const schemaOptions = computed(() => {
 
 const tableLabel = (table: DbTableInfo) => (table.tableComment ? `${table.tableName} | ${table.tableComment}` : table.tableName);
 
+let tablesSeq = 0;
+/** 表候选随 schema 刷新：指向其它库的术语不应展示当前库的表名 */
+const loadTableOptions = async () => {
+    const mine = ++tablesSeq;
+    const schema = form.schema.trim() || props.dbName;
+    if (!schema) {
+        tables.value = [];
+        return;
+    }
+    try {
+        const list = (await DbInst.getInst(props.dbCode).loadTables(schema)) ?? [];
+        if (mine === tablesSeq) {
+            tables.value = list;
+        }
+    } catch {
+        if (mine === tablesSeq) {
+            tables.value = [];
+        }
+    }
+};
+
 const reset = () => {
     form.id = undefined;
     form.schema = props.dbName;
@@ -140,7 +160,9 @@ const openCreate = () => {
 const load = async () => {
     loading.value = true;
     try {
-        terms.value = await aiTermApi.list.request({ dbId: props.dbId });
+        terms.value = (await aiTermApi.list.request({ dbCode: props.dbCode })) ?? [];
+    } catch {
+        terms.value = [];
     } finally {
         loading.value = false;
     }
@@ -156,19 +178,29 @@ const edit = (row: AiTerm) => {
 };
 
 const remove = async (row: AiTerm) => {
-    if (!row.id) {
+    if (!row.id || removing.value) {
         return;
     }
     // 删掉一条口径等于让模型回到「按表名猜」，必须确认并说清删的是哪个术语
     if (!(await useI18nConfirm('db.aiTerms.deleteConfirm', { term: row.term }))) {
         return;
     }
-    await aiTermApi.remove.request({ id: row.id });
-    Msg.deleteSuccess();
-    await load();
+    removing.value = true;
+    try {
+        await aiTermApi.remove.request({ id: row.id });
+        Msg.deleteSuccess();
+        await load();
+    } catch {
+        // 失败提示已由请求层统一处理
+    } finally {
+        removing.value = false;
+    }
 };
 
 const save = async () => {
+    if (saving.value) {
+        return;
+    }
     if (!form.term.trim()) {
         Msg.warning('db.aiTerms.termRequired');
         return;
@@ -177,7 +209,7 @@ const save = async () => {
     try {
         const payload: AiTerm & { id?: number } = {
             id: form.id,
-            dbId: props.dbId,
+            dbCode: props.dbCode,
             schema: form.schema.trim(),
             term: form.term.trim(),
             tables: form.tables.map((name) => name.trim()).filter(Boolean),
@@ -191,20 +223,34 @@ const save = async () => {
         Msg.saveSuccess();
         formVisible.value = false;
         await load();
+    } catch {
+        // 失败提示已由请求层统一处理
     } finally {
         saving.value = false;
     }
 };
 
-onMounted(async () => {
-    await load();
-    // 表候选来自当前库的结构缓存（与补全同源）：手输表名容易打错，而词典错了会直接带偏生成
-    try {
-        tables.value = (await DbInst.getInst(props.dbId).loadTables(props.dbName)) ?? [];
-    } catch {
-        tables.value = [];
-    }
-});
+// 打开即刷新：词典可能已被其它窗口或其它资源修改
+watch(
+    () => visible.value,
+    (open) => {
+        if (open) {
+            void load();
+            return;
+        }
+        formVisible.value = false;
+    },
+    { immediate: true }
+);
 
-defineExpose({ load });
+// 表单打开 / 切换库时加载对应库的表候选（表候选来自当前库的结构缓存，与补全同源）
+watch(
+    [formVisible, () => form.schema],
+    ([open]) => {
+        if (open) {
+            void loadTableOptions();
+        }
+    },
+    { immediate: true }
+);
 </script>

@@ -14,10 +14,10 @@ import (
 type DbMetricSample struct {
 	model.Model
 
-	InstanceId uint64    `json:"instanceId" gorm:"not null;index:idx_db_metric_sample,priority:1;comment:实例id"`
-	Metric     string    `json:"metric" gorm:"size:48;not null;index:idx_db_metric_sample,priority:2;comment:指标名"`
-	Value      float64   `json:"value" gorm:"not null;comment:采样值"`
-	SampleTime time.Time `json:"sampleTime" gorm:"not null;index:idx_db_metric_sample,priority:3;comment:采样时间"`
+	InstanceCode string    `json:"instanceCode" gorm:"size:32;not null;index:idx_db_metric_sample,priority:1;comment:实例code"`
+	Metric       string    `json:"metric" gorm:"size:48;not null;index:idx_db_metric_sample,priority:2;comment:指标名"`
+	Value        float64   `json:"value" gorm:"not null;comment:采样值"`
+	SampleTime   time.Time `json:"sampleTime" gorm:"not null;index:idx_db_metric_sample,priority:3;comment:采样时间"`
 }
 
 func (DbMetricSample) TableName() string {

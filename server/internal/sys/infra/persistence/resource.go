@@ -20,7 +20,7 @@ func newResourceRepo() repository.Resource {
 
 func (r *resourceRepoImpl) GetChildren(ctx context.Context, uiPath string) ([]entity.Resource, error) {
 	// 表名取自实体：物理表名由 NamingStrategy 统一派生，写死后改前缀或换方言就会静默查错表
-	sql := "SELECT id, ui_path FROM " + (&entity.Resource{}).TableName() + " WHERE ui_path LIKE ? AND is_deleted = 0"
+	sql := "SELECT id, ui_path FROM " + (&entity.Resource{}).TableName() + " WHERE LOWER(ui_path) LIKE LOWER(?) AND is_deleted = 0"
 	var rs []entity.Resource
 	if err := r.SelectBySQL(ctx, sql, &rs, uiPath+"%"); err != nil {
 		return nil, err
@@ -34,6 +34,9 @@ func (r *resourceRepoImpl) UpdateByUiPathLike(ctx context.Context, resource *ent
 	return err
 }
 
+// GetAccountResources 查询账号可用的菜单/权限资源（含 COMMON 基线）。
+// 子菜单的可见性由角色授权与资源状态共同决定，分组被子菜单裁空等归一化处理见
+// vo.AccountResourceVOList.NormalizeMenus（仅在菜单下发时处理）。
 func (r *resourceRepoImpl) GetAccountResources(ctx context.Context, accountId uint64, toEntity any) error {
 	sql := `
 SELECT
@@ -68,7 +71,7 @@ JOIN (
     JOIN t_sys_role ro ON rr.role_id = ro.id
   WHERE
     ro.status = 1
-    AND ro.code LIKE 'COMMON%'
+    AND LOWER(ro.code) LIKE 'common%'
     AND ro.is_deleted = 0
     AND rr.is_deleted = 0
 ) AS subquery ON m.id = subquery.resource_id

@@ -1,0 +1,20 @@
+package {{.PackageName}}
+
+import (
+	"mayfly-go/internal/pkg/consts"
+	resourceapp "mayfly-go/internal/resource/application"
+)
+
+// 资源注册：{{.Name}}（type={{.Value}}，key={{.Key}}）。
+//
+// 类型码/显示名/图标/code 前缀/权限码由 consts 中心元数据（resource_type_manifest.go）派生，
+// 这里只声明模型版本与类型专属的属性/能力；新增后记得执行 `go run ./cmd/contractgen`。
+func init() {
+	resourceapp.RegisterType(resourceapp.TypeDef{
+		Type:         consts.{{.ConstName}},
+		ModelVersion: 1,
+		// 按需补充：AttrSets / Variants / Attrs / IdentityAttrs / Capabilities
+		// 按需注册能力接口：WithConnTester / WithDeleteGuard / WithNormalizer /
+		// WithChangeListener / WithMetricProvider / WithResourceDescriber ...
+	})
+}

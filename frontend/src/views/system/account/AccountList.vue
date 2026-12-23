@@ -19,25 +19,12 @@
             <!-- 行内操作由表格统一渲染（见 columns 里的 setActions），列宽与按钮同源 -->
         </data-table>
 
-        <el-dialog width="500px" :title="showRoleDialog.title" v-model="showRoleDialog.visible">
-            <el-table border :data="showRoleDialog.accountRoles">
-                <el-table-column property="name" :label="$t('system.role.roleName')" width="125"></el-table-column>
-                <el-table-column property="creator" :label="$t('system.account.assigner')" width="125"></el-table-column>
-                <el-table-column property="createTime" :label="$t('system.account.allocateTime')">
-                    <template #default="scope">
-                        {{ formatDate(scope.row.createTime) }}
-                    </template>
-                </el-table-column>
-            </el-table>
-        </el-dialog>
-
         <role-allocation v-model:visible="roleDialog.visible" :account="roleDialog.account" @cancel="onCancel()" />
         <account-edit :title="editDialog.title" v-model:visible="editDialog.visible" v-model:data="editDialog.data" @val-change="onValChange" />
     </div>
 </template>
 
 <script lang="ts" setup>
-import { formatDate } from '@/common/utils/format';
 import { hasPerms } from '@/components/auth/auth';
 import { TableColumn } from '@/components/data-table';
 import DataTable from '@/components/data-table/DataTable.vue';
@@ -60,7 +47,7 @@ const perms = {
 };
 
 const searchItems = [SearchItem.input('username', 'common.username')];
-const columns = [
+const columns = ref([
     TableColumn.new('name', 'system.account.name'),
     TableColumn.new('username', 'common.username'),
     TableColumn.new('mobile', 'common.mobile'),
@@ -71,7 +58,7 @@ const columns = [
     TableColumn.new('createTime', 'common.createTime').isTime(),
     TableColumn.new('modifier', 'common.modifier'),
     TableColumn.new('updateTime', 'common.updateTime').isTime(),
-];
+]);
 
 // 该用户拥有的的操作列按钮权限
 const actionBtns = hasPerms([perms.addAccount, perms.saveAccountRole, perms.changeAccountStatus]);
@@ -102,7 +89,8 @@ const actionColumn = TableColumn.new('action', 'common.operation')
             key: 'resetOtp',
             label: 'system.account.resetOtp',
             type: 'warning',
-            perm: perms.addAccount,
+            // 后端 PUT /sys/accounts/:id/reset-otp 按 account:changeStatus 校验
+            perm: perms.changeAccountStatus,
             disabled: (row) => !row.otpSecret || row.otpSecret == '-',
             onClick: (row) => onResetOtpSecret(row),
         },
@@ -121,12 +109,6 @@ const query = ref({
     pageSize: 0,
 });
 
-const showRoleDialog = ref({
-    title: '',
-    visible: false,
-    accountRoles: [] as Record<string, unknown>[],
-});
-
 const roleDialog = ref({
     visible: false,
     account: null as Account | null,
@@ -134,26 +116,34 @@ const roleDialog = ref({
 
 onMounted(() => {
     if (Object.keys(actionBtns).length > 0) {
-        columns.push(actionColumn);
+        columns.value.push(actionColumn);
     }
 });
 
 const search = () => {
-    dataTableRef.value?.search();
+    void dataTableRef.value?.search();
 };
 
 const onChangeStatus = async (row: Account) => {
     const id = row.id;
     const status = row.status == AccountStatusEnum.Disable.value ? AccountStatusEnum.Enable.value : AccountStatusEnum.Disable.value;
-    await accountApi.changeStatus.request({ id, status });
-    Msg.operateSuccess();
-    search();
+    try {
+        await accountApi.changeStatus.request({ id, status });
+        Msg.operateSuccess();
+        search();
+    } catch {
+        // 失败提示已由请求层统一 toast
+    }
 };
 
 const onResetOtpSecret = async (row: Account) => {
-    await accountApi.resetOtpSecret.request({ id: row.id });
-    Msg.operateSuccess();
-    row.otpSecret = '-';
+    try {
+        await accountApi.resetOtpSecret.request({ id: row.id });
+        Msg.operateSuccess();
+        row.otpSecret = '-';
+    } catch {
+        // 失败提示已由请求层统一 toast
+    }
 };
 
 const onShowRoleEdit = (data: Account) => {
@@ -176,11 +166,12 @@ const onDelete = async () => {
         // 取消或关掉弹窗：不继续后续操作
         return;
     }
-    await accountApi.del.request({ id: selectionData.value.map((x) => x.id).join(',') });
-    Msg.deleteSuccess();
-    search();
+    try {
+        await accountApi.del.request({ id: selectionData.value.map((x) => x.id).join(',') });
+        Msg.deleteSuccess();
+        search();
+    } catch {
+        // 失败提示已由请求层统一 toast
+    }
 };
 </script>
-<style>
-
-</style>

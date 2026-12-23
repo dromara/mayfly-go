@@ -40,7 +40,7 @@ func (app *DbTransferAppImpl) Stop(ctx context.Context, taskId uint64) error {
 func (d *DbTransferAppImpl) TimerDeleteTransferFile() {
 	ctx := contextx.WithTraceId(context.Background())
 	logx.DebugContext(ctx, "start deleting transfer files periodically...")
-	scheduler.AddFun("@every 100m", func() {
+	if _, err := scheduler.AddFun("@every 100m", func() {
 		defer gox.Recover()
 		dts, err := d.ListByCond(model.NewCond().Eq("mode", entity.DbTransferTaskModeFile).Ge("file_save_days", 1))
 		if err != nil {
@@ -59,7 +59,9 @@ func (d *DbTransferAppImpl) TimerDeleteTransferFile() {
 				}
 			}
 		}
-	})
+	}); err != nil {
+		logx.ErrorTraceContext(ctx, "add transfer file cleanup cron job failed", err)
+	}
 }
 
 // transferTaskScheduled 迁移任务是否会被注册为定时任务：需同时满足任务启用与开启定时调度。

@@ -56,7 +56,7 @@ import { i18n } from '@/i18n';
 import { dbApi, dbColumnAclApi } from '../api';
 import type { SensitiveColumnFinding, SensitiveScanResult } from '../types';
 
-const props = defineProps<{ dbId: number; db: string }>();
+const props = defineProps<{ dbCode: string; db: string }>();
 const visible = defineModel<boolean>('visible', { default: false });
 
 const loading = ref(false);
@@ -73,7 +73,9 @@ const keyOf = (row: SensitiveColumnFinding) => `${row.tableName}.${row.columnNam
 const load = async () => {
     loading.value = true;
     try {
-        result.value = await dbApi.scanSensitiveColumns.request({ id: props.dbId, db: props.db });
+        result.value = await dbApi.scanSensitiveColumns.request({ dbCode: props.dbCode, db: props.db });
+    } catch {
+        /* 请求层已提示 */
     } finally {
         loading.value = false;
     }
@@ -86,6 +88,7 @@ const load = async () => {
  * 误点一次就会让某个业务查询整体报错。
  */
 const protect = async (row: SensitiveColumnFinding) => {
+    if (savingKey.value) return;
     // 用仓库统一的确认原语（返回 boolean）：裸 ElMessageBox 的「取消」是 reject，
     // 调用点一旦忘判就会在用户点取消后照样执行
     const confirmed = await useI18nConfirm('db.sensitive.protectConfirm', { target: keyOf(row) });
@@ -95,7 +98,7 @@ const protect = async (row: SensitiveColumnFinding) => {
     savingKey.value = keyOf(row);
     try {
         await dbColumnAclApi.save.request({
-            dbId: props.dbId,
+            dbCode: props.dbCode,
             tableName: row.tableName,
             columnName: row.columnName,
             roleIds: [],
@@ -104,6 +107,8 @@ const protect = async (row: SensitiveColumnFinding) => {
         Msg.saveSuccess();
         // 就地翻转状态，避免整库重扫（重扫要逐表取列元数据，代价远高于改一行）
         row.protected = true;
+    } catch {
+        /* 请求层已提示 */
     } finally {
         savingKey.value = '';
     }

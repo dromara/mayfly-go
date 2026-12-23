@@ -1,9 +1,11 @@
 package persistence
 
 import (
+	"context"
 	"mayfly-go/internal/sys/domain/entity"
 	"mayfly-go/internal/sys/domain/repository"
 	"mayfly-go/pkg/base"
+	"mayfly-go/pkg/gormx"
 	"mayfly-go/pkg/model"
 )
 
@@ -19,8 +21,8 @@ func newConfigRepo() repository.Config {
 
 func (m *configRepoImpl) GetPageList(condition *entity.Config, pageParam model.PageParam, orderBy ...string) (*model.PageResult[*entity.Config], error) {
 	qd := model.NewCond().
-		Like("`key`", condition.Key).
-		And("permission = 'all' OR permission LIKE ?", "%"+condition.Permission+",%").
+		Like(gormx.QuoteIdent(gormx.DB(context.Background()), "key"), condition.Key).
+		And("permission = 'all' OR LOWER(permission) LIKE LOWER(?)", "%"+condition.Permission+",%").
 		OrderBy(orderBy...)
 	return m.PageByCond(qd, pageParam)
 }

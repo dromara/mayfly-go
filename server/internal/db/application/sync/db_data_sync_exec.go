@@ -146,14 +146,14 @@ func (app *DataSyncAppImpl) doDataSync(ctx context.Context, plan *syncQueryPlan,
 		return errorx.NewBizf("no insertable columns are configured for the target table [%s]", task.TargetTableName)
 	}
 	if app.tableAcl != nil {
-		if err := app.tableAcl.AssertTablesAllowed(ctx, uint64(task.TargetDbId), []string{task.TargetTableName}); err != nil {
+		if err := app.tableAcl.AssertTablesAllowed(ctx, task.TargetDbCode, []string{task.TargetTableName}); err != nil {
 			return err
 		}
 		refs := make([]sqlexec.ColumnRef, 0, len(targetInsertColumns))
 		for _, column := range targetInsertColumns {
 			refs = append(refs, sqlexec.ColumnRef{Table: task.TargetTableName, Column: column.ColumnName})
 		}
-		if err := app.tableAcl.AssertColumnsAllowed(ctx, uint64(task.TargetDbId), []string{task.TargetTableName}, refs); err != nil {
+		if err := app.tableAcl.AssertColumnsAllowed(ctx, task.TargetDbCode, []string{task.TargetTableName}, refs); err != nil {
 			return err
 		}
 	}

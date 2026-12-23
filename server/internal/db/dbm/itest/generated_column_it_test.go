@@ -475,9 +475,7 @@ func TestITGeneratedColumnUpsert(t *testing.T) {
 			// 新值：id=1的a/b改为100/200，id=3为新行；生成列传入陈旧值，若被写入SET则结果不会变化
 			newBase := map[int64][2]int64{1: {100, 200}, 3: {5, 6}}
 			values := make([][]any, 0, len(newBase))
-			ids := make([]int64, 0, len(newBase))
 			for _, id := range []int64{1, 3} {
-				ids = append(ids, id)
 				base := newBase[id]
 				vals := make([]any, 0, len(cols))
 				for _, col := range cols {

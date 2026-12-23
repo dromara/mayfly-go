@@ -34,4 +34,10 @@ const (
 	ErrRedisDangerousCmd
 	ErrRedisKeyAlreadyExist
 	ErrRedisCopySkipped
+
+	// 资源能力（归一化）错误：追加在末尾，保持既有 id 不变
+	ErrRedisNodesRequired
+	ErrRedisMasterNameRequired
+	// ErrRedisHostPortRequired 端点条目缺端口：standalone 的 host 与集群/哨兵的节点都必须带端口
+	ErrRedisHostPortRequired
 )

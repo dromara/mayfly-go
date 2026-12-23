@@ -36,8 +36,8 @@ type ExplainPlan struct {
 //
 // 逐条容错而不是整批报错：一个脚本里混着一条该方言 EXPLAIN 不支持的语句（如 SET/SHOW）时，
 // 其余语句的计划对用户仍然有用，整批失败等于把可用的一半也丢掉
-func (d *dbAppImpl) Explain(ctx context.Context, dbId uint64, dbName string, sqls []string) ([]*ExplainPlan, error) {
-	conn, err := d.GetDbConn(ctx, dbId, dbName)
+func (d *dbAppImpl) Explain(ctx context.Context, dbCode string, dbName string, sqls []string) ([]*ExplainPlan, error) {
+	conn, err := d.GetDbConn(ctx, dbCode, dbName)
 	if err != nil {
 		return nil, err
 	}

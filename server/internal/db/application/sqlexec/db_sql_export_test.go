@@ -13,9 +13,10 @@ import (
 )
 
 func TestIsReadOnlyExportFormat(t *testing.T) {
-	// csv/json 是非脚本类，可用于结果集导出
+	// csv/json/xlsx 是非脚本类，可用于结果集导出
 	assert.True(t, isReadOnlyExportFormat("csv"))
 	assert.True(t, isReadOnlyExportFormat("json"))
+	assert.True(t, isReadOnlyExportFormat("xlsx"))
 
 	// sql 是脚本类：产物是方言脚本而非结果集，必须被挡在门外
 	assert.False(t, isReadOnlyExportFormat("sql"), "脚本类格式不能用于结果集导出")
@@ -29,5 +30,6 @@ func TestReadOnlyExportFormats(t *testing.T) {
 	formats := readOnlyExportFormats()
 	assert.Contains(t, formats, "csv")
 	assert.Contains(t, formats, "json")
+	assert.Contains(t, formats, "xlsx")
 	assert.NotContains(t, formats, "sql", "报错提示里不能把脚本类格式列为可用，否则用户按提示填了又被拒")
 }

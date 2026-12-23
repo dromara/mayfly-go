@@ -185,7 +185,7 @@ func (a *alertOverviewAppImpl) calculateNotifyStats(ctx context.Context, statusC
 	byChannel, err := a.notifyLogRepo.GetByChannelStats(ctx, today)
 	if err != nil {
 		logx.Warnf("[alert] get by-channel stats error: %v", err)
-	} else if byChannel != nil {
+	} else {
 		for name, stat := range byChannel {
 			stats.ByChannel[name] = *stat
 		}

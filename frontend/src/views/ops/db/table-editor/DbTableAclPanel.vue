@@ -25,7 +25,7 @@
             <el-table-column :label="$t('common.operation')" width="120" fixed="right">
                 <template #default="scope">
                     <el-button link type="primary" @click="edit(scope.row)">{{ $t('common.edit') }}</el-button>
-                    <el-button link type="danger" @click="remove(scope.row)">{{ $t('common.delete') }}</el-button>
+                    <el-button link type="danger" :loading="removingId === scope.row.id" @click="remove(scope.row)">{{ $t('common.delete') }}</el-button>
                 </template>
             </el-table-column>
         </el-table>
@@ -74,11 +74,12 @@ import type { DbTableAcl } from '../types';
 import { useAclRoles } from './useAclRoles';
 import { DbInst } from '../db';
 
-const props = defineProps<{ dbId: number; dbName: string }>();
+const props = defineProps<{ dbCode: string; dbName: string }>();
 
 const rules = ref<DbTableAcl[]>([]);
 const loading = ref(false);
 const saving = ref(false);
+const removingId = ref<number | null>(null);
 const formVisible = ref(false);
 const { roles, roleNames } = useAclRoles();
 
@@ -107,7 +108,9 @@ const openCreate = () => {
 const load = async () => {
     loading.value = true;
     try {
-        rules.value = await dbTableAclApi.list.request({ dbId: props.dbId });
+        rules.value = await dbTableAclApi.list.request({ dbCode: props.dbCode });
+    } catch {
+        /* 请求层已提示 */
     } finally {
         loading.value = false;
     }
@@ -123,14 +126,22 @@ const edit = (row: DbTableAcl) => {
 };
 
 const remove = async (row: DbTableAcl) => {
+    if (removingId.value !== null) return;
     // 删错等于把这张表的保护摘掉，必须确认并说清删的是哪张表
     if (!(await useI18nConfirm('db.tableAcl.deleteConfirm', { table: row.tableName }))) {
         return;
     }
-    await dbTableAclApi.remove.request({ id: row.id });
-    Msg.deleteSuccess();
-    await load();
-    DbInst.invalidateSchema(props.dbId, props.dbName);
+    removingId.value = row.id;
+    try {
+        await dbTableAclApi.remove.request({ id: row.id });
+        Msg.deleteSuccess();
+        await load();
+        DbInst.invalidateSchema(props.dbCode, props.dbName);
+    } catch {
+        /* 请求层已提示 */
+    } finally {
+        removingId.value = null;
+    }
 };
 
 const save = async () => {
@@ -138,11 +149,12 @@ const save = async () => {
         Msg.warning('db.tableAcl.tableRequired');
         return;
     }
+    if (saving.value) return;
     saving.value = true;
     try {
         const payload = {
             id: form.id,
-            dbId: props.dbId,
+            dbCode: props.dbCode,
             tableName: form.tableName.trim(),
             effect: form.effect,
             roleIds: form.roleIds,
@@ -158,7 +170,9 @@ const save = async () => {
         reset();
         await load();
         // 规则变了，表清单/补全的本地缓存必须跟着失效，否则新保护的表还会被提示出来
-        DbInst.invalidateSchema(props.dbId, props.dbName);
+        DbInst.invalidateSchema(props.dbCode, props.dbName);
+    } catch {
+        /* 请求层已提示 */
     } finally {
         saving.value = false;
     }

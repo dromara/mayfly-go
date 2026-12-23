@@ -15,6 +15,7 @@ import (
 	"mayfly-go/pkg/biz"
 	"mayfly-go/pkg/cache"
 	"mayfly-go/pkg/errorx"
+	"mayfly-go/pkg/logx"
 	"mayfly-go/pkg/model"
 	"mayfly-go/pkg/req"
 	"mayfly-go/pkg/utils/collx"
@@ -77,7 +78,9 @@ func (a *LdapLogin) Login(rc *req.Ctx) {
 
 	if err != nil {
 		nowFailCount++
-		cache.Set(failCountKey, nowFailCount, time.Minute*time.Duration(loginFailMin))
+		if setErr := cache.Set(failCountKey, nowFailCount, time.Minute*time.Duration(loginFailMin)); setErr != nil {
+			logx.Warnf("update login fail count cache failed, username=%s: %v", username, setErr)
+		}
 		panic(errorx.NewBizI(ctx, imsg.ErrLoginFail, "failCount", nowFailCount))
 	}
 

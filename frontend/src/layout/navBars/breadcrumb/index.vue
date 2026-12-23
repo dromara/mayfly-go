@@ -9,8 +9,6 @@
 
 <script lang="ts" setup name="layoutBreadcrumbIndex">
 import { computed, reactive, onMounted, watch, defineAsyncComponent } from 'vue';
-import { useRoute } from 'vue-router';
-import pinia from '@/store/index';
 import { storeToRefs } from 'pinia';
 import { useThemeConfig } from '@/store/themeConfig';
 import { useRoutesList } from '@/store/routesList';
@@ -22,7 +20,6 @@ const Horizontal = defineAsyncComponent(() => import('@/layout/navMenu/horizonta
 
 const { themeConfig } = storeToRefs(useThemeConfig());
 const { routesList } = storeToRefs(useRoutesList());
-const route = useRoute();
 const state = reactive({
     menuList: [] as RouteItem[],
 });
@@ -63,23 +60,8 @@ const filterRoutesFun = (arr: RouteItem[]) => {
             return item;
         });
 };
-// 传送当前子级数据到菜单中
-const setSendClassicChildren = (path: string) => {
-    const currentPathSplit = path.split('/');
-    let currentData: Record<string, unknown> = {};
-    filterRoutesFun(routesList.value).map((v, k) => {
-        if (v.path === `/${currentPathSplit[1]}`) {
-            v['k'] = k;
-            currentData['item'] = [{ ...v }];
-            currentData['children'] = [{ ...v }];
-            if (v.children) currentData['children'] = v.children;
-        }
-    });
-    return currentData;
-};
-// 监听路由的变化，动态赋值给菜单中
-watch(pinia.state, (val) => {
-    if (val.routesList.routesList.length === state.menuList.length) return false;
+// 监听菜单与布局变化，动态赋值给菜单中
+watch([routesList, () => themeConfig.value.layout, () => themeConfig.value.isClassicSplitMenu], () => {
     setFilterRoutes();
 });
 // 页面加载时

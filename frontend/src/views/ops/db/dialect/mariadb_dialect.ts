@@ -15,10 +15,7 @@ class MariadbDialect extends MysqlDialect implements DbDialect {
             return mariadbDialectInfo;
         }
 
-        mariadbDialectInfo = {} as DialectInfo;
-        Object.assign(mariadbDialectInfo, super.getInfo());
-        mariadbDialectInfo.name = 'MariaDB';
-        mariadbDialectInfo.icon = 'icon db/mariadb';
+        mariadbDialectInfo = { ...super.getInfo(), name: 'MariaDB', icon: 'icon db/mariadb' };
         return mariadbDialectInfo;
     }
 }

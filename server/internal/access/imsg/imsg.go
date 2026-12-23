@@ -43,6 +43,8 @@ const (
 	ErrPolicyNotFound
 	ErrPolicyIdRequired
 	ErrExplainScopeRequired
+	// ErrPolicyAdminOnly 保留编号占位：访问策略已改为专用权限码控制（access:policy / :save / :del），
+	// 不再有超管专属错误；常量处于 iota 序列中段，删除会让其后所有消息 id 重编号并错位历史日志
 	ErrPolicyAdminOnly
 	ErrPolicyPatternInvalidRegex
 	ErrPolicyGroupHeadLost

@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"strings"
 	"time"
 )
 
@@ -321,4 +322,35 @@ type PageResult struct {
 	Total    int64                    `json:"total"`
 	PageNum  int                      `json:"pageNum"`
 	PageSize int                      `json:"pageSize"`
+}
+
+// allPagesPageSize 分页拉全量时的单页大小：服务端统一资源与数据库列表的单页上限均为 200，
+// 超过会被回退为默认页大小。
+const allPagesPageSize = 200
+
+// listAllPages 分页拉取列表接口的全部记录并合并为一个 PageResult。
+// basePath 可携带固定查询参数（如 /resources?type=1），本方法追加 pageNum 与 pageSize。
+func (c *ApiClient) listAllPages(basePath string) (*PageResult, error) {
+	sep := "?"
+	if strings.Contains(basePath, "?") {
+		sep = "&"
+	}
+	var all PageResult
+	for pageNum := 1; ; pageNum++ {
+		var page PageResult
+		path := fmt.Sprintf("%s%spageNum=%d&pageSize=%d", basePath, sep, pageNum, allPagesPageSize)
+		if err := c.Get(path, &page); err != nil {
+			return nil, err
+		}
+		all.List = append(all.List, page.List...)
+		all.Total = page.Total
+		all.PageNum = page.PageNum
+		all.PageSize = page.PageSize
+		// 只按「空页 / 已取满 total」结束：服务端若把 pageSize 压得比请求值小，
+		// 按 len(page.List) < pageSize 提前退出会静默丢掉后面的页
+		if len(page.List) == 0 || int64(len(all.List)) >= page.Total {
+			break
+		}
+	}
+	return &all, nil
 }

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"mayfly-go/internal/file/config"
+	"mayfly-go/pkg/gox"
 	"mime"
 	"path"
 	"strings"
@@ -79,13 +80,13 @@ func (s *s3Storage) OpenWriter(ctx context.Context, key string) (io.WriteCloser,
 	w := &s3UploadWriter{pw: pw, done: make(chan struct{})}
 	// 使用WithoutCancel避免业务请求结束时上传被意外取消
 	uploadCtx := context.WithoutCancel(ctx)
-	go func() {
+	gox.Go(func() {
 		defer close(w.done)
 		_, err := s.uploader.Upload(uploadCtx, input)
 		// 上传失败时通知写端，并通过writer将错误传递给Close调用方
 		pr.CloseWithError(err)
 		w.err = err
-	}()
+	})
 
 	return w, nil
 }

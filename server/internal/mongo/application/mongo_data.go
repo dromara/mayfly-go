@@ -320,6 +320,15 @@ func (m *mongoDataAppImpl) QueryDocuments(ctx context.Context, conn *mgm.MongoCo
 	if err := m.assertNoScriptWithPolicies(ctx, conn, query.Filter); err != nil {
 		return nil, err
 	}
+	// 行级过滤（mongo.row）：命中策略时把过滤文档 AND 进查询条件（find 与 count 共用同一份过滤）
+	rowFilters, err := m.collectionRowFilters(ctx, conn, query.Database, query.Collection)
+	if err != nil {
+		return nil, err
+	}
+	mergedFilter, err := mergeRowFilterDocs(query.Filter, rowFilters)
+	if err != nil {
+		return nil, rowFilterBizError(ctx, err)
+	}
 	cfg := config.GetMongo()
 	limit := cfg.Limit(query.Limit)
 
@@ -329,7 +338,8 @@ func (m *mongoDataAppImpl) QueryDocuments(ctx context.Context, conn *mgm.MongoCo
 	coll := conn.Cli.Database(query.Database).Collection(query.Collection)
 
 	// 「没写条件」在调用侧就是 nil，而 driver 不能把 nil 文档编成 BSON，进驱动前统一归一（见 mongodoc.Doc）
-	filter := mongodoc.Doc(query.Filter)
+	// mergedFilter 已在前方并入行级过滤策略（无策略时即原条件）
+	filter := mongodoc.Doc(mergedFilter)
 
 	// 多取一条用于判定「是否还有后续结果」，比再发一次 count 便宜得多，
 	// 也让前端能明确区分「取完了」与「被上限截断了」
@@ -388,6 +398,9 @@ func (m *mongoDataAppImpl) InsertDocuments(ctx context.Context, conn *mgm.MongoC
 	if err := m.assertCollection(ctx, conn, insert.Database, insert.Collection); err != nil {
 		return nil, err
 	}
+	if err := m.assertNoRowFilteredWrite(ctx, conn, insert.Database, insert.Collection); err != nil {
+		return nil, err
+	}
 	if len(insert.Docs) == 0 {
 		return nil, ErrNothingToWrite
 	}
@@ -444,6 +457,9 @@ func (m *mongoDataAppImpl) UpdateDocument(ctx context.Context, conn *mgm.MongoCo
 	if err := m.assertCollection(ctx, conn, update.Database, update.Collection); err != nil {
 		return nil, err
 	}
+	if err := m.assertNoRowFilteredWrite(ctx, conn, update.Database, update.Collection); err != nil {
+		return nil, err
+	}
 	idValue, err := mongodoc.ParseID(update.IDToken)
 	if err != nil {
 		return nil, err
@@ -491,6 +507,9 @@ func (m *mongoDataAppImpl) DeleteDocuments(ctx context.Context, conn *mgm.MongoC
 	if err := m.assertCollection(ctx, conn, del.Database, del.Collection); err != nil {
 		return nil, err
 	}
+	if err := m.assertNoRowFilteredWrite(ctx, conn, del.Database, del.Collection); err != nil {
+		return nil, err
+	}
 	// 令牌逐个解析后再合并成一次 $in 删除：既不按形状猜主键类型，也不产生 N 次往返
 	values := make([]any, 0, len(del.IDTokens))
 	for _, token := range del.IDTokens {
@@ -518,7 +537,8 @@ func (m *mongoDataAppImpl) RunCommand(ctx context.Context, conn *mgm.MongoConn, 
 	// 命令控制台：解析出授权目标后逐个判定（explain 内层命令、rename 双命名空间、
 	// dropDatabase/listCollections 这类无法用集合对象表达的动作用 denyIfRules 兜底）；
 	// 解析不出目标的系统命令放行
-	for _, target := range runCommandTargets(command) {
+	targets := runCommandTargets(command)
+	for _, target := range targets {
 		if target.denyIfRules {
 			if err := m.assertNoCollectionPolicies(ctx, conn, database); err != nil {
 				return nil, err
@@ -533,11 +553,16 @@ func (m *mongoDataAppImpl) RunCommand(ctx context.Context, conn *mgm.MongoConn, 
 			return nil, err
 		}
 	}
+	// 行级过滤（mongo.row）判定集中在 row_filter.go
+	cmd, err := m.rowFilterRunCommand(ctx, conn, database, command, targets)
+	if err != nil {
+		return nil, err
+	}
 	ctx, cancel, tl := execContext(ctx)
 	defer cancel()
 
 	var result bson.D
-	if err := conn.Cli.Database(database).RunCommand(ctx, command).Decode(&result); err != nil {
+	if err := conn.Cli.Database(database).RunCommand(ctx, cmd).Decode(&result); err != nil {
 		return nil, wrapExecError(err, tl)
 	}
 
@@ -581,6 +606,28 @@ func (m *mongoDataAppImpl) Aggregate(ctx context.Context, conn *mgm.MongoConn, q
 		if err := m.assertCollection(ctx, conn, target.database, target.collection); err != nil {
 			return nil, err
 		}
+	}
+	// 行级过滤（mongo.row）：命中策略的集合按「最前置 $match」裁剪可见行；
+	// 跨集合/写阶段/元数据阶段无法证明谓词只作用于目标集合（或能绕过过滤），一律拒绝。
+	// 主集合无策略但实例内存在行级策略且管道带这类阶段时同样拒绝（嵌套管道不改写）。
+	rowFilters, err := m.collectionRowFilters(ctx, conn, query.Database, query.Collection)
+	if err != nil {
+		return nil, err
+	}
+	if len(rowFilters) > 0 {
+		if pipelineHasRowFilterUnsafeStage(query.Pipeline) {
+			return nil, rowFilterBizError(ctx, errRowFilterUnsupported)
+		}
+		rewritten, err := prependRowFilterMatch(query.Pipeline, rowFilters)
+		if err != nil {
+			return nil, rowFilterBizError(ctx, err)
+		}
+		copied := *query
+		copied.Pipeline = rewritten
+		query = &copied
+	} else if err := m.assertNoRowFilterUnsafePayload(ctx, conn, query.Pipeline); err != nil {
+		// 目标集合未命中策略，但管道含跨集合/写出/元数据阶段：无法证明被过滤的行没被读出
+		return nil, err
 	}
 	if len(query.Pipeline) == 0 {
 		return nil, ErrEmptyPipeline
@@ -825,6 +872,9 @@ func (m *mongoDataAppImpl) UpdateByFilter(ctx context.Context, conn *mgm.MongoCo
 	if err := m.assertCollection(ctx, conn, batch.Database, batch.Collection); err != nil {
 		return nil, err
 	}
+	if err := m.assertNoRowFilteredWrite(ctx, conn, batch.Database, batch.Collection); err != nil {
+		return nil, err
+	}
 	// 更新体同样可能是执行服务端 JS 的聚合管道（$function/$accumulator 可跨集合取数），
 	// 只检查 filter 会留下一条跨集合脚本绕过通道。
 	if batch.Update != nil {
@@ -855,6 +905,9 @@ func (m *mongoDataAppImpl) UpdateByFilter(ctx context.Context, conn *mgm.MongoCo
 
 func (m *mongoDataAppImpl) DeleteByFilter(ctx context.Context, conn *mgm.MongoConn, batch *dto.BatchDelete) (*dto.WriteResult, error) {
 	if err := m.assertCollection(ctx, conn, batch.Database, batch.Collection); err != nil {
+		return nil, err
+	}
+	if err := m.assertNoRowFilteredWrite(ctx, conn, batch.Database, batch.Collection); err != nil {
 		return nil, err
 	}
 	matched, err := m.guardBatch(ctx, conn, batch.Database, batch.Collection, batch.Filter, batch.ExpectCount)
@@ -897,6 +950,14 @@ func (m *mongoDataAppImpl) guardBatch(ctx context.Context, conn *mgm.MongoConn, 
 func (m *mongoDataAppImpl) ExportDocuments(ctx context.Context, conn *mgm.MongoConn, export *dto.ExportRequest) (*dto.ExportFile, error) {
 	if err := m.assertCollection(ctx, conn, export.Database, export.Collection); err != nil {
 		return nil, err
+	}
+	// 导出是产物级出口：不能像交互查询一样只导出过滤后的子集（用户看不出少了行），必须整条拒绝
+	rowFilters, err := m.collectionRowFilters(ctx, conn, export.Database, export.Collection)
+	if err != nil {
+		return nil, err
+	}
+	if len(rowFilters) > 0 {
+		return nil, rowFilterBizError(ctx, errRowFilterUnsupported)
 	}
 	if !mongoexport.Supported(export.Format) {
 		return nil, fmt.Errorf("mongoexport: unsupported format %q", export.Format)

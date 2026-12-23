@@ -24,7 +24,7 @@ const (
 )
 
 type RedisInfo struct {
-	Id uint64 `json:"id"`
+	Code string `json:"code"`
 
 	Host              string    `json:"host"`
 	Db                int       `json:"db"` // 库号
@@ -33,9 +33,11 @@ type RedisInfo struct {
 	Password          string    `json:"-"`
 	RedisNodePassword string    `json:"-"`
 
-	Name               string   `json:"-"`
-	CodePath           []string `json:"codePath"`
-	SshTunnelMachineId int      `json:"-"`
+	Name                 string   `json:"-"`
+	CodePath             []string `json:"codePath"`
+	SshTunnelMachineCode string   `json:"-"`
+	// Fingerprint 连接配置指纹：连接池键的一部分，修改名称/备注/自定义属性不改变指纹
+	Fingerprint string `json:"-"`
 }
 
 func (re *RedisInfo) Conn() (*RedisConn, error) {
@@ -93,8 +95,8 @@ func (re *RedisInfo) connStandalone() (*RedisConn, error) {
 		PoolSize:     2, // 连接池大小
 		MaxIdleConns: 1,
 	}
-	if re.SshTunnelMachineId > 0 {
-		redisOptions.Dialer = getRedisDialer(re.SshTunnelMachineId)
+	if re.SshTunnelMachineCode != "" {
+		redisOptions.Dialer = getRedisDialer(re.SshTunnelMachineCode)
 	}
 
 	cli := redis.NewClient(redisOptions)
@@ -105,7 +107,7 @@ func (re *RedisInfo) connStandalone() (*RedisConn, error) {
 
 	logx.Infof("redis standalone connection: %s/%d", re.Host, re.Db)
 
-	rc := &RedisConn{Id: getConnId(re.Id, re.Db), Info: re}
+	rc := &RedisConn{Id: connPoolKey(re.Code, re.Fingerprint, re.Db), Info: re}
 	rc.Cli = cli
 	return rc, nil
 }
@@ -119,8 +121,8 @@ func (re *RedisInfo) connCluster() (*RedisConn, error) {
 		PoolSize:     2, // 连接池大小
 		MaxIdleConns: 1,
 	}
-	if re.SshTunnelMachineId > 0 {
-		redisClusterOptions.Dialer = getRedisDialer(re.SshTunnelMachineId)
+	if re.SshTunnelMachineCode != "" {
+		redisClusterOptions.Dialer = getRedisDialer(re.SshTunnelMachineCode)
 	}
 	cli := redis.NewClusterClient(redisClusterOptions)
 	// 测试连接
@@ -131,7 +133,7 @@ func (re *RedisInfo) connCluster() (*RedisConn, error) {
 
 	logx.Infof("redis cluster connection: %s/%d", re.Host, re.Db)
 
-	rc := &RedisConn{Id: getConnId(re.Id, re.Db), Info: re}
+	rc := &RedisConn{Id: connPoolKey(re.Code, re.Fingerprint, re.Db), Info: re}
 	rc.ClusterCli = cli
 	return rc, nil
 }
@@ -153,8 +155,8 @@ func (re *RedisInfo) connSentinel() (*RedisConn, error) {
 		PoolSize:         2, // 连接池大小
 		MaxIdleConns:     1,
 	}
-	if re.SshTunnelMachineId > 0 {
-		sentinelOptions.Dialer = getRedisDialer(re.SshTunnelMachineId)
+	if re.SshTunnelMachineCode != "" {
+		sentinelOptions.Dialer = getRedisDialer(re.SshTunnelMachineCode)
 	}
 	cli := redis.NewFailoverClient(sentinelOptions)
 
@@ -165,14 +167,14 @@ func (re *RedisInfo) connSentinel() (*RedisConn, error) {
 
 	logx.Infof("redis sentinel connection: %s/%d", re.Host, re.Db)
 
-	rc := &RedisConn{Id: getConnId(re.Id, re.Db), Info: re}
+	rc := &RedisConn{Id: connPoolKey(re.Code, re.Fingerprint, re.Db), Info: re}
 	rc.Cli = cli
 	return rc, nil
 }
 
-func getRedisDialer(machineId int) func(ctx context.Context, network, addr string) (net.Conn, error) {
+func getRedisDialer(machineCode string) func(ctx context.Context, network, addr string) (net.Conn, error) {
 	return func(ctx context.Context, network, addr string) (net.Conn, error) {
-		sshTunnel, err := machineapp.GetMachineApp().GetSshTunnelMachine(ctx, machineId)
+		sshTunnel, err := machineapp.GetMachineApp().GetSshTunnelMachineByCode(ctx, machineCode)
 		if err != nil {
 			return nil, err
 		}
@@ -186,10 +188,12 @@ func getRedisDialer(machineId int) func(ctx context.Context, network, addr strin
 	}
 }
 
-// 生成redis连接id
-func getConnId(id uint64, db int) string {
-	if id == 0 {
+// connPoolKey 连接池键：redis:<code>:<fingerprint>:<db>。
+// 以资源 code 与连接配置指纹组键：改名/改备注/改自定义属性不换指纹，不重建连接；
+// 连接字段或凭证变化时指纹变化，新请求不会命中旧池。
+func connPoolKey(code, fingerprint string, db int) string {
+	if code == "" {
 		return ""
 	}
-	return fmt.Sprintf("%d/%d", id, db)
+	return fmt.Sprintf("redis:%s:%s:%d", code, fingerprint, db)
 }

@@ -130,9 +130,8 @@ func (s *Stream) ReadSome() (instruction []byte, err error) {
 
 		n, err = s.conn.Read(buffer)
 		if err != nil && n == 0 {
-			switch err.(type) {
+			switch ex := err.(type) {
 			case net.Error:
-				ex := err.(net.Error)
 				if ex.Timeout() {
 					err = ErrUpstreamTimeout.NewError("Connection to guacd timed out.", err.Error())
 				} else {

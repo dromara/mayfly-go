@@ -228,6 +228,7 @@ export default {
             mcpPluginDesc: 'Connect a Streamable HTTP MCP server and inject its tools into the Agent',
             // Backend registry sent a type the frontend has not registered: open no form
             unknownPluginType: 'Unsupported plugin type: {type}. Register its form and capabilities first.',
+            skillDataMissing: 'Skill data is missing. Please refresh and try again.',
             // 技能编辑器
             newSkill: 'New Skill',
             editSkill: 'Edit Skill',
@@ -246,6 +247,8 @@ export default {
             newResourcePlaceholder: 'Path; Enter to confirm / Esc to cancel',
             createPartialFailed: 'Skill created, but some resources failed to save. Please retry.',
             resourceExists: 'Resource path already exists',
+            resourcePathConflict: 'Path conflicts with an existing resource: a file or directory with the same name exists',
+            discardUnsavedConfirm: 'The current file has unsaved changes. Discard and switch?',
             noResources: 'No resource files',
             unsaved: 'Unsaved',
             deleteResourceConfirm: 'Delete resource file "{name}"?',

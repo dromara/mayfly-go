@@ -25,7 +25,7 @@
             </template>
             <!-- 模板内容（monaco 语言随 msgType 联动，自定义插槽） -->
             <template #tmpl="{ form: f }">
-                <MonacoEditor class="w-full!" height="200px" v-model="f.tmpl" :language="EnumValue.getLabelByValue(TmplTypeEnum, f.msgType ?? '')" />
+                <MonacoEditor class="w-full!" height="200px" v-model="f.tmpl" :language="getTmplLanguage(f.msgType)" />
             </template>
         </auto-form-drawer>
     </div>
@@ -97,32 +97,56 @@ const editData = computed<TmplForm>(() => {
     return props.form ? { ...defaultForm(), ...props.form } : defaultForm();
 });
 
-const { isFetching: saveBtnLoading, execute: saveFormExec } = tmplApi.save.useApi();
+const { execute: saveFormExec } = tmplApi.save.useApi();
 
+/** 模板类型对应的 Monaco 语言（text 映射到已注册的 plaintext） */
+const getTmplLanguage = (msgType?: string | number | null): string => {
+    const enumValue = msgType == null ? null : EnumValue.getEnumByValue(TmplTypeEnum, msgType);
+    return enumValue?.extra?.language ?? 'plaintext';
+};
+
+let channelReqSeq = 0;
 // 抽屉打开时加载渠道选项
 watch(visible, (v) => {
     if (!v) {
         return;
     }
-    channelApi.list.request({ pageNum: 1, pageSize: 200 }).then((res) => {
-        channels.value = res?.list ?? [];
-    });
+    const seq = ++channelReqSeq;
+    void (async () => {
+        try {
+            const res = await channelApi.list.request({ pageNum: 1, pageSize: 200 });
+            if (seq === channelReqSeq) {
+                channels.value = res?.list ?? [];
+            }
+        } catch {
+            if (seq === channelReqSeq) {
+                channels.value = [];
+            }
+        }
+    })();
 });
 
 /** 回填完成后异步补充关联渠道（列表行数据不携带关联关系，需按模板 id 单查） */
 const { openedWith } = useAutoFormModel<TmplForm>();
 
+let relateReqSeq = 0;
 const onOpened = openedWith((form) => {
     if (!props.form) {
         return;
     }
-    tmplApi.relateChannels.request({ id: props.form.id }).then((res) => {
-        form.channelIds = res.map((item: MsgChannel) => item.id);
-    });
+    const formId = props.form.id;
+    const seq = ++relateReqSeq;
+    void (async () => {
+        try {
+            const res = await tmplApi.relateChannels.request({ id: formId });
+            if (seq === relateReqSeq) {
+                form.channelIds = (res ?? []).map((item: MsgChannel) => item.id);
+            }
+        } catch {
+            // 失败提示已由请求层统一 toast
+        }
+    })();
 });
 
 // 统一提交：confirmApi 由 AutoFormDrawer 内置逻辑驱动（校验 → 保存 → 成功提示 → submitted → 关闭抽屉，全程 loading 防重复提交）
 </script>
-<style>
-
-</style>

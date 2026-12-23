@@ -67,13 +67,13 @@ func (d *Db) PreviewImportData(rc *req.Ctx) {
 //
 // 与「执行SQL文件」不同，本入口消费表格数据而非 SQL 文本；写库前执行与 SQL 执行一致的数据权限校验。
 func (d *Db) ImportData(rc *req.Ctx) {
-	dbId := getDbId(rc)
+	dbCode := getDbCode(rc)
 	dbName := rc.PostForm("db")
 	biz.NotEmpty(dbName, "db cannot be empty")
 	tableName := rc.PostForm("table")
 	biz.NotEmpty(tableName, "table cannot be empty")
 
-	dbConn, err := d.dbApp.GetDbConn(rc.MetaCtx, dbId, dbName)
+	dbConn, err := d.dbApp.GetDbConn(rc.MetaCtx, dbCode, dbName)
 	biz.ErrIsNil(err)
 	biz.ErrIsNilAppendErr(d.accessApp.CheckByPaths(rc.MetaCtx, rc.GetLoginAccount().Id, dbConn.Info.CodePath...), "%s")
 

@@ -8,14 +8,8 @@
                         :page-api="procinstTaskApi.tasks"
                         :search-items="todoSearchItems"
                         v-model:query-form="todoQuery"
-                        v-model:selection-data="selectionData"
                         :columns="todoColumns"
                     >
-                        <template #tableHeader>
-                            <!-- <el-button v-auth="perms.addAccount" type="primary" icon="plus" @click="editFlowDef(false)">添加</el-button> -->
-                        </template>
-
-                        <!-- 行内操作由表格统一渲染（见 columns 里的 setActions），列宽与按钮同源 -->
                     </data-table>
                 </div>
             </el-tab-pane>
@@ -27,14 +21,8 @@
                         :page-api="procinstTaskApi.tasks"
                         :search-items="searchItems"
                         v-model:query-form="query"
-                        v-model:selection-data="selectionData"
                         :columns="columns"
                     >
-                        <template #tableHeader>
-                            <!-- <el-button v-auth="perms.addAccount" type="primary" icon="plus" @click="editFlowDef(false)">添加</el-button> -->
-                        </template>
-
-                        <!-- 行内操作由表格统一渲染（见 columns 里的 setActions），列宽与按钮同源 -->
                     </data-table>
                 </div>
             </el-tab-pane>
@@ -52,7 +40,7 @@
 </template>
 
 <script lang="ts" setup>
-import { ref, toRefs, reactive, Ref, useTemplateRef } from 'vue';
+import { ref, toRefs, reactive, useTemplateRef } from 'vue';
 import { procinstTaskApi } from './api';
 import DataTable from '@/components/data-table/DataTable.vue';
 import { TableColumn } from '@/components/data-table';
@@ -68,7 +56,8 @@ const { t } = useI18n();
 
 const todoSearchItems = [SearchItem.input('bizKey', 'flow.bizKey'), SearchItem.select('bizType', 'flow.bizType').withEnum(FlowBizType)];
 
-const todoColumns = [
+/** 待办与已办共用的基础列（流程实例 + 当前任务信息）；每次新建实例，避免列宽状态跨表共享 */
+const createTaskBaseColumns = () => [
     TableColumn.new('procinst.bizType', 'flow.bizType').typeTag(FlowBizType),
     TableColumn.new('procinst.remark', 'common.remark'),
     TableColumn.new('procinst.creator', 'flow.initiator'),
@@ -79,6 +68,10 @@ const todoColumns = [
     TableColumn.new('procinst.createTime', 'flow.startingTime').isTime(),
     TableColumn.new('nodeName', 'flow.taskName'),
     TableColumn.new('createTime', 'flow.taskBeginTime').isTime(),
+];
+
+const todoColumns = [
+    ...createTaskBaseColumns(),
     TableColumn.new('action', 'common.operation')
         .setActions<ProcinstTask>([
             { key: 'detail', label: 'common.detail', type: 'primary', onClick: (row) => onShowProcinst(row, false) },
@@ -102,23 +95,13 @@ const searchItems = [
 ];
 
 const columns = [
-    TableColumn.new('procinst.bizType', 'flow.bizType').typeTag(FlowBizType),
-    TableColumn.new('procinst.remark', 'common.remark'),
-    TableColumn.new('procinst.creator', 'flow.initiator'),
-    TableColumn.new('procinst.status', 'flow.procinstStatus').typeTag(ProcinstStatus),
-    TableColumn.new('status', 'flow.taskStatus').typeTag(ProcinstTaskStatus),
-    TableColumn.new('procinst.bizKey', 'flow.bizKey'),
-    TableColumn.new('procinst.procdefName', 'flow.procdefName'),
-    TableColumn.new('procinst.createTime', 'flow.startingTime').isTime(),
-    TableColumn.new('nodeName', 'flow.taskName'),
-    TableColumn.new('createTime', 'flow.taskBeginTime').isTime(),
+    ...createTaskBaseColumns(),
     TableColumn.new('endTime', 'flow.endTime').isTime(),
-    TableColumn.new('duration', 'flow.duration').setFormatFunc((data: any, prop: string) => {
-        const duration = data[prop];
-        if (!duration) {
+    TableColumn.new('duration', 'flow.duration').setFormatFunc((data: ProcinstTask) => {
+        if (!data.duration) {
             return '';
         }
-        return formatTime(duration);
+        return formatTime(data.duration);
     }),
     TableColumn.new('remark', 'flow.approvalRemark'),
     TableColumn.new('action', 'common.operation')
@@ -133,14 +116,10 @@ const doneTabName = 'done';
 
 const activeTabName = ref(todoTabName);
 
-const todoDataTableRef: Ref<any> = useTemplateRef('todoDataTableRef');
-const doneDataTableRef: Ref<any> = useTemplateRef('doneDataTableRef');
+const todoDataTableRef = useTemplateRef<{ search: () => void }>('todoDataTableRef');
+const doneDataTableRef = useTemplateRef<{ search: () => void }>('doneDataTableRef');
 
 const state = reactive({
-    /**
-     * 选中的数据
-     */
-    selectionData: [],
     /**
      * 查询条件
      */
@@ -164,7 +143,7 @@ const state = reactive({
     },
 });
 
-const { selectionData, query, todoQuery, procinstDetail } = toRefs(state);
+const { query, todoQuery, procinstDetail } = toRefs(state);
 
 const todoSearch = async () => {
     todoDataTableRef.value?.search();
@@ -178,7 +157,7 @@ const onTaskTabChange = (activeName: string) => {
     }
 };
 
-const onShowProcinst = (data: any, audit: boolean) => {
+const onShowProcinst = (data: ProcinstTask, audit: boolean) => {
     state.procinstDetail.procinstId = data.procinstId;
     if (!audit) {
         state.procinstDetail.instTaskId = 0;
@@ -192,9 +171,7 @@ const onShowProcinst = (data: any, audit: boolean) => {
 
 const onValChange = () => {
     state.procinstDetail.visible = false;
-    todoSearch();
+    // 审批/详情抽屉可能在待办或已办页签打开，刷新当前页签避免看到旧数据
+    onTaskTabChange(activeTabName.value);
 };
 </script>
-<style>
-
-</style>

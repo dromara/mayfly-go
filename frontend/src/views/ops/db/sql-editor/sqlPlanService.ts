@@ -9,14 +9,14 @@ import { reactive } from 'vue';
  */
 export const sqlPlanState = reactive({
     visible: false,
-    dbId: 0,
+    dbCode: '',
     db: '',
     sql: '',
 });
 
 /** 打开执行计划对话框：给定库与 SQL 文本，多条时对话框内可逐条选中查看 */
-export function openSqlPlan(dbId: number, db: string, sql: string) {
-    sqlPlanState.dbId = dbId;
+export function openSqlPlan(dbCode: string, db: string, sql: string) {
+    sqlPlanState.dbCode = dbCode;
     sqlPlanState.db = db;
     sqlPlanState.sql = sql;
     sqlPlanState.visible = true;

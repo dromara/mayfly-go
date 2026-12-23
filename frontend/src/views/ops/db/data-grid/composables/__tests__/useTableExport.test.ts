@@ -32,7 +32,7 @@ const allRows = [
 
 const createExport = () =>
     useTableExport({
-        dbId: () => 7,
+        dbCode: () => 'db_7',
         db: () => 'testdb',
         table: () => 'tbl',
         datas: () => allRows,
@@ -79,7 +79,7 @@ describe('导出策略注册表驱动右键菜单', () => {
         try {
             expect(getGenStrategies().map((s) => s.key)).toContain('custom-md');
             expect(await exportByKey('custom-md')).toBe('custom-result');
-            expect(execute).toHaveBeenCalledWith(expect.objectContaining({ dbId: 7, db: 'testdb', table: 'tbl' }));
+            expect(execute).toHaveBeenCalledWith(expect.objectContaining({ dbCode: 'db_7', db: 'testdb', table: 'tbl' }));
         } finally {
             // getGenStrategies() 返回的是注册表本身，测试内注册的策略须自行摘除，避免污染其他用例
             getGenStrategies().splice(getGenStrategies().indexOf(custom), 1);
@@ -111,7 +111,7 @@ describe('策略派发', () => {
     it('exportByKey 派发 SQL：走方言实例生成 INSERT 语句并落盘为 .sql', async () => {
         const { exportByKey } = createExport();
         await exportByKey('sql');
-        expect(DbInst.getInst).toHaveBeenCalledWith(7);
+        expect(DbInst.getInst).toHaveBeenCalledWith('db_7');
         expect(genInsertSql).toHaveBeenCalledWith('testdb', 'tbl', allRows);
         expect(exportFile).toHaveBeenCalledTimes(1);
         const [filename, content] = (exportFile as ReturnType<typeof vi.fn>).mock.calls[0];

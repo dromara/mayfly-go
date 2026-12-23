@@ -401,11 +401,11 @@ func scanColumnRefs(text string, scope *tableScope, cfg tokenizer.DialectConfig)
 			}
 			return scannedIdent{text: name, quoted: true, next: end, ok: true}
 		}
-		if !isIdentStart(text[start]) {
+		if !IsIdentStart(text[start]) {
 			return scannedIdent{next: start}
 		}
 		j := start
-		for j < n && isIdentPart(text[j]) {
+		for j < n && IsIdentPart(text[j]) {
 			j++
 		}
 		return scannedIdent{text: text[start:j], next: j, ok: true}
@@ -586,14 +586,6 @@ type scannedIdent struct {
 // normalizeQualifier 归一限定符（表别名/表名）：解析器与扫描器均已去引用，仅做大小写归一
 func normalizeQualifier(qualifier string) string {
 	return strings.ToLower(strings.TrimSpace(qualifier))
-}
-
-func isIdentStart(b byte) bool {
-	return b == '_' || b == '$' || (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || b >= 0x80
-}
-
-func isIdentPart(b byte) bool {
-	return isIdentStart(b) || (b >= '0' && b <= '9')
 }
 
 func isSpaceByte(b byte) bool {

@@ -14,7 +14,7 @@
             <SvgIcon class="shrink-0" v-if="dbType && getDbDialect(dbType)" :name="getDbDialect(dbType).getInfo().icon" :size="16" />
             <!-- 折叠交给组件按容器实际宽度自适应：放得下全段展示，放不下才收前置段（悬浮「…」可见段名） -->
             <span class="db-select-path">
-                <TagCodePath auto-fold :code="code" />
+                <TagCodePath auto-fold :code="dbCode ?? ''" />
             </span>
         </template>
     </ResourceSelect>
@@ -24,38 +24,37 @@
 import { ResourceTypeEnum } from '@/common/commonEnum';
 import { getDbDialect, getDialectCapabilities } from '@/views/ops/db/dialect';
 import { DbKind, DbSchemaKind, buildDbNodeKey, buildDbResourceNodeKey, dbNodeParams } from '@/views/ops/db/resource/helpers';
-import type { TreeNodeData } from '@/views/ops/resource/tree/types';
-import ResourceSelect from '@/views/ops/resource/ResourceSelect.vue';
+import type { TreeNodeData } from '@/views/ops/resource';
+import { ResourceSelect } from '@/views/ops/resource/ui';
+import { TagCodePath } from '@/views/ops/component/ui';
+import { dbApi } from '@/views/ops/db/api';
+import type { DbNodeParams } from '@/views/ops/db/types';
 import { computed, ref, watch } from 'vue';
 
 const props = defineProps<{
-    /** 外部已解析的真实树节点 key，提供时跳过按 dbId 回查 */
+    /** 外部已解析的真实树节点 key，提供时跳过按 dbCode 回查 */
     nodeKey?: string;
     /** 外部已解析的节点显示名 */
     nodeLabel?: string;
     /** 只允许选择数据库节点，不继续下钻 schema */
     databaseOnly?: boolean;
 }>();
-import TagCodePath from '../../component/TagCodePath.vue';
-import { dbApi } from '@/views/ops/db/api';
-import type { DbNodeParams } from '@/views/ops/db/types';
 
-const dbId = defineModel<number>('dbId');
+// 资源 code 是选择器的唯一身份与展示状态：树节点直接提供，外部 dbCode 回填时异步补齐实例编码
+const dbCode = defineModel<string>('dbCode');
 const instName = defineModel<string>('instName');
 const dbName = defineModel<string>('dbName');
 const tagPath = defineModel<string>('tagPath');
 const dbType = defineModel<string>('dbType');
-// 可选：选中库节点后由 db 记录回填的实例id（如脱敏列标签按实例维度存储）
-const instanceId = defineModel<number | undefined>('instanceId');
-// 资源 code 是选择器的唯一展示状态：树节点直接提供，外部 dbId 回填时异步补齐。
-const code = defineModel<string>('code');
+// 可选：选中库节点后由 db 记录回填的实例编码（如脱敏列标签按实例维度存储）
+const instanceCode = defineModel<string | undefined>('instanceCode');
 
 const selectedNodeKey = ref<string>();
 const selectedNodeLabel = ref('');
 const hydrationKey = ref(0);
-const syncedDbId = ref<number>();
+const syncedDbCode = ref<string>();
 let dbLookupSeq = 0;
-let dbIdInitialized = false;
+let dbCodeInitialized = false;
 
 // 编辑回填时树节点尚未懒加载，用缓存项保证选择器能显示库名并渲染清除按钮。
 const cacheData = computed(() =>
@@ -69,16 +68,15 @@ const emits = defineEmits<{
 
 const clearSelection = () => {
     dbLookupSeq++;
-    dbId.value = undefined;
+    dbCode.value = '';
     instName.value = '';
     dbName.value = '';
     tagPath.value = '';
     dbType.value = '';
-    instanceId.value = undefined;
-    code.value = '';
+    instanceCode.value = undefined;
     selectedNodeKey.value = undefined;
     selectedNodeLabel.value = '';
-    syncedDbId.value = undefined;
+    syncedDbCode.value = undefined;
 };
 
 const selectNode = computed({
@@ -92,42 +90,40 @@ const selectNode = computed({
 });
 
 watch(
-    () => [dbId.value, props.nodeKey, props.nodeLabel] as const,
-    async ([id]) => {
+    () => [dbCode.value, props.nodeKey, props.nodeLabel] as const,
+    async ([val]) => {
         const seq = ++dbLookupSeq;
-        const initial = !dbIdInitialized;
-        dbIdInitialized = true;
-        if (!id || id <= 0) {
-            // 首次挂载可能早于宿主异步回填；此时不能把外部传入的实例/库名/code 当旧选择清掉。
+        const initial = !dbCodeInitialized;
+        dbCodeInitialized = true;
+        if (!val) {
+            // 首次挂载可能早于宿主异步回填；此时不能把外部传入的实例/库名当旧选择清掉。
             if (!initial) clearSelection();
             return;
         }
         // 外部已给出真实节点 key 时直接水合，避免二次请求和记录名/物理库名错配。
         if (props.nodeKey) {
             hydrationKey.value++;
-            syncedDbId.value = id;
+            syncedDbCode.value = val;
             selectedNodeKey.value = props.nodeKey;
             selectedNodeLabel.value = props.nodeLabel || dbName.value || '';
             return;
         }
-        // 树选择已同步完整节点信息，不再按 id 重复请求。
-        if (syncedDbId.value === id) {
+        // 树选择已同步完整节点信息，不再按 code 重复请求。
+        if (syncedDbCode.value === val) {
             return;
         }
 
-        // 外部切换 dbId 时先清掉旧路径与缓存，避免异步回查期间显示上一个库。
-        syncedDbId.value = undefined;
-        code.value = '';
+        // 外部切换 dbCode 时先清掉旧缓存，避免异步回查期间显示上一个库。
+        syncedDbCode.value = undefined;
         selectedNodeKey.value = undefined;
         selectedNodeLabel.value = '';
         try {
-            const dbRes = await dbApi.dbs.request({ id });
-            if (seq !== dbLookupSeq || dbId.value !== id) return;
+            const dbRes = await dbApi.dbs.request({ code: val });
+            if (seq !== dbLookupSeq || dbCode.value !== val) return;
             const db = dbRes.list?.[0];
             if (!db) return;
 
-            code.value = db.code;
-            instanceId.value = db.instanceId;
+            instanceCode.value = db.instanceCode;
             if (db.instanceCode) {
                 if (dbName.value) {
                     // dbName 是宿主保存的物理库/schema 身份，不能被资源记录名覆盖。
@@ -140,7 +136,7 @@ watch(
                 }
                 hydrationKey.value++;
             }
-            syncedDbId.value = id;
+            syncedDbCode.value = val;
         } catch {
             // 路径是展示增强；回查失败保持空值，用户仍可重新选择。
         }
@@ -148,15 +144,14 @@ watch(
     { immediate: true }
 );
 
-// 节点转换函数：动态判断数据库节点是否为叶子节点
+/** 节点转换函数：动态判断数据库节点是否为叶子节点（返回新对象，不修改树缓存里的共享节点） */
 const transformNode = (node: TreeNodeData): TreeNodeData => {
-    // 如果是数据库节点，根据数据库类型动态设置 isLeaf
     if (node.kind === DbKind) {
         const params = dbNodeParams(node);
         const hasSchema = getDialectCapabilities(getDbDialect(params.type ?? '')).supportsSchema;
         // 没有 schema 的数据库（如 MySQL），标记为叶子节点
         if (!hasSchema) {
-            (node as TreeNodeData & { isLeaf?: boolean }).isLeaf = true;
+            return { ...node, isLeaf: true } as TreeNodeData & { isLeaf?: boolean };
         }
     }
     return node;
@@ -168,13 +163,12 @@ const changeNode = (nodeData: TreeNodeData) => {
     dbLookupSeq++;
     selectedNodeKey.value = nodeData.key;
     selectedNodeLabel.value = nodeData.label;
-    syncedDbId.value = params.id;
+    syncedDbCode.value = params.dbCode;
     dbName.value = params.db;
     instName.value = params.name;
-    dbId.value = params.id;
-    code.value = params.dbCode ?? '';
-    // 树节点已携带实例 id，选择时同步给出，避免查询方等待 dbId 异步回查期间拿到旧实例。
-    instanceId.value = typeof params.instanceId === 'number' ? params.instanceId : undefined;
+    dbCode.value = params.dbCode;
+    // 树节点已携带实例编码，选择时同步给出，避免查询方等待 dbCode 异步回查期间拿到旧实例。
+    instanceCode.value = params.instCode;
     tagPath.value = params.tagPath;
     dbType.value = params.type;
 

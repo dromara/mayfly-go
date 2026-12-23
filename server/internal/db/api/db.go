@@ -54,60 +54,60 @@ func (d *Db) ReqConfs() *req.Confs {
 
 		req.NewPost("", d.Save).Log(req.NewLogSaveI(imsg.LogDbSave)).RequiredPermissionCode("db:save"),
 
-		req.NewDelete(":dbId", d.DeleteDb).Log(req.NewLogSaveI(imsg.LogDbDelete)).RequiredPermissionCode("db:save"),
+		req.NewDelete(":dbCode", d.DeleteDb).Log(req.NewLogSaveI(imsg.LogDbDelete)).RequiredPermissionCode("db:save"),
 
-		req.NewGet(":dbId/t-create-ddl", d.GetTableDDL),
+		req.NewGet(":dbCode/t-create-ddl", d.GetTableDDL),
 
-		req.NewGet(":dbId/version", d.GetVersion),
+		req.NewGet(":dbCode/version", d.GetVersion),
 
-		req.NewGet(":dbId/capabilities", d.Capabilities),
+		req.NewGet(":dbCode/capabilities", d.Capabilities),
 
-		req.NewGet(":dbId/pg/schemas", d.GetSchemas),
+		req.NewGet(":dbCode/pg/schemas", d.GetSchemas),
 
-		req.NewPost(":dbId/exec-sql", d.ExecSQL).Log(req.NewLogI(imsg.LogDbRunSQL)).RequiredPermissionCode("db:sqlscript:run"),
+		req.NewPost(":dbCode/exec-sql", d.ExecSQL).Log(req.NewLogI(imsg.LogDbRunSQL)).RequiredPermissionCode("db:sqlscript:run"),
 
 		// DDL 预检：只读，不参与放行判定（策略管「要不要批」，它管「批的是什么」）
-		req.NewPost(":dbId/ddl-precheck", d.DdlPrecheck).RequiredPermissionCode("db:sqlscript:run"),
-		req.NewPost(":dbId/exec-sql-file", d.ExecSQLFile).Log(req.NewLogSaveI(imsg.LogDbRunSQLFile)).RequiredPermissionCode("db:sqlscript:run"),
+		req.NewPost(":dbCode/ddl-precheck", d.DdlPrecheck).RequiredPermissionCode("db:sqlscript:run"),
+		req.NewPost(":dbCode/exec-sql-file", d.ExecSQLFile).Log(req.NewLogSaveI(imsg.LogDbRunSQLFile)).RequiredPermissionCode("db:sqlscript:run"),
 
-		req.NewGet(":dbId/dump", d.DumpSQL).Log(req.NewLogSaveI(imsg.LogDbDump)).RequiredPermissionCode("db:data:export").NoRes(),
+		req.NewGet(":dbCode/dump", d.DumpSQL).Log(req.NewLogSaveI(imsg.LogDbDump)).RequiredPermissionCode("db:data:export").NoRes(),
 
 		// 凭已批准的导出工单下载：权限码与即席导出同档（能导出的人才能用凭据），
 		// 但不再过触发策略——工单本身就是那道审批
-		req.NewGet(":dbId/export-tickets/:procinstId/download", d.DownloadExportTicket).
+		req.NewGet(":dbCode/export-tickets/:procinstId/download", d.DownloadExportTicket).
 			Log(req.NewLogSaveI(imsg.LogDbDump)).RequiredPermissionCode("db:data:export").NoRes(),
 
 		// 表格文件（CSV/Excel）导入数据：先预览解析结果构建列映射，再按映射批量写入目标表
 		// 预览会解析上传文件，与导入同级授权，避免仅凭实例 id 就能让服务端解析任意文件
-		req.NewPost(":dbId/import-data-preview", d.PreviewImportData).RequiredPermissionCode("db:sqlscript:run"),
-		req.NewPost(":dbId/import-data", d.ImportData).Log(req.NewLogSaveI(imsg.LogDbImportData)).RequiredPermissionCode("db:sqlscript:run"),
+		req.NewPost(":dbCode/import-data-preview", d.PreviewImportData).RequiredPermissionCode("db:sqlscript:run"),
+		req.NewPost(":dbCode/import-data", d.ImportData).Log(req.NewLogSaveI(imsg.LogDbImportData)).RequiredPermissionCode("db:sqlscript:run"),
 
-		req.NewGet(":dbId/t-infos", d.TableInfos),
+		req.NewGet(":dbCode/t-infos", d.TableInfos),
 
-		req.NewGet(":dbId/meta-objects", d.MetaObjects),
+		req.NewGet(":dbCode/meta-objects", d.MetaObjects),
 
-		req.NewGet(":dbId/meta-object-ddl", d.MetaObjectDDL),
+		req.NewGet(":dbCode/meta-object-ddl", d.MetaObjectDDL),
 
-		req.NewGet(":dbId/t-index", d.TableIndex),
+		req.NewGet(":dbCode/t-index", d.TableIndex),
 
 		// 表的主键/唯一键约束（含约束名与键内列序）：表编辑撤销主键时要引用约束名（pg/mssql 无 DROP PRIMARY KEY）
-		req.NewGet(":dbId/t-keys", d.TableKeys),
+		req.NewGet(":dbCode/t-keys", d.TableKeys),
 
-		req.NewGet(":dbId/c-metadata", d.ColumnMetadata),
-		req.NewPost(":dbId/classify", d.ClassifySQL),
+		req.NewGet(":dbCode/c-metadata", d.ColumnMetadata),
+		req.NewPost(":dbCode/classify", d.ClassifySQL),
 
 		// 数据字典导出：只导出结构事实（表/列/索引/注释），不含数据；格式 csv|md
-		req.NewGet(":dbId/data-dict", d.DataDict).Log(req.NewLogSaveI(imsg.LogDbDump)).NoRes(),
+		req.NewGet(":dbCode/data-dict", d.DataDict).Log(req.NewLogSaveI(imsg.LogDbDump)).NoRes(),
 
 		// 列值采样（编辑器值补全）：与其余元数据读取同档（靠 GetDbConn 里的资源可达校验），
 		// 不另开权限码：开了一个库里没建行的码，功能上线即除 admin 外全体 403
-		req.NewGet(":dbId/column-values", d.ColumnValues),
+		req.NewGet(":dbCode/column-values", d.ColumnValues),
 
 		// 敏感列扫描：读的是列元信息而非数据，与其余元数据读取同档
-		req.NewGet(":dbId/sensitive-columns", d.ScanSensitiveColumns),
+		req.NewGet(":dbCode/sensitive-columns", d.ScanSensitiveColumns),
 
 		// 复制表是 DDL/写库操作，与 SQL 编辑器/数据导入同一能力档，不得绕过功能码与触发策略
-		req.NewPost(":dbId/copy-table", d.CopyTable).Log(req.NewLogSaveI(imsg.LogDbCopyTable)).RequiredPermissionCode("db:sqlscript:run"),
+		req.NewPost(":dbCode/copy-table", d.CopyTable).Log(req.NewLogSaveI(imsg.LogDbCopyTable)).RequiredPermissionCode("db:sqlscript:run"),
 	}
 
 	return req.NewConfs("/dbs", reqs[:]...)
@@ -133,18 +133,23 @@ func (d *Db) Dbs(rc *req.Ctx) {
 	resVo := model.PageResultConv[*entity.DbListPO, *vo.DbListVO](res)
 	dbvos := resVo.List
 
-	instances, err := d.instanceApp.GetByIds(collx.ArrayMap(dbvos, func(i *vo.DbListVO) uint64 {
-		return i.InstanceId
-	}))
+	instCodes := make([]string, 0, len(dbvos))
+	seenInst := make(map[string]bool, len(dbvos))
+	for _, dbvo := range dbvos {
+		if dbvo.InstanceCode != "" && !seenInst[dbvo.InstanceCode] {
+			seenInst[dbvo.InstanceCode] = true
+			instCodes = append(instCodes, dbvo.InstanceCode)
+		}
+	}
+	instances, err := d.instanceApp.ListByCode(rc.MetaCtx, instCodes)
 	biz.ErrIsNil(err)
-	instancesMap := collx.ArrayToMap(instances, func(i *entity.DbInstance) uint64 {
-		return i.Id
+	instancesMap := collx.ArrayToMap(instances, func(i *entity.DbInstance) string {
+		return i.Code
 	})
 	for _, dbvo := range dbvos {
-		di := instancesMap[dbvo.InstanceId]
+		di := instancesMap[dbvo.InstanceCode]
 		if di != nil {
-			dbvo.InstanceCode = di.Code
-			dbvo.InstanceType = di.Type
+			dbvo.InstanceType = di.DbType()
 			dbvo.Host = di.Host
 			dbvo.Port = di.Port
 		}
@@ -161,13 +166,13 @@ func (d *Db) Save(rc *req.Ctx) {
 }
 
 func (d *Db) DeleteDb(rc *req.Ctx) {
-	idsStr := rc.PathParam("dbId")
-	rc.ReqParam = idsStr
-	ids := strings.Split(idsStr, ",")
+	codesStr := rc.PathParam("dbCode")
+	rc.ReqParam = codesStr
+	codes := strings.Split(codesStr, ",")
 
 	ctx := rc.MetaCtx
-	for _, v := range ids {
-		biz.ErrIsNil(d.dbApp.Delete(ctx, cast.ToUint64(v)))
+	for _, code := range codes {
+		biz.ErrIsNil(d.dbApp.Delete(ctx, code))
 	}
 }
 
@@ -179,14 +184,14 @@ func (d *Db) ExecSQL(rc *req.Ctx) {
 	ctx, cancel := context.WithTimeout(rc.MetaCtx, time.Duration(config.GetDbms().SQLExecTl)*time.Second)
 	defer cancel()
 
-	dbId := getDbId(rc)
+	dbCode := getDbCode(rc)
 	sqlStr, err := utils.AesDecryptByLa(form.SQL, rc.GetLoginAccount())
 	biz.ErrIsNilAppendErr(err, "sql decoding failure: %s")
 	biz.NotEmpty(form.SQL, "sql cannot be empty")
 
 	execReq := &dto.DbSQLExecReq{
 		ExecId:           form.ExecId,
-		DbId:             dbId,
+		DbCode:           dbCode,
 		Db:               form.Db,
 		Remark:           form.Remark,
 		RequireWarnAck:   form.AskWarn,
@@ -204,7 +209,7 @@ func (d *Db) ExecSQL(rc *req.Ctx) {
 	defer done()
 	ctx = runCtx
 
-	dbConn, err := d.dbApp.GetDbConn(ctx, dbId, form.Db)
+	dbConn, err := d.dbApp.GetDbConn(ctx, dbCode, form.Db)
 	biz.ErrIsNil(err)
 	biz.ErrIsNilAppendErr(d.accessApp.CheckByPaths(rc.MetaCtx, rc.GetLoginAccount().Id, dbConn.Info.CodePath...), "%s")
 	execReq.DbConn = dbConn
@@ -219,13 +224,13 @@ func (d *Db) ExecSQL(rc *req.Ctx) {
 
 // 执行sql文件
 func (d *Db) ExecSQLFile(rc *req.Ctx) {
-	dbId := getDbId(rc)
+	dbCode := getDbCode(rc)
 	clientId := rc.Query("clientId")
 	dbName := rc.Query("db")
 	uploadId := rc.Query("uploadId")
 	filename := rc.QueryDefault("filename", "sql_file.sql")
 
-	dbConn, err := d.dbApp.GetDbConn(rc.MetaCtx, dbId, dbName)
+	dbConn, err := d.dbApp.GetDbConn(rc.MetaCtx, dbCode, dbName)
 	biz.ErrIsNil(err)
 	biz.ErrIsNilAppendErr(d.accessApp.CheckByPaths(rc.MetaCtx, rc.GetLoginAccount().Id, dbConn.Info.CodePath...), "%s")
 	rc.ReqParam = fmt.Sprintf("filename: %s -> %s", filename, dbConn.Info.GetLogDesc())
@@ -266,9 +271,9 @@ type dumpRequest struct {
 
 // 数据库dump
 func (d *Db) DumpSQL(rc *req.Ctx) {
-	dbId := getDbId(rc)
+	dbCode := getDbCode(rc)
 	dbName := rc.Query("db")
-	dbConn, err := d.dbApp.GetDbConn(rc.MetaCtx, dbId, dbName)
+	dbConn, err := d.dbApp.GetDbConn(rc.MetaCtx, dbCode, dbName)
 	biz.ErrIsNil(err)
 	biz.ErrIsNilAppendErr(d.accessApp.CheckByPaths(rc.MetaCtx, rc.GetLoginAccount().Id, dbConn.Info.CodePath...), "%s")
 
@@ -286,18 +291,18 @@ func (d *Db) DumpSQL(rc *req.Ctx) {
 // 与 DumpSQL 的区别只有一处：**不再过触发策略**（工单就是那道审批）。
 // 表/列权限、资源可达性、脱敏、审计全部照旧——工单只能解决「要不要人批」，
 // 不能解决「这个人有没有权看这张表」。
-// @router /api/dbs/:dbId/export-tickets/:procinstId/download [get]
+// @router /api/dbs/:dbCode/export-tickets/:procinstId/download [get]
 func (d *Db) DownloadExportTicket(rc *req.Ctx) {
-	dbId := getDbId(rc)
+	dbCode := getDbCode(rc)
 	ticket, err := d.exportTicketApp.ValidateForDownload(rc.MetaCtx, cast.ToUint64(rc.PathParam("procinstId")))
 	biz.ErrIsNil(err)
 
 	// 导出范围以工单为准：请求方不能用一张小范围工单去导整库
-	if ticket.DbId != dbId {
+	if ticket.DbCode != dbCode {
 		biz.ErrIsNil(errorx.NewBizI(rc.MetaCtx, imsg.ErrExportTicketScopeMismatch))
 	}
 	dbName := ticket.DbName
-	dbConn, err := d.dbApp.GetDbConn(rc.MetaCtx, dbId, dbName)
+	dbConn, err := d.dbApp.GetDbConn(rc.MetaCtx, dbCode, dbName)
 	biz.ErrIsNil(err)
 	biz.ErrIsNilAppendErr(d.accessApp.CheckByPaths(rc.MetaCtx, rc.GetLoginAccount().Id, dbConn.Info.CodePath...), "%s")
 
@@ -335,7 +340,7 @@ func normalizeDumpExt(extName string) string {
 func (d *Db) streamDump(rc *req.Ctx, req *dumpRequest) {
 	la := rc.GetLoginAccount()
 	dbConn, dbName := req.DbConn, req.DbName
-	dbId := dbConn.Info.Id
+	dbCode := dbConn.Info.DbCode
 
 	// 是否需要导出表结构 / 数据
 	needStruct := req.DumpType == "1" || req.DumpType == "3"
@@ -354,7 +359,7 @@ func (d *Db) streamDump(rc *req.Ctx, req *dumpRequest) {
 	}
 	// 列级权限：整表导出会把无权列一起写进文件，且文件看不出缺列，只能整条拒绝。
 	// 工单通道同样要过——权限是硬边界，审批不能替数据所有者做主
-	biz.ErrIsNil(sqlexec.AssertDumpTablesAllowed(rc.MetaCtx, sqlexec.GetTableAclGate(), dbId, exportTables))
+	biz.ErrIsNil(sqlexec.AssertDumpTablesAllowed(rc.MetaCtx, sqlexec.GetTableAclGate(), dbCode, exportTables))
 
 	if needData {
 
@@ -387,10 +392,11 @@ func (d *Db) streamDump(rc *req.Ctx, req *dumpRequest) {
 		msg := anyx.ToString(recover())
 		if len(msg) > 0 {
 			msg = "DB dump error: " + msg
-			rc.GetWriter().Write([]byte(msg))
+			// 响应头已下发，写错误信息尽力而为
+			_, _ = rc.GetWriter().Write([]byte(msg))
 			global.EventBus.Publish(rc.MetaCtx, event.EventTopicMsgTmplSend, &msgdto.MsgTmplSendEvent{
 				TmplChannel: msgdto.MsgTmplDbDumpFail,
-				Params:      collx.M{"dbId": dbConn.Info.Id, "dbName": dbConn.Info.Name, "error": msg},
+				Params:      collx.M{"dbCode": dbConn.Info.DbCode, "dbName": dbConn.Info.Name, "error": msg},
 				ReceiverIds: []uint64{la.Id},
 			})
 		}
@@ -422,7 +428,7 @@ func (d *Db) streamDump(rc *req.Ctx, req *dumpRequest) {
 	}
 
 	biz.ErrIsNil(d.dbApp.DumpDb(rc.MetaCtx, &dto.DumpDb{
-		DbId:     dbId,
+		DbCode:   dbCode,
 		DbName:   dbName,
 		Tables:   req.Tables,
 		DumpDDL:  needStruct,
@@ -454,28 +460,7 @@ func (d *Db) TableInfos(rc *req.Ctx) {
 
 	// 表级保护是「拒绝访问」：表名若照常出现在清单与补全里，用户会写出必然被拒的语句。
 	// 与列级口径保持一致（c-metadata 已过滤无权列）。
-	if len(res) > 0 {
-		tableAcl := sqlexec.GetTableAclGate()
-		names := make([]string, 0, len(res))
-		for _, table := range res {
-			names = append(names, table.TableName)
-		}
-		visible, aclErr := tableAcl.VisibleTables(rc.MetaCtx, getDbId(rc), names)
-		biz.ErrIsNil(aclErr)
-		if len(visible) != len(names) {
-			allowed := make(map[string]bool, len(visible))
-			for _, name := range visible {
-				allowed[strings.ToLower(name)] = true
-			}
-			kept := make([]dbi.Table, 0, len(visible))
-			for _, table := range res {
-				if allowed[strings.ToLower(table.TableName)] {
-					kept = append(kept, table)
-				}
-			}
-			res = kept
-		}
-	}
+	res = filterVisibleObjects(rc, res, func(table dbi.Table) string { return table.TableName })
 	rc.ResData = res
 }
 
@@ -492,28 +477,7 @@ func (d *Db) MetaObjects(rc *req.Ctx) {
 	}
 	biz.ErrIsNilAppendErr(err, "list metadata objects error: %s")
 	// 视图同样可能被加入保护名单：名字继续列出来，用户点开会拿到「无权访问」
-	if len(objects) > 0 {
-		tableAcl := sqlexec.GetTableAclGate()
-		names := make([]string, 0, len(objects))
-		for _, object := range objects {
-			names = append(names, object.Name)
-		}
-		visible, aclErr := tableAcl.VisibleTables(rc.MetaCtx, getDbId(rc), names)
-		biz.ErrIsNil(aclErr)
-		if len(visible) != len(names) {
-			allowed := make(map[string]bool, len(visible))
-			for _, name := range visible {
-				allowed[strings.ToLower(name)] = true
-			}
-			kept := make([]dbi.MetadataObject, 0, len(visible))
-			for _, object := range objects {
-				if allowed[strings.ToLower(object.Name)] {
-					kept = append(kept, object)
-				}
-			}
-			objects = kept
-		}
-	}
+	objects = filterVisibleObjects(rc, objects, func(object dbi.MetadataObject) string { return object.Name })
 	rc.ResData = objects
 }
 
@@ -528,7 +492,7 @@ type classifySQLForm struct {
 // testdata/classify_cases.json 契约锁对齐；当业务需要更强判定（新语法、方言特性）时，
 // 前端可调用本接口取服务端结论，避免再扩一份 TS 解析器（第三套实现）。本接口只解析不执行。
 //
-// @router /api/dbs/:dbId/classify [post]
+// @router /api/dbs/:dbCode/classify [post]
 func (d *Db) ClassifySQL(rc *req.Ctx) {
 	form := rc.BindJson[classifySQLForm]()
 	biz.NotEmpty(form.SQL, "sql cannot be empty")
@@ -548,7 +512,7 @@ func (d *Db) MetaObjectDDL(rc *req.Ctx) {
 	name := rc.Query("name")
 	biz.NotEmpty(string(kind), "kind cannot be empty")
 	biz.NotEmpty(name, "name cannot be empty")
-	assertTableMetadataAccess(rc, getDbId(rc), name)
+	assertTableMetadataAccess(rc, getDbCode(rc), name)
 	ddl, err := d.getDbConn(rc).Metadata().ObjectDDL(rc.MetaCtx, rc.Query("schema"), kind, name)
 	biz.ErrIsNilAppendErr(err, "get metadata object ddl error: %s")
 	rc.ResData = ddl
@@ -557,7 +521,7 @@ func (d *Db) MetaObjectDDL(rc *req.Ctx) {
 func (d *Db) TableIndex(rc *req.Ctx) {
 	tn := rc.Query("tableName")
 	biz.NotEmpty(tn, "tableName cannot be empty")
-	assertTableMetadataAccess(rc, getDbId(rc), tn)
+	assertTableMetadataAccess(rc, getDbCode(rc), tn)
 	res, err := d.getDbConn(rc).Metadata().GetTableIndex(tn)
 	biz.ErrIsNilAppendErr(err, "get table index error: %s")
 	rc.ResData = res
@@ -569,11 +533,11 @@ func (d *Db) TableIndex(rc *req.Ctx) {
 // （两家都没有 DROP PRIMARY KEY 语法），而索引列表刻意把主键索引排除在外。
 // 表编辑据此生成 DROP CONSTRAINT 语句，缺了名字就只能靠猜。
 //
-// @router /api/dbs/:dbId/t-keys [get]
+// @router /api/dbs/:dbCode/t-keys [get]
 func (d *Db) TableKeys(rc *req.Ctx) {
 	tn := rc.Query("tableName")
 	biz.NotEmpty(tn, "tableName cannot be empty")
-	assertTableMetadataAccess(rc, getDbId(rc), tn)
+	assertTableMetadataAccess(rc, getDbCode(rc), tn)
 	res, err := d.getDbConn(rc).Metadata().GetKeys(rc.MetaCtx, rc.Query("schema"), tn)
 	biz.ErrIsNilAppendErr(err, "get table keys error: %s")
 	rc.ResData = res
@@ -581,11 +545,11 @@ func (d *Db) TableKeys(rc *req.Ctx) {
 
 // ColumnMetadata 返回指定表的列元数据（列名/类型/注释/主键/默认值/可空等），供表结构与数据编辑使用。
 //
-// @router /api/dbs/:dbId/c-metadata [get]
+// @router /api/dbs/:dbCode/c-metadata [get]
 func (d *Db) ColumnMetadata(rc *req.Ctx) {
 	tn := rc.Query("tableName")
 	biz.NotEmpty(tn, "tableName cannot be empty")
-	assertTableMetadataAccess(rc, getDbId(rc), tn)
+	assertTableMetadataAccess(rc, getDbCode(rc), tn)
 
 	dbConn := d.getDbConn(rc)
 	res, err := dbConn.Metadata().GetColumns(tn)
@@ -598,7 +562,7 @@ func (d *Db) ColumnMetadata(rc *req.Ctx) {
 	for _, column := range res {
 		names = append(names, column.ColumnName)
 	}
-	denied, aclErr := sqlexec.GetTableAclGate().DeniedColumnNames(rc.MetaCtx, getDbId(rc), []string{tn}, names)
+	denied, aclErr := sqlexec.GetTableAclGate().DeniedColumnNames(rc.MetaCtx, getDbCode(rc), []string{tn}, names)
 	if aclErr != nil {
 		biz.ErrIsNil(aclErr)
 	}
@@ -619,11 +583,11 @@ func (d *Db) ColumnMetadata(rc *req.Ctx) {
 //
 // 可达性校验在应用层的 GetDbConn 里做（与其余元数据读取同源），这里不再另取一次连接
 // ScanSensitiveColumns 扫描敏感列候选
-// @router /api/dbs/:dbId/sensitive-columns [get]
+// @router /api/dbs/:dbCode/sensitive-columns [get]
 func (d *Db) ScanSensitiveColumns(rc *req.Ctx) {
-	dbId := getDbId(rc)
+	dbCode := getDbCode(rc)
 	dbName := rc.Query("db")
-	res, err := d.dbApp.ScanSensitiveColumns(rc.MetaCtx, dbId, dbName)
+	res, err := d.dbApp.ScanSensitiveColumns(rc.MetaCtx, dbCode, dbName)
 	biz.ErrIsNil(err)
 	rc.ResData = res
 }
@@ -634,7 +598,7 @@ func (d *Db) ColumnValues(rc *req.Ctx) {
 	column := rc.Query("column")
 	biz.NotEmpty(column, "column cannot be empty")
 
-	values, err := d.dbApp.ColumnValues(rc.MetaCtx, getDbId(rc), getDbName(rc), table, column, cast.ToInt(rc.Query("limit")))
+	values, err := d.dbApp.ColumnValues(rc.MetaCtx, getDbCode(rc), getDbName(rc), table, column, cast.ToInt(rc.Query("limit")))
 	biz.ErrIsNilAppendErr(err, "sample column values error: %s")
 	rc.ResData = values
 }
@@ -642,7 +606,7 @@ func (d *Db) ColumnValues(rc *req.Ctx) {
 func (d *Db) GetTableDDL(rc *req.Ctx) {
 	tn := rc.Query("tableName")
 	biz.NotEmpty(tn, "tableName cannot be empty")
-	assertTableMetadataAccess(rc, getDbId(rc), tn)
+	assertTableMetadataAccess(rc, getDbCode(rc), tn)
 	res, err := d.getDbConn(rc).Metadata().GetTableDDL(tn, false)
 	biz.ErrIsNilAppendErr(err, "get table DDL error: %s")
 	rc.ResData = res
@@ -678,16 +642,16 @@ func (d *Db) CopyTable(rc *req.Ctx) {
 	form, copy := rc.BindJsonAndCopyTo[form.DbCopyTableForm, dbi.DbCopyTable]()
 	rc.ReqParam = form
 
-	conn, err := d.dbApp.GetDbConn(rc.MetaCtx, form.Id, form.Db)
+	conn, err := d.dbApp.GetDbConn(rc.MetaCtx, form.DbCode, form.Db)
 	biz.ErrIsNilAppendErr(err, "copy table error: %s")
 
 	// 带数据复制会把源表整表搬进一张不受保护的新表（INSERT ... SELECT *），
 	// 是表级权限的旁路；只复制结构时不读行数据，不必拦
 	if copy.CopyData {
 		tableAcl := sqlexec.GetTableAclGate()
-		biz.ErrIsNil(tableAcl.AssertTablesAllowed(rc.MetaCtx, form.Id, []string{copy.TableName}))
+		biz.ErrIsNil(tableAcl.AssertTablesAllowed(rc.MetaCtx, form.DbCode, []string{copy.TableName}))
 		// 复制的是整行：表上存在无权列时同样会绕过列保护
-		biz.ErrIsNil(tableAcl.AssertWholeTableAllowed(rc.MetaCtx, form.Id, []string{copy.TableName}))
+		biz.ErrIsNil(tableAcl.AssertWholeTableAllowed(rc.MetaCtx, form.DbCode, []string{copy.TableName}))
 	}
 
 	// 复制表与 SQL 编辑器/数据导入共用同一权限码，必须共用同一套触发策略判定（与 import-data 同口径）：
@@ -763,16 +727,10 @@ func rfc5987Encode(val string) string {
 	return sb.String()
 }
 
-// requireAdmin 平台级安全配置（如全局脱敏规则）只允许管理员修改。
-func requireAdmin(rc *req.Ctx) {
-	la := rc.GetLoginAccount()
-	biz.IsTrue(la != nil && la.Id == consts.AdminId, "no permission")
-}
-
 // assertDbResourceAccess 功能权限只说明“能操作这类资源”，资源标签才说明“能操作哪一个库”。
-func assertDbResourceAccess(rc *req.Ctx, dbApp application.Db, dbId uint64) *entity.Db {
-	biz.IsTrue(dbId > 0, "dbId error")
-	db, err := dbApp.GetById(dbId)
+func assertDbResourceAccess(rc *req.Ctx, dbApp application.Db, dbCode string) *entity.Db {
+	biz.NotEmpty(dbCode, "dbCode error")
+	db, err := dbApp.GetByCode(dbCode)
 	biz.ErrIsNil(err)
 	biz.IsTrue(db != nil && db.Code != "", "db not found")
 	biz.ErrIsNil(accessapp.GetAccess().CheckByCode(rc.MetaCtx, int8(tagentity.TagTypeDb), db.Code))
@@ -780,9 +738,9 @@ func assertDbResourceAccess(rc *req.Ctx, dbApp application.Db, dbId uint64) *ent
 }
 
 // assertInstanceResourceAccess 实例级配置与连接信息统一按实例资源校验。
-func assertInstanceResourceAccess(rc *req.Ctx, instanceApp application.Instance, instanceId uint64) *entity.DbInstance {
-	biz.IsTrue(instanceId > 0, "instanceId error")
-	instance, err := instanceApp.GetById(instanceId)
+func assertInstanceResourceAccess(rc *req.Ctx, instanceApp application.Instance, instanceCode string) *entity.DbInstance {
+	biz.NotEmpty(instanceCode, "instanceCode error")
+	instance, err := instanceApp.GetByCode(rc.MetaCtx, instanceCode)
 	biz.ErrIsNil(err)
 	biz.IsTrue(instance != nil && instance.Code != "", "db instance not found")
 	biz.ErrIsNil(accessapp.GetAccess().CheckByCode(rc.MetaCtx, consts.ResourceTypeDbInstance, instance.Code))
@@ -790,30 +748,28 @@ func assertInstanceResourceAccess(rc *req.Ctx, instanceApp application.Instance,
 }
 
 // assertTableMetadataAccess 元数据也是受保护数据面：不能只有库资源可达就读取他库保护表的结构。
-func assertTableMetadataAccess(rc *req.Ctx, dbId uint64, tables ...string) {
+func assertTableMetadataAccess(rc *req.Ctx, dbCode string, tables ...string) {
 	if len(tables) == 0 {
 		return
 	}
-	biz.ErrIsNil(sqlexec.GetTableAclGate().AssertTablesAllowed(rc.MetaCtx, dbId, tables))
+	biz.ErrIsNil(sqlexec.GetTableAclGate().AssertTablesAllowed(rc.MetaCtx, dbCode, tables))
 }
 
-// accessibleDbIds 返回当前账号可达的库 id；空集合必须按“什么都看不到”处理，不能退化成全量查询。
-func accessibleDbIds(rc *req.Ctx, dbApp application.Db, tagApp tagapp.TagTreeReader) []uint64 {
+// accessibleDbCodes 返回当前账号可达的库 code；空集合必须按“什么都看不到”处理，不能退化成全量查询。
+func accessibleDbCodes(rc *req.Ctx, tagApp tagapp.TagTreeReader) []string {
 	la := rc.GetLoginAccount()
 	biz.IsTrue(la != nil && la.Id != 0, "login account not found")
 	codes := tagApp.GetAccountResourceCodes(la.Id, "", tagentity.TagTypeDb)
 	if len(codes) == 0 {
 		return nil
 	}
-	dbs, err := dbApp.ListByCond(model.NewCond().In("code", codes), "id")
-	biz.ErrIsNil(err)
-	return collx.ArrayMap(dbs, func(db *entity.Db) uint64 { return db.Id })
+	return codes
 }
 
-func getDbId(rc *req.Ctx) uint64 {
-	dbId := cast.ToUint64(rc.PathParam("dbId"))
-	biz.IsTrue(dbId > 0, "dbId error")
-	return dbId
+func getDbCode(rc *req.Ctx) string {
+	dbCode := rc.PathParam("dbCode")
+	biz.NotEmpty(dbCode, "dbCode error")
+	return dbCode
 }
 
 func getDbName(rc *req.Ctx) string {
@@ -823,17 +779,17 @@ func getDbName(rc *req.Ctx) string {
 }
 
 func (d *Db) getDbConn(rc *req.Ctx) *dbi.DbConn {
-	dc, err := d.dbApp.GetDbConn(rc.MetaCtx, getDbId(rc), getDbName(rc))
+	dc, err := d.dbApp.GetDbConn(rc.MetaCtx, getDbCode(rc), getDbName(rc))
 	biz.ErrIsNil(err)
 	return dc
 }
 
 // DdlPrecheck DDL 预检：读表规模与主键，给出「会不会丢数据/要不要重建表/能不能回滚」的提示。
 // 只读、可重复调用，不做放行判定。
-// @router /api/dbs/:dbId/ddl-precheck [post]
+// @router /api/dbs/:dbCode/ddl-precheck [post]
 func (d *Db) DdlPrecheck(rc *req.Ctx) {
 	param := rc.BindJson[form.DdlPrecheck]()
-	result, err := application.GetDdlPrecheckApp().Precheck(rc.MetaCtx, getDbId(rc), param.Db, param.Sql)
+	result, err := application.GetDdlPrecheckApp().Precheck(rc.MetaCtx, getDbCode(rc), param.Db, param.Sql)
 	biz.ErrIsNil(err)
 	rc.ResData = result
 }
@@ -842,9 +798,9 @@ func (d *Db) DdlPrecheck(rc *req.Ctx) {
 //
 // 只导出结构事实，不含任何数据行；权限沿用 c-metadata 同档（GetDbConn 里的资源可达校验），
 // 不新开权限码——开一个库里没建行的码，功能上线即除 admin 外全体 403。
-// @router /api/dbs/:dbId/data-dict [get]
+// @router /api/dbs/:dbCode/data-dict [get]
 func (d *Db) DataDict(rc *req.Ctx) {
-	dbId := getDbId(rc)
+	dbCode := getDbCode(rc)
 	dbName := rc.Query("db")
 	format := strings.ToLower(rc.Query("format"))
 	if format == "" {
@@ -858,7 +814,7 @@ func (d *Db) DataDict(rc *req.Ctx) {
 	}
 
 	app := application.GetDataDictApp()
-	dict, err := app.Build(rc.MetaCtx, dbId, dbName, tables)
+	dict, err := app.Build(rc.MetaCtx, dbCode, dbName, tables)
 	biz.ErrIsNil(err)
 
 	now := time.Now().Format("20060102150405")

@@ -18,13 +18,14 @@ export const useKeepALiveNames = defineStore('keepALiveNames', {
             this.keepAliveNames = data;
         },
         async addCachedView(view: any) {
-            if (view.isKeepAlive) {
-                this.cachedViews?.push(view.name);
+            // 去重：同一页签被重复加入会让 keep-alive 缓存声明出现重复 name
+            if (view?.isKeepAlive && view.name && !this.cachedViews.includes(view.name)) {
+                this.cachedViews.push(view.name);
             }
         },
         async delCachedView(view: any) {
-            const index = this.cachedViews.indexOf(view.name);
-            index > -1 && this.cachedViews.splice(index, 1);
+            if (!view?.name) return;
+            this.cachedViews = this.cachedViews.filter((name: string) => name !== view.name);
         },
         async delOthersCachedViews(view: any) {
             if (view.isKeepAlive) this.cachedViews = [view.name];

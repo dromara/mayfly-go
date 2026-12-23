@@ -148,9 +148,9 @@ export function nextSort(current: Record<string, unknown>, field: string): Recor
     const direction = current?.[field];
     const next: Record<string, unknown> = { ...current };
 
-    if (direction === 1) {
+    if (direction === 1 || direction === 'asc' || direction === 'ascending') {
         next[field] = -1;
-    } else if (direction === -1) {
+    } else if (direction === -1 || direction === 'desc' || direction === 'descending') {
         delete next[field];
     } else {
         next[field] = 1;

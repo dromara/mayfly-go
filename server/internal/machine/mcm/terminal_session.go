@@ -283,7 +283,9 @@ func (ts *TerminalSession) writeToWebsocket() {
 				continue
 			}
 			if ts.handler != nil {
-				ts.handler.HandleRead(buf)
+				if err := ts.handler.HandleRead(buf); err != nil {
+					logx.Errorf("handle terminal output failed: %v", err)
+				}
 			}
 
 			s := string(buf)
@@ -354,7 +356,9 @@ func (ts *TerminalSession) receiveWsMsg() {
 						// 看不出命令为何没执行
 						ts.recordToCast(OutPutType, handleErr.Error())
 						// 发送命令终止指令
-						ts.terminal.Write([]byte{EOT})
+						if _, err := ts.terminal.Write([]byte{EOT}); err != nil {
+							logx.Debug("write terminal EOT failed:", err)
+						}
 						continue
 					}
 					// 不阻断的提示（如触发策略「仅提醒」命中）写回终端，命令照常执行

@@ -1,12 +1,12 @@
 import { ResourceTypeEnum } from '@/common/commonEnum';
-import { registerCommand, registerContributor, registerMenu, type TreeCommandCtx, type TreeNode } from '@/views/ops/resource/tree';
-import { dockerApi } from '@/views/ops/docker/api';
-import type { Container } from '@/views/ops/docker/types';
-import { defineResourceConfig } from '@/views/ops/resource/resourceRegistry';
-import { createResourceOpTab } from '@/views/ops/resource/resourceOp';
+import { registerCommand, registerContributor, registerMenu, type TreeCommandCtx } from '@/views/ops/resource';
+import { defineResourceConfig } from '@/views/ops/resource';
+import { createResourceOpTab } from '@/views/ops/resource';
+import { listSortedResourcesByTag } from '@/views/ops/resource';
+import type { ResourceAction } from '@/views/ops/resource';
+import type { ResourceVO } from '@/views/ops/resource';
 import { defineAsyncComponent } from 'vue';
 
-const ContainerConfList = defineAsyncComponent(() => import('../ContainerConfList.vue'));
 const ContainerOp = defineAsyncComponent(() => import('./ContainerOp.vue'));
 
 const Icon = {
@@ -21,6 +21,10 @@ const getContainerOpTab = async (container: Record<string, unknown>, nodeKey?: s
         nodeKey,
         name: container.name as string,
         component: ContainerOp,
+        componentProps: {
+            containerCode: container.code as string,
+            tabKey,
+        },
         tabComponentProps: { icon: Icon },
     });
 };
@@ -29,7 +33,7 @@ const getContainerOpTab = async (container: Record<string, unknown>, nodeKey?: s
  * ContainerOp tab 组件对外方法契约（与 ContainerOp.vue 的 defineExpose 通过 satisfies 双向校验）
  */
 export interface ContainerOpTabApi {
-    init: (id: any) => void;
+    init: (code: string) => void;
 }
 
 const getContainerOpTabCompInst = async (container: Record<string, unknown>, nodeKey?: string | number): Promise<ContainerOpTabApi | undefined> => {
@@ -48,7 +52,7 @@ registerCommand({
     handler: async (ctx: TreeCommandCtx) => {
         const container = ctx.node.params ?? {};
         const compRef = await getContainerOpTabCompInst(container, ctx.node.key);
-        compRef?.init?.(container.id);
+        compRef?.init?.(container.code as string);
     },
 });
 
@@ -61,31 +65,38 @@ registerContributor({
     selectable: true,
     icon: Icon,
     locateCode: (node) => node.params.code as string,
-    loadRoots: async (tagPath: string) => {
-        // 加载标签树下的容器列表
-        const res = await dockerApi.page.request({ tagPath });
-        return (res?.list ?? [])
-            .sort((a: Container, b: Container) => a.name.localeCompare(b.name))
-            .map((x: Container) => ({
-                key: `${x.code}`,
-                kind: ContainerKind,
-                label: x.name,
-                icon: Icon,
-                params: { ...x },
-            }));
+    loadRoots: async (tagPath) => {
+        const list = await listSortedResourcesByTag(ResourceTypeEnum.Container.value, tagPath ?? '');
+        return list.map((x) => ({
+            key: `${x.code}`,
+            kind: ContainerKind,
+            label: x.name,
+            icon: Icon,
+            params: { ...x, tagPath: tagPath ?? '' },
+        }));
     },
 });
+
+// ---------------------------------- 列表声明式扩展 ----------------------------------
+
+const openRowContainerOp = (row: ResourceVO) => {
+    void getContainerOpTab({ code: row.code, name: row.name }).catch(() => undefined);
+};
+
+const containerRowActions: ResourceAction[] = [
+    {
+        key: 'containerOp',
+        labelKey: 'resource.dataOp',
+        perm: 'container',
+        scope: 'workspace',
+        handler: ({ row }) => row && openRowContainerOp(row),
+    },
+];
 
 export default defineResourceConfig({
     order: 1.5,
     resourceType: ResourceTypeEnum.Container.value,
-    manager: {
-        componentConf: {
-            component: ContainerConfList,
-            icon: Icon,
-            name: 'tag.container',
-        },
-        permCode: 'container',
-        countKey: 'container',
+    list: {
+        rowActions: containerRowActions,
     },
 });

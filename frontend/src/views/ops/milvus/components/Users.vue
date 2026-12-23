@@ -2,54 +2,62 @@
     <div class="component-container gap-[8px]">
         <data-table :data="list" :pageable="false" :columns="columns" :card="false">
             <template #tableHeader>
-                <el-button size="small" icon="plus" type="primary" @click="handleCreate">{{ $t('milvus.createUser') }}</el-button>
+                <el-button v-auth="perms.dataSave" size="small" icon="plus" type="primary" @click="handleCreate">{{ $t('milvus.createUser') }}</el-button>
                 <el-button size="small" text icon="refresh" @click="loadList" :loading="loading" />
             </template>
         </data-table>
     </div>
 
-    <el-dialog v-model="createDialog.visible" :title="$t('milvus.createUser')" width="500px">
+    <el-dialog v-model="createDialog.visible" :title="$t('milvus.createUser')" width="500px" :close-on-click-modal="false">
         <auto-form ref="createFormRef" v-model="createForm" :items="createItems" label-width="auto" />
         <template #footer>
-            <el-button @click="createDialog.visible = false">{{ $t('common.cancel') }}</el-button>
+            <el-button :disabled="createLoading" @click="createDialog.visible = false">{{ $t('common.cancel') }}</el-button>
             <el-button type="primary" @click="submitCreate" :loading="createLoading">{{ $t('common.confirm') }}</el-button>
         </template>
     </el-dialog>
 
-    <el-dialog v-model="passwordDialog.visible" :title="$t('login.changePassword')" width="500px">
+    <el-dialog v-model="passwordDialog.visible" :title="$t('login.changePassword')" width="500px" :close-on-click-modal="false">
         <auto-form ref="passwordFormRef" v-model="passwordForm" :items="passwordItems" label-width="auto" />
         <template #footer>
-            <el-button @click="passwordDialog.visible = false">{{ $t('common.cancel') }}</el-button>
+            <el-button :disabled="passwordLoading" @click="passwordDialog.visible = false">{{ $t('common.cancel') }}</el-button>
             <el-button type="primary" @click="submitPassword" :loading="passwordLoading">{{ $t('common.confirm') }}</el-button>
         </template>
     </el-dialog>
 
-    <el-dialog v-model="roleDialog.visible" :title="$t('milvus.editRole')" width="700px">
-        <div style="margin-bottom: 10px">
-            <div style="font-weight: bold; margin-bottom: 8px">{{ $t('milvus.selectedRoles') }}</div>
+    <el-dialog v-model="roleDialog.visible" :title="$t('milvus.editRole')" width="700px" :close-on-click-modal="false">
+        <div class="mb-2.5">
+            <div class="mb-2 font-bold">{{ $t('milvus.selectedRoles') }}</div>
             <el-checkbox-group v-model="roleDialog.selectedRoles">
-                <el-checkbox v-for="role in allRoles" :key="role" :value="role" :label="role" />
+                <el-checkbox
+                    v-for="role in allRoles"
+                    :key="role"
+                    :value="role"
+                    :label="role"
+                    :disabled="!canDel && roleDialog.originalRoles.includes(role)"
+                />
             </el-checkbox-group>
         </div>
         <template #footer>
-            <el-button @click="roleDialog.visible = false">{{ $t('common.cancel') }}</el-button>
-            <el-button type="primary" @click="submitRoles" :loading="roleLoading">{{ $t('common.confirm') }}</el-button>
+            <el-button :disabled="roleLoading" @click="roleDialog.visible = false">{{ $t('common.cancel') }}</el-button>
+            <el-button type="primary" v-auth="perms.dataSave" @click="submitRoles" :loading="roleLoading">{{ $t('common.confirm') }}</el-button>
         </template>
     </el-dialog>
 </template>
 
 <script setup lang="ts">
 import { Msg } from '@/hooks/useI18n';
+import { hasPerm } from '@/components/auth/auth';
 import { AutoForm, type AutoFormItem } from '@/components/auto-form';
 import DataTable from '@/components/data-table/DataTable.vue';
 import { TableColumn } from '@/components/data-table';
 import { useMilvusStore } from '@/views/ops/milvus/resource/store';
-import { onMounted, ref, useTemplateRef, watch } from 'vue';
-import { milvusApi } from '../api';
+import { computed, onMounted, ref, useTemplateRef, watch } from 'vue';
+import { milvusApi, perms } from '../api';
 import type { IUser } from '../types';
+import { useMilvusCreateDialog } from './composables/useMilvusCreateDialog';
 
 const props = defineProps<{
-    milvusId: number;
+    milvusCode: string;
     tabKey?: string;
 }>();
 
@@ -57,13 +65,17 @@ const milvusStore = useMilvusStore(props.tabKey || 'milvusStore');
 
 const list = ref<IUser[]>([]);
 
+// 授权/改密需要 milvus:data:save，撤销已授权限（revokeRole）需要 milvus:data:del
+const canDel = computed(() => hasPerm(perms.dataDel));
+
 // 声明式列：操作列由 setActions 统一渲染并同源算宽（不再手写 width=350），行类型绑 IUser
 const columns = [
     TableColumn.new('name', 'common.username'),
     TableColumn.new('action', 'common.operation').setActions<IUser>([
-        { key: 'editRole', label: 'milvus.editRole', onClick: (row) => handleEditRoles(row) },
-        { key: 'changePassword', label: 'login.changePassword', onClick: (row) => handleChangePassword(row) },
+        { key: 'editRole', label: 'milvus.editRole', perm: perms.dataSave, onClick: (row) => handleEditRoles(row) },
+        { key: 'changePassword', label: 'login.changePassword', perm: perms.dataSave, onClick: (row) => handleChangePassword(row) },
         {
+            perm: perms.dataDel,
             key: 'delete',
             label: 'common.delete',
             type: 'danger',
@@ -72,16 +84,7 @@ const columns = [
         },
     ], { size: 'small' }),
 ];
-const createDialog = ref({
-    visible: false,
-});
-const createFormRef = useTemplateRef<{ validate: (...args: unknown[]) => unknown }>('createFormRef');
 const loading = ref(false);
-const createLoading = ref(false);
-const createForm = ref({
-    username: '',
-    password: '',
-});
 
 /** 建用户表单声明 */
 const createItems: AutoFormItem[] = [
@@ -122,42 +125,30 @@ const roleDialog = ref({
 const roleLoading = ref(false);
 const allRoles = ref<string[]>([]);
 
+let loadSeq = 0;
 const loadList = async () => {
+    const seq = ++loadSeq;
     loading.value = true;
     try {
-        const res = await milvusApi.listUsers(props.milvusId);
-        list.value = res || [];
+        const [usersRes, rolesRes] = await Promise.all([milvusApi.listUsers(props.milvusCode), milvusApi.listRoles(props.milvusCode)]);
+        if (seq !== loadSeq) return;
+        const users = usersRes || [];
         // 根据name排序
-        list.value.sort((a, b) => a.name.localeCompare(b.name));
-
-        // 加载所有角色列表
-        const roles = await milvusApi.listRoles(props.milvusId);
-        allRoles.value = roles || [];
+        users.sort((a, b) => a.name.localeCompare(b.name));
+        list.value = users;
+        allRoles.value = rolesRes || [];
+    } catch {
+        // 失败提示已由请求层统一 toast；吞掉拒绝避免挂载/监听调用产生未处理 Promise 拒绝，列表保持空态
     } finally {
-        loading.value = false;
+        if (seq === loadSeq) loading.value = false;
     }
 };
 
-const handleCreate = () => {
-    createForm.value = { username: '', password: '' };
-    createDialog.value.visible = true;
-};
-
-const submitCreate = async () => {
-    if (!createFormRef.value) return;
-
-    await createFormRef.value?.validate();
-
-    createLoading.value = true;
-    try {
-        await milvusApi.createUser(props.milvusId, createForm.value);
-        Msg.success('milvus.createdSuccess');
-        createDialog.value.visible = false;
-        await loadList();
-    } finally {
-        createLoading.value = false;
-    }
-};
+const { createDialog, createFormRef, createLoading, createForm, handleCreate, submitCreate } = useMilvusCreateDialog({
+    initialForm: () => ({ username: '', password: '' }),
+    submit: (form) => milvusApi.createUser(props.milvusCode, form),
+    reload: () => loadList(),
+});
 
 const handleChangePassword = (row: IUser) => {
     passwordForm.value = { oldPassword: '', newPassword: '' };
@@ -166,24 +157,31 @@ const handleChangePassword = (row: IUser) => {
 };
 
 const submitPassword = async () => {
-    if (!passwordFormRef.value) return;
+    if (passwordLoading.value || !passwordFormRef.value) return;
 
-    await passwordFormRef.value?.validate();
+    const valid = await Promise.resolve(passwordFormRef.value.validate()).then(() => true).catch(() => false);
+    if (!valid) return;
 
     passwordLoading.value = true;
     try {
-        await milvusApi.updatePassword(props.milvusId, passwordDialog.value.currentUser, passwordForm.value);
+        await milvusApi.updatePassword(props.milvusCode, passwordDialog.value.currentUser, passwordForm.value);
         Msg.success('milvus.savedSuccess');
         passwordDialog.value.visible = false;
-    } catch (error: unknown) {
+    } catch {
+        // 失败提示已由请求层统一 toast
+    } finally {
         passwordLoading.value = false;
     }
 };
 
 const deleteUser = async (row: IUser) => {
-    await milvusApi.deleteUser(props.milvusId, row.name);
-    Msg.success('milvus.deletedSuccess');
-    await loadList();
+    try {
+        await milvusApi.deleteUser(props.milvusCode, row.name);
+        Msg.success('milvus.deletedSuccess');
+        await loadList();
+    } catch {
+        // 失败提示已由请求层统一 toast
+    }
 };
 
 const handleEditRoles = (row: IUser) => {
@@ -194,28 +192,34 @@ const handleEditRoles = (row: IUser) => {
 };
 
 const submitRoles = async () => {
+    if (roleLoading.value) return;
+    const { selectedRoles, originalRoles, currentUser } = roleDialog.value;
+    // 找出需要新增的角色（在selectedRoles中但不在originalRoles中）
+    const rolesToAdd = selectedRoles.filter((role) => !originalRoles.includes(role));
+    // 找出需要移除的角色（在originalRoles中但不在selectedRoles中）
+    const rolesToRemove = originalRoles.filter((role) => !selectedRoles.includes(role));
+    // 撤销角色后端要求 milvus:data:del，无此码时不允许提交撤销
+    if (rolesToRemove.length > 0 && !canDel.value) {
+        Msg.warning('layout.noAccess.title');
+        return;
+    }
     roleLoading.value = true;
     try {
-        const { selectedRoles, originalRoles, currentUser } = roleDialog.value;
-
-        // 找出需要新增的角色（在selectedRoles中但不在originalRoles中）
-        const rolesToAdd = selectedRoles.filter((role) => !originalRoles.includes(role));
-
-        // 找出需要移除的角色（在originalRoles中但不在selectedRoles中）
-        const rolesToRemove = originalRoles.filter((role) => !selectedRoles.includes(role));
-
         // 执行授权操作
         for (const role of rolesToAdd) {
-            await milvusApi.grantRole(props.milvusId, currentUser, role);
+            await milvusApi.grantRole(props.milvusCode, currentUser, role);
         }
 
         // 执行撤销操作
         for (const role of rolesToRemove) {
-            await milvusApi.revokeRole(props.milvusId, currentUser, role);
+            await milvusApi.revokeRole(props.milvusCode, currentUser, role);
         }
 
         Msg.success('milvus.savedSuccess');
         roleDialog.value.visible = false;
+        await loadList();
+    } catch {
+        // 失败提示已由请求层统一 toast；部分变更已生效时刷新列表保持展示一致
         await loadList();
     } finally {
         roleLoading.value = false;
@@ -223,13 +227,13 @@ const submitRoles = async () => {
 };
 
 onMounted(() => {
-    loadList();
+    void loadList();
 });
 
-watch([() => props.milvusId, () => milvusStore.authCertName], () => {
+watch([() => props.milvusCode, () => milvusStore.authCertName], () => {
+    // 仅清空本面板数据；不清空共享 store（否则切到 Collections 等页签时库/集合状态丢失）
     list.value = [];
-    loadList();
-    milvusStore.clear();
+    void loadList();
 });
 </script>
 

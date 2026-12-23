@@ -45,9 +45,9 @@ func modeTask(mode entity.DataSyncMode) *entity.DataSyncTask {
 	return &entity.DataSyncTask{
 		Id:              modeItTaskId,
 		TaskName:        fmt.Sprintf("it-sync-mode-%d", mode),
-		SrcDbId:         1,
+		SrcDbCode:       "db_1",
 		SrcDbName:       "mayfly_dbm_it",
-		TargetDbId:      2,
+		TargetDbCode:    "db_2",
 		TargetDbName:    "mayfly_pg_it",
 		TargetTableName: modeItTgtTable,
 		FieldMap:        `[{"src":"id","target":"id"},{"src":"name","target":"name"},{"src":"status","target":"status"}]`,

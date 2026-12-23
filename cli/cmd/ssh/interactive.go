@@ -187,14 +187,14 @@ func showMachineOperationMenu(cmd *cobra.Command, machine map[string]interface{}
 }
 
 func showSystemInfo(cmd *cobra.Command, machine map[string]interface{}) {
-	machineId := cast.ToUint64(machine["id"])
+	machineCode := cast.ToString(machine["code"])
 	apiClient := shared.NewClient(cmd)
 
 	fmt.Printf("\n%s╔════════════════════════════════════════╗%s\n", terminal.Cyan, terminal.Reset)
 	fmt.Printf("%s║  %s  ║%s\n", terminal.Cyan, i18n.T(i18n.MsgSshSysInfoTitle, "name", machine["name"]), terminal.Reset)
 	fmt.Printf("%s╚════════════════════════════════════════╝%s\n\n", terminal.Cyan, terminal.Reset)
 
-	stats, err := apiClient.GetMachineStats(machineId)
+	stats, err := apiClient.GetMachineStats(machineCode)
 	if err != nil {
 		fmt.Printf("%s%s%s\n", terminal.Red, i18n.T(i18n.MsgSshSysInfoGetFail, "err", err), terminal.Reset)
 		return
@@ -208,14 +208,14 @@ func showSystemInfo(cmd *cobra.Command, machine map[string]interface{}) {
 }
 
 func showProcessList(cmd *cobra.Command, machine map[string]interface{}) {
-	machineId := cast.ToUint64(machine["id"])
+	machineCode := cast.ToString(machine["code"])
 	apiClient := shared.NewClient(cmd)
 
 	fmt.Printf("\n%s╔════════════════════════════════════════╗%s\n", terminal.Cyan, terminal.Reset)
-	fmt.Printf("%s║  %s  ║%s\n", terminal.Cyan, i18n.T(i18n.MsgSshProcessTitle, "id", machineId), terminal.Reset)
+	fmt.Printf("%s║  %s  ║%s\n", terminal.Cyan, i18n.T(i18n.MsgSshProcessTitle, "code", machineCode), terminal.Reset)
 	fmt.Printf("%s╚════════════════════════════════════════╝%s\n\n", terminal.Cyan, terminal.Reset)
 
-	processes, err := apiClient.GetMachineProcesses(machineId)
+	processes, err := apiClient.GetMachineProcesses(machineCode)
 	if err != nil {
 		fmt.Printf("%s%s%s\n", terminal.Red, i18n.T(i18n.MsgSshProcessGetFail, "err", err), terminal.Reset)
 		return
@@ -232,14 +232,14 @@ func showProcessList(cmd *cobra.Command, machine map[string]interface{}) {
 }
 
 func showUserList(cmd *cobra.Command, machine map[string]interface{}) {
-	machineId := cast.ToUint64(machine["id"])
+	machineCode := cast.ToString(machine["code"])
 	apiClient := shared.NewClient(cmd)
 
 	fmt.Printf("\n%s╔════════════════════════════════════════╗%s\n", terminal.Cyan, terminal.Reset)
 	fmt.Printf("%s║  %s  ║%s\n", terminal.Cyan, i18n.T(i18n.MsgSshUserListTitle, "name", machine["name"]), terminal.Reset)
 	fmt.Printf("%s╚════════════════════════════════════════╝%s\n\n", terminal.Cyan, terminal.Reset)
 
-	users, err := apiClient.GetMachineUsers(machineId)
+	users, err := apiClient.GetMachineUsers(machineCode)
 	if err != nil {
 		fmt.Printf("%s%s%s\n", terminal.Red, i18n.T(i18n.MsgSshUserListGetFail, "err", err), terminal.Reset)
 		return
@@ -256,7 +256,7 @@ func showUserList(cmd *cobra.Command, machine map[string]interface{}) {
 func startSSHTerminal(cmd *cobra.Command, machine map[string]interface{}) {
 	server := shared.GetServer(cmd)
 	token := shared.GetToken(cmd)
-	machineId := cast.ToUint64(machine["id"])
+	machineCode := cast.ToString(machine["code"])
 
 	authCertName := client.GetAuthCertName(machine)
 	if authCertName == "" {
@@ -264,9 +264,9 @@ func startSSHTerminal(cmd *cobra.Command, machine map[string]interface{}) {
 		return
 	}
 
-	fmt.Printf("\n%s🚀 %s...%s\n", terminal.Green, i18n.T(i18n.MsgSshConnecting, "id", machineId), terminal.Reset)
+	fmt.Printf("\n%s🚀 %s...%s\n", terminal.Green, i18n.T(i18n.MsgSshConnecting, "code", machineCode), terminal.Reset)
 
-	session := client.NewSSHSession(server, token, authCertName, machineId)
+	session := client.NewSSHSession(server, token, authCertName, machineCode)
 
 	if err := session.Start(); err != nil {
 		fmt.Printf("\n%s%s\n", terminal.Red, i18n.T(i18n.MsgSshTerminalConnFail, "err", err))

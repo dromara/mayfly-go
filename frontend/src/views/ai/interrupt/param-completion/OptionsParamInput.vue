@@ -11,7 +11,7 @@
                 v-for="(opt, idx) in options"
                 :key="idx"
                 class="options-param-input__choice"
-                :class="{ 'is-selected': selectedValue === opt.value }"
+                :class="{ 'is-selected': selectedValue === opt.value, 'is-disabled': readonly || isConfirmed }"
                 @click="selectOption(opt)"
             >
                 <span class="options-param-input__choice-label">{{ opt.label }}</span>
@@ -24,7 +24,7 @@
                 v-model="freeText"
                 class="options-param-input__input"
                 :placeholder="t('ai.interrupt.paramCompletion.freeInputPlaceholder')"
-                :disabled="readonly"
+                :disabled="readonly || isConfirmed"
                 @input="onFreeTextInput"
             />
         </div>
@@ -85,14 +85,14 @@ function parsePayload(raw: string): Record<string, unknown> {
 const currentRaw = () => selectedValue.value || freeText.value.trim();
 
 const selectOption = (opt: OptionItem) => {
-    if (props.readonly) return;
+    if (props.readonly || props.isConfirmed) return;
     selectedValue.value = opt.value;
     freeText.value = '';
     emitChange();
 };
 
 const onFreeTextInput = () => {
-    if (props.readonly) return;
+    if (props.readonly || props.isConfirmed) return;
     if (freeText.value) {
         selectedValue.value = '';
     }
@@ -164,6 +164,11 @@ defineExpose({
     color: var(--el-color-primary);
     background: var(--el-color-primary-light-8);
     font-weight: 500;
+}
+
+.options-param-input__choice.is-disabled {
+    cursor: not-allowed;
+    opacity: 0.65;
 }
 
 .options-param-input__choice-label {

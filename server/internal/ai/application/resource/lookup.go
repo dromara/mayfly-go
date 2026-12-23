@@ -30,17 +30,20 @@ func ListVisible(ctx context.Context, types ...string) ([]*Resource, error) {
 	return resources, nil
 }
 
-// FindVisibleById 在可见清单里按类型与资源 id 定位单条资源。
+// FindVisibleByCode 在可见清单里按类型与资源 code 定位单条资源。
 //
-// id 是字符串承载的资源主键（与 Resource.Id 同口径）；非正数 id 直接判未命中，
-// 避免调用方各写一遍 ParseInt 又各写一遍「0 当合法 id」的疏漏
-func FindVisibleById(ctx context.Context, typ, id string) (*Resource, bool) {
+// code 是资源统一身份（与 Resource.Code 同口径）；空 code 直接判未命中，
+// 避免调用方各自处理空值语义
+func FindVisibleByCode(ctx context.Context, typ, code string) (*Resource, bool) {
+	if code == "" {
+		return nil, false
+	}
 	resources, err := ListVisible(ctx, typ)
 	if err != nil || resources == nil {
 		return nil, false
 	}
 	for _, r := range resources {
-		if r != nil && r.Id == id {
+		if r != nil && r.Code == code {
 			return r, true
 		}
 	}

@@ -37,7 +37,7 @@
 <script lang="ts" setup>
 import { Msg } from '@/hooks/useI18n';
 import { AutoForm, type AutoFormItem } from '@/components/auto-form';
-import { defineAsyncComponent, onMounted, reactive, ref, toRefs, watch } from 'vue';
+import { defineAsyncComponent, reactive, ref, toRefs, watch } from 'vue';
 import { mqApi } from '../../api';
 
 const MonacoEditor = defineAsyncComponent(() => import('@/components/monaco/MonacoEditor.vue'));
@@ -48,8 +48,8 @@ interface Header {
 }
 
 const props = defineProps({
-    kafkaId: {
-        type: Number,
+    kafkaCode: {
+        type: String,
         required: true,
     },
     defaultTopic: {
@@ -94,27 +94,23 @@ const produceItems: AutoFormItem[] = [
         span: 6,
         placeholder: 'mq.kafka.compressionPlaceholder',
         props: { teleported: false },
+        // 压缩算法是协议标识，不做 i18n 翻译（raw 避免撞到同名文案 key）
         options: [
-            { label: 'none', value: '' },
-            { label: 'gzip', value: 'gzip' },
-            { label: 'lz4', value: 'lz4' },
-            { label: 'zstd', value: 'zstd' },
-            { label: 'snappy', value: 'snappy' },
+            { label: 'none', value: '', raw: true },
+            { label: 'gzip', value: 'gzip', raw: true },
+            { label: 'lz4', value: 'lz4', raw: true },
+            { label: 'zstd', value: 'zstd', raw: true },
+            { label: 'snappy', value: 'snappy', raw: true },
         ],
     },
 ];
-
-onMounted(() => {
-    if (props.defaultTopic) {
-        state.form.topic = props.defaultTopic;
-    }
-});
 
 watch(
     () => props.defaultTopic,
     (newTopic) => {
         state.form.topic = newTopic || '';
-    }
+    },
+    { immediate: true }
 );
 
 const addHeader = () => {
@@ -133,7 +129,7 @@ const resetForm = () => {
         topic: props.defaultTopic || '',
         key: '',
         value: '',
-        partition: -1,
+        partition: 0,
         headers: [] as Header[],
         times: 1,
         compression: '',
@@ -141,13 +137,16 @@ const resetForm = () => {
 };
 
 const sendMessage = async () => {
-    if (!produceFormRef.value) return;
-    await produceFormRef.value?.validate();
+    if (!produceFormRef.value || sending.value) return;
+    const valid = await Promise.resolve(produceFormRef.value.validate())
+        .then(() => true)
+        .catch(() => false);
+    if (!valid) return;
 
     sending.value = true;
     try {
         const param = {
-            id: props.kafkaId,
+            code: props.kafkaCode,
             topic: state.form.topic,
             key: state.form.key,
             value: state.form.value,
@@ -159,8 +158,8 @@ const sendMessage = async () => {
 
         await mqApi.kafkaTopicProduce.request(param);
         Msg.operateSuccess();
-    } catch (error: unknown) {
-        Msg.error(error instanceof Error ? error.message || 'common.requestFail' : 'common.requestFail');
+    } catch {
+        // 失败提示已由请求层统一 toast
     } finally {
         sending.value = false;
     }
@@ -169,6 +168,9 @@ const sendMessage = async () => {
 
 <style scoped>
 .kafka-produce-message {
-  overflow: auto;
+  /* 只允许纵向滚动：AutoForm 栅格的 el-row 带 gutter 负边距（左右各 -8px），
+     而本容器 p-1 横向内边距不足 8px，overflow:auto 会多出一条横向滚动条 */
+  overflow-y: auto;
+  overflow-x: hidden;
 }
 </style>

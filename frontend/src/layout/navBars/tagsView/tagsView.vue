@@ -1,10 +1,10 @@
 <template>
     <div class="layout-navbars-tagsview" :class="{ 'layout-navbars-tagsview-shadow': themeConfig.layout === 'classic' }">
         <el-scrollbar ref="scrollbarRef" @wheel.prevent="onHandleScroll">
-            <ul class="layout-navbars-tagsview-ul" ref="tagsUlRef">
+            <ul class="layout-navbars-tagsview-ul">
                 <li
                     v-for="(v, k) in tagsViews"
-                    :key="k"
+                    :key="v.path"
                     class="layout-navbars-tagsview-ul-li"
                     :data-name="v.name"
                     :class="{ 'is-active': isActive(v) }"
@@ -36,8 +36,7 @@
 </template>
 
 <script lang="ts" setup name="layoutTagsView">
-import { reactive, onMounted, ref, nextTick, onBeforeUpdate, getCurrentInstance, watch } from 'vue';
-import type { ComponentPublicInstance } from 'vue';
+import { reactive, onMounted, ref, nextTick, onBeforeUpdate, onBeforeUnmount, watch, useTemplateRef } from 'vue';
 import { useRoute, useRouter, onBeforeRouteUpdate, type RouteLocationNormalized } from 'vue-router';
 import { storeToRefs } from 'pinia';
 import { useThemeConfig } from '@/store/themeConfig';
@@ -46,15 +45,21 @@ import { Contextmenu, ContextmenuItem } from '@/components/contextmenu';
 import { getTagViews, setTagViews, removeTagViews } from '@/common/utils/storage';
 import { useTagsViews } from '@/store/tagsViews';
 import { useKeepALiveNames } from '@/store/keepAliveNames';
+import { useRoutesList } from '@/store/routesList';
 
-const { proxy } = getCurrentInstance() as { proxy: ComponentPublicInstance & { $refs: Record<string, any> } };
+interface ScrollbarExpose {
+    update?: () => void;
+    $refs?: { wrapRef?: HTMLElement };
+    wrapRef?: HTMLElement;
+}
+
 const tagsRefs = ref<HTMLElement[]>([]);
-const scrollbarRef = ref();
+const scrollbarRef = useTemplateRef<ScrollbarExpose>('scrollbarRef');
 const contextmenuRef = ref();
-const tagsUlRef = ref();
 
 const { themeConfig } = storeToRefs(useThemeConfig());
 const { tagsViews } = storeToRefs(useTagsViews());
+const { routesList } = storeToRefs(useRoutesList());
 
 const keepAliveNamesStores = useKeepALiveNames();
 
@@ -102,7 +107,28 @@ const addBrowserSetSession = (tagsViewList: Array<object>) => {
     setTagViews(tagsViewList);
 };
 
-// 获取  tagsViewRoutes 列表
+/** 递归收集菜单路由里配置为固定的页签（isAffix 且未隐藏） */
+const collectAffixTags = (routes: RouteItem[], result: TagsView[] = []): TagsView[] => {
+    for (const r of routes) {
+        if (r.meta?.isAffix && !r.meta?.isHide) {
+            result.push({
+                path: r.path,
+                name: r.name as string,
+                query: {},
+                title: r.meta.title as string,
+                icon: r.meta.icon as string,
+                isAffix: true,
+                isKeepAlive: r.meta.isKeepAlive as boolean,
+            });
+        }
+        if (r.children?.length) {
+            collectAffixTags(r.children, result);
+        }
+    }
+    return result;
+};
+
+// 获取 tagsViewRoutes 列表
 const getTagsViewRoutes = () => {
     state.routePath = route.fullPath;
     tagsViews.value = [];
@@ -115,16 +141,18 @@ const getTagsViewRoutes = () => {
 const initTagsView = () => {
     const tagViews = getTagViews();
     if (tagViews && themeConfig.value.isCacheTagsView) {
-        tagsViews.value = tagViews;
+        tagsViews.value = tagViews as TagsView[];
     } else {
-        tagsViews.value?.map((v: TagsView) => {
-            if (v.isAffix && !v.isHide) {
-                tagsViews.value.push({ ...v });
-                keepAliveNamesStores.setCacheKeepAlive(v);
-            }
+        // 固定页签来自菜单路由，而不是遍历已被清空的 tagsViews（旧实现恒为空，isAffix 永远初始化不出来）
+        const affixTags = collectAffixTags(routesList.value);
+        tagsViews.value = affixTags;
+        affixTags.forEach((v) => {
+            void keepAliveNamesStores.addCachedView(v);
         });
-        addTagsView(route.fullPath);
     }
+    // 页面刷新直达某地址时，缓存里可能还没有当前页签，始终补一次
+    addTagsView(route.fullPath);
+    addBrowserSetSession(tagsViews.value);
     // 初始化当前元素(li)的下标
     setTagsRefsIndex(route.fullPath);
     // 添加初始化横向滚动条移动到对应位置
@@ -134,43 +162,37 @@ const initTagsView = () => {
 // 1、添加 tagsView：未设置隐藏（isHide）也添加到在 tagsView 中
 // path为fullPath
 const addTagsView = (path: string, to: RouteLocationNormalized | null = null, tagViewIndex: number = -1) => {
-    nextTick(async () => {
-        if (!to) {
-            to = route;
-        }
+    const target = to ?? route;
+    if (tagsViews.value.some((tv: TagsView) => tv.path === path)) {
+        return;
+    }
 
-        for (let tv of tagsViews.value) {
-            if (tv.path === path) {
-                return false;
-            }
-        }
+    const tagView: TagsView = {
+        path: path,
+        name: target.name as string,
+        query: target.query as TagsView['query'],
+        title: target.meta.title as string,
+        icon: target.meta.icon as string,
+        isAffix: target.meta.isAffix as boolean,
+        isKeepAlive: target.meta.isKeepAlive as boolean,
+    };
 
-        const tagView: TagsView = {
-            path: path,
-            name: to.name as string,
-            query: to.query as TagsView['query'],
-            title: to.meta.title as string,
-            icon: to.meta.icon as string,
-            isAffix: to.meta.isAffix as boolean,
-            isKeepAlive: to.meta.isKeepAlive as boolean,
-        };
-
-        if (tagViewIndex != -1) {
-            tagsViews.value.splice(tagViewIndex + 1, 0, tagView);
-        } else {
-            tagsViews.value.push(tagView);
-        }
-        await keepAliveNamesStores.addCachedView(tagView);
-        addBrowserSetSession(tagsViews.value);
-    });
+    if (tagViewIndex != -1) {
+        tagsViews.value.splice(tagViewIndex + 1, 0, tagView);
+    } else {
+        tagsViews.value.push(tagView);
+    }
+    void keepAliveNamesStores.addCachedView(tagView);
+    addBrowserSetSession(tagsViews.value);
 };
 
 // 2、刷新当前 tagsView：
 // path为fullPath
 const refreshCurrentTagsView = async (path: string) => {
     const item = getTagsView(path);
+    if (!item) return;
     await keepAliveNamesStores.delCachedView(item);
-    keepAliveNamesStores.addCachedView(item);
+    await keepAliveNamesStores.addCachedView(item);
     useTagsViews().setCurrentRefreshPath(path);
 };
 
@@ -181,62 +203,52 @@ const getTagsView = (path: string) => {
 // 3、关闭当前 tagsView：如果是设置了固定的（isAffix），不可以关闭
 // path为fullPath
 const closeCurrentTagsView = (path: string) => {
-    tagsViews.value.map((v: TagsView, k: number, arr: TagsView[]) => {
-        if (!v.isAffix) {
-            if (v.path === path) {
-                keepAliveNamesStores.delCachedView(v);
-                tagsViews.value.splice(k, 1);
-                setTimeout(() => {
-                    if (state.routePath !== path) {
-                        return;
-                    }
-                    let next: TagsView;
-                    // 最后一个且高亮时
-                    if (tagsViews.value.length === k) {
-                        next = k !== arr.length ? arr[k] : arr[arr.length - 1];
-                    } else {
-                        next = arr[k];
-                    }
-
-                    if (next) {
-                        router.push({ path: next.path, query: next.query });
-                    } else {
-                        router.push({ path: '/' });
-                    }
-                }, 0);
-            }
-        }
-    });
+    const index = tagsViews.value.findIndex((v: TagsView) => v.path === path);
+    if (index === -1) return;
+    const target = tagsViews.value[index];
+    if (target.isAffix) return;
+    void keepAliveNamesStores.delCachedView(target);
+    tagsViews.value.splice(index, 1);
     addBrowserSetSession(tagsViews.value);
+    setTimeout(() => {
+        if (state.routePath !== path) {
+            return;
+        }
+        const next = tagsViews.value[index] ?? tagsViews.value[index - 1];
+        if (next) {
+            router.push({ path: next.path, query: next.query });
+        } else {
+            router.push({ path: '/' });
+        }
+    }, 0);
 };
 
 // 4、关闭其它 tagsView：如果是设置了固定的（isAffix），不进行关闭
 const closeOtherTagsView = (path: string) => {
-    const oldTagViews = tagsViews.value;
-    tagsViews.value = [];
-    oldTagViews.map((v: TagsView) => {
-        if (v.isAffix && !v.isHide) {
-            keepAliveNamesStores.delOthersCachedViews(v);
-            tagsViews.value.push({ ...v });
-        }
+    const current = getTagsView(path);
+    const affixTags = tagsViews.value.filter((v: TagsView) => v.isAffix && !v.isHide).map((v) => ({ ...v }));
+    const kept = current && !current.isAffix ? [...affixTags.filter((v) => v.path !== current.path), { ...current }] : affixTags;
+    tagsViews.value = kept;
+    keepAliveNamesStores.delAllCachedViews();
+    kept.forEach((v) => {
+        void keepAliveNamesStores.addCachedView(v);
     });
-    addTagsView(path);
+    addBrowserSetSession(tagsViews.value);
 };
 
 // 5、关闭全部 tagsView：如果是设置了固定的（isAffix），不进行关闭
 const closeAllTagsView = (path: string) => {
+    const affixTags = tagsViews.value.filter((v: TagsView) => v.isAffix && !v.isHide).map((v) => ({ ...v }));
+    tagsViews.value = affixTags;
     keepAliveNamesStores.delAllCachedViews();
-    const oldTagViews = tagsViews.value;
-    tagsViews.value = [];
-    oldTagViews.map((v: TagsView) => {
-        if (v.isAffix && !v.isHide) {
-            tagsViews.value.push({ ...v });
-            if (tagsViews.value.some((v: TagsView) => v.path === path)) {
-                router.push({ path, query: route.query });
-            }
-        }
+    affixTags.forEach((v) => {
+        void keepAliveNamesStores.addCachedView(v);
     });
-    if (tagsViews.value) {
+    if (path && affixTags.some((v: TagsView) => v.path === path)) {
+        router.push({ path, query: route.query });
+    } else if (affixTags.length > 0) {
+        router.push({ path: affixTags[0].path, query: affixTags[0].query });
+    } else {
         router.push({ path: '/' });
     }
     addBrowserSetSession(tagsViews.value);
@@ -247,7 +259,11 @@ const openCurrenFullscreen = (path: string) => {
     nextTick(() => {
         router.push({ path, query: item?.query });
         const element = document.querySelector('.layout-main');
-        if (element) element.requestFullscreen();
+        if (element && document.fullscreenEnabled) {
+            element.requestFullscreen().catch(() => {
+                // 浏览器拒绝全屏时保持当前页面，不产生未处理 Promise 拒绝
+            });
+        }
     });
 };
 
@@ -264,68 +280,54 @@ const onContextmenu = (v: TagsView, e: MouseEvent) => {
 };
 // 当前的 tagsView 项点击时
 const onTagsClick = (v: TagsView, k: number) => {
-    state.routePath = decodeURI(v.path);
+    state.routePath = v.path;
     state.tagsRefsIndex = k;
-    try {
-        router.push(v);
-    } catch (e) {
-        // skip
-    }
+    void router.push({ path: v.path, query: v.query });
 };
+
+const getScrollbarWrap = (): HTMLElement | null => {
+    const scrollbar = scrollbarRef.value;
+    return scrollbar?.$refs?.wrapRef ?? scrollbar?.wrapRef ?? null;
+};
+
 // 更新滚动条显示
 const updateScrollbar = () => {
-    proxy.$refs.scrollbarRef.update();
+    scrollbarRef.value?.update?.();
 };
 // 鼠标滚轮滚动
 const onHandleScroll = (e: WheelEvent) => {
-    proxy.$refs.scrollbarRef.$refs.wrapRef.scrollLeft += (e as WheelEvent & { wheelDelta: number }).wheelDelta / 4;
+    const wrapRef = getScrollbarWrap();
+    if (!wrapRef) return;
+    const delta = (e as WheelEvent & { wheelDelta?: number }).wheelDelta ?? -e.deltaY;
+    wrapRef.scrollLeft += delta / 4;
 };
 // tagsView 横向滚动
 const tagsViewmoveToCurrentTag = () => {
     nextTick(() => {
-        if (tagsRefs.value.length <= 0) return false;
-        // 当前 li 元素
-        let liDom = tagsRefs.value[state.tagsRefsIndex];
-        // 当前 li 元素下标
-        let liIndex = state.tagsRefsIndex;
-        // 当前 ul 下 li 元素总长度
-        let liLength = tagsRefs.value.length;
-        // 最前 li
-        let liFirst: HTMLElement | undefined = tagsRefs.value[0];
-        // 最后 li
-        let liLast: HTMLElement | undefined = tagsRefs.value[tagsRefs.value.length - 1];
-        // 当前滚动条的值
-        let scrollRefs = proxy.$refs.scrollbarRef.$refs.wrapRef;
-        // 当前滚动条滚动宽度
-        let scrollS = scrollRefs.scrollWidth;
-        // 当前滚动条偏移宽度
-        let offsetW = scrollRefs.offsetWidth;
-        // 当前滚动条偏移距离
-        let scrollL = scrollRefs.scrollLeft;
-        // 上一个 tags li dom
-        let liPrevTag: HTMLElement | undefined = tagsRefs.value[state.tagsRefsIndex - 1];
-        // 下一个 tags li dom
-        let liNextTag: HTMLElement | undefined = tagsRefs.value[state.tagsRefsIndex + 1];
-        // 上一个 tags li dom 的偏移距离
-        let beforePrevL: number | string = '';
-        // 下一个 tags li dom 的偏移距离
-        let afterNextL: number | string = '';
+        if (tagsRefs.value.length <= 0) return;
+        const liDom = tagsRefs.value[state.tagsRefsIndex];
+        const liIndex = state.tagsRefsIndex;
+        const liLength = tagsRefs.value.length;
+        const liFirst = tagsRefs.value[0];
+        const liLast = tagsRefs.value[liLength - 1];
+        const wrapRef = getScrollbarWrap();
+        if (!liDom || !wrapRef) return;
+        const scrollS = wrapRef.scrollWidth;
+        const offsetW = wrapRef.offsetWidth;
+        const scrollL = wrapRef.scrollLeft;
+        const liPrevTag = tagsRefs.value[liIndex - 1];
+        const liNextTag = tagsRefs.value[liIndex + 1];
         if (liDom === liFirst) {
-            // 头部
-            scrollRefs.scrollLeft = 0;
+            wrapRef.scrollLeft = 0;
         } else if (liDom === liLast) {
-            // 尾部
-            scrollRefs.scrollLeft = scrollS - offsetW;
+            wrapRef.scrollLeft = scrollS - offsetW;
         } else {
-            // 非头/尾部
-            if (liIndex === 0) beforePrevL = liFirst.offsetLeft - 5;
-            else beforePrevL = liPrevTag?.offsetLeft - 5;
-            if (liIndex === liLength) afterNextL = liLast.offsetLeft + liLast.offsetWidth + 5;
-            else afterNextL = liNextTag.offsetLeft + liNextTag.offsetWidth + 5;
+            const beforePrevL = liPrevTag ? liPrevTag.offsetLeft - 5 : liFirst.offsetLeft - 5;
+            const afterNextL = liNextTag ? liNextTag.offsetLeft + liNextTag.offsetWidth + 5 : liLast.offsetLeft + liLast.offsetWidth + 5;
             if (afterNextL > scrollL + offsetW) {
-                scrollRefs.scrollLeft = afterNextL - offsetW;
+                wrapRef.scrollLeft = afterNextL - offsetW;
             } else if (beforePrevL < scrollL) {
-                scrollRefs.scrollLeft = beforePrevL;
+                wrapRef.scrollLeft = beforePrevL;
             }
         }
         // 更新滚动条，防止不出现
@@ -338,37 +340,43 @@ const setTagsRefsIndex = (path: string) => {
         state.tagsRefsIndex = tagsViews.value.findIndex((item: TagsView) => item.path === path);
     }
 };
+const destroySortable = () => {
+    state.sortable?.destroy();
+    state.sortable = null;
+};
+
 // 设置 tagsView 可以进行拖拽
 const initSortable = () => {
     const el = document.querySelector('.layout-navbars-tagsview-ul') as HTMLElement | null;
-    if (!el) return false;
-    if (!themeConfig.value.isSortableTagsView) state.sortable && state.sortable.destroy();
-    if (themeConfig.value.isSortableTagsView) {
-        state.sortable = Sortable.create(el, {
-            animation: 300,
-            dataIdAttr: 'data-name',
-            onEnd: () => {
-                if (!state.sortable) return;
-                const sortEndList: TagsView[] = [];
-                state.sortable.toArray().map((val: string) => {
-                    tagsViews.value.map((v: TagsView) => {
-                        if (v.name === val) sortEndList.push({ ...v });
-                    });
-                });
-                addBrowserSetSession(sortEndList);
-            },
-        });
-    }
+    destroySortable();
+    if (!el || !themeConfig.value.isSortableTagsView) return;
+    state.sortable = Sortable.create(el, {
+        animation: 300,
+        dataIdAttr: 'data-name',
+        onEnd: () => {
+            if (!state.sortable) return;
+            const order = state.sortable.toArray();
+            const sorted: TagsView[] = [];
+            order.forEach((name) => {
+                const tag = tagsViews.value.find((v: TagsView) => v.name === name);
+                if (tag) sorted.push({ ...tag });
+            });
+            // 状态与 DOM 同步重排，避免下次重渲染把拖拽结果还原
+            if (sorted.length === tagsViews.value.length) {
+                tagsViews.value = sorted;
+            }
+            addBrowserSetSession(tagsViews.value);
+        },
+    });
 };
 
-watch(
-    () => themeConfig.value.isSortableTagsView,
-    (isSortableTagsView: boolean) => {
-        if (isSortableTagsView) {
-            initSortable();
-        }
+watch([() => themeConfig.value.isSortableTagsView, () => routesList.value], () => {
+    if (themeConfig.value.isSortableTagsView) {
+        initSortable();
+    } else {
+        destroySortable();
     }
-);
+});
 
 // 页面更新时
 onBeforeUpdate(() => {
@@ -380,9 +388,12 @@ onMounted(() => {
     getTagsViewRoutes();
     initSortable();
 });
+onBeforeUnmount(() => {
+    destroySortable();
+});
 // 路由更新时
 onBeforeRouteUpdate((to) => {
-    const path = decodeURI(to.fullPath);
+    const path = to.fullPath;
     state.routePath = path;
     addTagsView(path, to, state.tagsRefsIndex);
     setTagsRefsIndex(path);

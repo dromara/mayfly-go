@@ -4,4 +4,5 @@
  */
 export { default as VirtualTree } from './VirtualTree.vue';
 export { defaultAdapter, elTreeV2Adapter, defaultFieldNames } from './adapters';
+export { toTreeRows, toTreeRow, fromTreeRow } from './treeRow';
 export type { VirtualTreeAdapter, VirtualTreeFieldNames, VirtualTreeInstance, VirtualTreeHandle, NormalizedTreeEvents, TreeAdapterPropsInput } from './adapters';

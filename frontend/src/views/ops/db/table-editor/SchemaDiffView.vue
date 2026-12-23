@@ -1,11 +1,13 @@
 <template>
-    <div class="schema-diff-view">
+    <div class="schema-diff-view" :class="`is-${viewMode}`">
         <div class="schema-diff-view__header">
             <div class="schema-diff-view__summary">
                 <el-tag type="success" v-if="addedTables.length">+{{ addedTables.length }} {{ $t('db.teDiffNewTables') }}</el-tag>
                 <el-tag type="danger" v-if="removedTables.length">-{{ removedTables.length }} {{ $t('db.teDiffRemovedTables') }}</el-tag>
                 <el-tag type="warning" v-if="modifiedTables.length">~{{ modifiedTables.length }} {{ $t('db.teDiffModifiedTables') }}</el-tag>
                 <el-tag type="info" v-if="columnChanges">±{{ columnChanges }} {{ $t('db.teDiffColumnChanges') }}</el-tag>
+                <el-tag type="info" v-if="indexChanges">±{{ indexChanges }} {{ $t('db.teDiffIndexChanges') }}</el-tag>
+                <el-tag type="info" v-if="constraintChanges">±{{ constraintChanges }} {{ $t('db.teDiffConstraintChanges') }}</el-tag>
             </div>
             <el-radio-group v-model="viewMode" size="small">
                 <el-radio-button value="side">{{ $t('db.teDiffViewSide') }}</el-radio-button>
@@ -74,6 +76,40 @@
                 </div>
             </div>
 
+            <!-- 索引级别变更 -->
+            <div v-for="idxDiff in diff.indexLevel" :key="`idx-${idxDiff.tableName}`" class="schema-diff-view__section">
+                <h4>{{ idxDiff.tableName }} - {{ $t('db.teDiffIndexChanges') }}</h4>
+                <div v-for="idx in idxDiff.added" :key="`add-${idx.name}`" class="schema-diff-view__col is-added">
+                    <span class="col-name">+ {{ idx.name }}</span>
+                    <span class="col-type">{{ idx.columns.map((c) => c.name).join(', ') }}</span>
+                </div>
+                <div v-for="idx in idxDiff.removed" :key="`del-${idx.name}`" class="schema-diff-view__col is-removed">
+                    <span class="col-name">- {{ idx.name }}</span>
+                    <span class="col-type">{{ idx.columns.map((c) => c.name).join(', ') }}</span>
+                </div>
+                <div v-for="mod in idxDiff.modified" :key="`mod-${mod.indexName}`" class="schema-diff-view__col is-modified">
+                    <span class="col-name">~ {{ mod.indexName }}</span>
+                    <span class="col-changes">{{ mod.changes.join(', ') }}</span>
+                </div>
+            </div>
+
+            <!-- 约束级别变更 -->
+            <div v-for="conDiff in diff.constraintLevel" :key="`con-${conDiff.tableName}`" class="schema-diff-view__section">
+                <h4>{{ conDiff.tableName }} - {{ $t('db.teDiffConstraintChanges') }}</h4>
+                <div v-for="con in conDiff.added" :key="`add-${con.name}`" class="schema-diff-view__col is-added">
+                    <span class="col-name">+ {{ con.name }}</span>
+                    <span class="col-type">{{ con.type }}</span>
+                </div>
+                <div v-for="con in conDiff.removed" :key="`del-${con.name}`" class="schema-diff-view__col is-removed">
+                    <span class="col-name">- {{ con.name }}</span>
+                    <span class="col-type">{{ con.type }}</span>
+                </div>
+                <div v-for="mod in conDiff.modified" :key="`mod-${mod.constraintName}`" class="schema-diff-view__col is-modified">
+                    <span class="col-name">~ {{ mod.constraintName }}</span>
+                    <span class="col-changes">{{ mod.changes.join(', ') }}</span>
+                </div>
+            </div>
+
             <el-empty v-if="isEmpty" :description="$t('db.teDiffNoDiff')" :image-size="80" />
         </div>
     </div>
@@ -97,22 +133,26 @@ const modifiedTables = computed(() => props.diff.tableLevel.modified);
 const columnChanges = computed(() => {
     return props.diff.columnLevel.reduce((sum, d) => sum + d.added.length + d.removed.length + d.modified.length, 0);
 });
+const indexChanges = computed(() => {
+    return props.diff.indexLevel.reduce((sum, d) => sum + d.added.length + d.removed.length + d.modified.length, 0);
+});
+const constraintChanges = computed(() => {
+    return props.diff.constraintLevel.reduce((sum, d) => sum + d.added.length + d.removed.length + d.modified.length, 0);
+});
 
 const isEmpty = computed(() => {
-    return addedTables.value.length === 0 && removedTables.value.length === 0 && modifiedTables.value.length === 0 && columnChanges.value === 0;
+    return (
+        addedTables.value.length === 0 &&
+        removedTables.value.length === 0 &&
+        modifiedTables.value.length === 0 &&
+        columnChanges.value === 0 &&
+        indexChanges.value === 0 &&
+        constraintChanges.value === 0
+    );
 });
 
 function getChangeType(type: string): 'success' | 'danger' | 'warning' | 'info' {
-    switch (type) {
-        case 'COMMENT':
-            return 'info';
-        case 'ENGINE':
-            return 'warning';
-        case 'CHARSET':
-            return 'warning';
-        default:
-            return 'info';
-    }
+    return type === 'ENGINE' || type === 'CHARSET' ? 'warning' : 'info';
 }
 </script>
 
@@ -221,6 +261,16 @@ function getChangeType(type: string): 'success' | 'danger' | 'warning' | 'info' 
   gap: 8px;
   padding: 4px 0;
   font-size: var(--font-size-sm);
+}
+/* 并排：变更前/后各占一列；统一：变更前在上、后在下 */
+.schema-diff-view.is-side .schema-diff-view__change {
+  display: grid;
+  grid-template-columns: auto 1fr 20px 1fr;
+}
+.schema-diff-view.is-unified .schema-diff-view__change {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
 }
 .schema-diff-view__change .change-before {
   color: var(--el-color-danger);

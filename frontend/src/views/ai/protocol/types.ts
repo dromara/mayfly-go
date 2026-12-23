@@ -251,7 +251,8 @@ export const PART_META: Readonly<Record<MessagePart['type'], PartMeta>> = {
 
 /** 未登记的段类型返回 undefined：消费方必须显式处理（给可见提示），不得静默丢弃 */
 export function partMeta(type: string): PartMeta | undefined {
-    return PART_META[type as MessagePart['type']];
+    // hasOwn 防 toString 等原型键返回非 PartMeta 值
+    return Object.hasOwn(PART_META, type) ? PART_META[type as MessagePart['type']] : undefined;
 }
 
 // ==================== ChatMessage（前端展示用） ====================

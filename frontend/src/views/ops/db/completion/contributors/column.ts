@@ -8,7 +8,8 @@ import { columnSuggestions, tableSuggestions } from '../suggestions';
  * 未命中 dbs 时返回空串。
  */
 function matchDbName(ctx: SqlCompletionContext, dbPart: string): string {
-    const db = ctx.dbs?.find((a) => a?.toLowerCase() === dbPart);
+    const lower = dbPart.toLowerCase();
+    const db = ctx.dbs?.find((a) => a?.toLowerCase() === lower);
     if (!db) {
         return '';
     }
@@ -47,7 +48,14 @@ export const columnContributor: SuggestionContributor = {
         const scopeTables = resolveScopeTableContexts(ctx.statement, ctx.db);
         const suggestions = [];
         const seen = new Set<string>();
+        const loadedTables = new Set<string>();
         for (const tableInfo of scopeTables) {
+            const tableKey = `${tableInfo.db}.${tableInfo.tableName}`;
+            // 同一张表被多个别名引用时不重复拉取列元数据
+            if (loadedTables.has(tableKey)) {
+                continue;
+            }
+            loadedTables.add(tableKey);
             const items = await columnSuggestions(ctx.dbInst, tableInfo.db, tableInfo.tableName, ctx.range);
             for (const suggestion of items) {
                 const insertText = suggestion.insertText ?? '';

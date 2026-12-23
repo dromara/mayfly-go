@@ -1,74 +1,42 @@
-import { TagResourceTypeEnum } from '@/common/commonEnum';
-import { getRootContributor, registerContributor, validateMenuCommands } from './tree';
-
+import { registerContributor } from './tree';
 import type { TreeNodeData } from './tree/types';
-import { tagApi } from '@/views/ops/tag/api';
-import type { TagTreeNode } from '@/views/ops/tag/types';
-import type { Component } from 'vue';
-import { getResourceTypes, registerResource } from './resourceRegistry';
-import { loadTagResources } from './tagResources';
-import TagLabel from './TagLabel.vue';
-
-/** 标签树节点形状直接复用标签模块的 VO（本模块只读 type/code/codePath/name/children） */
-type TagTreeData = TagTreeNode;
-
-// 资源配置（资源管理面板维度；树侧的根节点 kind 由资源根贡献者自声明 resourceType，不在此重复）
-export interface ResourceConfig {
-    order?: number;
-    resourceType: number | string; // 资源类型
-
-    // 资源管理组件配置
-    manager?: {
-        componentConf: {
-            name: string; // 名称
-            component?: Component; // 组件
-            icon?: {
-                name: string;
-                color?: string;
-            };
-        }; // 组件
-        countKey?: string; // 统计数key，tab展示的数字对象key
-        permCode?: string; // 权限码
-    };
-}
-
-// 加载目录下所有资源操作组件信息
-const allResources: Record<string, { default: ResourceConfig }> = import.meta.glob('../**/resource/index.ts', { eager: true });
-
-// 模块加载即把 glob 收集到的资源配置注册进注册中心（注册中心逻辑见 resourceRegistry.ts）
-// 注：各资源模块的贡献者/命令/菜单已在模块导入时自注册（import.meta.glob eager 先于本循环执行）
-for (const path in allResources) {
-    // path => ../xxx/resource/index.ts，获取默认导出的资源组件配置信息
-    registerResource(allResources[path].default.resourceType, allResources[path].default);
-}
+import { loadTagResources, TAG_NODE_KIND } from './tagResources';
+import TagLabel from './op/TagLabel.vue';
 
 /**
- * 注册表完整性自检（DEV 启动期）：
- * 拼接断点显式暴露——资源类型无根贡献者/根贡献者缺 loadRoots，都会导致该资产在树中静默不可见
+ * 下钻一段：kind 是树节点类型，code 与该 kind 的 locateCode 返回值同口径。
+ *
+ * 定义收口在 tree/types（定位协议层），此处仅转出以保持既有 `from './resource'` 的导入路径；
+ * 两处各写一份 interface 会因结构类型而静默分叉（改一处另一处不报错）。
  */
-function validateResourceTreeLinks(): string[] {
-    const problems: string[] = [];
-    for (const type of getResourceTypes()) {
-        const root = getRootContributor(type);
-        if (!root) {
-            problems.push(`资源类型 ${type} 无根贡献者（资源模块 registerContributor 需声明 resourceType）`);
-        } else if (!root.loadRoots) {
-            problems.push(`资源类型 ${type} 的根贡献者 ${root.kind} 缺 loadRoots，展开标签时无法取到该类型的资源列表`);
-        }
-    }
-    if (import.meta.env.DEV) {
-        problems.forEach((p) => console.warn(`[resource] ${p}`));
-    }
-    return problems;
-}
+export type { LocateChild } from './tree/types';
 
-if (import.meta.env.DEV) {
-    validateResourceTreeLinks();
-    validateMenuCommands();
-}
+// 声明式扩展契约已拆到 contracts.ts（纯类型）；这里转出保持既有导入路径
+export type {
+    ResourceAction,
+    ResourceActionContext,
+    ResourceLiveColumn,
+    ResourceListConfig,
+    ResourceConfig,
+    ResourceTarget,
+} from './contracts';
+
+// 资源模块入口改为按需加载（见 resourceModules.ts）：不再 eager glob 全量入口，
+// 由 ensureResourceModulesLoaded(types?) / ensureAllResourceModules() 在需要时加载并注册。
+// 模块加载即把默认导出的资源配置注册进注册中心（注册中心逻辑见 resourceRegistry.ts）；
+// 各资源模块的贡献者/命令/菜单在模块自身导入时自注册。
+
+// 启动期自检（DEV）：具体校验项见 selfCheck.ts（新增不变量只需在清单里登记，不改本文件）
+// 在模块加载完成后执行（ensureAllResourceModules / 按需加载批次完成后由调用方触发）
 
 // 注册中心转发导出，外部使用方式不变
 export { defineResourceConfig, getResourceConfig, getResourceConfigs, getResourceTypes, registerResource } from './resourceRegistry';
+export {
+    ensureAllResourceModules,
+    ensureResourceModulesLoaded,
+    listResourceModulePaths,
+    resourceModulePathOf,
+} from './resourceModules';
 
 /**
  * 标签节点贡献者：标签下直接平铺各类型的根资源（无「机器/数据库」类型分组中间层）。
@@ -76,51 +44,11 @@ export { defineResourceConfig, getResourceConfig, getResourceConfigs, getResourc
  * 行内 label 由 TagLabel 渲染（'/' 路径分段高亮）；展开时的取数见 loadTagResources。
  */
 registerContributor({
-    kind: 'tag',
+    kind: TAG_NODE_KIND,
     hasChildren: true,
     labelRenderer: TagLabel,
     loadChildren: (node) => loadTagResources(node.key, (node.params?.resourceTypes as (number | string)[]) ?? []),
 });
 
-/**
- * 递归拍平标签树并重写 name 为完整路径，转为统一 TreeNodeData 骨架（标签层内存即建，资源层按需取数）：
- * - 标签层级存在资源子节点时保留该层级，并把它包含的资源类型（首次出现序）记在 params 上，
- *   供展开标签时按类型路由到各资源根贡献者（资源行本身不预构，要取数才有）
- * - 纯标签子层级被拍平，其下资源子树作为独立标签层级平铺到结果中
- */
-const flatten = (node: TagTreeData, namePath: string[], result: TreeNodeData[]) => {
-    const currentNamePath = [...namePath, node.name];
-
-    if (node.type !== TagResourceTypeEnum.Tag.value) {
-        return;
-    }
-
-    const children = node.children || [];
-    const resourceChildren = children.filter((child) => child.type !== TagResourceTypeEnum.Tag.value);
-    if (resourceChildren.length > 0) {
-        result.push({
-            key: node.codePath,
-            kind: 'tag',
-            label: currentNamePath.join('/'),
-            params: { resourceTypes: distinctResourceTypes(resourceChildren) },
-        });
-    }
-
-    // 纯标签子层级继续向下递归拍平
-    children.filter((child) => child.type === TagResourceTypeEnum.Tag.value).forEach((child) => flatten(child, currentNamePath, result));
-};
-
-/** 标签下出现过的资源类型（去重、保留首次出现顺序）：即标签展开时的取数与合并顺序 */
-const distinctResourceTypes = (resourceChildren: TagTreeData[]): (number | string)[] => [...new Set(resourceChildren.map((child) => child.type))];
-
-export const loadResourceTags = async (resourceType: (number | string)[]): Promise<TreeNodeData[]> => {
-    const tags = await tagApi.getTagTrees.request({
-        type: resourceType.join(','),
-    });
-
-    const result: TreeNodeData[] = [];
-    for (const tree of tags) {
-        flatten(tree, [], result);
-    }
-    return result;
-};
+// loadResourceTags 已迁至 tagResources.ts（纯数据模块，可被公共 barrel 转出而不引入本文件的 glob 副作用）
+export { loadResourceTags } from './tagResources';

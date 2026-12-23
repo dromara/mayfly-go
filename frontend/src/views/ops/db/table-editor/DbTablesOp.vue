@@ -42,9 +42,9 @@
             </el-popover>
 
             <!-- 库级只读诊断：与「数据字典」同属「看这个库的全貌」，放在文字按钮区而不是顶部图标行 -->
-            <el-button size="small" type="primary" plain @click="emit('open-diagnostics')">{{ $t('db.sessionList') }}</el-button>
+            <el-button v-auth="'db:session:list'" size="small" type="primary" plain @click="emit('open-diagnostics')">{{ $t('db.sessionList') }}</el-button>
             <el-button size="small" @click="showErDiagram()">ER{{ $t('db.diagram') }}</el-button>
-            <el-button type="primary" size="small" @click="openEditTable(false)">{{ $t('db.createTable') }}</el-button>
+            <el-button v-auth="'db:sqlscript:run'" type="primary" size="small" @click="openEditTable(false)">{{ $t('db.createTable') }}</el-button>
             <!-- 表级权限的配置入口放在表清单旁：管理员看到「有哪些表」的地方才是决定「保护哪张表」的地方 -->
             <el-button v-auth="'db:save'" size="small" @click="aclVisible = true">{{ $t('db.tableAcl.entry') }}</el-button>
             <el-button size="small" @click="sensitiveVisible = true">{{ $t('db.sensitive.entry') }}</el-button>
@@ -53,9 +53,9 @@
             <el-button v-if="aiEnabled" v-auth="'db:save'" size="small" @click="termsVisible = true">{{ $t('db.aiTerms.menu') }}</el-button>
         </el-row>
 
-        <DbTableAclDialog v-model:visible="aclVisible" :db-id="dbId" :db-name="db" />
-        <DbSensitiveScanDialog v-model:visible="sensitiveVisible" :db-id="dbId" :db="db" />
-        <DbAiTermsDialog v-model:visible="termsVisible" :db-id="dbId" :db-name="db" />
+        <DbTableAclDialog v-model:visible="aclVisible" :db-code="dbCode" :db-name="db" />
+        <DbSensitiveScanDialog v-model:visible="sensitiveVisible" :db-code="dbCode" :db="db" />
+        <DbAiTermsDialog v-model:visible="termsVisible" :db-code="dbCode" :db-name="db" />
 
         <el-table v-loading="loading" @selection-change="handleDumpTableSelectionChange" border stripe :data="filterTableInfos" size="small" :height="height">
             <el-table-column type="selection" width="30" />
@@ -75,13 +75,13 @@
                 label="Rows"
                 min-width="70"
                 sortable
-                :sort-method="(a: DbTableInfo, b: DbTableInfo) => parseInt(String(a.tableRows)) - parseInt(String(b.tableRows))"
+                :sort-method="(a: DbTableInfo, b: DbTableInfo) => sortNumber(a.tableRows) - sortNumber(b.tableRows)"
             ></el-table-column>
             <el-table-column
                 property="dataLength"
                 :label="$t('db.dataSize')"
                 sortable
-                :sort-method="(a: DbTableInfo, b: DbTableInfo) => parseInt(String(a.dataLength)) - parseInt(String(b.dataLength))"
+                :sort-method="(a: DbTableInfo, b: DbTableInfo) => sortNumber(a.dataLength) - sortNumber(b.dataLength)"
             >
                 <template #default="scope">
                     {{ formatByteSize(scope.row.dataLength) }}
@@ -91,7 +91,7 @@
                 property="indexLength"
                 :label="$t('db.indexSize')"
                 sortable
-                :sort-method="(a: DbTableInfo, b: DbTableInfo) => parseInt(String(a.indexLength)) - parseInt(String(b.indexLength))"
+                :sort-method="(a: DbTableInfo, b: DbTableInfo) => sortNumber(a.indexLength) - sortNumber(b.indexLength)"
             >
                 <template #default="scope">
                     {{ formatByteSize(scope.row.indexLength) }}
@@ -103,7 +103,7 @@
                 <template #default="scope">
                     <el-link @click.prevent="showColumns(scope.row)" type="primary">{{ $t('db.column') }}</el-link>
                     <el-link class="ml-1" @click.prevent="showTableIndex(scope.row)" type="success">{{ $t('db.index') }}</el-link>
-                    <el-link class="ml-1" v-if="dialectCapabilities.supportsTableEdit" @click.prevent="openEditTable(scope.row)" type="warning">
+                    <el-link class="ml-1" v-if="dialectCapabilities.supportsTableEdit" v-auth="'db:sqlscript:run'" @click.prevent="openEditTable(scope.row)" type="warning">
                         {{ $t('db.editTable') }}
                     </el-link>
                     <el-link class="ml-1" @click.prevent="showCreateDdl(scope.row)" type="info">DDL</el-link>
@@ -111,7 +111,7 @@
             </el-table-column>
             <el-table-column :label="$t('common.operation')" min-width="80">
                 <template #default="scope">
-                    <el-link @click.prevent="dropTable(scope.row)" type="danger">{{ $t('common.delete') }}</el-link>
+                    <el-link v-auth="'db:sqlscript:run'" @click.prevent="dropTable(scope.row)" type="danger">{{ $t('common.delete') }}</el-link>
                 </template>
             </el-table-column>
         </el-table>
@@ -159,10 +159,10 @@
 
         <db-table-op
             :title="tableCreateDialog.title"
-            :active-name="tableCreateDialog.activeName"
-            :dbId="dbId"
+            :dbCode="dbCode"
             :db="db"
             :dbType="dbType"
+            :version="version"
             :data="tableCreateDialog.data"
             v-model:visible="tableCreateDialog.visible"
             @submit-sql="onSubmitSql"
@@ -173,6 +173,8 @@
 
 <script lang="ts" setup>
 import { computed, defineAsyncComponent, nextTick, onMounted, reactive, ref, toRefs, watch } from 'vue';
+import { useI18n } from 'vue-i18n';
+import { hasPerm } from '@/components/auth/auth';
 import { formatByteSize } from '@/common/utils/format';
 import { dbApi } from '@/views/ops/db/api';
 import { useSqlAiEnabled } from '../sql-ai/useSqlAiEnabled';
@@ -202,13 +204,15 @@ const MonacoEditor = defineAsyncComponent(() => import('@/components/monaco/Mona
 // 库级诊断入口：由宿主（DbDataOp）打开诊断页签，本组件只负责触发
 const emit = defineEmits<{ (e: 'open-diagnostics'): void }>();
 
+const { t } = useI18n();
+
 const props = defineProps({
     height: {
         type: [String],
         default: '65vh',
     },
-    dbId: {
-        type: [Number],
+    dbCode: {
+        type: [String],
         required: true,
     },
     db: {
@@ -218,6 +222,10 @@ const props = defineProps({
     dbType: {
         type: [String],
         required: true,
+    },
+    version: {
+        type: String,
+        default: '',
     },
 });
 
@@ -230,15 +238,12 @@ const termsVisible = ref(false);
 const { aiEnabled } = useSqlAiEnabled();
 
 const state = reactive({
-    row: {},
     loading: false,
     tables: [] as DbTableInfo[],
     tableNameSearch: '',
     tableCommentSearch: '',
     dumpInfo: {
         visible: false,
-        id: 0,
-        db: '',
         type: 3,
         tables: [] as DbTableInfo[],
     },
@@ -263,8 +268,6 @@ const state = reactive({
     tableCreateDialog: {
         title: '',
         visible: false,
-        activeName: '1',
-        type: '',
         data: {
             // 修改表时，传递修改数据
             edit: false,
@@ -273,26 +276,19 @@ const state = reactive({
             columns: [],
         } as TableOpData,
     },
-    filterDb: {
-        param: '',
-        cache: [],
-        list: [],
-    },
 });
 
 const { loading, tableNameSearch, tableCommentSearch, dumpInfo, chooseTableName, columnDialog, indexDialog, ddlDialog, erDialog, tableCreateDialog } =
     toRefs(state);
 
 /** 方言能力：MySQL 专属列与表编辑入口的唯一判据，新增方言无需改动本文件 */
-const dialectCapabilities = computed(() => getDialectCapabilities(getDbDialect(props.dbType)));
+const dialectCapabilities = computed(() => getDialectCapabilities(getDbDialect(props.dbType, props.version)));
 
-onMounted(async () => {
-    getTables();
-});
+// 建表/改表/删表最终都经 exec-sql 执行 DDL，后端要求 db:sqlscript:run
+const canRunSql = computed(() => hasPerm('db:sqlscript:run'));
 
-watch(props, async () => {
-    await getTables();
-});
+/** 表格排序数字归一口径：非数字（如 '-'）按 0 处理，避免 NaN 造成排序不稳定 */
+const sortNumber = (value: unknown) => Number(value) || 0;
 
 const filterTableInfos = computed(() => {
     const tables = state.tables;
@@ -308,17 +304,31 @@ const filterTableInfos = computed(() => {
     return fuzzyMatchField(tableCommentSearch, tables, (table: DbTableInfo) => table.tableComment);
 });
 
+let tablesSeq = 0;
 const getTables = async () => {
+    const seq = ++tablesSeq;
     state.loading = true;
+    state.tables = [];
     try {
-        state.tables = [];
-        state.tables = await dbApi.tableInfos.request({ id: props.dbId, db: props.db });
-    } catch (e) {
-        //
+        const tables = await dbApi.tableInfos.request({ dbCode: props.dbCode, db: props.db });
+        // 仅最新一次请求写回：父子组件切换库时旧响应不得覆盖新列表
+        if (seq === tablesSeq) state.tables = tables;
+    } catch {
+        /* 请求层已提示 */
     } finally {
-        state.loading = false;
+        if (seq === tablesSeq) state.loading = false;
     }
 };
+
+onMounted(getTables);
+
+// 仅这些 props 变化时重新拉表：避免父级其他属性更新引发无谓请求
+watch(
+    () => [props.dbCode, props.db, props.dbType, props.version],
+    () => {
+        void getTables();
+    }
+);
 
 /**
  * 选择导出数据库表
@@ -339,13 +349,13 @@ const applyExportTicket = () => {
     openTicket({
         bizType: 'db_export_flow',
         bizForm: {
-            dbId: props.dbId,
+            dbCode: props.dbCode,
             dbName: props.db,
             tables: state.dumpInfo.tables.map((x: DbTableInfo) => x.tableName),
             dumpType: String(state.dumpInfo.type),
             reason: '',
         },
-        remark: `${props.db} 导出申请`,
+        remark: t('db.exportTicketRemark', { db: props.db }),
     });
     state.dumpInfo.visible = false;
 };
@@ -353,68 +363,78 @@ const applyExportTicket = () => {
 /**
  * 数据库信息导出
  */
+const encodeTables = (tables: DbTableInfo[]) => tables.map((x) => encodeURIComponent(x.tableName)).join(',');
+
 /** 数据字典导出：勾选了表就只导这些表，否则整库 */
 const exportDataDict = (format: string) => {
-    const tableNames = state.dumpInfo.tables.map((x: DbTableInfo) => x.tableName);
-    const tablesParam = tableNames.length > 0 ? `&tables=${tableNames.join(',')}` : '';
+    const tablesParam = state.dumpInfo.tables.length > 0 ? `&tables=${encodeTables(state.dumpInfo.tables)}` : '';
     const a = document.createElement('a');
     a.setAttribute(
         'href',
-        `${config.baseApiUrl}/dbs/${props.dbId}/data-dict?db=${props.db}&format=${format}${tablesParam}&${joinClientParams()}`
+        `${config.baseApiUrl}/dbs/${encodeURIComponent(props.dbCode)}/data-dict?db=${encodeURIComponent(props.db)}&format=${encodeURIComponent(format)}${tablesParam}&${joinClientParams()}`
     );
     a.click();
 };
 
 const dump = (db: string) => {
     isTrue(state.dumpInfo.tables.length > 0, 'db.selectExportTable');
-    const tableNames = state.dumpInfo.tables.map((x: DbTableInfo) => x.tableName);
     const a = document.createElement('a');
     a.setAttribute(
         'href',
-        `${config.baseApiUrl}/dbs/${props.dbId}/dump?db=${db}&type=${state.dumpInfo.type}&tables=${tableNames.join(',')}&${joinClientParams()}`
+        `${config.baseApiUrl}/dbs/${encodeURIComponent(props.dbCode)}/dump?db=${encodeURIComponent(db)}&type=${state.dumpInfo.type}&tables=${encodeTables(state.dumpInfo.tables)}&${joinClientParams()}`
     );
     a.click();
     state.dumpInfo.visible = false;
 };
 
-const showColumns = async (row: DbTableInfo) => {
-    state.chooseTableName = row.tableName;
-    const columns = await dbApi.columnMetadata.request({
-        id: props.dbId,
-        db: props.db,
-        tableName: row.tableName,
-    });
-    DbInst.initColumns(columns);
-    state.columnDialog.columns = columns;
+// 列/索引/DDL 三个详情弹窗共用序号：连续点击不同表时只采用最后一次请求的回包，避免标题与内容串表
+let detailSeq = 0;
 
-    state.columnDialog.visible = true;
+const showColumns = async (row: DbTableInfo) => {
+    const seq = ++detailSeq;
+    try {
+        const columns = await dbApi.columnMetadata.request({ dbCode: props.dbCode, db: props.db, tableName: row.tableName });
+        if (seq !== detailSeq) return;
+        DbInst.initColumns(columns);
+        state.chooseTableName = row.tableName;
+        state.columnDialog.columns = columns;
+        state.columnDialog.visible = true;
+    } catch {
+        /* 请求层已提示 */
+    }
 };
 
 const showTableIndex = async (row: DbTableInfo) => {
-    state.chooseTableName = row.tableName;
-    state.indexDialog.indexes = await dbApi.tableIndex.request({
-        id: props.dbId,
-        db: props.db,
-        tableName: row.tableName,
-    });
-
-    state.indexDialog.visible = true;
+    const seq = ++detailSeq;
+    try {
+        const indexes = await dbApi.tableIndex.request({ dbCode: props.dbCode, db: props.db, tableName: row.tableName });
+        if (seq !== detailSeq) return;
+        state.chooseTableName = row.tableName;
+        state.indexDialog.indexes = indexes;
+        state.indexDialog.visible = true;
+    } catch {
+        /* 请求层已提示 */
+    }
 };
 
 const showCreateDdl = async (row: DbTableInfo) => {
-    state.chooseTableName = row.tableName;
-    const res = await dbApi.tableDdl.request({
-        id: props.dbId,
-        db: props.db,
-        tableName: row.tableName,
-    });
-
-    state.ddlDialog.ddl = await formatSql(res, getDbDialect(props.dbType).getInfo().formatSqlDialect);
-    state.ddlDialog.visible = true;
+    const seq = ++detailSeq;
+    try {
+        const res = await dbApi.tableDdl.request({ dbCode: props.dbCode, db: props.db, tableName: row.tableName });
+        if (seq !== detailSeq) return;
+        const ddl = await formatSql(res, getDbDialect(props.dbType, props.version).getInfo().formatSqlDialect);
+        if (seq !== detailSeq) return;
+        state.chooseTableName = row.tableName;
+        state.ddlDialog.ddl = ddl;
+        state.ddlDialog.visible = true;
+    } catch {
+        /* 请求层已提示 */
+    }
 };
 
 /** 打开 ER 图对话框，加载所有表的元数据 */
 const showErDiagram = async () => {
+    if (state.erDialog.loading) return;
     state.erDialog.visible = true;
     state.erDialog.loading = true;
     state.erDialog.tables = [];
@@ -423,8 +443,8 @@ const showErDiagram = async () => {
         const tables: TableDefinition[] = [];
         for (const tableInfo of state.tables) {
             const [columns, indexes] = await Promise.all([
-                dbApi.columnMetadata.request({ id: props.dbId, db: props.db, tableName: tableInfo.tableName }),
-                dbApi.tableIndex.request({ id: props.dbId, db: props.db, tableName: tableInfo.tableName }).catch(() => []),
+                dbApi.columnMetadata.request({ dbCode: props.dbCode, db: props.db, tableName: tableInfo.tableName }),
+                dbApi.tableIndex.request({ dbCode: props.dbCode, db: props.db, tableName: tableInfo.tableName }).catch(() => []),
             ]);
 
             const colDefs: TableColumnDefinition[] = columns.map((c: ColumnMetadata) => {
@@ -484,18 +504,19 @@ const onErTableClick = async (tableName: string) => {
  * 删除表
  */
 const dropTable = async (row: DbTableInfo) => {
+    if (!canRunSql.value) return;
     const tableName = row.tableName;
     if (!(await useI18nDeleteConfirm(tableName))) {
         // 取消或关掉弹窗：不继续后续操作
         return;
     }
 
-    const dialect = getDbDialect(props.dbType);
+    const dialect = getDbDialect(props.dbType, props.version);
     SqlExecBox({
         // 删表 DDL 由方言生成：schema 型方言须带 schema 限定，否则会删到默认 schema 下的同名表
-        sql: dialect.getDropTableSql(props.db as string, tableName),
-        dbId: props.dbId as number,
-        db: props.db as string,
+        sql: dialect.getDropTableSql(props.db, tableName),
+        dbCode: props.dbCode,
+        db: props.db,
         formatDialect: dialect.getInfo().formatSqlDialect,
         runSuccessCallback: async () => {
             await getTables();
@@ -510,11 +531,11 @@ const dropTable = async (row: DbTableInfo) => {
 // 表单留着创建时的脏行/空白表单，oldFields 与显示内容都对不上）。
 // 抽屉已开着（创建表成功后的自动进入编辑态）时还要先关一次，否则 visible 不变、watch 不会重跑。
 const openEditTable = async (row: DbTableInfo | { tableName: string } | false) => {
+    if (!canRunSql.value) return;
     if (state.tableCreateDialog.visible) {
         state.tableCreateDialog.visible = false;
         await nextTick();
     }
-    state.tableCreateDialog.activeName = '1';
 
     if (row === false) {
         state.tableCreateDialog.data = { edit: false, row: {}, indexes: [], columns: [] };
@@ -523,17 +544,16 @@ const openEditTable = async (row: DbTableInfo | { tableName: string } | false) =
 
     if (row && row.tableName) {
         state.tableCreateDialog.title = useI18nEditTitle('db.table');
-        let indexes = await dbApi.tableIndex.request({
-            id: props.dbId,
-            db: props.db,
-            tableName: row.tableName,
-        });
-        let columns = await dbApi.columnMetadata.request({
-            id: props.dbId,
-            db: props.db,
-            tableName: row.tableName,
-        });
-        state.tableCreateDialog.data = { edit: true, row: { ...row }, indexes, columns };
+        try {
+            const [indexes, columns] = await Promise.all([
+                dbApi.tableIndex.request({ dbCode: props.dbCode, db: props.db, tableName: row.tableName }),
+                dbApi.columnMetadata.request({ dbCode: props.dbCode, db: props.db, tableName: row.tableName }),
+            ]);
+            state.tableCreateDialog.data = { edit: true, row: { ...row }, indexes, columns };
+        } catch {
+            /* 请求层已提示：元数据取不到时不打开抽屉，避免表单基线为空 */
+            return;
+        }
     }
 
     state.tableCreateDialog.visible = true;

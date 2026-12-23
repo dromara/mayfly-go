@@ -18,6 +18,6 @@ func newDbAiTermRepo() repository.DbAiTerm {
 }
 
 // ListByDb 取某库资源的全部词典条目
-func (r *dbAiTermRepoImpl) ListByDb(dbId uint64) ([]*entity.DbAiTerm, error) {
-	return r.SelectByCond(model.NewCond().Eq("db_id", dbId).OrderByAsc("term"))
+func (r *dbAiTermRepoImpl) ListByDb(dbCode string) ([]*entity.DbAiTerm, error) {
+	return r.SelectByCond(model.NewCond().Eq("db_code", dbCode).OrderByAsc("term"))
 }

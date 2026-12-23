@@ -19,7 +19,7 @@ import (
 // RecoveryApp 恢复能力探测
 type RecoveryApp interface {
 	// Readiness 返回实例所在库的时间点恢复前提事实
-	Readiness(ctx context.Context, dbId uint64, dbName string) (*dbi.RecoveryReadiness, error)
+	Readiness(ctx context.Context, dbCode string, dbName string) (*dbi.RecoveryReadiness, error)
 }
 
 func GetRecoveryApp() RecoveryApp {
@@ -33,8 +33,8 @@ type recoveryAppImpl struct {
 var _ RecoveryApp = (*recoveryAppImpl)(nil)
 
 // Readiness 取连接后交给方言探测
-func (r *recoveryAppImpl) Readiness(ctx context.Context, dbId uint64, dbName string) (*dbi.RecoveryReadiness, error) {
-	conn, err := r.dbApp.GetDbConn(ctx, dbId, dbName)
+func (r *recoveryAppImpl) Readiness(ctx context.Context, dbCode string, dbName string) (*dbi.RecoveryReadiness, error) {
+	conn, err := r.dbApp.GetDbConn(ctx, dbCode, dbName)
 	if err != nil {
 		return nil, err
 	}

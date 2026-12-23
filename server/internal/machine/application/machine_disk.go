@@ -43,7 +43,7 @@ type DiskAnalysisResult struct {
 // 经目标机 du 命令按目录聚合大小，用于磁盘告警后的自助定位（Top N 大目录）
 type MachineDisk interface {
 	// Analyze 分析指定机器某路径下的目录占用（深度受限、超时兜底、逐机访问权校验）
-	Analyze(ctx context.Context, machineId uint64, path string, depth int) (*DiskAnalysisResult, error)
+	Analyze(ctx context.Context, machineCode string, path string, depth int) (*DiskAnalysisResult, error)
 }
 
 type machineDiskAppImpl struct {
@@ -52,7 +52,7 @@ type machineDiskAppImpl struct {
 
 var _ MachineDisk = (*machineDiskAppImpl)(nil)
 
-func (d *machineDiskAppImpl) Analyze(ctx context.Context, machineId uint64, path string, depth int) (*DiskAnalysisResult, error) {
+func (d *machineDiskAppImpl) Analyze(ctx context.Context, machineCode string, path string, depth int) (*DiskAnalysisResult, error) {
 	if strings.TrimSpace(path) == "" {
 		path = diskDefaultPath
 	}
@@ -64,15 +64,15 @@ func (d *machineDiskAppImpl) Analyze(ctx context.Context, machineId uint64, path
 	}
 
 	// 逐机访问权校验：与终端/批量执行同一资源级隔离
-	me, err := GetMachineApp().GetById(machineId)
+	me, err := GetMachineApp().GetLiveByCode(ctx, machineCode)
 	if err != nil {
-		return nil, errorx.NewBizI(ctx, imsg.ErrMachineNotFoundById, "machineId", machineId)
+		return nil, err
 	}
 	if err := d.accessApp.CheckByCode(ctx, int8(tagentity.TagTypeMachine), me.Code); err != nil {
 		return nil, err
 	}
 
-	cli, err := GetMachineApp().GetCli(ctx, machineId)
+	cli, err := GetMachineApp().GetCliByCode(ctx, machineCode)
 	if err != nil {
 		return nil, errorx.NewBizI(ctx, imsg.ErrBatchConnFailed, "reason", err.Error())
 	}

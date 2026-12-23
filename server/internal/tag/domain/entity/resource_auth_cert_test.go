@@ -19,12 +19,15 @@ func TestCiphertextClearStripsPassphrase(t *testing.T) {
 	}
 	ac.Ciphertext = "cipher-of-password"
 	ac.SetExtraValue(ExtraKeyPassphrase, "cipher-of-passphrase")
+	ac.SetExtraValue(ExtraKeyRedisNodePassword, "cipher-of-node-password")
 
 	ac.CiphertextClear()
 
 	require.Empty(t, ac.Ciphertext, "密文须清空")
 	require.NotContains(t, ac.Extra, ExtraKeyPassphrase, "私钥口令必须从 extra 中删除，否则随列表接口外泄")
 	require.Empty(t, ac.GetExtraString(ExtraKeyPassphrase))
+	require.NotContains(t, ac.Extra, ExtraKeyRedisNodePassword, "redis 哨兵节点口令必须从 extra 中删除，否则随列表接口外泄")
+	require.Empty(t, ac.GetExtraString(ExtraKeyRedisNodePassword))
 }
 
 // 公共授权凭证的密文刻意保留（靠它做继承），只清口令
@@ -32,9 +35,11 @@ func TestCiphertextClearKeepsPublicCiphertext(t *testing.T) {
 	ac := &ResourceAuthCert{Name: "public", CiphertextType: AuthCertCiphertextTypePublic}
 	ac.Ciphertext = "shared-cipher"
 	ac.SetExtraValue(ExtraKeyPassphrase, "cipher-of-passphrase")
+	ac.SetExtraValue(ExtraKeyRedisNodePassword, "cipher-of-node-password")
 
 	ac.CiphertextClear()
 
 	require.Equal(t, "shared-cipher", ac.Ciphertext, "公共凭证密文不清")
 	require.NotContains(t, ac.Extra, ExtraKeyPassphrase)
+	require.NotContains(t, ac.Extra, ExtraKeyRedisNodePassword)
 }

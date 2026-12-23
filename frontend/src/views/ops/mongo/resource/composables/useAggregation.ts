@@ -37,7 +37,15 @@ export function useAggregation() {
         page: null,
     });
 
+    /** 执行代际：关闭弹窗 reset 后，迟到的响应不得把旧结果写回已清空的面板 */
+    let runSeq = 0;
+
     async function run(target: CollectionParam) {
+        if (state.loading) {
+            return false;
+        }
+        // 解析失败也推进代际：之前还在途的请求结果同样不该落到当前面板
+        const seq = ++runSeq;
         const parsed = parseJsonArray(state.pipelineText, 'mongo.pipelineInvalid');
         if (!parsed.ok) {
             state.error = i18n.global.t(parsed.issue.key);
@@ -47,28 +55,39 @@ export function useAggregation() {
         state.loading = true;
         state.error = '';
         try {
-            state.page = await mongoApi.aggregate.request({
+            const page = await mongoApi.aggregate.request({
                 ...target,
                 pipeline: parsed.value,
                 allowDiskUse: state.allowDiskUse,
                 explain: state.explain,
             });
+            if (seq !== runSeq) {
+                return false;
+            }
+            state.page = page;
             return true;
         } catch (e) {
+            if (seq !== runSeq) {
+                return false;
+            }
             // 请求层已 toast 后端文案（管道语法错、缺内存、权限不足各有说法），这里留一份就地说明
             state.error = e instanceof Error ? e.message : '';
             state.page = null;
             return false;
         } finally {
-            state.loading = false;
+            if (seq === runSeq) {
+                state.loading = false;
+            }
         }
     }
 
     /** 打开对话框：每个集合一份新管道，上一集合的 stage 拿到这里多半只是误导 */
     function reset() {
+        runSeq += 1;
         state.pipelineText = DEFAULT_PIPELINE;
         state.error = '';
         state.page = null;
+        state.loading = false;
     }
 
     return { state, run, reset };

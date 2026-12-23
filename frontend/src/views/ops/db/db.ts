@@ -29,9 +29,14 @@ export class DbInst {
     tagPath: string;
 
     /**
-     * 实例id
+     * 数据库资源 code（t_db.code，稳定业务身份）
      */
-    id: number;
+    code: string;
+
+    /**
+     * 所属数据库实例 code（t_resource.code，type=2）
+     */
+    instanceCode: string;
 
     /**
      * ip:port
@@ -70,6 +75,9 @@ export class DbInst {
      */
     private _negotiatedCaps?: Map<string, NegotiatedCapabilities>;
 
+    /** 按库的 capabilities 在飞请求（并发调用去重） */
+    private _capsPending?: Map<string, Promise<NegotiatedCapabilities>>;
+
     /** 按库缓存视图列表（表名补全纳入视图）；结构变更时随 invalidateSchemaCache 失效 */
     private _viewsByDb?: Map<string, Array<{ name: string; comment?: string }>>;
 
@@ -96,7 +104,7 @@ export class DbInst {
         if (!dbName) {
             throw new Error('dbName不能为空');
         }
-        let key = `${this.id}_${dbName}`;
+        let key = `${this.code}_${dbName}`;
         let db = this.dbs.get(key);
         if (db) {
             return db;
@@ -107,9 +115,9 @@ export class DbInst {
         return db;
     }
 
-    // 获取数据库实例方言
+    // 获取数据库实例方言（带版本，命中 oracle11 等版本特化方言）
     getDialect(): DbDialect {
-        return getDbDialect(this.type);
+        return getDbDialect(this.type, this.version);
     }
 
     /**
@@ -131,11 +139,27 @@ export class DbInst {
         if (cached) {
             return cached;
         }
-        const backend = await dbApi.capabilities.request({ id: this.id, db: dbName });
-        this._backendCaps.set(dbName, backend);
-        const negotiated = negotiateCapabilities(this.getDialect(), backend);
-        this._negotiatedCaps!.set(dbName, negotiated);
-        return negotiated;
+        if (!this._capsPending) {
+            this._capsPending = new Map();
+        }
+        const pending = this._capsPending.get(dbName);
+        if (pending) {
+            return pending;
+        }
+        const task = (async () => {
+            const backend = await dbApi.capabilities.request({ dbCode: this.code, db: dbName });
+            this._backendCaps!.set(dbName, backend);
+            const negotiated = negotiateCapabilities(this.getDialect(), backend);
+            this._negotiatedCaps!.set(dbName, negotiated);
+            return negotiated;
+        })().finally(() => {
+            // 仅清理仍在飞的本次请求（失败后允许下次重新请求）
+            if (this._capsPending?.get(dbName) === task) {
+                this._capsPending.delete(dbName);
+            }
+        });
+        this._capsPending.set(dbName, task);
+        return task;
     }
 
     /**
@@ -162,7 +186,7 @@ export class DbInst {
         }
         // 重置按表列缓存，使表清单重新拉取后 SQL 补全的列也重新取
         db.columnsMap?.clear();
-        const tables = await dbApi.tableInfos.request({ id: this.id, db: dbName });
+        const tables = await dbApi.tableInfos.request({ dbCode: this.code, db: dbName });
         setCachedTables(key, tables);
         db.tables = tables;
         return tables;
@@ -181,7 +205,7 @@ export class DbInst {
             return columns;
         }
         columns = await dbApi.columnMetadata.request({
-            id: this.id,
+            dbCode: this.code,
             db: dbName,
             tableName: table,
         });
@@ -211,7 +235,7 @@ export class DbInst {
     }
 
     dbTablesKey(dbName: string) {
-        return `db-tables_${this.id}_${dbName}`;
+        return `db-tables-v2_${this.code}_${dbName}`;
     }
 
     /**
@@ -249,8 +273,9 @@ export class DbInst {
         let values: string[] = [];
         try {
             // 不传 limit：上限是服务端的单一事实，前端再定一份会出现两处不一致的截断长度
-            values = (await dbApi.columnValues.request({ id: this.id, db: dbName, tableName: table, column })) ?? [];
-        } catch (e) {
+            // silentError：补全属辅助路径，不支持/无权限时静默降级，不在编辑器冒全局错误
+            values = (await dbApi.columnValues.request({ dbCode: this.code, db: dbName, tableName: table, column }, { silentError: true })) ?? [];
+        } catch {
             return [];
         }
 
@@ -279,7 +304,8 @@ export class DbInst {
             return cached;
         }
         try {
-            const objs = await dbApi.metaObjects.request({ id: this.id, db: dbName, kind: 'view' });
+            // silentError：视图内省失败只降级为无视图候选，不在编辑器冒全局错误
+            const objs = await dbApi.metaObjects.request({ dbCode: this.code, db: dbName, kind: 'view' }, { silentError: true });
             const views = (objs ?? []).map((o) => ({ name: o.name, comment: o.comment }));
             this._viewsByDb.set(dbName, views);
             return views;
@@ -299,7 +325,7 @@ export class DbInst {
     async runSql(dbName: string, sql: string, remark: string = '', atomic = false, signal?: AbortSignal) {
         const res = await dbApi.sqlExec.request(
             {
-                id: this.id,
+                dbCode: this.code,
                 db: dbName,
                 sql: sql.trim(),
                 remark,
@@ -330,10 +356,10 @@ export class DbInst {
      *     客户端逐条发请求等于把它们变成 N 个独立批次（原子开关会静默失效）
      */
     execSql(dbName: string, sql: string, remark: string = '', warnAck: { ask: boolean; acknowledged?: boolean; atomic?: boolean } = { ask: true }) {
-        let dbId = this.id;
+        let dbCode = this.code;
         const execId = newSqlExecId();
         const api = dbApi.sqlExec.useApi({
-            id: dbId,
+            dbCode,
             db: dbName,
             sql: sql.trim(),
             remark,
@@ -406,17 +432,18 @@ export class DbInst {
      * @param datas 要删除的记录
      */
     async genDeleteByPrimaryKeysSql(db: string, table: string, datas: Record<string, unknown>[]) {
+        const schema = resolveSchemaPrefix(db, this.wrapName);
         const keyColumns = await this.loadPrimaryKeys(db, table);
-        return buildDeleteSql(this.getDialect(), table, keyColumns, datas, this.wrapName);
+        return buildDeleteSql(this.getDialect(), schema, table, keyColumns, datas, this.wrapName);
     }
 
     /*
      * 弹框提示是否执行sql
      */
-    promptExeSql = (db: string, sql: string, cancelFunc: Function | undefined = undefined, successFunc: Function | undefined = undefined, atomic = false) => {
+    promptExeSql = (db: string, sql: string, cancelFunc: (() => void) | undefined = undefined, successFunc: (() => void) | undefined = undefined, atomic = false) => {
         SqlExecBox({
             sql,
-            dbId: this.id,
+            dbCode: this.code,
             db,
             atomic,
             formatDialect: this.getDialect().getInfo().formatSqlDialect,
@@ -456,26 +483,27 @@ export class DbInst {
         return getOrNewDbInst(inst, (instInfo) => {
             const dbInst = new DbInst();
             dbInst.tagPath = instInfo.tagPath || '';
-            dbInst.id = instInfo.id;
+            dbInst.code = instInfo.code;
+            dbInst.instanceCode = instInfo.instanceCode || '';
             dbInst.host = instInfo.host || '';
             dbInst.name = instInfo.name || '';
             dbInst.type = instInfo.type || '';
             dbInst.databases = instInfo.databases || [];
-            cacheDbInst(dbInst.id, dbInst);
+            cacheDbInst(dbInst.code, dbInst);
             return dbInst;
         });
     }
 
     /**
-     * 获取数据库实例id，若不存在，则新建一个并缓存
-     * @param dbId 数据库实例id
-     * @returns 数据库实例
+     * 获取数据库资源实例，若不存在则抛错
+     * @param dbCode 数据库资源 code（t_db.code）
+     * @returns 数据库资源实例
      */
-    static getInst(dbId?: number): DbInst {
-        if (!dbId) {
-            throw new Error('dbId不能为空');
+    static getInst(dbCode?: string): DbInst {
+        if (!dbCode) {
+            throw new Error('dbCode不能为空');
         }
-        const dbInst = getCachedDbInst<DbInst>(dbId);
+        const dbInst = getCachedDbInst<DbInst>(dbCode);
         if (dbInst) {
             return dbInst;
         }
@@ -488,29 +516,32 @@ export class DbInst {
      * 供「结构变更后清缓存」的通用调用点（SQL 执行弹框、资源树重载等）使用：
      * 实例尚未在客户端缓存时无缓存可失效，故为 no-op，不像 {@link getInst} 那样抛错而打断调用方的成功回调。
      */
-    static invalidateSchema(dbId?: number, dbName?: string) {
-        if (!dbId || !dbName) {
+    static invalidateSchema(dbCode?: string, dbName?: string) {
+        if (!dbCode || !dbName) {
             return;
         }
-        getCachedDbInst<DbInst>(dbId)?.invalidateSchemaCache(dbName);
+        getCachedDbInst<DbInst>(dbCode)?.invalidateSchemaCache(dbName);
     }
 
     /**
-     * 获取数据库实例信息，若不存在，调接口获取数据库信息
-     * @param dbId 数据库id
+     * 获取数据库资源实例信息，若不存在，调接口获取数据库信息
+     * @param dbCode 数据库资源 code（t_db.code）
      * @returns
      */
-    static async getInstA(dbId?: number): Promise<DbInst> {
-        if (!dbId) {
-            throw new Error('dbId不能为空');
+    static async getInstA(dbCode?: string): Promise<DbInst> {
+        if (!dbCode) {
+            throw new Error('dbCode不能为空');
         }
-        const dbInst = getCachedDbInst<DbInst>(dbId);
+        const dbInst = getCachedDbInst<DbInst>(dbCode);
         if (dbInst) {
             return dbInst;
         }
 
-        const dbInfoRes = await dbApi.dbs.request({ id: dbId });
-        const db = dbInfoRes.list[0];
+        const dbInfoRes = await dbApi.dbs.request({ code: dbCode });
+        const db = dbInfoRes.list?.[0];
+        if (!db) {
+            throw new Error(`dbInst不存在: ${dbCode}`);
+        }
         return DbInst.getOrNewInst(db);
     }
 

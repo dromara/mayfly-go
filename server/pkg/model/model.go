@@ -75,7 +75,7 @@ func applyUpdate(target updateFields, account *LoginAccount) {
 }
 
 type IdModel struct {
-	Id uint64 `json:"id" gorm:"primarykey;AUTO_INCREMENT"`
+	Id uint64 `json:"id" gorm:"primarykey"`
 }
 
 func (m *IdModel) GetId() uint64 {

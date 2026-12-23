@@ -19,7 +19,7 @@ class TemplateService {
             ...tpl,
             name: t(tpl.name),
             description: t(tpl.description),
-            tags: tpl.tags.map((k) => t(k)),
+            tags: (tpl.tags ?? []).map((k) => t(k)),
             columns: tpl.columns.map((col) => ({ ...col, comment: col.comment ? t(col.comment) : col.comment })),
             indexes: tpl.indexes?.map((idx) => ({ ...idx, comment: idx.comment ? t(idx.comment) : idx.comment })),
         };
@@ -45,10 +45,21 @@ class TemplateService {
     getUserTemplates(): TableTemplate[] {
         try {
             const stored = localStorage.getItem('user_table_templates');
-            return stored ? JSON.parse(stored) : [];
+            const parsed: unknown = stored ? JSON.parse(stored) : [];
+            // localStorage 可被手改/被旧版本污染：非数组时回落空列表，避免 getAllTemplates 展开时抛错
+            return Array.isArray(parsed) ? (parsed as TableTemplate[]) : [];
         } catch (error) {
-            console.error('获取用户模板失败:', error);
+            if (import.meta.env.DEV) console.warn('[db] read user templates failed:', error);
             return [];
+        }
+    }
+
+    /** 写入用户模板：配额满/隐私模式抛错时不让「记使用次数」这类顺手写拖垮主流程 */
+    private writeUserTemplates(templates: TableTemplate[]): void {
+        try {
+            localStorage.setItem('user_table_templates', JSON.stringify(templates));
+        } catch (error) {
+            if (import.meta.env.DEV) console.warn('[db] write user templates failed:', error);
         }
     }
 
@@ -78,8 +89,8 @@ class TemplateService {
         return all.filter(
             (t) =>
                 t.name.toLowerCase().includes(lowerKeyword) ||
-                t.description.toLowerCase().includes(lowerKeyword) ||
-                t.tags.some((tag) => tag.toLowerCase().includes(lowerKeyword))
+                (t.description ?? '').toLowerCase().includes(lowerKeyword) ||
+                (t.tags ?? []).some((tag) => tag.toLowerCase().includes(lowerKeyword))
         );
     }
 
@@ -88,14 +99,14 @@ class TemplateService {
      */
     applyTemplate(template: TableTemplate, context: { tableName: string; dialect?: string }): TableDefinition {
         // 增加使用次数（深拷贝避免修改原始对象）
-        const tplCopy = JSON.parse(JSON.stringify(template));
-        tplCopy.usageCount++;
+        const tplCopy = structuredClone(template);
+        tplCopy.usageCount = (tplCopy.usageCount ?? 0) + 1;
         this.saveTemplateUsage(tplCopy);
 
         // 转换模板为表定义
         const table: TableDefinition = {
             name: context.tableName,
-            columns: tplCopy.columns.map((col: any) => ({
+            columns: tplCopy.columns.map((col) => ({
                 name: col.name,
                 type: col.type,
                 length: col.length,
@@ -108,7 +119,7 @@ class TemplateService {
                 comment: col.comment || '',
             })),
             indexes:
-                template.indexes?.map((idx) => ({
+                tplCopy.indexes?.map((idx) => ({
                     name: idx.name,
                     columns: idx.columns.map((c) => ({ name: c.name, length: c.length })),
                     unique: idx.unique,
@@ -156,7 +167,7 @@ class TemplateService {
         // 保存到 localStorage
         const userTemplates = this.getUserTemplates();
         userTemplates.push(template);
-        localStorage.setItem('user_table_templates', JSON.stringify(userTemplates));
+        this.writeUserTemplates(userTemplates);
 
         return template;
     }
@@ -171,7 +182,7 @@ class TemplateService {
         if (index === -1) return false;
 
         userTemplates[index] = { ...userTemplates[index], ...updates };
-        localStorage.setItem('user_table_templates', JSON.stringify(userTemplates));
+        this.writeUserTemplates(userTemplates);
 
         return true;
     }
@@ -187,7 +198,7 @@ class TemplateService {
             return false;
         }
 
-        localStorage.setItem('user_table_templates', JSON.stringify(filtered));
+        this.writeUserTemplates(filtered);
         return true;
     }
 
@@ -209,7 +220,7 @@ class TemplateService {
     exportTemplate(id: string): string {
         const template = this.getTemplateById(id);
         if (!template) {
-            throw new Error(`模板 ${id} 不存在`);
+            throw new Error(i18n.global.t('db.teTemplateNotFound', { id }));
         }
 
         return JSON.stringify(template, null, 2);
@@ -219,23 +230,28 @@ class TemplateService {
      * 导入模板
      */
     importTemplate(json: string): TableTemplate {
+        let parsed: unknown;
         try {
-            const template = JSON.parse(json) as TableTemplate;
-
-            // 生成新的 ID
-            template.id = `custom_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
-            template.usageCount = 0;
-            template.createdAt = Date.now();
-
-            // 保存到用户模板
-            const userTemplates = this.getUserTemplates();
-            userTemplates.push(template);
-            localStorage.setItem('user_table_templates', JSON.stringify(userTemplates));
-
-            return template;
-        } catch (error) {
-            throw new Error('导入模板失败：JSON 格式错误');
+            parsed = JSON.parse(json);
+        } catch {
+            throw new Error(i18n.global.t('common.invalidJson'));
         }
+        if (!parsed || typeof parsed !== 'object' || !Array.isArray((parsed as TableTemplate).columns)) {
+            throw new Error(i18n.global.t('db.teTemplateInvalid'));
+        }
+        const template = parsed as TableTemplate;
+
+        // 生成新的 ID
+        template.id = `custom_${Date.now()}_${Math.random().toString(36).slice(2, 11)}`;
+        template.usageCount = 0;
+        template.createdAt = Date.now();
+
+        // 保存到用户模板
+        const userTemplates = this.getUserTemplates();
+        userTemplates.push(template);
+        this.writeUserTemplates(userTemplates);
+
+        return template;
     }
 
     /**
@@ -253,7 +269,7 @@ class TemplateService {
     getAllTags(): string[] {
         const all = this.getAllTemplates();
         const tags = new Set<string>();
-        all.forEach((t) => t.tags.forEach((tag) => tags.add(tag)));
+        all.forEach((t) => (t.tags ?? []).forEach((tag) => tags.add(tag)));
         return Array.from(tags);
     }
 }

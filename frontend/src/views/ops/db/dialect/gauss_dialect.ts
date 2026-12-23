@@ -17,12 +17,8 @@ class GaussDialect extends PostgresqlDialect {
             return gsDialectInfo;
         }
 
-        gsDialectInfo = {} as DialectInfo;
-        Object.assign(gsDialectInfo, super.getInfo());
-        gsDialectInfo.icon = 'icon db/guass';
-        gsDialectInfo.name = 'GaussDB';
         // 类型清单必须换成高斯自己的：父类给的是原生 PostgreSQL 标准类型集
-        gsDialectInfo.columnTypes = [...GAUSS_TYPE_LIST];
+        gsDialectInfo = { ...super.getInfo(), icon: 'icon db/guass', name: 'GaussDB', columnTypes: [...GAUSS_TYPE_LIST] };
         return gsDialectInfo;
     }
 

@@ -35,12 +35,10 @@
                         </el-descriptions-item>
                         <el-descriptions-item :span="1" :label="$t('flow.startingTime')">{{ formatDate(procinst.createTime) }}</el-descriptions-item>
 
-                        <div v-if="procinst.duration">
-                            <el-descriptions-item :span="1.5" :label="$t('flow.endTime')">{{ formatDate(procinst.endTime) }}</el-descriptions-item>
-                            <el-descriptions-item :span="1.5" :label="$t('flow.duration')">{{ formatTime(procinst.duration) }}</el-descriptions-item>
-                        </div>
+                        <el-descriptions-item v-if="procinst.duration" :span="1" :label="$t('flow.endTime')">{{ formatDate(procinst.endTime) }}</el-descriptions-item>
+                        <el-descriptions-item v-if="procinst.duration" :span="1" :label="$t('flow.duration')">{{ formatTime(procinst.duration) }}</el-descriptions-item>
 
-                        <el-descriptions-item v-if="procinst.plannedExecTime" :span="1.5" :label="$t('flow.plannedExecTime')">
+                        <el-descriptions-item v-if="procinst.plannedExecTime" :span="1" :label="$t('flow.plannedExecTime')">
                             {{ formatDate(procinst.plannedExecTime) }}
                         </el-descriptions-item>
 
@@ -133,7 +131,7 @@ import FlowDesign from './components/flowdesign/FlowDesign.vue';
 import ProcinstRescheduleDialog from './components/ProcinstRescheduleDialog.vue';
 import { FlowBizType, ProcinstBizStatus, ProcinstStatus, ProcinstTaskStatus } from './enums';
 import { AutoForm, type AutoFormItem } from '@/components/auto-form';
-import type { Procinst, ProcinstTask, HisProcinstOp, FlowNode, FlowDef } from './types';
+import type { Procinst, ProcinstTask, HisProcinstOp, FlowDef } from './types';
 import { FLOW_DRAWER } from '@/views/flow/drawerSize';
 
 const DbSqlExecBiz = defineAsyncComponent(() => import('./flowbiz/dbms/DbSqlExecBiz.vue'));
@@ -178,13 +176,11 @@ const state = reactive({
     activeTab: 'basic',
     procinst: {} as Procinst,
     flowDef: null as FlowDef | null,
-    tasks: [] as unknown[],
     form: {
         status: ProcinstTaskStatus.Pass.value as number,
         remark: '',
     },
     saveBtnLoading: false,
-    sortable: '' as string,
 });
 
 const { procinst, flowDef, form, saveBtnLoading } = toRefs(state);
@@ -202,7 +198,11 @@ async function reloadProcinst() {
     if (!props.procinstId) {
         return;
     }
-    state.procinst = await procinstApi.detail.request({ id: props.procinstId });
+    try {
+        state.procinst = await procinstApi.detail.request({ id: props.procinstId });
+    } catch {
+        // 失败提示由请求层统一 toast
+    }
 }
 
 const onExecChanged = async () => {
@@ -211,9 +211,13 @@ const onExecChanged = async () => {
 };
 
 const doCancelExec = async () => {
-    await procinstApi.cancelExec.request({ id: procinst.value.id });
-    Msg.operateSuccess();
-    await onExecChanged();
+    try {
+        await procinstApi.cancelExec.request({ id: procinst.value.id });
+        Msg.operateSuccess();
+        await onExecChanged();
+    } catch {
+        // 失败提示由请求层统一 toast
+    }
 };
 
 /** 审批表单声明 */
@@ -223,23 +227,51 @@ const approveItems: AutoFormItem[] = [
     { prop: 'remark', label: 'common.remark', type: 'textarea', props: { clearable: true }, placeholder: 'common.remark' },
 ];
 
+// 详情与操作历史均按 id 拉取：快速切换实例时只允许最新一次结果落到画布
+let detailSeq = 0;
+
+const parseFlowDef = (raw: string | null | undefined): FlowDef | null => {
+    if (!raw) {
+        return null;
+    }
+    try {
+        return JSON.parse(raw) as FlowDef;
+    } catch {
+        return null;
+    }
+};
+
 watch(
     () => props.procinstId,
     async (newValue: number | undefined) => {
+        const seq = ++detailSeq;
         state.form.status = ProcinstTaskStatus.Pass.value;
         state.form.remark = '';
+        state.procinst = {} as Procinst;
+        state.flowDef = null;
 
         if (!newValue) {
-            state.procinst = {} as Procinst;
-            state.flowDef = null;
             return;
         }
 
-        state.procinst = await procinstApi.detail.request({ id: newValue });
+        try {
+            const detail = await procinstApi.detail.request({ id: newValue });
+            if (seq !== detailSeq) {
+                return;
+            }
+            state.procinst = detail;
 
-        const flowdef = JSON.parse(state.procinst.flowDef) as FlowDef;
-        procinstApi.hisOp.request({ id: newValue }).then((res: HisProcinstOp[]) => {
-            const nodeKey2Ops = res.reduce(
+            const res = await procinstApi.hisOp.request({ id: newValue });
+            if (seq !== detailSeq) {
+                return;
+            }
+
+            const flowdef = parseFlowDef(state.procinst.flowDef);
+            if (!flowdef) {
+                return;
+            }
+            const hisOps = Array.isArray(res) ? res : [];
+            const nodeKey2Ops = hisOps.reduce(
                 (acc: Record<string, HisProcinstOp[]>, item: HisProcinstOp) => {
                     const key = item.nodeKey;
                     if (!acc[key]) {
@@ -263,19 +295,27 @@ watch(
                 {} as Record<string, ProcinstTask[]>
             );
 
-            flowdef.nodes.forEach((node: FlowNode) => {
+            for (const node of flowdef.nodes ?? []) {
                 const key = node.key;
-                if (nodeKey2Ops[key]) {
-                    if (!node.extra) {
-                        node.extra = {};
-                    }
-                    node.extra.opLog = nodeKey2Ops[key][0];
-                    node.extra.tasks = nodeKey2Tasks?.[key];
+                const ops = nodeKey2Ops[key];
+                const tasks = nodeKey2Tasks?.[key];
+                // 待办节点尚无操作历史，但可能需要展示当前任务，任一存在即挂载
+                if (!ops && !tasks) {
+                    continue;
                 }
-            });
+                node.extra = { ...(node.extra ?? {}) };
+                if (ops) {
+                    node.extra.opLog = ops[0];
+                }
+                if (tasks) {
+                    node.extra.tasks = tasks;
+                }
+            }
 
             state.flowDef = flowdef;
-        });
+        } catch {
+            // 失败提示由请求层统一 toast；保持空态避免旧实例信息残留在新实例上
+        }
     }
 );
 
@@ -294,6 +334,8 @@ const btnOk = async () => {
         Msg.operateSuccess();
         cancel();
         emit('val-change');
+    } catch {
+        // 失败保持抽屉打开，提示由请求层统一 toast
     } finally {
         state.saveBtnLoading = false;
     }

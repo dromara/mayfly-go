@@ -156,23 +156,7 @@ func (sg *SQLGenerator) GenInsert(tableName string, columns []dbi.Column, values
 
 // GenBatchDelete 达梦与 Oracle 同构：DELETE FROM t WHERE pk NOT IN (SELECT v FROM dual UNION ALL ...)
 func (sg *SQLGenerator) GenBatchDelete(tableName string, keyColumns []string, keyValues [][]any, targetTableMeta *dbi.TargetTableMeta) ([]string, error) {
-	if len(keyColumns) == 0 || len(keyValues) == 0 {
-		return nil, nil
-	}
-	quote := sg.Dialect.Quoter().QuoteIdent
-	subQuery := dbi.BuildBatchDeleteSubQuery(keyColumns, keyValues, quote)
-
-	var where string
-	if len(keyColumns) == 1 {
-		where = fmt.Sprintf("%s NOT IN (%s)", quote(keyColumns[0]), subQuery)
-	} else {
-		quotedCols := make([]string, len(keyColumns))
-		for i, col := range keyColumns {
-			quotedCols[i] = quote(col)
-		}
-		where = fmt.Sprintf("(%s) NOT IN (%s)", strings.Join(quotedCols, ", "), subQuery)
-	}
-	return []string{fmt.Sprintf("DELETE FROM %s WHERE %s", quote(tableName), where)}, nil
+	return dbi.BuildBatchDeleteByNotInSQL(tableName, keyColumns, keyValues, sg.Dialect.Quoter().QuoteIdent), nil
 }
 
 // genSimpleInserts 生成直接插入语句，达梦只能一条条执行insert，所以将values拆分为多条insert语句

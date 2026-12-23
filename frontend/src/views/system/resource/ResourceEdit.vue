@@ -20,7 +20,6 @@
 </template>
 
 <script lang="ts" setup>
-import { notEmpty } from '@/common/assert';
 import { LinkTypeEnum } from '@/common/commonEnum';
 import { Rules } from '@/common/rule';
 import { AutoFormDialog, defineFormItems } from '@/components/auto-form';
@@ -77,7 +76,7 @@ const formItems = defineFormItems<ResourceForm>([
         rules: [Rules.requiredInput('code')],
     },
     { prop: 'meta.icon', label: 'system.menu.icon', type: 'custom', slot: 'iconSelector', when: (f) => f.type === menuTypeValue },
-    { prop: 'meta.routeName', label: 'system.menu.routerName', tooltip: 'system.menu.routerNameTips', when: (f) => f.type === menuTypeValue },
+    { prop: 'meta.routeName', label: 'system.menu.routerName', tooltip: 'system.menu.routerNameTips', required: true, when: (f) => f.type === menuTypeValue },
     {
         prop: 'meta.isKeepAlive',
         label: 'system.menu.isCache',
@@ -135,7 +134,10 @@ const normalizeMeta = (raw: unknown): ResourceMeta => {
     if (raw && typeof raw === 'object') return { ...defaultMeta, ...(raw as Partial<ResourceMeta>) };
     if (typeof raw === 'string' && raw !== '') {
         try {
-            return { ...defaultMeta, ...JSON.parse(raw) };
+            const parsed: unknown = JSON.parse(raw);
+            if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+                return { ...defaultMeta, ...(parsed as Partial<ResourceMeta>) };
+            }
         } catch {
             /* ignore */
         }
@@ -155,12 +157,16 @@ const editData = computed<Partial<ResourceForm> | boolean>(() => {
 const { onOpened, requireForm } = useAutoFormModel<ResourceForm>();
 
 const { execute: saveResourceExec } = resourceApi.save.useApi();
+const { execute: updateResourceExec } = resourceApi.update.useApi();
 
 /** 提交时解析 menu meta（只保留非空/真值字段） */
 const parseMenuMeta = (meta: ResourceMeta): Partial<ResourceMeta> => {
     const metaForm: Partial<ResourceMeta> = {};
-    notEmpty(meta.routeName, t('system.menu.routeNameNotEmpty'));
-    metaForm.routeName = meta.routeName;
+    if (!meta.routeName?.trim()) {
+        Msg.error(t('system.menu.routeNameNotEmpty'));
+        throw new Error('routeName is required');
+    }
+    metaForm.routeName = meta.routeName.trim();
     if (meta.isKeepAlive) metaForm.isKeepAlive = true;
     if (meta.isHide) metaForm.isHide = true;
     if (meta.isAffix) metaForm.isAffix = true;
@@ -179,10 +185,14 @@ const onConfirm = async () => {
     if (form.type == menuTypeValue) {
         meta = parseMenuMeta(form.meta);
     }
-    await saveResourceExec({ ...form, meta });
-    Msg.saveSuccess();
+    // 新增与更新分两条路由：后端按 resource:add / resource:update 分别鉴权，
+    // 且创建入口拒绝带 id 的提交，编辑必须走 PUT
+    const payload = { ...form, meta };
+    if (form.id) {
+        await updateResourceExec(payload);
+    } else {
+        await saveResourceExec(payload);
+    }
 };
 </script>
-<style>
 
-</style>

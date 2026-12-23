@@ -45,15 +45,16 @@
 </template>
 
 <script lang="ts" setup>
-import { computed, reactive, Ref, ref, toRefs, watch, nextTick } from 'vue';
+import { reactive, ref, toRefs, watch, nextTick, useTemplateRef } from 'vue';
 
 import DataTable from '@/components/data-table/DataTable.vue';
 import { TableColumn } from '@/components/data-table';
-import { LogViewer, SyncRunLogParser, type ParsedLogLine } from '@/components/log-viewer';
+import { LogViewer } from '@/components/log-viewer';
+import { useDbRunLog } from '@/views/ops/db/core/useDbRunLog';
+import { useLogPolling } from '@/views/ops/db/core/useLogPolling';
 import { dbTransferApi } from '@/views/ops/db/transfer/api';
 import { DbTransferLogStatusEnum, DbTransferLogPurposeEnum } from '@/views/ops/db/transfer/enums';
 import type { DbTransferLogListVO } from '@/views/ops/db/types';
-import type { PageResult } from '@/types/common';
 import { formatDurationMs } from '@/common/utils/format';
 
 const props = defineProps({
@@ -81,60 +82,29 @@ const columns = ref([
     TableColumn.new('runLog', 'db.transferRunLog').alignCenter().isSlot().setMinWidth(100),
 ]);
 
-// 运行日志解析器
-const runLogParser = new SyncRunLogParser();
+// 用户是否手动关闭过运行日志弹窗
+const runLogUserClosed = ref(false);
 
-// 运行日志弹窗状态
-const runLogVisible = ref(false);
-const runLogUserClosed = ref(false); // 用户是否手动关闭过运行日志弹窗
-const runLogLoading = ref(false);
-const currentRunLog = ref('');
-const runLogLines = computed<ParsedLogLine[]>(() => {
-    if (!currentRunLog.value) return [];
-    return runLogParser.parseAll(currentRunLog.value, 0);
+const {
+    runLogVisible,
+    runLogLoading,
+    runLogLines,
+    runLogTheme,
+    loadRunLog,
+    downloadRunLog,
+    showRunLog: openRunLog,
+} = useDbRunLog({
+    fetchRunLog: async (logId) => (await dbTransferApi.dbTransferTaskLogRun.request({ logId }))?.runLog,
+    downloadPrefix: 'transfer-run-log',
 });
 
-// 运行日志主题
-const runLogTheme = computed(() => ({
-    showLineNumbers: false,
-    showTimestamp: true,
-    showLevelIcon: true,
-}));
-
 const showRunLog = (data: DbTransferLogListVO) => {
-    runLogVisible.value = true;
     runLogUserClosed.value = false; // 用户主动打开，重置关闭标记
-    loadRunLog(data.id);
+    openRunLog(data);
 };
 
-// 拉取单条执行日志的运行日志内容（列表接口不返回该大文本，避免日志较多时响应体膨胀），返回日志文本供调用方判断是否展示
-const loadRunLog = async (logId: number): Promise<string> => {
-    if (!logId) return '';
-    runLogLoading.value = true;
-    try {
-        const res = await dbTransferApi.dbTransferTaskLogRun.request({ logId });
-        currentRunLog.value = res?.runLog || '';
-        return currentRunLog.value;
-    } finally {
-        runLogLoading.value = false;
-    }
-};
-
-// 下载运行日志
-const downloadRunLog = () => {
-    if (!currentRunLog.value) return;
-    const blob = new Blob([currentRunLog.value], { type: 'text/plain' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `transfer-run-log-${Date.now()}.txt`;
-    a.click();
-    URL.revokeObjectURL(url);
-};
-
-watch(dialogVisible, (newValue: any) => {
+watch(dialogVisible, (newValue) => {
     if (!newValue) {
-        state.polling = false;
         watchPolling(false);
         return;
     }
@@ -143,45 +113,28 @@ watch(dialogVisible, (newValue: any) => {
     runLogUserClosed.value = false;
     runLogVisible.value = false;
 
-    state.query.taskId = props.taskId!;
+    state.query.taskId = props.taskId ?? 0;
     search();
     state.realTime = props.running;
     watchPolling(props.running);
 });
 
-const startPolling = () => {
-    if (!state.polling) {
-        state.polling = true;
-        state.pollingIndex = setInterval(search, 1000);
-    }
-};
-const stopPolling = () => {
-    if (state.polling) {
-        state.polling = false;
-        clearInterval(state.pollingIndex);
-    }
-};
+const { watchPolling } = useLogPolling(() => {
+    void search();
+});
 
-const watchPolling = (polling: boolean) => {
-    if (polling) {
-        startPolling();
-    } else {
-        stopPolling();
-    }
-};
-
-const logTableRef: Ref<any> = ref(null);
+const logTableRef = useTemplateRef<{ search: () => Promise<void> }>('logTableRef');
 
 const search = async () => {
     try {
-        logTableRef.value?.search();
+        void logTableRef.value?.search();
         // 实时模式下，获取最新一条执行日志的运行日志内容并自动更新展示
         if (state.realTime && state.query.taskId) {
-            const res = (await dbTransferApi.dbTransferTaskLogs.request({
+            const res = await dbTransferApi.dbTransferTaskLogs.request({
                 taskId: state.query.taskId,
                 pageNum: 1,
                 pageSize: 1,
-            })) as PageResult<DbTransferLogListVO>;
+            });
             if (res?.list?.length > 0) {
                 const latestLog = res.list[0];
                 // 用户未手动关闭过运行日志弹窗时，按需拉取最新日志的运行内容，有内容则自动弹出
@@ -198,12 +151,12 @@ const search = async () => {
                     watchPolling(false);
                     runLogVisible.value = false;
                     // 任务完成后刷新列表以显示最新状态和数据
-                    logTableRef.value?.search();
+                    void logTableRef.value?.search();
                 }
             }
         }
-    } catch (e) {
-        /* empty */
+    } catch {
+        /* 请求层已提示 */
     }
 };
 
@@ -217,8 +170,6 @@ const cancel = () => {
 };
 
 const state = reactive({
-    polling: false,
-    pollingIndex: 0 as any,
     realTime: props.running,
     query: {
         taskId: 0,

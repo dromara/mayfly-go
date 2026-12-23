@@ -29,7 +29,7 @@ func (m *memoryRepoImpl) SelectByUser(ctx context.Context, userId string, keywor
 		if kw == "" {
 			continue
 		}
-		sql.WriteString(" AND (content LIKE ? OR tags LIKE ?)")
+		sql.WriteString(" AND (LOWER(content) LIKE LOWER(?) OR LOWER(tags) LIKE LOWER(?))")
 		args = append(args, "%"+kw+"%", "%"+kw+"%")
 	}
 
@@ -39,7 +39,7 @@ func (m *memoryRepoImpl) SelectByUser(ctx context.Context, userId string, keywor
 		if tag == "" {
 			continue
 		}
-		sql.WriteString(" AND tags LIKE ?")
+		sql.WriteString(" AND LOWER(tags) LIKE LOWER(?)")
 		args = append(args, "%\""+tag+"\"%")
 	}
 

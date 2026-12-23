@@ -69,7 +69,7 @@
  * TriggerOverlays（表单里的 PromptEditor 用的是同一套内核），避免两处各养一份编辑器装配。
  */
 import { ArrowUpIcon, PaperclipIcon, SquareIcon } from '@lucide/vue';
-import { computed, nextTick, ref } from 'vue';
+import { computed, nextTick, onBeforeUnmount, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { Msg } from '@/hooks/useI18n';
 import { Button } from '@/components/ui/button';
@@ -126,8 +126,17 @@ const fileInputRef = ref<HTMLInputElement | null>(null);
 
 /** kbd 提示可见性：首次成功发送后淡出（localStorage 记忆，不再常驻占行） */
 const HINT_USED_KEY = 'ai.chat.hintUsed';
-const hintVisible = ref(!localStorage.getItem(HINT_USED_KEY));
+// 隐私模式/禁用存储时读取也可能抛错：不能把提示态读取失败变成整个输入框 setup 崩溃
+const readHintUsed = (): boolean => {
+    try {
+        return !!localStorage.getItem(HINT_USED_KEY);
+    } catch {
+        return false;
+    }
+};
+const hintVisible = ref(!readHintUsed());
 const hintGone = ref(!hintVisible.value);
+let hintTimer: ReturnType<typeof setTimeout> | null = null;
 const dismissHint = () => {
     if (!hintVisible.value) return;
     hintVisible.value = false;
@@ -137,8 +146,18 @@ const dismissHint = () => {
         // localStorage 不可用时忽略：提示仅本会话内淡出
     }
     // 淡出动画结束后移出 DOM，回收占位宽度
-    setTimeout(() => (hintGone.value = true), 350);
+    hintTimer = setTimeout(() => {
+        hintTimer = null;
+        hintGone.value = true;
+    }, 350);
 };
+
+onBeforeUnmount(() => {
+    if (hintTimer) {
+        clearTimeout(hintTimer);
+        hintTimer = null;
+    }
+});
 
 /**
  * 提交重入守卫：附件上传是异步的，而 clear() 在最后一行——期间 canSend 仍为 true、
@@ -285,7 +304,8 @@ const setValue = (content: string, attachments?: MessageAttachment[], segments?:
     } else {
         prompt.setText(content);
     }
-    if (attachments?.length) pendingAttachments.value = [...attachments];
+    // 附件也一并重置：编辑无附件队列项/草稿时不得残留上一次的待发送附件
+    pendingAttachments.value = attachments ? [...attachments] : [];
     nextTick(() => prompt.focus('end'));
     return true;
 };

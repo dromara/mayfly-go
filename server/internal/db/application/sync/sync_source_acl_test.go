@@ -26,7 +26,7 @@ type syncSourceAclStub struct {
 	tables          []string
 }
 
-func (s *syncSourceAclStub) HasRules(context.Context, uint64) (bool, error) { return true, nil }
+func (s *syncSourceAclStub) HasRules(context.Context, string) (bool, error) { return true, nil }
 
 func (s *syncSourceAclStub) ExpandViewScope(_ context.Context, _ *dbi.DbConn, tables []string) (sqlexec.ViewScope, error) {
 	if s.viewScope != nil {
@@ -35,14 +35,14 @@ func (s *syncSourceAclStub) ExpandViewScope(_ context.Context, _ *dbi.DbConn, ta
 	return sqlexec.ViewScope{Tables: tables, Resolvable: true}, nil
 }
 
-func (s *syncSourceAclStub) AssertViewScopeAllowed(context.Context, uint64, []string) error {
+func (s *syncSourceAclStub) AssertViewScopeAllowed(context.Context, string, []string) error {
 	if s.viewScopeDenied {
 		return fmt.Errorf("view scope denied")
 	}
 	return nil
 }
 
-func (s *syncSourceAclStub) AssertExportAllowed(_ context.Context, _ uint64, tables []string, _ sqlstmt.Stmt, _ tokenizer.DialectConfig) error {
+func (s *syncSourceAclStub) AssertExportAllowed(_ context.Context, _ string, tables []string, _ sqlstmt.Stmt, _ tokenizer.DialectConfig) error {
 	s.tables = tables
 	if s.wholeDeny {
 		return fmt.Errorf("whole table denied")
@@ -50,7 +50,7 @@ func (s *syncSourceAclStub) AssertExportAllowed(_ context.Context, _ uint64, tab
 	return nil
 }
 
-func (s *syncSourceAclStub) AssertColumnsAllowed(_ context.Context, _ uint64, tables []string, refs []sqlexec.ColumnRef) error {
+func (s *syncSourceAclStub) AssertColumnsAllowed(_ context.Context, _ string, tables []string, refs []sqlexec.ColumnRef) error {
 	s.tables = tables
 	s.refs = refs
 	for _, ref := range refs {
@@ -66,13 +66,13 @@ func (s *syncSourceAclStub) AssertColumnsAllowed(_ context.Context, _ uint64, ta
 }
 
 func syncAclConn() *dbi.DbConn {
-	return &dbi.DbConn{Info: &dbi.DbInfo{Id: 1, Type: "mysql", Backend: dbi.GetBackend("mysql")}}
+	return &dbi.DbConn{Info: &dbi.DbInfo{InstanceCode: "inst_1", DbCode: "db_1", Type: "mysql", Backend: dbi.GetBackend("mysql")}}
 }
 
 func TestAssertSyncSourceAclRejectsStarWhenWholeTableDenied(t *testing.T) {
 	acl := &syncSourceAclStub{wholeDeny: true}
 	app := &DataSyncAppImpl{tableAcl: acl}
-	task := &entity.DataSyncTask{SrcDbId: 1, DataSQL: "SELECT * FROM protected_table", FieldMap: `[{"src":"id","target":"id"}]`}
+	task := &entity.DataSyncTask{SrcDbCode: "db_1", DataSQL: "SELECT * FROM protected_table", FieldMap: `[{"src":"id","target":"id"}]`}
 
 	err := app.assertSyncSourceAcl(context.Background(), task, syncAclConn())
 	if err == nil || !strings.Contains(err.Error(), "whole table denied") {
@@ -84,7 +84,7 @@ func TestAssertSyncSourceAclChecksFieldMapAndRuntimeColumns(t *testing.T) {
 	acl := &syncSourceAclStub{denyColumn: "phone"}
 	app := &DataSyncAppImpl{tableAcl: acl}
 	task := &entity.DataSyncTask{
-		SrcDbId: 1, DataSQL: "SELECT id, name FROM users", UpdField: "phone",
+		SrcDbCode: "db_1", DataSQL: "SELECT id, name FROM users", UpdField: "phone",
 		FieldMap: `[{"src":"id","target":"id"},{"src":"name","target":"name"}]`,
 	}
 
@@ -106,7 +106,7 @@ func TestAssertSyncSourceAclAllowsExplicitVisibleColumns(t *testing.T) {
 	acl := &syncSourceAclStub{denyColumn: "phone"}
 	app := &DataSyncAppImpl{tableAcl: acl}
 	task := &entity.DataSyncTask{
-		SrcDbId: 1, DataSQL: "SELECT id, name FROM users", UpdField: "id",
+		SrcDbCode: "db_1", DataSQL: "SELECT id, name FROM users", UpdField: "id",
 		FieldMap: `[{"src":"id","target":"id"},{"src":"name","target":"name"}]`,
 	}
 
@@ -121,7 +121,7 @@ func TestAssertSyncSourceAclExpandsViewDependencies(t *testing.T) {
 	}
 	app := &DataSyncAppImpl{tableAcl: acl}
 	task := &entity.DataSyncTask{
-		SrcDbId: 1, DataSQL: "SELECT id, name FROM v_users",
+		SrcDbCode: "db_1", DataSQL: "SELECT id, name FROM v_users",
 		FieldMap: `[{"src":"id","target":"id"},{"src":"name","target":"name"}]`,
 	}
 
@@ -139,7 +139,7 @@ func TestAssertSyncSourceAclRejectsUnresolvableView(t *testing.T) {
 	}
 	app := &DataSyncAppImpl{tableAcl: acl}
 	task := &entity.DataSyncTask{
-		SrcDbId: 1, DataSQL: "SELECT id FROM v_users",
+		SrcDbCode: "db_1", DataSQL: "SELECT id FROM v_users",
 		FieldMap: `[{"src":"id","target":"id"}]`,
 	}
 
@@ -155,7 +155,7 @@ func TestAssertSyncSourceAclRejectsViewWithProtectedBaseTable(t *testing.T) {
 	}
 	app := &DataSyncAppImpl{tableAcl: acl}
 	task := &entity.DataSyncTask{
-		SrcDbId: 1, DataSQL: "SELECT id FROM v_users",
+		SrcDbCode: "db_1", DataSQL: "SELECT id FROM v_users",
 		FieldMap: `[{"src":"id","target":"id"}]`,
 	}
 

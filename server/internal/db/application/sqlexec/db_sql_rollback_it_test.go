@@ -47,7 +47,7 @@ func rbRowCount(t *testing.T, conn *dbi.DbConn) int64 {
 
 // rbReq 组装一次交互式执行请求（与 appRunAtomic 同源，但本文件自带表与库定位）
 func rbReq(conn *dbi.DbConn, sql string) *dto.DbSQLExecReq {
-	return &dto.DbSQLExecReq{DbConn: conn, DbId: conn.Info.InstanceId, Db: conn.Info.Database, SQL: sql}
+	return &dto.DbSQLExecReq{DbConn: conn, DbCode: conn.Info.DbCode, Db: conn.Info.Database, SQL: sql}
 }
 
 // rbExec 走生产执行链路，返回被捕获的执行记录（含当时采到的旧值）

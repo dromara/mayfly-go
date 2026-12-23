@@ -15,12 +15,12 @@ func TestRenderSegments_PlainText_NoFocusDirective(t *testing.T) {
 func TestRenderSegments_ResourceChip_FullIdentity(t *testing.T) {
 	got := RenderSegments([]ContentSegment{
 		{Type: ContentSegmentResource, Text: "aliyun", Extra: map[string]any{
-			"resourceType": "machine", "id": "1", "code": "c1", "ip": "10.0.0.1", "port": "22",
+			"resourceType": "machine", "code": "c1", "ip": "10.0.0.1", "port": "22",
 			"authCertName": "cert1", "username": "root",
 		}},
 		NewInputTextSegment(" 查进程"),
 	})
-	for _, want := range []string{"[引用资源] 机器: aliyun", "id=1, code=c1, ip=10.0.0.1, port=22", "authCertName=cert1, username=root", "查进程", "唯一目标"} {
+	for _, want := range []string{"[引用资源] 机器: aliyun", "code=c1, ip=10.0.0.1, port=22", "authCertName=cert1, username=root", "查进程", "唯一目标"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("渲染结果缺少 %q, got:\n%s", want, got)
 		}
@@ -30,10 +30,10 @@ func TestRenderSegments_ResourceChip_FullIdentity(t *testing.T) {
 func TestRenderSegments_DbChip_NoCert(t *testing.T) {
 	got := RenderSegments([]ContentSegment{
 		{Type: ContentSegmentResource, Text: "orders-db", Extra: map[string]any{
-			"resourceType": "db", "id": "2", "code": "d1", "db": "orders",
+			"resourceType": "db", "code": "d1", "db": "orders",
 		}},
 	})
-	for _, want := range []string{"[引用资源] 数据库: orders-db", "id=2, code=d1, db=orders"} {
+	for _, want := range []string{"[引用资源] 数据库: orders-db", "code=d1, db=orders"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("渲染结果缺少 %q, got:\n%s", want, got)
 		}
@@ -50,12 +50,30 @@ func TestRenderSegments_SkillChip(t *testing.T) {
 	}
 }
 
-func TestRenderSegments_UnregisteredResourceType_FallbackId(t *testing.T) {
+func TestRenderSegments_UnregisteredResourceType_FallbackCode(t *testing.T) {
+	got := RenderSegments([]ContentSegment{
+		{Type: ContentSegmentResource, Text: "cache-1", Extra: map[string]any{"resourceType": "redis", "code": "r-9"}},
+	})
+	if !strings.Contains(got, "[引用资源] redis: cache-1 (code=r-9)") {
+		t.Errorf("未注册资源类型应回落 code 标识, got:\n%s", got)
+	}
+}
+
+// 历史快照只带 id 时仍可渲染（兼容读），新写入不再产生 id
+func TestRenderSegments_LegacyIdFallback(t *testing.T) {
 	got := RenderSegments([]ContentSegment{
 		{Type: ContentSegmentResource, Text: "cache-1", Extra: map[string]any{"resourceType": "redis", "id": "9"}},
 	})
 	if !strings.Contains(got, "[引用资源] redis: cache-1 (id=9)") {
-		t.Errorf("未注册资源类型应回落 id 标识, got:\n%s", got)
+		t.Errorf("历史 id 快照应保留兼容读, got:\n%s", got)
+	}
+	machine := RenderSegments([]ContentSegment{
+		{Type: ContentSegmentResource, Text: "h1", Extra: map[string]any{
+			"resourceType": "machine", "id": "1", "ip": "10.0.0.1", "port": "22",
+		}},
+	})
+	if !strings.Contains(machine, "id=1, ip=10.0.0.1, port=22") {
+		t.Errorf("历史机器 id 快照应保留兼容读, got:\n%s", machine)
 	}
 }
 

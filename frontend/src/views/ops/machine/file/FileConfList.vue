@@ -2,7 +2,7 @@
     <div>
         <!-- 文件配置选择统一用弹窗承载（tab 与机器列表入口同一形态） -->
         <el-dialog v-if="dialogVisible" :title="title" v-model="dialogVisible" :show-close="true" :before-close="handleClose" width="60%">
-            <FileConfTable :machine-id="machineId" @open="onOpenConf" />
+            <FileConfTable :machine-code="machineCode" @open="onOpenConf" />
         </el-dialog>
 
         <!-- 目录配置：在抽屉里打开文件管理器 -->
@@ -17,21 +17,22 @@
             header-class="mb-0!"
         >
             <machine-file
-                :machine-id="machineId ?? undefined"
+                :machine-code="machineCode ?? undefined"
                 :auth-cert-name="props.authCertName"
                 :file-id="fileDialog.fileId"
                 :path="fileDialog.path"
-                :protocol="protocol"
+                :variant="variant"
             />
         </el-drawer>
 
         <machine-file-content
             :title="fileContent.title"
             v-model:visible="fileContent.contentVisible"
-            :machine-id="machineId ?? undefined"
+            :machine-code="machineCode ?? undefined"
             :auth-cert-name="props.authCertName"
             :file-id="fileContent.fileId"
             :path="fileContent.path"
+            :variant="variant"
         />
     </div>
 </template>
@@ -46,14 +47,14 @@ const MachineFile = defineAsyncComponent(() => import('./MachineFile.vue'));
 const MachineFileContent = defineAsyncComponent(() => import('./MachineFileContent.vue'));
 
 const props = defineProps({
-    protocol: { type: Number, default: 1 },
+    variant: { type: String, default: 'ssh' },
     authCertName: { type: String },
     title: { type: String },
     openFileManager: { type: Boolean, default: true }, // true: 点击目录配置在本组件抽屉里打开文件管理器；false: 抛给父组件（tab 场景）
 });
 
 const dialogVisible = defineModel<boolean>('visible', { default: false });
-const machineId = defineModel<number | null>('machineId');
+const machineCode = defineModel<string | null>('machineCode');
 
 const emit = defineEmits(['cancel', 'select']);
 
@@ -102,7 +103,7 @@ function onOpenConf(conf: MachineFileVO) {
 /** 弹窗关闭：通知调用方取消，并交还机器上下文 */
 function handleClose() {
     dialogVisible.value = false;
-    machineId.value = null;
+    machineCode.value = null;
     emit('cancel');
 }
 </script>

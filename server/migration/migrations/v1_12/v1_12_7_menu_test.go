@@ -143,8 +143,8 @@ func TestV1127AccessPolicyMenuRelocateLeavesOtherStatesAlone(t *testing.T) {
 	}
 }
 
-// 授权策略是超管配置面（接口 requireAdmin）：菜单迁移不得顺手把入口发给 COMMON 角色，
-// 否则普通账号会看到一条点了就被 requireAdmin 拒绝的菜单。
+// 授权策略是专用权限码控制的配置面（默认不授非超管）：菜单迁移不得顺手把入口发给 COMMON 角色，
+// 否则普通账号会默认多出这个页面入口。
 func TestV1127AccessPolicyMenuGrantsNoRole(t *testing.T) {
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{DisableAutomaticPing: true})
 	require.NoError(t, err)

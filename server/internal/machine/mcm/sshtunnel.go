@@ -10,6 +10,7 @@ import (
 	"mayfly-go/pkg/pool"
 	"mayfly-go/pkg/utils/collx"
 	"net"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -18,8 +19,8 @@ import (
 )
 
 type SshTunnelAble interface {
-	// 获取ssh隧道机器id
-	GetSshTunnelMachineId() int64
+	// GetSshTunnelMachineCode 获取 ssh 隧道机器资源 code（统一资源模型口径）
+	GetSshTunnelMachineCode() string
 
 	// 获取ssh隧道的远程地址
 	GetRemoteAddr() string
@@ -29,99 +30,98 @@ var (
 	tunnelPoolGroup = pool.NewPoolGroup[*SshTunnelMachine]()
 )
 
-// GetSshTunnelMachine 获取ssh隧道机器，方便统一管理充当ssh隧道的机器，避免创建多个ssh client
-func GetSshTunnelMachine(ctx context.Context, machineId int, getMachine func(uint64) (*MachineInfo, error)) (*SshTunnelMachine, error) {
-	pool, err := tunnelPoolGroup.GetCachePool(fmt.Sprintf("machine-tunnel-%d", machineId), func(context.Context) (*SshTunnelMachine, error) {
-		mi, err := getMachine(uint64(machineId))
+// TunnelPoolKey 隧道池键：机器 code + 连接配置指纹（名称/备注/自定义属性变化不换指纹）
+func TunnelPoolKey(machineCode, fingerprint string) string {
+	return fmt.Sprintf("machine-tunnel-%s-%s", machineCode, fingerprint)
+}
+
+// GetSshTunnelMachineByCode 按机器 code 获取 ssh 隧道机器（统一资源模型口径：隧道机器以 code 标识）。
+//
+// 池键为 machine-tunnel-<code>-<fingerprint>：机器连接配置或凭证变化时指纹变化，新请求不会命中旧池；
+// 机器保存/删除后的回收由 CloseSshTunnelMachineByCode 按前缀完成。
+func GetSshTunnelMachineByCode(ctx context.Context, machineCode, fingerprint string, getMachine func() (*MachineInfo, error)) (*SshTunnelMachine, error) {
+	if machineCode == "" {
+		return nil, errors.New("ssh tunnel machine code is empty")
+	}
+	key := TunnelPoolKey(machineCode, fingerprint)
+	pool, err := tunnelPoolGroup.GetCachePool(key, func(context.Context) (*SshTunnelMachine, error) {
+		mi, err := getMachine()
 		if err != nil {
 			return nil, err
 		}
-		if mi == nil {
-			return nil, errors.New("error get machine info")
-		}
-		logx.Infof("ssh tunnel machine - connect to machine for the first time - [%d][%s:%d]", machineId, mi.Ip, mi.Port)
-
-		var conns []*sshConn
-		// 任何一跳建链失败都要回收前面已建好的跳：这条链未进入池，没有其他回收路径
-		buildOK := false
-		defer func() {
-			if buildOK {
-				return
-			}
-			for i := len(conns) - 1; i >= 0; i-- {
-				_ = conns[i].Close()
-			}
-		}()
-
-		// 收集所有机器信息（从内到外）
-		var machines []*MachineInfo
-		for mi != nil {
-			machines = append(machines, mi)
-			mi = mi.SshTunnelMachine
-		}
-
-		// 从最外层跳板机开始，逐层向内建立连接
-		var prev *sshConn
-		for i := len(machines) - 1; i >= 0; i-- {
-			conn, err := machines[i].GetSshConn(prev)
-			if err != nil {
-				return nil, err
-			}
-			conns = append(conns, conn)
-			prev = conn
-		}
-
-		stm := &SshTunnelMachine{conns: conns, machineId: machineId, tunnels: map[string]*Tunnel{}}
-		buildOK = true
-		return stm, nil
+		return buildSshTunnelMachine(mi, machineCode)
 	}, pool.WithIdleTimeout[*SshTunnelMachine](0), pool.WithHealthCheckInterval[*SshTunnelMachine](1*time.Minute))
-
 	if err != nil {
 		return nil, err
 	}
-	// 从连接池中获取一个可用的连接
 	return pool.Get(ctx)
 }
 
-// CloseSshTunnel 关闭ssh隧道（隐式隧道适配：以「机器id/远程地址」为 key）
-func CloseSshTunnel(sshTunnelAble SshTunnelAble) {
-	machineId := sshTunnelAble.GetSshTunnelMachineId()
-	remoteAddr := sshTunnelAble.GetRemoteAddr()
-	if machineId <= 0 || remoteAddr == "" {
-		return
+// CloseSshTunnelMachineByCode 回收机器全部指纹对应的隧道池（机器配置变更/删除后调用）
+func CloseSshTunnelMachineByCode(machineCode string) int {
+	if machineCode == "" {
+		return 0
 	}
-
-	closeMachineTunnel(int(machineId), buildTunnelKey(int(machineId), remoteAddr))
+	return tunnelPoolGroup.CloseByPrefix(fmt.Sprintf("machine-tunnel-%s-", machineCode))
 }
 
-// closeMachineTunnel 关闭机器上指定 key 的隧道，与 openTunnel 的 key 契约对称。
-//
-// 惰性语义：隧道机器连接已被池回收时（隧道必然早已随连接关闭）直接返回，
-// 不因停止动作而新建连接
-func closeMachineTunnel(machineId int, key string) {
-	sshTunnelMachinePool, ok := tunnelPoolGroup.Get(fmt.Sprintf("machine-tunnel-%d", machineId))
-	if !ok {
-		return
+// buildSshTunnelMachine 按机器信息（含隧道跳板链）逐跳建链并组装隧道机器
+func buildSshTunnelMachine(mi *MachineInfo, machineCode string) (*SshTunnelMachine, error) {
+	if mi == nil {
+		return nil, errors.New("error get machine info")
+	}
+	logx.Infof("ssh tunnel machine - connect to machine for the first time - [%s][%s:%d]", machineCode, mi.Ip, mi.Port)
+
+	var conns []*sshConn
+	// 任何一跳建链失败都要回收前面已建好的跳：这条链未进入池，没有其他回收路径
+	buildOK := false
+	defer func() {
+		if buildOK {
+			return
+		}
+		for i := len(conns) - 1; i >= 0; i-- {
+			_ = conns[i].Close()
+		}
+	}()
+
+	// 收集所有机器信息（从内到外）
+	var machines []*MachineInfo
+	for mi != nil {
+		machines = append(machines, mi)
+		mi = mi.SshTunnelMachine
 	}
 
-	// 关闭路径上绝不能新建连接：缓存为空时允许新建的 Get 会反向拨号一条 ssh，
-	// 而该链路上游往往正是本次要废弃的死链路，建出来的连接也没人再回收
-	ctx, cancel := context.WithTimeout(context.Background(), pool.ConnCloseTimeout)
-	defer cancel()
-	sshTunnelMachine, err := sshTunnelMachinePool.Get(ctx, pool.WithGetNoNewConn())
-	if err != nil {
-		return
+	// 从最外层跳板机开始，逐层向内建立连接
+	var prev *sshConn
+	for i := len(machines) - 1; i >= 0; i-- {
+		conn, err := machines[i].GetSshConn(prev)
+		if err != nil {
+			return nil, err
+		}
+		conns = append(conns, conn)
+		prev = conn
 	}
 
-	sshTunnelMachine.closeTunnel(key)
+	buildOK = true
+	return &SshTunnelMachine{conns: conns, machineCode: machineCode, tunnels: map[string]*Tunnel{}}, nil
+}
+
+// CloseSshTunnel 关闭 ssh 隧道（隐式隧道适配：以「机器 code/远程地址」为 key）
+func CloseSshTunnel(sshTunnelAble SshTunnelAble) {
+	machineCode := sshTunnelAble.GetSshTunnelMachineCode()
+	remoteAddr := sshTunnelAble.GetRemoteAddr()
+	if machineCode == "" || remoteAddr == "" {
+		return
+	}
+	CloseSshTunnelByCode(machineCode, remoteAddr)
 }
 
 // ssh隧道机器
 type SshTunnelMachine struct {
-	machineId int
-	conns     []*sshConn         // ssh客户端，可能跳转多个
-	tunnels   map[string]*Tunnel // 隧道id -> 隧道
-	closed    atomic.Bool
+	machineCode string
+	conns       []*sshConn         // ssh客户端，可能跳转多个
+	tunnels     map[string]*Tunnel // 隧道id -> 隧道
+	closed      atomic.Bool
 
 	// mutex 只保护 conns/tunnels 的读写，绝不在持锁期间做网络 IO：
 	// 关闭一条半死的 ssh 连接可能耗时数秒，持锁关闭会把所有拨号与释放一起堵住
@@ -159,13 +159,13 @@ func (stm *SshTunnelMachine) Close() error {
 	}
 
 	if len(conns) > 0 {
-		logx.Infof("ssh tunnel machine [%d] is not in use, close tunnel...", stm.machineId)
+		logx.Infof("ssh tunnel machine [%s] is not in use, close tunnel...", stm.machineCode)
 	}
 	// 多跳收尾共享同一份预算：各跳各用默认值会按跳数相乘，顶破外层整池关闭超时
 	deadline := time.Now().Add(pool.ConnCloseTimeout)
 	for _, conn := range conns {
 		if err := conn.closeWithin(time.Until(deadline)); err != nil {
-			logx.Errorf("ssh tunnel machine [%d] close failed: %s", stm.machineId, err.Error())
+			logx.Errorf("ssh tunnel machine [%s] close failed: %s", stm.machineCode, err.Error())
 		}
 	}
 
@@ -197,11 +197,55 @@ func (stm *SshTunnelMachine) lastConn() *sshConn {
 	return stm.conns[len(stm.conns)-1]
 }
 
+// OpenSshTunnelByCode 在指定机器 code 的隧道上打开（或复用）隐式隧道，返回本地暴露的 ip 与端口。
+//
+// 与 OpenSshTunnel 的区别：不依赖机器数字 id，隧道键以机器 code 为身份（统一资源模型口径），
+// 关闭时用 CloseSshTunnelByCode 按 (machineCode, remoteAddr) 精确释放引用计数。
+func (stm *SshTunnelMachine) OpenSshTunnelByCode(remoteAddr string) (exposedIp string, exposedPort int, err error) {
+	if remoteAddr == "" {
+		return "", 0, errors.New("ssh tunnel remote addr is empty")
+	}
+	tunnel, err := stm.openTunnel(buildTunnelKey(stm.identity(), remoteAddr), "127.0.0.1:0", remoteAddr)
+	if err != nil {
+		return "", 0, err
+	}
+	return tunnel.LocalHost, tunnel.LocalPort, nil
+}
+
+// CloseSshTunnelByCode 关闭指定机器 code 下的隐式隧道引用。
+//
+// 机器隧道池按 (code, fingerprint) 组键，指纹变化后旧池仍在池组中；
+// 这里按前缀遍历该机器全部指纹池，命中隧道键即释放一次引用（与 OpenSshTunnelByCode 对称）。
+func CloseSshTunnelByCode(machineCode, remoteAddr string) {
+	if machineCode == "" || remoteAddr == "" {
+		return
+	}
+	key := buildTunnelKey(machineCode, remoteAddr)
+	prefix := fmt.Sprintf("machine-tunnel-%s-", machineCode)
+	for _, poolKey := range tunnelPoolGroup.Keys() {
+		if !strings.HasPrefix(poolKey, prefix) {
+			continue
+		}
+		sshTunnelMachinePool, ok := tunnelPoolGroup.Get(poolKey)
+		if !ok {
+			continue
+		}
+		// 关闭路径上绝不新建连接
+		ctx, cancel := context.WithTimeout(context.Background(), pool.ConnCloseTimeout)
+		sshTunnelMachine, err := sshTunnelMachinePool.Get(ctx, pool.WithGetNoNewConn())
+		cancel()
+		if err != nil {
+			continue
+		}
+		sshTunnelMachine.closeTunnel(key)
+	}
+}
+
 // OpenSshTunnel 打开ssh隧道，返回暴露的ip和端口。
 // 隐式隧道适配：以「机器id/远程地址」为 key，本地监听 127.0.0.1
 func (stm *SshTunnelMachine) OpenSshTunnel(sshTunnelAble SshTunnelAble) (exposedIp string, exposedPort int, err error) {
 	remoteAddr := sshTunnelAble.GetRemoteAddr()
-	tunnel, err := stm.openTunnel(buildTunnelKey(stm.machineId, remoteAddr), "127.0.0.1:0", remoteAddr)
+	tunnel, err := stm.openTunnel(buildTunnelKey(stm.identity(), remoteAddr), "127.0.0.1:0", remoteAddr)
 	if err != nil {
 		return "", 0, err
 	}
@@ -380,13 +424,17 @@ func (t *Tunnel) Start(sshClient *ssh.Client) {
 
 			// 本地 -> 远程
 			gox.Go(func() {
-				io.Copy(remote, localConn)
+				if _, copyErr := io.Copy(remote, localConn); copyErr != nil {
+					logx.Debugf("ssh tunnel [%s] - copy local to remote ended: %v", t.Id, copyErr)
+				}
 				done <- struct{}{}
 			})
 
 			// 远程 -> 本地
 			gox.Go(func() {
-				io.Copy(localConn, remote)
+				if _, copyErr := io.Copy(localConn, remote); copyErr != nil {
+					logx.Debugf("ssh tunnel [%s] - copy remote to local ended: %v", t.Id, copyErr)
+				}
 				done <- struct{}{}
 			})
 
@@ -442,12 +490,14 @@ func (t *Tunnel) startJanitor() {
 
 // shouldClose 检查是否需要关闭
 func (t *Tunnel) shouldClose() bool {
-	if t.refCount.Load() > 0 {
-		return false
-	}
-	return true
+	return t.refCount.Load() <= 0
 }
 
-func buildTunnelKey(machineId int, remoteAddr string) string {
-	return fmt.Sprintf("%d/%s", machineId, remoteAddr)
+func buildTunnelKey(machineKey, remoteAddr string) string {
+	return fmt.Sprintf("%s/%s", machineKey, remoteAddr)
+}
+
+// identity 隧道键前缀：机器资源 code
+func (stm *SshTunnelMachine) identity() string {
+	return stm.machineCode
 }

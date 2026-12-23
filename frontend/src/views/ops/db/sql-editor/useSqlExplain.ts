@@ -6,7 +6,7 @@ import type { SqlExplainPlan } from '../types';
  * 执行计划取数的单一入口。
  *
  * 封装「按库 + SQL 逐条 EXPLAIN」的接口调用、并发序号守卫与失败降级：使用方只给
- * dbId/db/sql，不各自直连 sqlExplain 接口，接口口径一旦调整只需改这一处。
+ * dbCode/db/sql，不各自直连 sqlExplain 接口，接口口径一旦调整只需改这一处。
  *
  * fetchPlans 返回本次调用的结果（供提单快照等需要确定返回值的场景），并把最新一次结果
  * 同步到 plans 响应式引用（供对话框这类直接渲染当前取数的场景）；序号守卫丢弃过期响应，
@@ -22,8 +22,8 @@ export function useSqlExplain() {
     const error = ref('');
     let seq = 0;
 
-    async function fetchPlans(dbId: number, db: string, sql: string): Promise<SqlExplainPlan[]> {
-        if (!dbId || !sql?.trim()) {
+    async function fetchPlans(dbCode: string, db: string, sql: string): Promise<SqlExplainPlan[]> {
+        if (!dbCode || !sql?.trim()) {
             plans.value = [];
             error.value = '';
             return [];
@@ -32,7 +32,7 @@ export function useSqlExplain() {
         loading.value = true;
         try {
             // silentError：失败原因由本 composable 带出去交给面板呈现，不再叠全局 toast
-            const res = (await dbApi.sqlExplain.request({ id: dbId, db, sql }, { silentError: true })) ?? [];
+            const res = (await dbApi.sqlExplain.request({ dbCode, db, sql }, { silentError: true })) ?? [];
             if (mine === seq) {
                 plans.value = res;
                 error.value = '';

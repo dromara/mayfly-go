@@ -2,7 +2,6 @@ package rdm
 
 import (
 	"context"
-	"mayfly-go/pkg/logx"
 	"mayfly-go/pkg/pool"
 )
 
@@ -10,9 +9,10 @@ var (
 	poolGroup = pool.NewPoolGroup[*RedisConn]()
 )
 
-// 从缓存中获取redis连接信息, 若缓存中不存在则会使用回调函数获取redisInfo进行连接并缓存
-func GetRedisConn(ctx context.Context, redisId uint64, db int, getRedisInfo func() (*RedisInfo, error)) (*RedisConn, error) {
-	p, err := poolGroup.GetCachePool(getConnId(redisId, db), func(context.Context) (*RedisConn, error) {
+// GetRedisConn 从缓存中获取 redis 连接信息，若缓存中不存在则使用回调获取 redisInfo 建连并缓存。
+// 池键为 redis:<code>:<fingerprint>:<db>。
+func GetRedisConn(ctx context.Context, code, fingerprint string, db int, getRedisInfo func() (*RedisInfo, error)) (*RedisConn, error) {
+	p, err := poolGroup.GetCachePool(connPoolKey(code, fingerprint, db), func(context.Context) (*RedisConn, error) {
 		// 不用 ctx：三种模式都走 go-redis 的同步建连入口，探活的硬预算由 pingWithBudget 兜
 		// 若缓存中不存在，则从回调函数中获取RedisInfo
 		ri, err := getRedisInfo()
@@ -31,9 +31,10 @@ func GetRedisConn(ctx context.Context, redisId uint64, db int, getRedisInfo func
 	return p.Get(ctx)
 }
 
-// 移除redis连接缓存并关闭redis连接
-func CloseConn(id uint64, db int) {
-	if err := poolGroup.Close(getConnId(id, db)); err != nil {
-		logx.Errorf("close redis connection[%d/%d] failed: %v", id, db, err)
+// CloseResourceConns 回收资源全部指纹与库位对应的连接池（配置变更/删除后调用）
+func CloseResourceConns(code string) int {
+	if code == "" {
+		return 0
 	}
+	return poolGroup.CloseByPrefix("redis:" + code + ":")
 }

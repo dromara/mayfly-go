@@ -44,7 +44,14 @@ vi.mock('@/i18n', () => ({ i18n: { global: { t: (key: string) => key } } }));
  * activePinia 泄漏到了全局（单文件跑就红）—— 属于测试自身缺少隔离，不是被测代码的问题。
  * 直接打桩取数函数，而不是补一个假 pinia 去掩盖真实网络调用。
  */
-vi.mock('@/views/ops/resource/resource', () => ({ loadResourceTags: async () => [] }));
+vi.mock('@/views/ops/resource/tagResources', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('@/views/ops/resource/tagResources')>();
+    return { ...actual, loadResourceTags: async () => [] };
+});
+vi.mock('@/views/ops/resource', async () => {
+    const base = await import('@/views/ops/resource/base');
+    return { ...base, loadResourceTags: async () => [] };
+});
 
 const i18n = createI18n({
     missingWarn: false,
@@ -404,7 +411,7 @@ describe('试算页签', () => {
                 {
                     ...SCHEMA.scenarios[0],
                     simulateFields: [
-                        { key: 'dbId', titleKey: 'flow.simulate.dbId', type: 'number', editorKey: 'db-select', nameKey: 'db', required: true },
+                        { key: 'dbCode', titleKey: 'flow.simulate.dbCode', type: 'string', editorKey: 'db-select', nameKey: 'db', required: true },
                         { key: 'db', titleKey: 'flow.simulate.db', type: 'string' },
                         { key: 'sql', titleKey: 'flow.simulate.sql', type: 'string', placeholderKey: 'flow.simulate.sqlPlaceholder', required: true },
                     ],
@@ -421,17 +428,17 @@ describe('试算页签', () => {
         expect(fields[0].findComponent({ name: 'ElInput' }).exists()).toBe(false);
         expect(wrapper.findComponent(SimulateDbSelect).exists(), '库引用应渲染资源树选择控件').toBe(true);
 
-        // 走真实事件链：资源树选中库节点回传数字 id 与节点参数，包装层把 id 换成字符串写入 raw，
+        // 走真实事件链：资源树选中库节点回传库 code 与节点参数，包装层把 code 写入 raw，
         // 库名按场景声明的 nameKey 自动带进对应输入项
         const dbTree = wrapper.findComponent(SimulateDbSelect).findComponent(DbSelectTree);
-        await dbTree.vm.$emit('update:dbId', 42);
-        await dbTree.vm.$emit('selectDb', { id: 42, db: 'orders' });
+        await dbTree.vm.$emit('update:dbCode', 'T6txf4tTxU');
+        await dbTree.vm.$emit('selectDb', { dbCode: 'T6txf4tTxU', db: 'orders' });
         await wrapper.vm.$nextTick();
 
         const nameInput = fields[1].findComponent({ name: 'ElInput' });
         expect(nameInput.props('modelValue')).toBe('orders');
 
-        // raw.dbId 没被正确写成字符串时 simulateReady 不会放行：按钮可点即回填有效的间接断言
+        // raw.dbCode 没被正确写入时 simulateReady 不会放行：按钮可点即回填有效的间接断言
         const sqlInput = fields[2].findComponent({ name: 'ElInput' });
         await sqlInput.vm.$emit('update:modelValue', 'UPDATE orders SET status = 2');
         await wrapper.vm.$nextTick();

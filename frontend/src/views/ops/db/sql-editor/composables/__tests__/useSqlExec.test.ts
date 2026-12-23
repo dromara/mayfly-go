@@ -34,7 +34,7 @@ const makeTab = (id: number) => ({ id, sql: '', data: [{ existing: 'prev' }], ta
 const setup = (askExecRemark: (sql: string) => Promise<string | null>) => {
     const state: any = { execResTabs: [makeTab(1)], activeTab: 1, tableDataEmptyText: '' };
     const api = useSqlExec({
-        dbId: 1,
+        dbCode: 'db_1',
         dbName: 'testdb',
         state,
         atomic: () => false,

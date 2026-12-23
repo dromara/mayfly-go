@@ -36,9 +36,9 @@ const i18n = createI18n({ missingWarn: false, fallbackWarn: false, legacy: false
 
 const fileInfoStub = { props: { fileKey: String }, template: '<span class="file-stub">{{ fileKey }}</span>' };
 
-const mountRec = (machineId = 1, visible = true) =>
+const mountRec = (machineCode = 'machine_1', visible = true) =>
     mount(MachineRec, {
-        props: { visible, machineId, title: 'aliyun => 59.110.115.25' },
+        props: { visible, machineCode, title: 'aliyun => 59.110.115.25' },
         global: {
             plugins: [ElementPlus, i18n, createPinia()],
             mocks: { $t: (key: string) => key },
@@ -59,12 +59,12 @@ const mountRec = (machineId = 1, visible = true) =>
  * v-if（v-model:visible 切换同一个实例），宿主驱动才是真实形态；顺带绕开 VTU 的 setProps 类型
  * 不包含 defineModel 生成 prop 这个限制（写 setProps 过不了 vue-tsc）。
  */
-const mountRecHost = (machineId = 0, visible = false) => {
-    const host = reactive({ machineId, visible });
+const mountRecHost = (machineCode = '', visible = false) => {
+    const host = reactive({ machineCode, visible });
     const Host = defineComponent({
         setup: () => () =>
             h(MachineRec, {
-                machineId: host.machineId,
+                machineCode: host.machineCode,
                 visible: host.visible,
                 'onUpdate:visible': (val: boolean) => (host.visible = val),
                 title: 'aliyun => 59.110.115.25',
@@ -90,24 +90,24 @@ describe('MachineRec 终端回放列表取数', () => {
     });
 
     it('以可见态直接挂载时立即加载该机器的终端操作记录', async () => {
-        const wrapper = mountRec(1);
+        const wrapper = mountRec('machine_1');
         await flushPromises();
 
         expect(machineApi.termOpRecs.request).toHaveBeenCalledTimes(1);
-        expect(vi.mocked(machineApi.termOpRecs.request).mock.calls[0][0]).toMatchObject({ machineId: 1 });
+        expect(vi.mocked(machineApi.termOpRecs.request).mock.calls[0][0]).toMatchObject({ machineCode: 'machine_1' });
         // 数据落到表格：曾经这里连表头都没渲染出来
         expect(wrapper.text()).toContain('admin');
     });
 
-    it('查询条件用挂载时的 machineId，不残留上一台机器', async () => {
-        mountRec(7);
+    it('查询条件用挂载时的 machineCode，不残留上一台机器', async () => {
+        mountRec('machine_7');
         await flushPromises();
 
-        expect(vi.mocked(machineApi.termOpRecs.request).mock.calls[0][0]).toMatchObject({ machineId: 7 });
+        expect(vi.mocked(machineApi.termOpRecs.request).mock.calls[0][0]).toMatchObject({ machineCode: 'machine_7' });
     });
 
     it('点行内「回放」开全屏播放器，且不关闭列表弹窗（overlay 入口下关闭会连带卸载播放器）', async () => {
-        const wrapper = mountRec(1);
+        const wrapper = mountRec('machine_1');
         await flushPromises();
 
         // 行内动作文案走的是全局 i18n 单例（真实语言包），不随本用例的 i18n 插件而变，两种形态都接
@@ -130,17 +130,17 @@ describe('MachineRec 终端回放列表取数', () => {
         expect(wrapper.find('.dialog-stub').exists()).toBe(true);
     });
 
-    it('先隐藏后打开（机器清单页入口）同样取数，且用的是打开时的 machineId', async () => {
-        const { host } = mountRecHost(0, false);
+    it('先隐藏后打开（机器清单页入口）同样取数，且用的是打开时的 machineCode', async () => {
+        const { host } = mountRecHost('', false);
         await flushPromises();
         // 弹窗未打开时表格还没挂载，不应提前发请求
         expect(machineApi.termOpRecs.request).not.toHaveBeenCalled();
 
-        host.machineId = 3;
+        host.machineCode = 'machine_3';
         host.visible = true;
         await flushPromises();
 
         expect(machineApi.termOpRecs.request).toHaveBeenCalledTimes(1);
-        expect(vi.mocked(machineApi.termOpRecs.request).mock.calls[0][0]).toMatchObject({ machineId: 3 });
+        expect(vi.mocked(machineApi.termOpRecs.request).mock.calls[0][0]).toMatchObject({ machineCode: 'machine_3' });
     });
 });

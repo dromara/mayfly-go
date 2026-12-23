@@ -61,11 +61,11 @@ func (m *machineProbeAppImpl) GetCheckPageList(condition *entity.MachineProbeChe
 }
 
 func (m *machineProbeAppImpl) SaveProbe(ctx context.Context, probe *entity.MachineProbe) error {
-	lifecycleRunID, ok := m.opsGuard.Acquire(machineLifecycleKey(probe.MachineId))
+	lifecycleRunID, ok := m.opsGuard.Acquire(machineLifecycleKey(probe.MachineCode))
 	if !ok {
 		return errorx.NewBiz("machine is being deleted")
 	}
-	defer m.opsGuard.Release(machineLifecycleKey(probe.MachineId), lifecycleRunID)
+	defer m.opsGuard.Release(machineLifecycleKey(probe.MachineCode), lifecycleRunID)
 	if err := m.validateProbe(ctx, probe); err != nil {
 		return err
 	}
@@ -95,7 +95,7 @@ func (m *machineProbeAppImpl) SaveProbe(ctx context.Context, probe *entity.Machi
 	if err != nil {
 		return errorx.NewBiz("probe not found")
 	}
-	if old.MachineId != probe.MachineId {
+	if old.MachineCode != probe.MachineCode {
 		return errorx.NewBiz("probe machine cannot be changed")
 	}
 	old.Name = probe.Name
@@ -195,11 +195,11 @@ func (m *machineProbeAppImpl) executeProbe(ctx context.Context, probeId uint64, 
 	if requireEnabled && probe.Enabled != entity.MachineProbeEnabled {
 		return nil, nil
 	}
-	machine, err := m.machineApp.GetById(probe.MachineId)
+	machine, err := m.machineApp.GetLiveByCode(ctx, probe.MachineCode)
 	if err != nil {
-		return nil, errorx.NewBiz("machine not found")
+		return nil, err
 	}
-	targetIP, err := validateMachineProbeTarget(ctx, probe, machine.Ip)
+	targetIP, err := validateMachineProbeTarget(ctx, probe, machine.Host)
 	if err != nil {
 		return nil, err
 	}
@@ -279,11 +279,11 @@ func (m *machineProbeAppImpl) validateProbe(ctx context.Context, probe *entity.M
 	if probe.Enabled != entity.MachineProbeEnabled && probe.Enabled != entity.MachineProbeDisabled {
 		return errorx.NewBiz("invalid probe enabled status")
 	}
-	machine, err := m.machineApp.GetById(probe.MachineId)
+	machine, err := m.machineApp.GetLiveByCode(ctx, probe.MachineCode)
 	if err != nil {
-		return errorx.NewBiz("machine not found")
+		return err
 	}
-	_, err = validateMachineProbeTarget(ctx, probe, machine.Ip)
+	_, err = validateMachineProbeTarget(ctx, probe, machine.Host)
 	return err
 }
 

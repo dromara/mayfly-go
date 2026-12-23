@@ -54,7 +54,7 @@ func TestTruncateForAudit(t *testing.T) {
 // 无论执行、回滚生成还是工单回放，读到的都应是同一份「已按上限截断并标注」的文本。
 func TestCreateSQLExecRecordTruncatesSQL(t *testing.T) {
 	huge := strings.Repeat("x", maxAuditSQLBytes+10)
-	record := createSQLExecRecord(context.Background(), &dto.DbSQLExecReq{DbId: 1, Db: "shop"}, huge)
+	record := createSQLExecRecord(context.Background(), &dto.DbSQLExecReq{DbCode: "db_1", Db: "shop"}, huge)
 	if !strings.Contains(record.SQL, "[audit] truncated") {
 		t.Fatal("oversized SQL must be truncated with an explicit marker before hitting the column")
 	}
@@ -63,7 +63,7 @@ func TestCreateSQLExecRecordTruncatesSQL(t *testing.T) {
 	}
 
 	// 正常长度不产生任何标记
-	normal := createSQLExecRecord(context.Background(), &dto.DbSQLExecReq{DbId: 1, Db: "shop"}, "select 1")
+	normal := createSQLExecRecord(context.Background(), &dto.DbSQLExecReq{DbCode: "db_1", Db: "shop"}, "select 1")
 	if normal.SQL != "select 1" {
 		t.Fatalf("normal SQL must be stored verbatim, got %q", normal.SQL)
 	}

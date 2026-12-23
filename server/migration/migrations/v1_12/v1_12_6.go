@@ -5,7 +5,6 @@ import (
 	"time"
 
 	flowapp "mayfly-go/internal/flow/application"
-	machineentity "mayfly-go/internal/machine/domain/entity"
 	tagentity "mayfly-go/internal/tag/domain/entity"
 	"mayfly-go/migration/migrations/migrationx"
 
@@ -70,7 +69,7 @@ func v1126() []*gormigrate.Migration {
 			// 机器探测配置与历史；仅基础查看权限随机器菜单继承，写操作必须显式授权。
 			ID: "v1.12.6-machine-probes",
 			Migrate: func(tx *gorm.DB) error {
-				if err := tx.AutoMigrate(&machineentity.MachineProbe{}, &machineentity.MachineProbeCheck{}); err != nil {
+				if err := tx.AutoMigrate(&migrationx.LegacyV112MachineProbe{}, &migrationx.LegacyV112MachineProbeCheck{}); err != nil {
 					return err
 				}
 				resources := []migrationx.ResourceDef{
@@ -97,7 +96,7 @@ func v1126() []*gormigrate.Migration {
 			// 一次性命令执行任务与独立权限；仅基础查看权限随机器菜单继承。
 			ID: "v1.12.6-machine-exec-tasks",
 			Migrate: func(tx *gorm.DB) error {
-				if err := tx.AutoMigrate(&machineentity.MachineExecTask{}); err != nil {
+				if err := tx.AutoMigrate(&migrationx.LegacyV112MachineExecTask{}); err != nil {
 					return err
 				}
 				resources := []migrationx.ResourceDef{

@@ -34,8 +34,7 @@ function setup() {
     const tableCreateDialog = ref<TableCreateDialogState>({
         visible: false,
         title: '',
-        activeName: '1',
-        dbId: 0,
+        dbCode: '',
         version: '',
         db: '',
         dbType: '',

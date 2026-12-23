@@ -278,9 +278,9 @@ func (m *machineCronJobAppImpl) RunCronJob(key string) {
 		logx.Errorf("failed to list machine tags for cronjob: %v", err)
 		return
 	}
-	machines, err := m.machineApp.ListByCond(model.NewCond().In("code", collx.ArrayMap(machineTags, func(tag tagentity.TagTree) string {
+	machines, err := m.machineApp.ListByCode(ctx, collx.ArrayMap(machineTags, func(tag tagentity.TagTree) string {
 		return tag.Code
-	})), "id")
+	}))
 	if err != nil {
 		logx.Errorf("failed to list machines for cronjob: %v", err)
 		return
@@ -291,7 +291,7 @@ func (m *machineCronJobAppImpl) RunCronJob(key string) {
 		runs.Add(1)
 		gox.Go(func() {
 			defer runs.Done()
-			m.runCronJob0(ctx, machine.Id, cronJob, runId)
+			m.runCronJob0(ctx, machine.Code, cronJob, runId)
 		})
 	}
 	// 守卫必须覆盖所有机器执行，而不是只覆盖“派发动作”；否则 RunCronJob 返回后锁已释放，
@@ -324,15 +324,10 @@ func (m *machineCronJobAppImpl) addCronJob(mcj *entity.MachineCronJob) {
 	}
 }
 
-func (m *machineCronJobAppImpl) runCronJob0(ctx context.Context, mid uint64, cronJob *entity.MachineCronJob, runId string) {
+func (m *machineCronJobAppImpl) runCronJob0(ctx context.Context, machineCode string, cronJob *entity.MachineCronJob, runId string) {
 	timeout := time.Duration(cronJob.TimeoutSeconds) * time.Second
 	if timeout <= 0 {
 		timeout = cronJobDefaultTimeout
-	}
-
-	machineCode := ""
-	if machine, err := m.machineApp.GetById(mid); err == nil {
-		machineCode = machine.Code
 	}
 
 	// RunCronJob 的 ctx 已脱离调度回调（Background+trace），这里保留 traceId 与上游取消信号；
@@ -347,21 +342,21 @@ func (m *machineCronJobAppImpl) runCronJob0(ctx context.Context, mid uint64, cro
 	attempts := int(cronJob.RetryTimes) + 1
 	for attempt := 1; attempt <= attempts; attempt++ {
 		if m.runStopped(ctx, cronJob.Key, runId) {
-			logx.Warnf("machine[%d] cronjob[%s] run canceled, stop remaining attempts", mid, cronJob.Name)
+			logx.Warnf("machine[%s] cronjob[%s] run canceled, stop remaining attempts", machineCode, cronJob.Name)
 			break
 		}
 		var retryable bool
-		res, err, retryable = m.runOnce(ctx, mid, cronJob.Script, timeout)
+		res, err, retryable = m.runOnce(ctx, machineCode, cronJob.Script, timeout)
 		if err == nil {
-			logx.Debugf("machine[%d] successfully executed cronjob[%s], execution result: %s", mid, cronJob.Name, res)
+			logx.Debugf("machine[%s] successfully executed cronjob[%s], execution result: %s", machineCode, cronJob.Name, res)
 			break
 		}
 		// 仅对连接失败/超时重试；命令非 0 退出属业务失败，不重试
 		if !retryable || attempt == attempts {
-			logx.Errorf("machine[%d] failed to execute cronjob[%s]: %s", mid, cronJob.Name, err.Error())
+			logx.Errorf("machine[%s] failed to execute cronjob[%s]: %s", machineCode, cronJob.Name, err.Error())
 			break
 		}
-		logx.Warnf("machine[%d] cronjob[%s] attempt %d/%d failed (retryable): %s", mid, cronJob.Name, attempt, attempts, err.Error())
+		logx.Warnf("machine[%s] cronjob[%s] attempt %d/%d failed (retryable): %s", machineCode, cronJob.Name, attempt, attempts, err.Error())
 		// 退避等待也要能被删除动作打断，否则取消后仍要多等一轮重试间隔
 		select {
 		case <-ctx.Done():
@@ -373,7 +368,7 @@ func (m *machineCronJobAppImpl) runCronJob0(ctx context.Context, mid uint64, cro
 	// 任务在执行期间被删除/停止：不再落执行记录与通知，
 	// 否则删除动作清理完执行记录后，执行体还会补插一条孤儿记录
 	if m.runStopped(ctx, cronJob.Key, runId) {
-		logx.Warnf("machine[%d] cronjob[%s] execution canceled, skip saving exec record", mid, cronJob.Name)
+		logx.Warnf("machine[%s] cronjob[%s] execution canceled, skip saving exec record", machineCode, cronJob.Name)
 		return
 	}
 
@@ -409,8 +404,8 @@ func (m *machineCronJobAppImpl) runCronJob0(ctx context.Context, mid uint64, cro
 }
 
 // runOnce 单次执行：取连接（失败=可重试）→ RunWithTimeout（超时=可重试；命令非 0 退出=业务失败不可重试）
-func (m *machineCronJobAppImpl) runOnce(ctx context.Context, mid uint64, script string, timeout time.Duration) (string, error, bool) {
-	cli, err := m.machineApp.GetCli(ctx, mid)
+func (m *machineCronJobAppImpl) runOnce(ctx context.Context, machineCode string, script string, timeout time.Duration) (string, error, bool) {
+	cli, err := m.machineApp.GetCliByCode(ctx, machineCode)
 	if err != nil {
 		return "", err, true
 	}

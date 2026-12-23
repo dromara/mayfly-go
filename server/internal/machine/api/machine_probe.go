@@ -40,7 +40,7 @@ func (mp *MachineProbe) ProbeTypes(rc *req.Ctx) {
 
 func (mp *MachineProbe) Probes(rc *req.Ctx) {
 	condition, pageParam := rc.BindQueryAndPage[entity.MachineProbe]()
-	biz.ErrIsNil(mp.machineAccess.CheckById(rc.MetaCtx, condition.MachineId))
+	biz.ErrIsNil(mp.machineAccess.CheckByCode(rc.MetaCtx, condition.MachineCode))
 	result, err := mp.probeApp.GetPageList(condition, pageParam, "id desc")
 	biz.ErrIsNil(err)
 	rc.ResData = result
@@ -49,11 +49,11 @@ func (mp *MachineProbe) Probes(rc *req.Ctx) {
 func (mp *MachineProbe) Save(rc *req.Ctx) {
 	probeForm, probe := rc.BindJsonAndCopyTo[form.MachineProbeForm, entity.MachineProbe]()
 	rc.ReqParam = probeForm
-	biz.ErrIsNil(mp.machineAccess.CheckById(rc.MetaCtx, probe.MachineId))
+	biz.ErrIsNil(mp.machineAccess.CheckByCode(rc.MetaCtx, probe.MachineCode))
 	if probe.Id != 0 {
 		old, err := mp.probeApp.GetById(probe.Id)
 		biz.ErrIsNil(err, "probe not found")
-		biz.ErrIsNil(mp.machineAccess.CheckById(rc.MetaCtx, old.MachineId))
+		biz.ErrIsNil(mp.machineAccess.CheckByCode(rc.MetaCtx, old.MachineCode))
 	}
 	biz.ErrIsNil(mp.probeApp.SaveProbe(rc.MetaCtx, probe))
 }
@@ -65,7 +65,7 @@ func (mp *MachineProbe) Delete(rc *req.Ctx) {
 		id := cast.ToUint64(value)
 		probe, err := mp.probeApp.GetById(id)
 		biz.ErrIsNil(err, "probe not found")
-		biz.ErrIsNil(mp.machineAccess.CheckById(rc.MetaCtx, probe.MachineId))
+		biz.ErrIsNil(mp.machineAccess.CheckByCode(rc.MetaCtx, probe.MachineCode))
 		biz.ErrIsNil(mp.probeApp.DeleteProbe(rc.MetaCtx, id))
 	}
 }
@@ -74,7 +74,7 @@ func (mp *MachineProbe) Run(rc *req.Ctx) {
 	id := cast.ToUint64(rc.PathParam("id"))
 	probe, err := mp.probeApp.GetById(id)
 	biz.ErrIsNil(err, "probe not found")
-	biz.ErrIsNil(mp.machineAccess.CheckById(rc.MetaCtx, probe.MachineId))
+	biz.ErrIsNil(mp.machineAccess.CheckByCode(rc.MetaCtx, probe.MachineCode))
 	rc.ReqParam = id
 	check, err := mp.probeApp.RunNow(rc.MetaCtx, id)
 	biz.ErrIsNil(err)
@@ -85,7 +85,7 @@ func (mp *MachineProbe) Checks(rc *req.Ctx) {
 	id := cast.ToUint64(rc.PathParam("id"))
 	probe, err := mp.probeApp.GetById(id)
 	biz.ErrIsNil(err, "probe not found")
-	biz.ErrIsNil(mp.machineAccess.CheckById(rc.MetaCtx, probe.MachineId))
+	biz.ErrIsNil(mp.machineAccess.CheckByCode(rc.MetaCtx, probe.MachineCode))
 	condition, pageParam := rc.BindQueryAndPage[entity.MachineProbeCheck]()
 	condition.ProbeId = id
 	result, err := mp.probeApp.GetCheckPageList(condition, pageParam, "id desc")

@@ -39,6 +39,9 @@ export function useDocEdit(onChanged: () => Promise<boolean> | void) {
         error: '',
     });
 
+    /** 删除进行中守卫：确认框多次弹出会让同一文档被并发删除 */
+    let removing = false;
+
     /**
      * 当前文本里的 BSON 类型标注摘要，如 `Date ×1、ObjectID ×1`。
      *
@@ -95,6 +98,9 @@ export function useDocEdit(onChanged: () => Promise<boolean> | void) {
      * 返回是否真的写入了内容（noChange 也视为成功但不刷新，避免无意义重查）。
      */
     async function save(tab: DocQueryTab): Promise<boolean> {
+        if (state.saving) {
+            return false;
+        }
         const doc = parseEditorDoc();
         if (!doc) {
             state.error = i18n.global.t('mongo.docMustBeObject');
@@ -105,7 +111,7 @@ export function useDocEdit(onChanged: () => Promise<boolean> | void) {
         try {
             if (state.intent === 'add') {
                 const res = await mongoApi.insertDocs.request({
-                    id: tab.mongoId,
+                    code: tab.mongoCode,
                     database: tab.database,
                     collection: tab.collection,
                     docs: doc,
@@ -127,7 +133,7 @@ export function useDocEdit(onChanged: () => Promise<boolean> | void) {
             }
 
             const res = await mongoApi.updateDoc.request({
-                id: tab.mongoId,
+                code: tab.mongoCode,
                 database: tab.database,
                 collection: tab.collection,
                 idToken: target.idToken,
@@ -156,27 +162,37 @@ export function useDocEdit(onChanged: () => Promise<boolean> | void) {
 
     /** 删除单个文档。deletedCount 可能为 0（他人已删），如实说明而不是假装成功 */
     async function remove(tab: DocQueryTab, doc: MongoDoc) {
-        if (!doc.idToken) {
-            Msg.error('mongo.idTokenMissing');
+        if (removing) {
             return;
         }
-        if (!(await useI18nDeleteConfirm(`${tab.database}.${tab.collection}`))) {
-            // 取消或关掉弹窗：不继续后续操作
-            return;
-        }
+        removing = true;
+        try {
+            if (!doc.idToken) {
+                Msg.error('mongo.idTokenMissing');
+                return;
+            }
+            if (!(await useI18nDeleteConfirm(`${tab.database}.${tab.collection}`))) {
+                // 取消或关掉弹窗：不继续后续操作
+                return;
+            }
 
-        const res = await mongoApi.deleteDocs.request({
-            id: tab.mongoId,
-            database: tab.database,
-            collection: tab.collection,
-            idTokens: [doc.idToken],
-        });
-        if (res.deletedCount < 1) {
-            Msg.warning('mongo.docAlreadyGone');
-        } else {
-            Msg.deleteSuccess();
+            const res = await mongoApi.deleteDocs.request({
+                code: tab.mongoCode,
+                database: tab.database,
+                collection: tab.collection,
+                idTokens: [doc.idToken],
+            });
+            if (res.deletedCount < 1) {
+                Msg.warning('mongo.docAlreadyGone');
+            } else {
+                Msg.deleteSuccess();
+            }
+            await onChanged();
+        } catch {
+            // 请求层已 toast 服务端原因；列表保持原样，避免把删除失败误当作已删除
+        } finally {
+            removing = false;
         }
-        await onChanged();
     }
 
     return { state, typedSummary, openAdd, openEdit, close, save, remove };

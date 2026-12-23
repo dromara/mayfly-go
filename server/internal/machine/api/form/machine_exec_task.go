@@ -1,7 +1,7 @@
 package form
 
 type MachineExecTaskForm struct {
-	MachineId      uint64 `json:"machineId" binding:"required"`
+	MachineCode    string `json:"machineCode" binding:"required"`
 	AuthCertName   string `json:"authCertName" binding:"required"`
 	Name           string `json:"name" binding:"required"`
 	Cmd            string `json:"cmd" binding:"required"`

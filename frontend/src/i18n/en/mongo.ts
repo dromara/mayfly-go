@@ -1,12 +1,10 @@
 export default {
     mongo: {
-        mongo: 'MongoDB',
         db: 'Database',
-        keywordPlaceholder: 'host / name / code',
-        connUrl: 'Connection URI',
-        uriKeepTip: 'Leave it empty to keep the current connection string. Plaintext credentials are no longer returned, so re-enter a full uri to change it',
 
         dbList: 'Databases',
+        dbStats: 'DB Stats',
+        dbStatsTitle: '{database} Stats',
         dbSize: 'Size',
         isEmpty: 'Empty',
         coll: 'Collections',

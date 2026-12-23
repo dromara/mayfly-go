@@ -25,7 +25,7 @@
                     @command="
                         (lang: string) => {
                             themeConfig.globalI18n = lang;
-                            themeConfig.globalI18n !== undefined && (themeConfig.i18nSelected = true);
+                            themeConfig.i18nSelected = true;
                         }
                     "
                 >
@@ -128,7 +128,12 @@ onMounted(async () => {
         NextLoading.start();
         storesThemeConfig.setWatermarkUser(true);
         locale.value = themeConfig.value.globalI18n;
-        state.oauth2LoginConfig = await openApi.oauth2LoginConfig();
+        try {
+            state.oauth2LoginConfig = (await openApi.oauth2LoginConfig()) ?? state.oauth2LoginConfig;
+        } catch (error) {
+            // 失败提示已由请求层统一 toast；保留默认禁用态，不影响账号密码登录
+            console.error('load oauth2 login config failed:', error);
+        }
     } finally {
         NextLoading.done();
     }
@@ -137,8 +142,8 @@ onMounted(async () => {
 const oauth2Login = () => {
     const width = 700;
     const height = 500;
-    var iTop = (window.screen.height - 30 - height) / 2; //获得窗口的垂直位置;
-    var iLeft = (window.screen.width - 10 - width) / 2; //获得窗口的水平位置;
+    const iTop = (window.screen.height - 30 - height) / 2; //获得窗口的垂直位置;
+    const iLeft = (window.screen.width - 10 - width) / 2; //获得窗口的水平位置;
     // 小窗口打开oauth2鉴权
     const oauthWindow = window.open(config.baseApiUrl + '/auth/oauth2/login', 'oauth2', `height=${height},width=${width},top=${iTop},left=${iLeft},location=no`);
     if (!oauthWindow) {

@@ -388,7 +388,7 @@ const tab = computed<DocQueryTab>(() => activeTab.value as DocQueryTab);
 /** 当前集合定位：结构、聚合、批量与进出口面板共用一份，避免各面板各拼一遍路径参数 */
 const target = computed<CollectionParam | null>(() => {
     const current = tab.value;
-    return current ? { id: current.mongoId, database: current.database, collection: current.collection } : null;
+    return current ? { code: current.mongoCode, database: current.database, collection: current.collection } : null;
 });
 
 const viewMode = computed<DocViewMode>({
@@ -671,7 +671,7 @@ async function onRemoveSelected() {
 
     const idTokens = docs.map((doc) => doc.idToken).filter(Boolean);
     const res = await mongoApi.deleteDocs.request({
-        id: current.mongoId,
+        code: current.mongoCode,
         database: current.database,
         collection: current.collection,
         idTokens,
@@ -693,8 +693,8 @@ function onRemoveTab(key: string | number) {
     delete pinnedColumns.value[tabKey];
 }
 
-async function changeCollection(id: number, database: string, collection: string, readOnly = false) {
-    openTab(id, database, collection, readOnly);
+async function changeCollection(code: string, database: string, collection: string, readOnly = false) {
+    openTab(code, database, collection, readOnly);
     selection.clear();
     // 首次打开该集合才需要拉数据；已查过的 tab 保留原来的条件与结果，切回来不该被重置
     const current = state.tabs[`${database}.${collection}`];

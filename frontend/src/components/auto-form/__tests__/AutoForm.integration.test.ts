@@ -25,9 +25,14 @@ import type { AutoFormJsonSchema } from '../json';
 vi.mock('@/components/monaco/MonacoEditor.vue', () => ({
     default: defineComponent({ name: 'MonacoEditorStub', props: ['modelValue', 'options'], template: '<div class="monaco-stub" />' }),
 }));
-// svg-icon 依赖 store，用桩组件替代
+// svg-icon 依赖 store，用桩组件替代；声明与生产组件同名的 props 并回写 data-*，
+// 否则用例取不到 icon 名，会「桩缺字段也绿」地假通过
 vi.mock('@/components/svg-icon/index.vue', () => ({
-    default: defineComponent({ name: 'SvgIconStub', template: '<i class="svg-icon-stub" />' }),
+    default: defineComponent({
+        name: 'SvgIconStub',
+        props: ['name', 'color', 'size'],
+        template: '<i class="svg-icon-stub" :data-icon-name="name" />',
+    }),
 }));
 // 全局 i18n 单例（@/common/rule 的 Rules 依赖它），t 原样返回 key 便于断言
 vi.mock('@/i18n', () => ({
@@ -171,6 +176,33 @@ describe('AutoForm 控件渲染与双向绑定', () => {
         const labels = wrapper.findAllComponents({ name: 'ElOption' }).map((opt) => opt.props('label'));
         expect(labels).toContain('fields.name');
         expect(labels).not.toContain('Name');
+    });
+
+    // 子类型/引擎一类的选项，光看文字要逐个读；声明 icon 后选项行与收起态的选中值都带图标，
+    // 与列表同形（图标名由使用方注册表解析，AutoForm 只按声明渲染）
+    it('选项声明 icon 时下拉项与选中态都渲染图标，未声明的选项不留空位', async () => {
+        const form = reactive<Record<string, any>>({ engine: 'mysql' });
+        const wrapper = mountForm({
+            modelValue: form,
+            items: [
+                {
+                    prop: 'engine',
+                    label: 'fields.type',
+                    type: 'select',
+                    options: [
+                        { value: 'mysql', label: 'MySQL', icon: 'icon db/mysql', raw: true },
+                        { value: 'other', label: 'fields.name', raw: true },
+                    ],
+                },
+            ] as AutoFormItem[],
+        });
+        await flushPromises();
+
+        // 下拉面板 teleport 到 body，按组件树取（DOM 查询看不到传送节点）
+        const names = wrapper.findAllComponents({ name: 'SvgIconStub' }).map((i) => i.props('name'));
+        // 选中态 1 个 + 选项行 1 个（无 icon 的选项不渲染图标位）
+        expect(names).toHaveLength(2);
+        expect(names.every((n) => n === 'icon db/mysql')).toBe(true);
     });
 
     it('enum 渲染枚举选项并应用 excludeValues', () => {

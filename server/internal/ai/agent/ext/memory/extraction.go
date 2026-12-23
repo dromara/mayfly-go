@@ -2,6 +2,7 @@ package memoryext
 
 import (
 	"context"
+	"fmt"
 
 	"mayfly-go/internal/ai/agent/contributor"
 	"mayfly-go/internal/ai/llm"
@@ -66,7 +67,7 @@ func (e *MemoryExtractionExtension) Activate(_ context.Context) error {
 
 	// 订阅会话摘要完成事件：事件总线解耦 session 摘要与记忆提取，
 	// session 包不感知下游消费者
-	session.EventBus.SubscribeAsync(session.EventTopicSummarized, "AgentMemoryExtractor", func(ctx context.Context, event *eventbus.Event[any]) error {
+	if err := session.EventBus.SubscribeAsync(session.EventTopicSummarized, "AgentMemoryExtractor", func(ctx context.Context, event *eventbus.Event[any]) error {
 		evt, ok := event.Val.(*session.SummarizedEvent)
 		if !ok || evt.UserId == "" {
 			return nil
@@ -86,6 +87,8 @@ func (e *MemoryExtractionExtension) Activate(_ context.Context) error {
 			logx.ErrorfContext(ctx, "[ext_memory] auto extract memories error: %v", err)
 		}
 		return nil
-	}, false)
+	}, false); err != nil {
+		return fmt.Errorf("subscribe session summarized event failed: %w", err)
+	}
 	return nil
 }

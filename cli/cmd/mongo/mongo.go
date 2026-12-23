@@ -44,14 +44,14 @@ var listCmd = &cobra.Command{
 		var rows []terminal.TableRow
 		for i, m := range result.List {
 			rows = append(rows, terminal.TableRow{
-				Values: []interface{}{i + 1, m["name"], shared.FormatAddress(m["host"], m["port"])},
+				Values: []interface{}{i + 1, m["code"], m["name"], m["host"]},
 				Color:  terminal.Green,
 			})
 		}
 
 		terminal.PrintTable(terminal.TableConfig{
-			Headers: []string{i18n.T(i18n.MsgIndex), i18n.T(i18n.MsgName), i18n.T(i18n.MsgAddress)},
-			Widths:  []int{6, 26, 36},
+			Headers: []string{i18n.T(i18n.MsgIndex), i18n.T(i18n.MsgCode), i18n.T(i18n.MsgName), i18n.T(i18n.MsgAddress)},
+			Widths:  []int{6, 20, 26, 36},
 			Tip:     i18n.T(i18n.MsgMongoTableTip),
 		}, rows)
 		return nil
@@ -63,9 +63,12 @@ var databasesCmd = &cobra.Command{
 	Aliases: []string{"dbs"},
 	Short:   i18n.T(i18n.MsgMongoDbShort),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		mongoId, _ := cmd.Flags().GetUint64("id")
+		mongoCode, err := shared.GetCodeFromFlags(cmd, "mongo")
+		if err != nil {
+			return shared.Fail(i18n.MsgCmdExecFailed, err)
+		}
 		apiClient := shared.NewClient(cmd)
-		result, err := apiClient.GetMongoDatabases(mongoId)
+		result, err := apiClient.GetMongoDatabases(mongoCode)
 		if err != nil {
 			return shared.Fail(i18n.MsgCmdExecFailed, err)
 		}
@@ -85,10 +88,13 @@ var collectionsCmd = &cobra.Command{
 	Aliases: []string{"cols"},
 	Short:   i18n.T(i18n.MsgMongoColsShort),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		mongoId, _ := cmd.Flags().GetUint64("id")
+		mongoCode, err := shared.GetCodeFromFlags(cmd, "mongo")
+		if err != nil {
+			return shared.Fail(i18n.MsgCmdExecFailed, err)
+		}
 		database, _ := cmd.Flags().GetString("db")
 		apiClient := shared.NewClient(cmd)
-		result, err := apiClient.GetMongoCollections(mongoId, database)
+		result, err := apiClient.GetMongoCollections(mongoCode, database)
 		if err != nil {
 			return shared.Fail(i18n.MsgCmdExecFailed, err)
 		}
@@ -108,7 +114,10 @@ var findCmd = &cobra.Command{
 	Short: i18n.T(i18n.MsgMongoFindShort),
 	Long:  i18n.T(i18n.MsgMongoFindLong),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		mongoId, _ := cmd.Flags().GetUint64("id")
+		mongoCode, err := shared.GetCodeFromFlags(cmd, "mongo")
+		if err != nil {
+			return shared.Fail(i18n.MsgCmdExecFailed, err)
+		}
 		database, _ := cmd.Flags().GetString("db")
 		collection, _ := cmd.Flags().GetString("collection")
 		filterStr, _ := cmd.Flags().GetString("filter")
@@ -126,7 +135,7 @@ var findCmd = &cobra.Command{
 		}
 
 		apiClient := shared.NewClient(cmd)
-		result, err := apiClient.MongoFind(mongoId, database, collection, filter, limit, skip)
+		result, err := apiClient.MongoFind(mongoCode, database, collection, filter, limit, skip)
 		if err != nil {
 			return shared.Fail(i18n.MsgCmdExecFailed, err)
 		}
@@ -146,7 +155,10 @@ var runCmd = &cobra.Command{
 	Short: i18n.T(i18n.MsgMongoRunShort),
 	Long:  i18n.T(i18n.MsgMongoRunLong),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		mongoId, _ := cmd.Flags().GetUint64("id")
+		mongoCode, err := shared.GetCodeFromFlags(cmd, "mongo")
+		if err != nil {
+			return shared.Fail(i18n.MsgCmdExecFailed, err)
+		}
 		database, _ := cmd.Flags().GetString("db")
 		commandStr, _ := cmd.Flags().GetString("command")
 
@@ -156,7 +168,7 @@ var runCmd = &cobra.Command{
 		}
 
 		apiClient := shared.NewClient(cmd)
-		result, err := apiClient.MongoRunCommand(mongoId, database, command)
+		result, err := apiClient.MongoRunCommand(mongoCode, database, command)
 		if err != nil {
 			return shared.Fail(i18n.MsgCmdExecFailed, err)
 		}
@@ -179,38 +191,33 @@ func init() {
 	Cmd.AddCommand(findCmd)
 	Cmd.AddCommand(runCmd)
 
+	addRequiredCodeFlag := func(c *cobra.Command) {
+		shared.AddResourceCodeFlags(c, "mongo", i18n.T(i18n.MsgMongoFlagId))
+		c.MarkFlagRequired(shared.FlagCode)
+	}
+
 	// mongo databases
-	databasesCmd.Flags().Uint64("id", 0, i18n.T(i18n.MsgMongoFlagId))
-	databasesCmd.MarkFlagRequired("id")
+	addRequiredCodeFlag(databasesCmd)
 
 	// mongo collections
-	collectionsCmd.Flags().Uint64("id", 0, i18n.T(i18n.MsgMongoFlagId))
+	addRequiredCodeFlag(collectionsCmd)
 	collectionsCmd.Flags().String("db", "", i18n.T(i18n.MsgMongoFlagDb))
-	collectionsCmd.MarkFlagRequired("id")
 	collectionsCmd.MarkFlagRequired("db")
 
 	// mongo find
-	findCmd.Flags().Uint64("id", 0, i18n.T(i18n.MsgMongoFlagId))
+	addRequiredCodeFlag(findCmd)
 	findCmd.Flags().String("db", "", i18n.T(i18n.MsgMongoFlagDb))
 	findCmd.Flags().String("collection", "", i18n.T(i18n.MsgMongoFlagCollection))
 	findCmd.Flags().String("filter", "", i18n.T(i18n.MsgMongoFlagFilter))
 	findCmd.Flags().Int64("limit", 20, i18n.T(i18n.MsgMongoFlagLimit))
 	findCmd.Flags().Int64("skip", 0, i18n.T(i18n.MsgMongoFlagSkip))
-	findCmd.MarkFlagRequired("id")
 	findCmd.MarkFlagRequired("db")
 	findCmd.MarkFlagRequired("collection")
 
 	// mongo run
-	runCmd.Flags().Uint64("id", 0, i18n.T(i18n.MsgMongoFlagId))
+	addRequiredCodeFlag(runCmd)
 	runCmd.Flags().String("db", "", i18n.T(i18n.MsgMongoFlagDb))
 	runCmd.Flags().String("command", "", i18n.T(i18n.MsgMongoFlagCommand))
-	runCmd.MarkFlagRequired("id")
 	runCmd.MarkFlagRequired("db")
 	runCmd.MarkFlagRequired("command")
-
-	// 动态补全
-	shared.RegisterIdCompletion(databasesCmd, "mongo")
-	shared.RegisterIdCompletion(collectionsCmd, "mongo")
-	shared.RegisterIdCompletion(findCmd, "mongo")
-	shared.RegisterIdCompletion(runCmd, "mongo")
 }

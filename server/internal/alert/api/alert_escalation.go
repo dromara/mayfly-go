@@ -1,7 +1,6 @@
 package api
 
 import (
-	"github.com/spf13/cast"
 	"mayfly-go/internal/alert/application"
 	"mayfly-go/internal/alert/domain/entity"
 	"mayfly-go/internal/alert/imsg"
@@ -9,6 +8,8 @@ import (
 	"mayfly-go/pkg/errorx"
 	"mayfly-go/pkg/req"
 	"mayfly-go/pkg/utils/collx"
+
+	"github.com/spf13/cast"
 )
 
 type AlertEscalation struct {
@@ -17,12 +18,12 @@ type AlertEscalation struct {
 
 func (a *AlertEscalation) ReqConfs() *req.Confs {
 	reqs := [...]*req.Conf{
-		req.NewGet("", a.List),
-		req.NewGet(":id", a.GetById),
-		req.NewPost("", a.Save).Log(req.NewLogSaveI(imsg.LogAlertEscalationSave)),
-		req.NewPut(":id", a.Update).Log(req.NewLogSaveI(imsg.LogAlertEscalationSave)),
-		req.NewPut(":id/:status", a.ChangeStatus).Log(req.NewLogSaveI(imsg.LogAlertEscalationChangeStatus)),
-		req.NewDelete(":id", a.Delete).Log(req.NewLogSaveI(imsg.LogAlertEscalationDelete)),
+		req.NewGet("", a.List).RequiredPermissionCode("alert:escalation"),
+		req.NewGet(":id", a.GetById).RequiredPermissionCode("alert:escalation"),
+		req.NewPost("", a.Save).Log(req.NewLogSaveI(imsg.LogAlertEscalationSave)).RequiredPermissionCode("alert:escalation:save"),
+		req.NewPut(":id", a.Update).Log(req.NewLogSaveI(imsg.LogAlertEscalationSave)).RequiredPermissionCode("alert:escalation:save"),
+		req.NewPut(":id/:status", a.ChangeStatus).Log(req.NewLogSaveI(imsg.LogAlertEscalationChangeStatus)).RequiredPermissionCode("alert:escalation:save"),
+		req.NewDelete(":id", a.Delete).Log(req.NewLogSaveI(imsg.LogAlertEscalationDelete)).RequiredPermissionCode("alert:escalation:del"),
 	}
 	return req.NewConfs("alert-escalations", reqs[:]...)
 }

@@ -248,7 +248,7 @@ func (examplesFragment) Id() string { return "examples" }
 func (examplesFragment) Priority() int { return 40 }
 
 func (examplesFragment) Render(ctx context.Context, fc *fragCtx) string {
-	examples := loadExamples(ctx, fc.savedSql, fc.req.DbId, fc.picked)
+	examples := loadExamples(ctx, fc.savedSql, fc.req.DbCode, fc.picked)
 	if len(examples) == 0 {
 		return ""
 	}
@@ -266,11 +266,11 @@ func (examplesFragment) Render(ctx context.Context, fc *fragCtx) string {
 //
 // 去掉字符串字面量：示例只教写法，不该把业务数据带给模型。
 // 取数失败只记日志、返回空：示例是增强项，没有它照样能生成，不值得让整次失败。
-func loadExamples(ctx context.Context, savedSql SavedSqlExamples, dbId uint64, picked []*tableInfo) []string {
-	if savedSql == nil || dbId == 0 {
+func loadExamples(ctx context.Context, savedSql SavedSqlExamples, dbCode string, picked []*tableInfo) []string {
+	if savedSql == nil || dbCode == "" {
 		return nil
 	}
-	raw, err := savedSql.Examples(ctx, dbId, examplePoolSize)
+	raw, err := savedSql.Examples(ctx, dbCode, examplePoolSize)
 	if err != nil {
 		logx.WarnfContext(ctx, "[sqldraft] load saved sql examples failed: %s", err.Error())
 		return nil

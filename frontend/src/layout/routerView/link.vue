@@ -30,7 +30,7 @@ const state = reactive({
 
 // 立即前往
 const onGotoFullPage = () => {
-    window.open(state.link);
+    window.open(state.link, '_blank', 'noopener,noreferrer');
 };
 
 // 监听路由的变化，设置内容

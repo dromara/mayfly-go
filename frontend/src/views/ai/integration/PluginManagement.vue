@@ -54,7 +54,7 @@ import McpFormDrawer from './McpFormDrawer.vue';
 import SkillEditor from './SkillEditor.vue';
 import { invalidatePromptSkills } from '../input/usePromptSkills';
 import type { PluginType } from './types';
-import { PLUGIN_TYPE_META, pluginTypeMeta, pluginTypeLabel } from './types';
+import { isKnownPluginType, pluginTypeMeta, pluginTypeLabel } from './types';
 
 const { t } = useI18n();
 
@@ -109,7 +109,7 @@ const zipInputRef = ref();
 const handlePick = (type: PluginType) => {
     // 未登记类型不开任何表单：旧实现把 else 分支全当 MCP，后端新增类型时会出现
     // 「卡片标着新类型名、表单却是 MCP 表单」的错配编辑
-    if (!PLUGIN_TYPE_META[type]) {
+    if (!isKnownPluginType(type)) {
         Msg.warning('ai.integration.unknownPluginType', { type });
         return;
     }
@@ -125,10 +125,15 @@ const handlePick = (type: PluginType) => {
 
 // ── 编辑 ──────────────────────────────────────────────────
 // 分页后本地列表可能不含目标项（如搜索前滚页外），编辑 MCP 前先拉实例详情（config 内联，无需再查专业表）
+let mcpOpenSeq = 0;
 const openMcp = async (item: PluginInstance, autoDiscover = false) => {
+    const seq = ++mcpOpenSeq;
     try {
+        const detail = await pluginApi.getInstance.request({ id: item.id });
+        // 连续点击多张卡片时只采用最后一次请求的结果，避免旧响应开错表单
+        if (seq !== mcpOpenSeq || !detail) return;
         mcpAutoDiscover.value = autoDiscover;
-        editingMcp.value = (await pluginApi.getInstance.request({ id: item.id })) || null;
+        editingMcp.value = detail;
         mcpDrawerOpen.value = true;
     } catch {
         // 详情拉取失败（请求层已 toast），不打开表单
@@ -137,11 +142,25 @@ const openMcp = async (item: PluginInstance, autoDiscover = false) => {
 
 const openSkillEdit = (item: PluginInstance) => {
     // 技能编辑走技能接口：用填充的 skillId（实例 id 与技能 id 不同）
-    editingSkillId.value = item.skillId || null;
+    if (!item.skillId) {
+        Msg.warning('ai.integration.skillDataMissing');
+        return;
+    }
+    editingSkillId.value = item.skillId;
     skillEditorOpen.value = true;
 };
 
-const openEdit = (item: PluginInstance) => (item.pluginType === 'skill' ? openSkillEdit(item) : openMcp(item));
+const openEdit = (item: PluginInstance) => {
+    if (!isKnownPluginType(item.pluginType)) {
+        Msg.warning('ai.integration.unknownPluginType', { type: item.pluginType });
+        return;
+    }
+    if (pluginTypeMeta(item.pluginType).form === 'skill') {
+        openSkillEdit(item);
+    } else {
+        void openMcp(item);
+    }
+};
 
 // ── 技能发布 / 取消发布 / 导出 ─────────────────────────────
 
@@ -157,9 +176,13 @@ const onSkillDataChanged = async () => {
 };
 
 const togglePublish = async (item: PluginInstance, publish: boolean) => {
+    if (!item.skillId) {
+        Msg.warning('ai.integration.skillDataMissing');
+        return;
+    }
     try {
-        if (publish) await pluginApi.publishSkill.request({ id: item.skillId! });
-        else await pluginApi.unpublishSkill.request({ id: item.skillId! });
+        if (publish) await pluginApi.publishSkill.request({ id: item.skillId });
+        else await pluginApi.unpublishSkill.request({ id: item.skillId });
         Msg.success('common.operateSuccess');
         await onSkillDataChanged();
     } catch {
@@ -168,6 +191,10 @@ const togglePublish = async (item: PluginInstance, publish: boolean) => {
 };
 
 const exportSkill = (item: PluginInstance) => {
+    if (!item.skillId) {
+        Msg.warning('ai.integration.skillDataMissing');
+        return;
+    }
     downloadFile(`${config.baseApiUrl}/ai/plugin/skills/${item.skillId}/export?${joinClientParams()}`);
 };
 
@@ -191,12 +218,16 @@ const handleImportFile = async (e: Event) => {
 // ── 删除 ──────────────────────────────────────────────────
 const remove = async (item: PluginInstance) => {
     try {
-        if (item.pluginType === 'skill') {
+        if (isKnownPluginType(item.pluginType) && pluginTypeMeta(item.pluginType).form === 'skill') {
             // 技能删除走技能接口，后端联动删除引用实例
+            if (!item.skillId) {
+                Msg.warning('ai.integration.skillDataMissing');
+                return;
+            }
             if (!(await useI18nConfirm('ai.integration.deleteSkillConfirm', { name: item.name }))) {
                 return;
             }
-            await pluginApi.deleteSkill.request({ id: item.skillId! });
+            await pluginApi.deleteSkill.request({ id: item.skillId });
         } else {
             if (!(await useI18nConfirm('ai.integration.deleteInstanceConfirm', { name: item.name }))) {
                 return;

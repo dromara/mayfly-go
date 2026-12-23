@@ -1,6 +1,7 @@
 package application
 
 import (
+	"mayfly-go/internal/flow/domain/repository"
 	"mayfly-go/pkg/ioc"
 )
 
@@ -38,4 +39,10 @@ func GetHisProcinstOpApp() HisProcinstOp {
 
 func GetProcinstTaskApp() ProcinstTask {
 	return ioc.Get[ProcinstTask]()
+}
+
+// getProcinstTaskCandidateRepo 候选人仓储的包内访问入口：游离的节点行为逻辑不直接依赖
+// infra 包，统一经领域接口解析。
+func getProcinstTaskCandidateRepo() repository.ProcinstTaskCandidate {
+	return ioc.Get[repository.ProcinstTaskCandidate]()
 }

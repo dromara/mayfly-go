@@ -1,12 +1,10 @@
 export default {
     mongo: {
-        mongo: 'MongoDB',
         db: '数据库',
-        keywordPlaceholder: 'host / 名称 / 编号',
-        connUrl: '连接url',
-        uriKeepTip: '留空表示保持当前连接串不变；接口不再回传明文凭证，修改连接请重新填写完整 uri',
 
         dbList: '数据库列表',
+        dbStats: '库统计',
+        dbStatsTitle: '{database} 统计',
         dbSize: '库大小',
         isEmpty: '是否为空',
         coll: '集合',

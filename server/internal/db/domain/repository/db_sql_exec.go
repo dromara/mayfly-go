@@ -16,7 +16,7 @@ type DbSQLExec interface {
 	GetPageList(condition *entity.DbSQLExecQuery, orderBy ...string) (*model.PageResult[*entity.DbSQLExec], error)
 
 	// ListAuditTables 取可见库范围内实际出现过的表名，供 API 在分页前计算表级 ACL 拒绝集合。
-	ListAuditTables(ctx context.Context, dbIds []uint64) ([]*entity.DbSQLExec, error)
+	ListAuditTables(ctx context.Context, dbCodes []string) ([]*entity.DbSQLExec, error)
 
 	// DeleteBefore 物理删除早于 cutoff 的执行记录，返回删除行数。
 	//

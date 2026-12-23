@@ -11,8 +11,8 @@
             <Badge v-else variant="outline" :class="badge.class">{{ badge.label }}</Badge>
         </div>
 
-        <!-- 操作按钮 -->
-        <div v-if="!readonly" class="generic-interrupt__footer">
+        <!-- 操作按钮：只读态或已决策后不再提供写入口 -->
+        <div v-if="!readonly && !decided" class="generic-interrupt__footer">
             <Button size="xs" variant="outline" @click="handleAction('approve')">{{ t('ai.interrupt.generic.confirm') }}</Button>
             <RejectReasonPopover :label="t('ai.interrupt.generic.reject')" @confirm="(reason: string) => handleAction('reject', { reason })" />
         </div>
@@ -40,6 +40,7 @@ const { t } = useI18n();
 const { decided, badge } = useInterruptBadge(() => props.interrupt?.status);
 
 const handleAction = (action: string, payload?: Record<string, unknown>) => {
+    if (props.readonly || decided.value) return;
     props.onAction({
         turnId: props.turnId,
         interruptId: props.interrupt?.actionId || '',

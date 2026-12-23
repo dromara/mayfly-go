@@ -1,9 +1,9 @@
 <template>
     <div class="reasoning-part">
-        <!-- 内容为空时：显示思考中占位（icon 脉冲呼吸） -->
+        <!-- 内容为空时：进行中显示思考中占位，已结束（无内容）不要永远显示「思考中...」 -->
         <div v-if="!content" class="reasoning-part--active">
             <BrainIcon class="reasoning-part__icon" :class="{ 'reasoning-part__icon--pulse': active }" />
-            <span class="reasoning-part__label">{{ t('ai.chat.thinkingActive') }}</span>
+            <span class="reasoning-part__label">{{ active ? t('ai.chat.thinkingActive') : t('ai.chat.thinking') }}</span>
         </div>
 
         <!-- 有内容：CollapsibleSection 折叠（CollapsibleSection header） -->

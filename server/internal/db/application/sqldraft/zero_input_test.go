@@ -21,14 +21,14 @@ func TestEmptyPromptAllowedOnlyForSqlMaterialIntents(t *testing.T) {
 	app := &DraftAppImpl{}
 
 	// 按描述生成：没有描述就没有需求，必须报「请先填写需求描述」
-	_, err := app.Draft(ctx, &Req{DbId: 1, Db: "demo", Intent: "draft"})
+	_, err := app.Draft(ctx, &Req{DbCode: "db_1", Db: "demo", Intent: "draft"})
 	if err == nil || !strings.Contains(err.Error(), i18n.TC(ctx, imsg.ErrSqlDraftPromptRequired)) {
 		t.Fatalf("draft must still require a description, got %v", err)
 	}
 
 	// 解释/优化/改写：材料里有 SQL 就能干活，不得再拿「请填写描述」拦住
 	for _, intent := range []string{"explain", "optimize", "fix"} {
-		_, err := app.Draft(ctx, &Req{DbId: 1, Db: "demo", Intent: intent, AnchorStatement: "SELECT 1 FROM t_user"})
+		_, err := app.Draft(ctx, &Req{DbCode: "db_1", Db: "demo", Intent: intent, AnchorStatement: "SELECT 1 FROM t_user"})
 		if err != nil && strings.Contains(err.Error(), i18n.TC(ctx, imsg.ErrSqlDraftPromptRequired)) {
 			t.Fatalf("intent %s must accept an empty description, got %v", intent, err)
 		}
@@ -36,7 +36,7 @@ func TestEmptyPromptAllowedOnlyForSqlMaterialIntents(t *testing.T) {
 
 	// 描述为空 + 材料也没有 SQL 时，意图仍放行（是否够用由生成侧判断），
 	// 但超长材料这条闸门必须先于模型可用性生效（顺序错了就等于绕过上界）
-	oversized := &Req{DbId: 1, Db: "demo", Intent: "optimize", AnchorStatement: strings.Repeat("x", maxMaterialRunes+1)}
+	oversized := &Req{DbCode: "db_1", Db: "demo", Intent: "optimize", AnchorStatement: strings.Repeat("x", maxMaterialRunes+1)}
 	if _, err := app.Draft(ctx, oversized); err == nil || !strings.Contains(err.Error(), "需求描述或编辑器材料过长") {
 		t.Fatalf("material gate must run for prompt-optional intents, got %v", err)
 	}

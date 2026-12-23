@@ -67,7 +67,7 @@ describe('MachineStats 指标趋势', () => {
         captured.length = 0;
         const MachineStats = (await import('../MachineStats.vue')).default;
         mount(MachineStats, {
-            props: { visible: true, machineId: 1, title: 't' },
+            props: { visible: true, machineCode: 1, title: 't' },
             global: { plugins: [ElementPlus, i18n] },
             attachTo: document.body,
         });

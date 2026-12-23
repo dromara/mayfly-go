@@ -5,6 +5,10 @@ export type FieldNamesProps = {
     label: string;
     value: string;
     children?: string;
+    /** 选项前缀图标的取值键（声明后 select 下拉项渲染图标） */
+    icon?: string;
+    /** 图标颜色键（可选，缺省继承正文色） */
+    iconColor?: string;
 };
 
 export type SearchItemType =

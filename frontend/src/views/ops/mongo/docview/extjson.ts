@@ -6,9 +6,10 @@
  *  - mode=extjson  含 Date/ObjectID/Decimal128/Binary 等 BSON 专有类型，用 $ 包装显式承载
  *
  * 本模块只做一件事：把 $ 包装翻译成人类可读的显示值与类型名，并找出文档里所有带类型标注的位置。
- * 显示与写回是分离的——编辑器始终以原文为本源，写回统一交给后端解析（普通 JSON 是 Extended JSON
- * 的真子集，两种模式共用同一条解码路径），所以这里的一切判定都只影响「怎么看」，不影响「存什么」。
+ * 显示与写回是分离的——编辑器始终以原文为本源，写回统一交给后端解析（普通 JSON  是 Extended JSON
+ * 的真子集，两种模式共用同一条解码路径），所以这里的一切判定都只影响「怎么看」 ，不影响「存什么」。
  */
+import { formatDate } from '@/common/utils/format';
 
 /** 文档编码模式，取值与后端 mongodoc.Mode 字面一致 */
 export type DocMode = 'plain' | 'extjson';
@@ -46,7 +47,7 @@ export interface TypedField {
     display: string;
 }
 
-function isObject(value: unknown): value is Record<string, unknown> {
+export function isPlainObject(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
@@ -57,7 +58,7 @@ function isObject(value: unknown): value is Record<string, unknown> {
  * 因此数据里恰好含 $ 开头的普通字段不会被误认成类型标注。
  */
 export function wrapperTypeOf(value: unknown): string | undefined {
-    if (!isObject(value)) {
+    if (!isPlainObject(value)) {
         return undefined;
     }
     const keys = Object.keys(value);
@@ -80,12 +81,16 @@ export function displayWrapper(key: string, payload: unknown): string {
         case '$oid':
             return text(payload);
         case '$date': {
-            // relaxed 形态是不带毫秒的 ISO 字符串，canonical 形态是 {"$numberLong":"毫秒"}
-            if (isObject(payload)) {
-                return formatDate(Number(text(payload.$numberLong)));
+            // relaxed 形态是不带毫秒的 ISO 字符串或毫秒数，canonical 形态是 {"$numberLong":"毫秒"}
+            if (isPlainObject(payload)) {
+                const raw = text(payload.$numberLong);
+                const ms = Number(raw);
+                // 空串 Number('') 为 0，不拦住会把畸形对象误显示成 1970 时刻
+                return raw !== '' && Number.isFinite(ms) ? formatEpochMs(ms) : JSON.stringify(payload);
             }
-            const asNumber = Number(payload);
-            return Number.isFinite(asNumber) ? formatDate(asNumber) : text(payload);
+            const raw = text(payload);
+            const asNumber = Number(raw);
+            return raw !== '' && Number.isFinite(asNumber) ? formatEpochMs(asNumber) : raw;
         }
         case '$numberLong':
         case '$numberInt':
@@ -95,7 +100,7 @@ export function displayWrapper(key: string, payload: unknown): string {
             // Infinity/NaN 在 JSON 词法里无法表达，后端以此字符串承载，展示时原样给出
             return text(payload);
         case '$binary': {
-            if (isObject(payload)) {
+            if (isPlainObject(payload)) {
                 const { subType, base64 } = payload as { subType?: unknown; base64?: unknown };
                 const size = estimateBase64Bytes(text(base64));
                 return `BinData(${formatSubType(text(subType))}, ${size} bytes)`;
@@ -105,7 +110,7 @@ export function displayWrapper(key: string, payload: unknown): string {
         case '$uuid':
             return `UUID(${text(payload)})`;
         case '$timestamp': {
-            if (isObject(payload)) {
+            if (isPlainObject(payload)) {
                 const { t, i } = payload as { t?: unknown; i?: unknown };
                 return `Timestamp(${text(t)}, ${text(i)})`;
             }
@@ -114,7 +119,7 @@ export function displayWrapper(key: string, payload: unknown): string {
         case '$regex':
             return `/${text(payload)}/`;
         case '$regularExpression': {
-            if (isObject(payload)) {
+            if (isPlainObject(payload)) {
                 const { pattern, options } = payload as { pattern?: unknown; options?: unknown };
                 return `/${text(pattern)}/${text(options)}`;
             }
@@ -155,7 +160,7 @@ export function collectTypedFields(doc: unknown, prefix = ''): TypedField[] {
             value.forEach((item, index) => walk(item, `${path}[${index}]`));
             return;
         }
-        if (isObject(value)) {
+        if (isPlainObject(value)) {
             Object.keys(value).forEach((key) => walk(value[key], path ? `${path}.${key}` : key));
         }
     };
@@ -244,13 +249,9 @@ export function parseDocText(text: string): unknown | null {
     }
 }
 
-function formatDate(ms: number): string {
-    if (!Number.isFinite(ms)) {
-        return '';
-    }
-    const date = new Date(ms);
-    const pad = (v: number) => String(v).padStart(2, '0');
-    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+/** 毫秒时间戳 → 本地时间文本；非有限值视为无值（0 是合法时间戳，不能按缺省丢掉） */
+function formatEpochMs(ms: number): string {
+    return Number.isFinite(ms) ? formatDate(new Date(ms)) : '';
 }
 
 /**

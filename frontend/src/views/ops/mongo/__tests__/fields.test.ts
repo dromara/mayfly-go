@@ -60,6 +60,14 @@ describe('flattenFields', () => {
         expect(date.display).toMatch(/^202\d-\d{2}-\d{2} /);
     });
 
+    it('未知的 $ 开头单键文档不是类型包装，仍按嵌套文档下钻', () => {
+        const fields = flattenFields({ cond: { $expr: 1 }, raw: { $unknownOp: 1 } });
+        expect(fieldOf(fields, 'cond.$expr').kind).toBe('Number');
+        expect(fieldOf(fields, 'cond.$expr').typed).toBe(false);
+        expect(fieldOf(fields, 'raw.$unknownOp').kind).toBe('Number');
+        expect(fieldOf(fields, 'raw.$unknownOp').typed).toBe(false);
+    });
+
     it('null 是合法值而不是缺字段', () => {
         const fields = flattenFields({ note: null });
         expect(fieldOf(fields, 'note').display).toBe('null');

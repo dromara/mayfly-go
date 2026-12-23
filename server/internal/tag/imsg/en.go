@@ -34,4 +34,6 @@ var En = map[i18n.MsgId]string{
 	ErrResourceNotExist:           "The resource information associated with the authorization credential does not exist, please check the resource code",
 	ErrPublicAcNotAllowModifyType: "Public authorization credentials do not allow credential types to be modified",
 	ErrPublicAcNotExist:           "Public authorization credentials [{{.acName}}] do not exist",
+
+	ErrTagNameEmpty: "Tag/team name cannot be empty",
 }

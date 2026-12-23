@@ -12,11 +12,11 @@
         class="es-edit-index h-full"
     >
         <el-auto-resizer>
-            <template #default="{ height, width }">
+            <template #default="{ height }">
                 <auto-form ref="formRef" v-model="formData" :items="items">
                     <template #copyIdxName>
                         <el-space>
-                            <el-select v-model="formData.copyIdxName" style="width: 200px" filterable>
+                            <el-select v-model="formData.copyIdxName" class="w-[200px]" filterable>
                                 <el-option v-for="idx in idxNames" :key="idx" :value="idx" :label="idx" />
                             </el-select>
                             <el-button @click="onCopyMappings" link type="primary">{{ t('es.copyMappings') }}</el-button>
@@ -25,14 +25,20 @@
                     </template>
 
                     <template #mappings>
-                        <monaco-editor v-model="formData.mappings" language="json" :height="height - 130 + 'px'" width="100%" :options="{ tabSize: 2 }" />
+                        <monaco-editor
+                            v-model="formData.mappings"
+                            language="json"
+                            :height="Math.max(height - 130, 200) + 'px'"
+                            width="100%"
+                            :options="{ tabSize: 2 }"
+                        />
                     </template>
                 </auto-form>
             </template>
         </el-auto-resizer>
         <template #footer>
             <el-button @click="visible = false">{{ t('common.cancel') }}</el-button>
-            <el-button type="primary" @click="confirm" :loading="loading">{{ t('common.confirm') }}</el-button>
+            <el-button type="primary" v-auth="'es:data:save'" @click="confirm" :loading="loading">{{ t('common.confirm') }}</el-button>
         </template>
     </el-drawer>
 </template>
@@ -40,12 +46,16 @@
 <script setup lang="ts">
 import MonacoEditor from '@/components/monaco/MonacoEditor.vue';
 import { AutoForm, type AutoFormItem } from '@/components/auto-form';
+import { hasPerm } from '@/components/auth/auth';
 import { Msg } from '@/hooks/useI18n';
 import { esApi } from '@/views/ops/es/api';
-import { ref, useTemplateRef, watch, type PropType } from 'vue';
+import { computed, ref, useTemplateRef, watch, type PropType } from 'vue';
 import { useI18n } from 'vue-i18n';
 
 const { t } = useI18n();
+
+// 建索引走 PUT /{index}，后端要求 es:data:save
+const canSave = computed(() => hasPerm('es:data:save'));
 
 const defaultSettings = {
     number_of_shards: 5,
@@ -104,7 +114,7 @@ const formData = ref({
 });
 
 const props = defineProps({
-    instId: { type: Number, required: true },
+    instCode: { type: String, required: true },
     idxNames: { type: Array as PropType<string[]>, default: () => [] },
 });
 const loading = ref(false);
@@ -114,7 +124,7 @@ const formRef = useTemplateRef<{ validate: (...args: unknown[]) => unknown }>('f
 const items: AutoFormItem[] = [
     { prop: 'idxName', label: 'es.indexName', required: true, props: { maxlength: 200, showWordLimit: true } },
     { prop: 'copyIdxName', type: 'custom' },
-    { prop: 'mappings', label: 'mappings', type: 'custom', required: true },
+    { prop: 'mappings', label: 'es.indexMapping', type: 'custom', required: true },
 ];
 
 const visible = defineModel<boolean>('visible');
@@ -131,41 +141,65 @@ watch(visible, async (x) => {
 const emit = defineEmits(['success']);
 
 const confirm = async () => {
-    await formRef.value?.validate();
-    loading.value = true;
+    if (!canSave.value || !formRef.value || loading.value) return;
+    const valid = await Promise.resolve(formRef.value.validate()).then(() => true).catch(() => false);
+    if (!valid) return;
     if (!formData.value.idxName) {
         Msg.warning('es.requireIndexName');
         return;
     }
-    await esApi.proxyReq('put', props.instId, `/${formData.value.idxName}`, JSON.parse(formData.value.mappings));
-    Msg.saveSuccess();
-    emit('success');
-    loading.value = false;
-    visible.value = false;
+    let payload: unknown;
+    try {
+        payload = JSON.parse(formData.value.mappings);
+    } catch {
+        Msg.error('es.docJsonError');
+        return;
+    }
+    if (payload === null || typeof payload !== 'object' || Array.isArray(payload)) {
+        Msg.error('es.docJsonError');
+        return;
+    }
+    loading.value = true;
+    try {
+        await esApi.proxyReq('put', props.instCode, `/${encodeURIComponent(formData.value.idxName)}`, payload as Record<string, unknown>);
+        Msg.saveSuccess();
+        emit('success');
+        visible.value = false;
+    } catch (error) {
+        console.error('create index failed:', error);
+    } finally {
+        loading.value = false;
+    }
 };
 
 const onSampleMappings = () => {
     formData.value.mappings = JSON.stringify(sampleMappings, null, 2);
 };
 const onCopyMappings = async () => {
-    let mp = await esApi.proxyReq<Record<string, { mappings: { properties?: Record<string, unknown> } }>>(
-        'get',
-        props.instId,
-        `/${formData.value.copyIdxName}/_mappings`
-    );
-    let properties = mp[formData.value.copyIdxName].mappings.properties;
-    formData.value.mappings = JSON.stringify(
-        {
-            mappings: {
-                properties,
+    const copyIdxName = formData.value.copyIdxName;
+    if (!copyIdxName) {
+        Msg.warning('es.requireCopyIndexName');
+        return;
+    }
+    try {
+        const mp = await esApi.proxyReq<Record<string, { mappings: { properties?: Record<string, unknown> } }>>(
+            'get',
+            props.instCode,
+            `/${copyIdxName}/_mappings`
+        );
+        const properties = mp?.[copyIdxName]?.mappings?.properties ?? {};
+        formData.value.mappings = JSON.stringify(
+            {
+                mappings: {
+                    properties,
+                },
+                settings: defaultSettings,
             },
-            settings: defaultSettings,
-        },
-        null,
-        2
-    );
+            null,
+            2
+        );
+    } catch (error) {
+        console.error('copy mappings failed:', error);
+    }
 };
 </script>
-<style scoped>
-
-</style>

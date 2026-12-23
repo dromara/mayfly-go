@@ -1,6 +1,7 @@
 package captcha
 
 import (
+	"mayfly-go/pkg/logx"
 	"mayfly-go/pkg/rediscli"
 	"time"
 
@@ -43,8 +44,7 @@ const CAPTCHA = "mayfly:captcha:"
 // 实现设置captcha的方法
 func (r RedisStore) Set(id string, value string) error {
 	//time.Minute*2：有效时间2分钟
-	rediscli.Set(CAPTCHA+id, value, time.Minute*2)
-	return nil
+	return rediscli.Set(CAPTCHA+id, value, time.Minute*2)
 }
 
 // 实现获取captcha的方法
@@ -56,7 +56,9 @@ func (r RedisStore) Get(id string, clear bool) string {
 	}
 	if clear {
 		//clear为true，验证通过，删除这个验证码
-		rediscli.Del(key)
+		if _, err := rediscli.Del(key); err != nil {
+			logx.Warnf("delete captcha failed: %s", err.Error())
+		}
 	}
 	return val
 }

@@ -3,68 +3,53 @@ package storage
 import (
 	"context"
 	"fmt"
-	"io"
+	"sync"
+
 	"mayfly-go/internal/file/config"
+	domainstorage "mayfly-go/internal/file/domain/storage"
 	"mayfly-go/internal/file/imsg"
 	"mayfly-go/pkg/errorx"
-	"sync"
+	"mayfly-go/pkg/ioc"
 )
 
-// 存储介质类型标识（与t_sys_file.storage_type取值一致）
-const (
-	TypeLocal = "local"
-	TypeS3    = "s3"
-)
+// Resolver 文件存储解析器（domainstorage.Resolver 端口实现），经 IOC 注册注入 application。
+type Resolver struct{}
 
-// Info 存储介质信息
-type Info struct {
-	Type string
-	// Bucket s3存储桶名，仅s3介质有值
-	Bucket string
-}
+var _ domainstorage.Resolver = (*Resolver)(nil)
 
-// Storage 文件存储抽象，屏蔽底层存储介质（本地磁盘、s3对象存储等）差异。
-// key为全局唯一的文件路径标识，统一使用'/'作为分隔符（s3 object key格式）。
-type Storage interface {
-	// OpenWriter 创建指定key的文件写入器，调用方负责关闭。
-	// 关闭后数据才会完整写入底层存储，关闭错误需视为写入失败
-	OpenWriter(ctx context.Context, key string) (io.WriteCloser, error)
-
-	// OpenReader 打开指定key的文件读取器，调用方负责关闭
-	OpenReader(ctx context.Context, key string) (io.ReadCloser, error)
-
-	// Remove 删除指定key的文件，文件不存在时不视为错误
-	Remove(ctx context.Context, key string) error
+// InitIoc 注册存储解析器组件
+func InitIoc() {
+	ioc.Register(new(Resolver))
 }
 
 // CurrentInfo 获取当前配置对应的存储介质信息
-func CurrentInfo() Info {
+func (r *Resolver) CurrentInfo() domainstorage.Info {
 	cfg := config.GetFileConfig()
 	if cfg.S3 != nil {
-		return Info{Type: TypeS3, Bucket: cfg.S3.Bucket}
+		return domainstorage.Info{Type: domainstorage.TypeS3, Bucket: cfg.S3.Bucket}
 	}
-	return Info{Type: TypeLocal}
+	return domainstorage.Info{Type: domainstorage.TypeLocal}
 }
 
 // GetStorage 获取当前配置对应的存储实现
-func GetStorage(ctx context.Context) (Storage, error) {
-	return GetStorageByType(ctx, CurrentInfo().Type)
+func (r *Resolver) GetStorage(ctx context.Context) (domainstorage.Storage, error) {
+	return r.getStorageByType(ctx, r.CurrentInfo().Type)
 }
 
 // GetByFileInfo 根据文件记录的存储元信息获取对应的存储实现。
-// storageType为空视为local（存量数据兼容）；
-// s3文件会校验其记录的bucket与当前s3配置的一致性，避免bucket变更后对文件产生误操作
-func GetByFileInfo(ctx context.Context, storageType string, extraBucket string) (Storage, error) {
+// storageType 为空视为 local（存量数据兼容）；
+// s3 文件会校验其记录的 bucket 与当前 s3 配置的一致性，避免 bucket 变更后对文件产生误操作
+func (r *Resolver) GetByFileInfo(ctx context.Context, storageType string, extraBucket string) (domainstorage.Storage, error) {
 	if storageType == "" {
-		storageType = TypeLocal
+		storageType = domainstorage.TypeLocal
 	}
-	s, err := GetStorageByType(ctx, storageType)
+	s, err := r.getStorageByType(ctx, storageType)
 	if err != nil {
 		return nil, err
 	}
 
-	if storageType == TypeS3 && extraBucket != "" {
-		if info := CurrentInfo(); info.Type == TypeS3 && extraBucket != info.Bucket {
+	if storageType == domainstorage.TypeS3 && extraBucket != "" {
+		if info := r.CurrentInfo(); info.Type == domainstorage.TypeS3 && extraBucket != info.Bucket {
 			return nil, errorx.NewBizI(ctx, imsg.ErrS3BucketMismatch, "bucket", extraBucket, "current", info.Bucket)
 		}
 	}
@@ -73,7 +58,7 @@ func GetByFileInfo(ctx context.Context, storageType string, extraBucket string) 
 
 type storageHolder struct {
 	fingerprint string
-	storage     Storage
+	storage     domainstorage.Storage
 }
 
 var (
@@ -81,24 +66,24 @@ var (
 	holders = map[string]*storageHolder{} // key: 存储介质类型
 )
 
-// GetStorageByType 获取指定类型的存储实现（按类型缓存实例，配置指纹变更后自动重建；
-// 开闭原则：新增存储介质只需实现Storage接口并在此扩展选择逻辑）。
-// 若指定s3但未配置s3则返回错误
-func GetStorageByType(ctx context.Context, storageType string) (Storage, error) {
+// getStorageByType 获取指定类型的存储实现（按类型缓存实例，配置指纹变更后自动重建；
+// 开闭原则：新增存储介质只需实现 domainstorage.Storage 接口并在此扩展选择逻辑）。
+// 若指定 s3 但未配置 s3 则返回错误
+func (r *Resolver) getStorageByType(ctx context.Context, storageType string) (domainstorage.Storage, error) {
 	cfg := config.GetFileConfig()
 
 	var fp string
-	var build func() (Storage, error)
+	var build func() (domainstorage.Storage, error)
 	switch storageType {
-	case TypeS3:
+	case domainstorage.TypeS3:
 		if cfg.S3 == nil {
 			return nil, errorx.NewBizI(ctx, imsg.ErrS3NotConfigured)
 		}
 		fp = configFingerprint(cfg.S3)
-		build = func() (Storage, error) { return newS3Storage(cfg.S3) }
-	case TypeLocal:
+		build = func() (domainstorage.Storage, error) { return newS3Storage(cfg.S3) }
+	case domainstorage.TypeLocal:
 		fp = "local:" + cfg.BasePath
-		build = func() (Storage, error) { return newLocalStorage(cfg.BasePath), nil }
+		build = func() (domainstorage.Storage, error) { return newLocalStorage(cfg.BasePath), nil }
 	default:
 		return nil, fmt.Errorf("unknown storage type: %s", storageType)
 	}

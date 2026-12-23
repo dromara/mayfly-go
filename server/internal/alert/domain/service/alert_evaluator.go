@@ -53,21 +53,19 @@ type AlertEvaluator interface {
 	Evaluate(ctx context.Context, param *EvalParam) (*EvalResult, error)
 
 	// ResourceName 返回资源展示名，用于告警事件冗余存储与前端展示；
-	// 无法解析时返回空字符串（不视为错误）
-	ResourceName(resourceId uint64) string
+	// 无法解析时返回空字符串（不视为错误）。停用资源仍须给出名称
+	ResourceName(resourceCode string) string
 
-	// ResourceExists 判断资源是否存在。规则保存时用于拦截指向已删除资源的配置，
-	// 否则该规则永远不会命中任何资源，用户无感知
-	ResourceExists(resourceId uint64) bool
-
-	// ResourceIdsByCodes 通过资源 code 列表查询资源 ID 列表，用于标签范围展开
-	ResourceIdsByCodes(codes []string) []uint64
+	// ResourceExists 判断资源是否存在（只判是否已删除；停用不等于不存在，停用资源仍是
+	// 合法规则目标）。规则保存时用于拦截指向已删除资源的配置，否则该规则永远不会命中
+	// 任何资源，用户无感知
+	ResourceExists(resourceCode string) bool
 }
 
 // EvalParam 评估参数
 type EvalParam struct {
-	Rule       *entity.AlertRule
-	ResourceId uint64
+	Rule         *entity.AlertRule
+	ResourceCode string
 }
 
 // EvalResult 评估结果
@@ -202,21 +200,21 @@ func ValidateMetrics(defs []MetricDefinition) error {
 }
 
 // ResourceExists 资源是否存在；资源类型无评估器时返回 false
-func ResourceExists(resourceType int8, resourceId uint64) bool {
+func ResourceExists(resourceType int8, resourceCode string) bool {
 	e, ok := GetEvaluator(resourceType)
 	if !ok {
 		return false
 	}
-	return e.ResourceExists(resourceId)
+	return e.ResourceExists(resourceCode)
 }
 
 // ResourceName 获取资源展示名；资源类型无评估器或解析失败时返回空字符串
-func ResourceName(resourceType int8, resourceId uint64) string {
+func ResourceName(resourceType int8, resourceCode string) string {
 	e, ok := GetEvaluator(resourceType)
 	if !ok {
 		return ""
 	}
-	return e.ResourceName(resourceId)
+	return e.ResourceName(resourceCode)
 }
 
 // ---- 越界时间追踪器接口（由 infra/cache 实现） ----
@@ -224,11 +222,11 @@ func ResourceName(resourceType int8, resourceId uint64) string {
 // BreachTracker 首次越界时间追踪器，用于防抖判断
 type BreachTracker interface {
 	// GetFirstBreach 获取首次越界时间，零值表示无记录
-	GetFirstBreach(ruleId, resourceId uint64) time.Time
+	GetFirstBreach(ruleId uint64, resourceCode string) time.Time
 	// SetFirstBreach 记录首次越界时间
-	SetFirstBreach(ruleId, resourceId uint64, t time.Time)
+	SetFirstBreach(ruleId uint64, resourceCode string, t time.Time)
 	// DelFirstBreach 删除越界记录（恢复时调用）
-	DelFirstBreach(ruleId, resourceId uint64)
+	DelFirstBreach(ruleId uint64, resourceCode string)
 }
 
 // ---- 连续计数器接口（由 infra/cache 实现） ----

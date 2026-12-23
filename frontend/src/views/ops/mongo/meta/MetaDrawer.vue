@@ -9,7 +9,7 @@
                         {{ $t('mongo.createIndex') }}
                     </el-button>
                     <el-tooltip :content="$t('common.refresh')" placement="top">
-                        <el-button size="small" icon="refresh" :loading="state.loading" :disabled="!target" @click="load" />
+                        <el-button size="small" icon="refresh" :loading="state.loading" :disabled="!target" @click="onRefresh" />
                     </el-tooltip>
                 </div>
             </div>
@@ -115,7 +115,7 @@ const emit = defineEmits<{
     changed: [];
 }>();
 
-const { state, load, createIndexes, dropIndex } = useCollectionMeta();
+const { state, load, createIndexes, dropIndex, reset } = useCollectionMeta();
 
 const createVisible = ref(false);
 const specText = ref(indexSpecTemplate());
@@ -137,7 +137,12 @@ const stats = computed(() => state.meta?.stats);
 const indexes = computed<MongoIndexInfo[]>(() => state.meta?.indexes ?? []);
 
 watch(visible, async (open) => {
-    if (open && props.target) {
+    if (!open) {
+        reset();
+        return;
+    }
+    if (props.target) {
+        reset();
         await load(props.target);
     }
 });
@@ -146,11 +151,21 @@ watch(visible, async (open) => {
 watch(
     () => props.target,
     async (target) => {
-        if (visible.value && target) {
+        if (!visible.value) {
+            return;
+        }
+        reset();
+        if (target) {
             await load(target);
         }
     }
 );
+
+function onRefresh() {
+    if (props.target) {
+        void load(props.target);
+    }
+}
 
 function keysText(keys: MongoIndexKey[]): string {
     return (keys ?? [])
@@ -186,7 +201,7 @@ async function onCopySpec(row: MongoIndexInfo) {
 }
 
 async function onCreateIndexes() {
-    if (!props.target) {
+    if (!props.target || state.writing) {
         return;
     }
     if (await createIndexes(props.target, specText.value)) {
@@ -197,7 +212,7 @@ async function onCreateIndexes() {
 }
 
 async function onDropIndex(row: MongoIndexInfo) {
-    if (!props.target) {
+    if (!props.target || state.writing) {
         return;
     }
     if (!(await confirmByName(row.name))) {

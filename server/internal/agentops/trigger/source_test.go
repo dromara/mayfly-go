@@ -16,7 +16,7 @@ func TestMatchByFields(t *testing.T) {
 	evt := &event.OpsTriggerEvent{
 		Source:       SourceTypeAlert,
 		ResourceType: "machine",
-		ResourceId:   7,
+		ResourceCode: "res-7",
 		Severity:     "P0",
 		Metric:       "cpu_usage",
 	}
@@ -31,8 +31,8 @@ func TestMatchByFields(t *testing.T) {
 	require.False(t, MatchByFields(evt, &MatchCondition{ResourceType: "db"}))
 
 	// 资源 id 白名单
-	require.True(t, MatchByFields(evt, &MatchCondition{ResourceIds: []uint64{1, 7, 9}}))
-	require.False(t, MatchByFields(evt, &MatchCondition{ResourceIds: []uint64{1, 9}}))
+	require.True(t, MatchByFields(evt, &MatchCondition{ResourceCodes: []string{"res-1", "res-7", "res-9"}}))
+	require.False(t, MatchByFields(evt, &MatchCondition{ResourceCodes: []string{"res-1", "res-9"}}))
 
 	// 严重级白名单：大小写不敏感
 	require.True(t, MatchByFields(evt, &MatchCondition{Severities: []string{"p0", "P1"}}))
@@ -76,7 +76,7 @@ func TestWebhookSourceNormalize(t *testing.T) {
 	raw := map[string]any{
 		"sourceRef":    "ext-1",
 		"resourceType": "db",
-		"resourceId":   float64(12), // encoding/json 默认把数字解成 float64
+		"resourceCode": "res-12",
 		"resourceName": "tokhub",
 		"severity":     "P1",
 		"metric":       "slow_query",
@@ -89,7 +89,7 @@ func TestWebhookSourceNormalize(t *testing.T) {
 	require.Equal(t, SourceTypeWebhook, evt.Source)
 	require.Equal(t, "ext-1", evt.SourceRef)
 	require.Equal(t, "db", evt.ResourceType)
-	require.Equal(t, uint64(12), evt.ResourceId)
+	require.Equal(t, "res-12", evt.ResourceCode)
 	require.Equal(t, "tokhub", evt.ResourceName)
 	require.Equal(t, "P1", evt.Severity)
 	require.Equal(t, "slow_query", evt.Metric)

@@ -109,14 +109,14 @@ func TestSaveTagValidationAndActions(t *testing.T) {
 	t.Run("bind requires algorithm or rule", func(t *testing.T) {
 		repo := &fakeMaskColumnRepo{}
 		app := &MaskAppImpl{maskColumnRepo: repo}
-		require.Error(t, app.SaveTag(context.Background(), &entity.DbMaskColumn{InstanceId: 7, Action: entity.MaskColumnActionBind}))
+		require.Error(t, app.SaveTag(context.Background(), &entity.DbMaskColumn{InstanceCode: "inst_7", Action: entity.MaskColumnActionBind}))
 		assert.Nil(t, repo.saved)
 	})
 
 	t.Run("bind rejects unknown algorithm", func(t *testing.T) {
 		repo := &fakeMaskColumnRepo{}
 		app := &MaskAppImpl{maskColumnRepo: repo}
-		require.Error(t, app.SaveTag(context.Background(), &entity.DbMaskColumn{InstanceId: 7, Action: entity.MaskColumnActionBind, Algorithm: "not-exist"}))
+		require.Error(t, app.SaveTag(context.Background(), &entity.DbMaskColumn{InstanceCode: "inst_7", Action: entity.MaskColumnActionBind, Algorithm: "not-exist"}))
 		assert.Nil(t, repo.saved)
 	})
 
@@ -124,7 +124,7 @@ func TestSaveTagValidationAndActions(t *testing.T) {
 		ruleRepo := &fakeMaskRuleRepo{byID: &entity.DbMaskRule{Id: 3}}
 		columnRepo := &fakeMaskColumnRepo{}
 		app := &MaskAppImpl{maskRuleRepo: ruleRepo, maskColumnRepo: columnRepo}
-		tag := &entity.DbMaskColumn{InstanceId: 7, Action: entity.MaskColumnActionBind, RuleId: 3}
+		tag := &entity.DbMaskColumn{InstanceCode: "inst_7", Action: entity.MaskColumnActionBind, RuleId: 3}
 		require.NoError(t, app.SaveTag(context.Background(), tag))
 		assert.Same(t, tag, columnRepo.saved)
 	})
@@ -132,7 +132,7 @@ func TestSaveTagValidationAndActions(t *testing.T) {
 	t.Run("exempt needs no binding", func(t *testing.T) {
 		repo := &fakeMaskColumnRepo{}
 		app := &MaskAppImpl{maskColumnRepo: repo}
-		tag := &entity.DbMaskColumn{InstanceId: 7, Action: entity.MaskColumnActionExempt}
+		tag := &entity.DbMaskColumn{InstanceCode: "inst_7", Action: entity.MaskColumnActionExempt}
 		require.NoError(t, app.SaveTag(context.Background(), tag))
 		assert.Same(t, tag, repo.saved)
 		assert.Equal(t, int64(1), app.planCache.version)
@@ -140,8 +140,8 @@ func TestSaveTagValidationAndActions(t *testing.T) {
 
 	t.Run("invalid action and params", func(t *testing.T) {
 		for _, tag := range []*entity.DbMaskColumn{
-			{InstanceId: 7, Action: 99},
-			{InstanceId: 7, Action: entity.MaskColumnActionExempt, Params: "not-json"},
+			{InstanceCode: "inst_7", Action: 99},
+			{InstanceCode: "inst_7", Action: entity.MaskColumnActionExempt, Params: "not-json"},
 		} {
 			repo := &fakeMaskColumnRepo{}
 			app := &MaskAppImpl{maskColumnRepo: repo}

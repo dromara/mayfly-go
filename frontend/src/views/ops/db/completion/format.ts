@@ -12,6 +12,12 @@ import type { ColumnMetadata, DbTableInfo } from '../types';
  */
 
 /**
+ * sortText 统一补零到等宽：Monaco 按字符串字典序排序，原样拼数字会让第 100 项（"1000"）
+ * 排到第 11 项（"101"）之前。等宽后前缀仍保留分档语义：字段 1xx < 表/视图 3xx < 值 5xx。
+ */
+const sortTextOf = (base: number, index: number): string => String(base + index).padStart(6, '0');
+
+/**
  * 字段建议项：label 为裸字段名，右侧灰显 `类型 · 注释`。
  * 数据来自按表结构化列元数据（c-metadata）：类型优先取完整列类型（含长度/精度），回退基础数据类型。
  */
@@ -26,7 +32,7 @@ export function buildColumnSuggestion(col: ColumnMetadata, index: number, range:
         insertText: col.columnName,
         range,
         // 使用表字段声明顺序排序，排序需为字符串类型
-        sortText: 100 + index + '',
+        sortText: sortTextOf(100, index),
     };
 }
 
@@ -46,7 +52,29 @@ export function buildValueSuggestion(value: string, column: string, index: numbe
         insertText,
         range,
         // 值排在字段与表之后，排序需为字符串类型
-        sortText: 500 + index + '',
+        sortText: sortTextOf(500, index),
+    };
+}
+
+/** 表/视图共用的关系建议项（两者仅图标不同） */
+function buildRelationSuggestion(
+    target: { name: string; comment?: string },
+    kind: languages.CompletionItemKind,
+    index: number,
+    range: IRange
+): languages.CompletionItem {
+    const description = target.comment ?? '';
+    return {
+        label: {
+            label: target.name,
+            description,
+        },
+        kind,
+        detail: description,
+        insertText: target.name,
+        range,
+        // 表与视图同档（在字段之后、值之前），排序需为字符串类型
+        sortText: sortTextOf(300, index),
     };
 }
 
@@ -55,19 +83,7 @@ export function buildValueSuggestion(value: string, column: string, index: numbe
  * 引用符包裹由贡献者统一经 quoteSuggestions(ctx.quoteIdentifier) 完成，此处不做二次决策（见 quoter.ts）。
  */
 export function buildTableSuggestion(tableMeta: DbTableInfo, index: number, range: IRange): languages.CompletionItem {
-    const { tableName, tableComment } = tableMeta;
-    return {
-        label: {
-            label: tableName,
-            description: tableComment ?? '',
-        },
-        kind: languages.CompletionItemKind.File,
-        detail: tableComment ?? '',
-        insertText: tableName,
-        range,
-        // 表名排在字段之后，排序需为字符串类型
-        sortText: 300 + index + '',
-    };
+    return buildRelationSuggestion({ name: tableMeta.tableName, comment: tableMeta.tableComment }, languages.CompletionItemKind.File, index, range);
 }
 
 /**
@@ -75,16 +91,5 @@ export function buildTableSuggestion(tableMeta: DbTableInfo, index: number, rang
  * 引用符包裹同表，由贡献者统一经 quoteSuggestions 完成。
  */
 export function buildViewSuggestion(view: { name: string; comment?: string }, index: number, range: IRange): languages.CompletionItem {
-    return {
-        label: {
-            label: view.name,
-            description: view.comment ?? '',
-        },
-        kind: languages.CompletionItemKind.Class,
-        detail: view.comment ?? '',
-        insertText: view.name,
-        range,
-        // 视图与表同档排序（表名之后、字段之后），排序需为字符串类型
-        sortText: 300 + index + '',
-    };
+    return buildRelationSuggestion(view, languages.CompletionItemKind.Class, index, range);
 }

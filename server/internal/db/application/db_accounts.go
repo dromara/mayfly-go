@@ -39,7 +39,7 @@ type AccountOverview struct {
 
 // AccountsApp 实例账号盘点
 type AccountsApp interface {
-	Overview(ctx context.Context, dbId uint64, dbName string) (*AccountOverview, error)
+	Overview(ctx context.Context, dbCode string, dbName string) (*AccountOverview, error)
 }
 
 func GetAccountsApp() AccountsApp {
@@ -92,8 +92,8 @@ func accountRisks(accounts []*dbi.AccountInfo) []AccountRisk {
 }
 
 // Overview 盘点实例账号
-func (a *accountsAppImpl) Overview(ctx context.Context, dbId uint64, dbName string) (*AccountOverview, error) {
-	conn, err := a.dbApp.GetDbConn(ctx, dbId, dbName)
+func (a *accountsAppImpl) Overview(ctx context.Context, dbCode string, dbName string) (*AccountOverview, error) {
+	conn, err := a.dbApp.GetDbConn(ctx, dbCode, dbName)
 	if err != nil {
 		return nil, err
 	}

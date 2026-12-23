@@ -140,9 +140,7 @@ func (p *procdefAppImpl) PolicySchema(ctx context.Context) *dto.PolicySchema {
 		for _, check := range trigger.ChecksOf(meta.BizType) {
 			scenario.Checks = append(scenario.Checks, policyCheckSchema(check))
 		}
-		for _, segment := range segments[meta.BizType] {
-			scenario.Segments = append(scenario.Segments, segment)
-		}
+		scenario.Segments = append(scenario.Segments, segments[meta.BizType]...)
 		// 流程内部条件的字段字典单独一栏：触发策略编辑器遍历 Scenarios 时不会拿到一张空卡片
 		if meta.ConditionOnly {
 			schema.ConditionScenarios = append(schema.ConditionScenarios, scenario)

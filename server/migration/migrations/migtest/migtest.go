@@ -12,6 +12,8 @@ package migtest
 
 import (
 	"fmt"
+	"net/url"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -24,6 +26,7 @@ import (
 
 	"github.com/glebarez/sqlite"
 	"github.com/go-gormigrate/gormigrate/v2"
+	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/require"
 	"gorm.io/driver/mysql"
 	"gorm.io/gorm"
@@ -32,6 +35,9 @@ import (
 
 // ItMysqlDSNEnv 真实 MySQL 集成测试的 admin DSN 环境变量（不带库名，需要建库权限）
 const ItMysqlDSNEnv = "MAYFLY_IT_MIGRATION_MYSQL_DSN"
+
+// ItPostgresDSNEnv 真实 PostgreSQL 集成测试的 admin DSN 环境变量（连到 postgres 维护库即可，需要建库权限）
+const ItPostgresDSNEnv = "MAYFLY_IT_MIGRATION_POSTGRES_DSN"
 
 // OpenSqlite 打开迁移链端到端验证用的 SQLite 内存库。
 // NamingStrategy 必须取生产的同一份，否则没写 TableName() 的实体会被解析到另一张表上
@@ -93,6 +99,53 @@ func OpenMysqlTempDB(t *testing.T, adminDSN string) (*gorm.DB, func()) {
 	return db, func() {
 		require.NoError(t, admin.Exec("DROP DATABASE IF EXISTS `"+dbName+"`").Error)
 	}
+}
+
+// OpenPostgresTempDB 在真实 PostgreSQL 上开一个进程独占的随机临时库，返回库连接与「删库」收尾函数
+func OpenPostgresTempDB(t *testing.T, adminDSN string) (*gorm.DB, func()) {
+	t.Helper()
+	admin, err := gorm.Open(gormx.NewPostgresDialector(adminDSN), &gorm.Config{
+		Logger:         logger.Default.LogMode(logger.Silent),
+		NamingStrategy: gormx.MetaNamingStrategy(),
+	})
+	require.NoError(t, err)
+
+	// 库名由本测试生成的纳秒时间戳常量拼接，无外部输入面
+	dbName := fmt.Sprintf("mayfly_mig_it_%d", time.Now().UnixNano())
+	require.NoError(t, admin.Exec("CREATE DATABASE "+pgx.Identifier{dbName}.Sanitize()).Error)
+
+	db, err := gorm.Open(gormx.NewPostgresDialector(replacePostgresDBName(adminDSN, dbName)), &gorm.Config{
+		Logger:         logger.Default.LogMode(logger.Silent),
+		NamingStrategy: gormx.MetaNamingStrategy(),
+	})
+	require.NoError(t, err)
+
+	return db, func() {
+		// 先关业务连接再删库：pg 不允许删除仍有活跃连接的库（FORCE 只是尽力踢断，显式关闭更确定）
+		if sqlDB, closeErr := db.DB(); closeErr == nil {
+			_ = sqlDB.Close()
+		}
+		require.NoError(t, admin.Exec("DROP DATABASE IF EXISTS "+pgx.Identifier{dbName}.Sanitize()+" WITH (FORCE)").Error)
+		if adminSQLDB, closeErr := admin.DB(); closeErr == nil {
+			_ = adminSQLDB.Close()
+		}
+	}
+}
+
+// replacePostgresDBName 把 admin DSN 的数据库名换成临时库名，同时支持 URL 与 key=value 两种 DSN 形态
+func replacePostgresDBName(dsn, dbName string) string {
+	if strings.HasPrefix(dsn, "postgres://") || strings.HasPrefix(dsn, "postgresql://") {
+		u, err := url.Parse(dsn)
+		if err == nil {
+			u.Path = "/" + dbName
+			return u.String()
+		}
+	}
+	dbNameRe := regexp.MustCompile(`(?i)(^|\s)dbname=(?:'[^']*'|"[^"]*"|\S+)`)
+	if dbNameRe.MatchString(dsn) {
+		return dbNameRe.ReplaceAllString(dsn, "${1}dbname="+dbName)
+	}
+	return strings.TrimSpace(dsn) + " dbname=" + dbName
 }
 
 // RequireChainArtifacts 断言迁移链的链级落库事实：迁移全部记账（隐含迁移 ID 无重复）、

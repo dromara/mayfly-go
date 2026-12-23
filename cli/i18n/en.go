@@ -10,6 +10,7 @@ var en = map[string]string{
 	MsgNo:       "No",
 	MsgIndex:    "No.",
 	MsgName:     "Name",
+	MsgCode:     "Code",
 	MsgType:     "Type",
 	MsgAddress:  "Address",
 	MsgMode:     "Mode",
@@ -39,14 +40,14 @@ var en = map[string]string{
 
 	// Global flags
 	MsgFlagTimeout:  "Request timeout in seconds",
-	MsgFlagName:     "Resource name (alternative to --id)",
+	MsgFlagName:     "Resource name (alternative to --code)",
 	MsgFlagOutput:   "Output format (table/json/csv/yaml)",
 	MsgFlagProfile:  "Server profile name",
 	MsgFlagAgent:    "Agent mode (disable interactive, JSON output, structured error codes)",
 	MsgFlagDryRun:   "Dry-run mode (show what would be executed without actually running)",
 	MsgFlagPage:     "Page number (starting from 1)",
 	MsgFlagPageSize: "Items per page",
-	MsgFlagIds:      "Multiple IDs (comma-separated)",
+	MsgFlagIds:      "Multiple resource codes (comma-separated)",
 
 	// Agent commands
 	MsgAgentCommandsShort: "List all available commands (machine-readable)",
@@ -54,9 +55,9 @@ var en = map[string]string{
 
 	// Resource resolve errors
 	MsgResolveNotFound:    "{{.type}} '{{.name}}' not found",
-	MsgResolveMultiple:    "Multiple {{.type}} matched '{{.name}}', please use exact name or ID",
+	MsgResolveMultiple:    "Multiple {{.type}} matched '{{.name}}', please use exact name or code",
 	MsgResolveUnsupported: "Unsupported resource type: {{.type}}",
-	MsgResolveCannotParse: "Cannot parse ID from matched {{.type}}",
+	MsgResolveCannotParse: "Cannot parse code from matched {{.type}}",
 
 	MsgCfgHomeDirFailed:   "Failed to get user home directory",
 	MsgCfgReadFailed:      "Failed to read config file",
@@ -76,9 +77,9 @@ var en = map[string]string{
 Agent usage:
   mayfly-cli --json login -s http://host -u admin -p password
   mayfly-cli --json db list
-  mayfly-cli --json db exec --id 1 --db mydb --sql "SELECT 1"
+  mayfly-cli --json db exec --code <code> --db mydb --sql "SELECT 1"
   mayfly-cli --json ssh list
-  mayfly-cli --json redis exec --id 1 --db 0 --cmd "GET key"
+  mayfly-cli --json redis exec --code <code> --db 0 --cmd "GET key"
 
 Use --json flag for structured JSON output, ideal for programmatic parsing.`,
 
@@ -180,13 +181,13 @@ Agent usage:
 	MsgDbNoResource:   "No database resources found",
 	MsgDbTableHeaders: "No.,Name,Type,Address",
 	MsgDbTableTip:     "Enter number to select database, or q to quit",
-	MsgDbExecShort:    "Execute SQL statement (using actual ID)",
-	MsgDbExecLong: `Execute SQL statement using database actual ID, suitable for agents and scripts.
+	MsgDbExecShort:    "Execute SQL statement (using resource code)",
+	MsgDbExecLong: `Execute SQL statement using database resource code, suitable for agents and scripts.
 
 Examples:
-  mayfly-cli --json db exec --id 1 --db mydb --sql "SELECT * FROM users LIMIT 10"
-  mayfly-cli db exec --id 1 --db mydb --sql "SHOW TABLES"`,
-	MsgDbExecRequired: "Must provide --id, --db, --sql parameters",
+  mayfly-cli --json db exec --code <code> --db mydb --sql "SELECT * FROM users LIMIT 10"
+  mayfly-cli db exec --code <code> --db mydb --sql "SHOW TABLES"`,
+	MsgDbExecRequired: "Must provide --code, --db, --sql parameters",
 	MsgDbExecFailed:   "SQL execution failed",
 	MsgDbSqlShort:     "Enter SQL execution mode",
 	MsgDbSqlLong: `Enter SQL execution mode for a database.
@@ -196,8 +197,8 @@ Interactive mode:
   mayfly-cli db sql 1      # Select instance then interact
 
 Non-interactive mode (agent):
-  mayfly-cli --json db sql --id 1 --db mydb --sql "SELECT 1"
-  mayfly-cli --json db sql --id 1 --db mydb  # Execute single SQL in specified db`,
+  mayfly-cli --json db sql --code <code> --db mydb --sql "SELECT 1"
+  mayfly-cli --json db sql --code <code> --db mydb  # Execute single SQL in specified db`,
 	MsgDbSqlInvalidIdx: "Invalid database instance number: {{.arg}}, please enter 1-{{.max}}",
 	MsgDbSqlGetDbInfo:  "🔍 Getting database info for instance {{.name}}...",
 	MsgDbSqlNoDb:       "No databases available under this instance",
@@ -210,42 +211,42 @@ Non-interactive mode (agent):
 	MsgDbTablesLong: `View table list for specified database.
 
 Agent usage:
-  mayfly-cli --json db tables --id 1 --db mydb`,
-	MsgDbTablesRequired: "Must provide --id and --db parameters",
+  mayfly-cli --json db tables --code <code> --db mydb`,
+	MsgDbTablesRequired: "Must provide --code and --db parameters",
 	MsgDbTablesFailed:   "Failed to get table list: {{.err}}",
 	MsgDbDescShort:      "View table structure",
 	MsgDbDescLong: `View table structure for specified table.
 
 Agent usage:
-  mayfly-cli --json db desc --id 1 --db mydb --table users`,
-	MsgDbDescRequired: "Must provide --id, --db, --table parameters",
+  mayfly-cli --json db desc --code <code> --db mydb --table users`,
+	MsgDbDescRequired: "Must provide --code, --db, --table parameters",
 	MsgDbDescFailed:   "Failed to query table structure: {{.err}}",
 
 	MsgDbColumnsShort: "View table column metadata (with comments)",
 	MsgDbColumnsLong: `View table column metadata including column name, type, primary key, default value, comments, etc.
 
 Examples:
-  mayfly-cli db columns --id 1 --db mydb --table users
-  mayfly-cli --json db columns --id 1 --db mydb --table users`,
-	MsgDbColumnsRequired: "--id, --db, --table are required",
+  mayfly-cli db columns --code <code> --db mydb --table users
+  mayfly-cli --json db columns --code <code> --db mydb --table users`,
+	MsgDbColumnsRequired: "--code, --db, --table are required",
 	MsgDbColumnsFailed:   "Failed to query column metadata: {{.err}}",
 
 	MsgDbDdlShort: "View CREATE TABLE statement",
 	MsgDbDdlLong: `View the CREATE TABLE DDL statement for a table.
 
 Examples:
-  mayfly-cli db ddl --id 1 --db mydb --table users
-  mayfly-cli --json db ddl --id 1 --db mydb --table users`,
-	MsgDbDdlRequired: "--id, --db, --table are required",
+  mayfly-cli db ddl --code <code> --db mydb --table users
+  mayfly-cli --json db ddl --code <code> --db mydb --table users`,
+	MsgDbDdlRequired: "--code, --db, --table are required",
 	MsgDbDdlFailed:   "Failed to query DDL: {{.err}}",
 
 	MsgDbIndexShort: "View table index info",
 	MsgDbIndexLong: `View table index information.
 
 Examples:
-  mayfly-cli db index --id 1 --db mydb --table users
-  mayfly-cli --json db index --id 1 --db mydb --table users`,
-	MsgDbIndexRequired: "--id, --db, --table are required",
+  mayfly-cli db index --code <code> --db mydb --table users
+  mayfly-cli --json db index --code <code> --db mydb --table users`,
+	MsgDbIndexRequired: "--code, --db, --table are required",
 	MsgDbIndexFailed:   "Failed to query index info: {{.err}}",
 
 	MsgDbDumpShort: "Export database SQL",
@@ -254,9 +255,9 @@ Examples:
 type: 1=structure, 2=data, 3=structure+data
 
 Examples:
-  mayfly-cli db dump --id 1 --db mydb --type 3
-  mayfly-cli db dump --id 1 --db mydb --type 1 --tables users,orders -o ./backup.sql`,
-	MsgDbDumpRequired: "--id, --db, --type are required",
+  mayfly-cli db dump --code <code> --db mydb --type 3
+  mayfly-cli db dump --code <code> --db mydb --type 1 --tables users,orders -o ./backup.sql`,
+	MsgDbDumpRequired: "--code, --db, --type are required",
 	MsgDbDumpFailed:   "Export failed: {{.err}}",
 	MsgDbDumpOk:       "✅ Exported to",
 
@@ -299,9 +300,9 @@ Examples:
 	MsgDbHelpStruct:      "📌 Table Structure Operations:",
 	MsgDbHelpShortcut:    "📌 Quick Commands:",
 	MsgDbHelpAgent:       "💡 Agent Direct Call:",
-	MsgDbHelpAgentExec:   "mayfly-cli --json db exec --id <ID> --db <db_name> --sql \"<SQL>\"",
-	MsgDbHelpAgentTables: "mayfly-cli --json db tables --id <ID> --db <db_name>",
-	MsgDbHelpAgentDesc:   "mayfly-cli --json db desc --id <ID> --db <db_name> --table <table_name>",
+	MsgDbHelpAgentExec:   "mayfly-cli --json db exec --code <code> --db <db_name> --sql \"<SQL>\"",
+	MsgDbHelpAgentTables: "mayfly-cli --json db tables --code <code> --db <db_name>",
+	MsgDbHelpAgentDesc:   "mayfly-cli --json db desc --code <code> --db <db_name> --table <table_name>",
 
 	MsgDbErrTitle:        "❌ SQL Execution Failed",
 	MsgDbErrConnRefused:  "🔌 Connection refused: Cannot connect to database server",
@@ -329,30 +330,30 @@ Examples:
 	MsgDbNonInteractiveGetListFail: "Failed to get database list",
 	MsgDbNonInteractiveConnFail:    "Database connection failed",
 	MsgDbNonInteractiveExecFail:    "Failed to execute SQL",
-	MsgDbNonInteractiveConnOk:      "✅ Database connected: {{.db}} (id={{.id}})",
+	MsgDbNonInteractiveConnOk:      "✅ Database connected: {{.db}} (code={{.code}})",
 	MsgDbSqlResultOk:               "✅ Query successful, no results returned",
-	MsgDbFlagExecId:                "Database instance ID (from db list)",
+	MsgDbFlagExecId:                "Database instance code (from db list)",
 	MsgDbFlagExecDb:                "Database name",
 	MsgDbFlagExecSql:               "SQL statement to execute",
-	MsgDbFlagSqlId:                 "Database instance ID",
+	MsgDbFlagSqlId:                 "Database instance code",
 	MsgDbFlagSqlDb:                 "Database name",
 	MsgDbFlagSqlSql:                "SQL statement to execute (optional, test connection only if not provided)",
-	MsgDbFlagTablesId:              "Database instance ID",
+	MsgDbFlagTablesId:              "Database instance code",
 	MsgDbFlagTablesDb:              "Database name",
-	MsgDbFlagDescId:                "Database instance ID",
+	MsgDbFlagDescId:                "Database instance code",
 	MsgDbFlagDescDb:                "Database name",
 	MsgDbFlagDescTable:             "Table name",
 	MsgDbFlagDescType:              "Database type (mysql/postgresql/sqlite/dm)",
-	MsgDbFlagColumnsId:             "Database instance ID (from db list)",
+	MsgDbFlagColumnsId:             "Database instance code (from db list)",
 	MsgDbFlagColumnsDb:             "Database name",
 	MsgDbFlagColumnsTable:          "Table name",
-	MsgDbFlagDdlId:                 "Database instance ID (from db list)",
+	MsgDbFlagDdlId:                 "Database instance code (from db list)",
 	MsgDbFlagDdlDb:                 "Database name",
 	MsgDbFlagDdlTable:              "Table name",
-	MsgDbFlagIndexId:               "Database instance ID (from db list)",
+	MsgDbFlagIndexId:               "Database instance code (from db list)",
 	MsgDbFlagIndexDb:               "Database name",
 	MsgDbFlagIndexTable:            "Table name",
-	MsgDbFlagDumpId:                "Database instance ID (from db list)",
+	MsgDbFlagDumpId:                "Database instance code (from db list)",
 	MsgDbFlagDumpDb:                "Database name",
 	MsgDbFlagDumpType:              "Export type: 1=structure, 2=data, 3=structure+data",
 	MsgDbFlagDumpTables:            "Table names (comma-separated, optional)",
@@ -383,49 +384,49 @@ Agent usage:
 	MsgSshStatsLong: `View CPU/memory/disk statistics for specified machine.
 
 Agent usage:
-  mayfly-cli --json ssh stats --id 1`,
-	MsgSshStatsRequired: "Must provide --id parameter",
+  mayfly-cli --json ssh stats --code <code>`,
+	MsgSshStatsRequired: "Must provide --code parameter",
 	MsgSshStatsFailed:   "Failed to get statistics: {{.err}}",
-	MsgSshStatsTitle:    "📊 Machine Statistics (ID: {{.id}})",
+	MsgSshStatsTitle:    "📊 Machine Statistics (code: {{.code}})",
 	MsgSshProcessShort:  "View machine process list",
 	MsgSshProcessLong: `View process list for specified machine.
 
 Agent usage:
-  mayfly-cli --json ssh process --id 1`,
-	MsgSshProcessRequired: "Must provide --id parameter",
+  mayfly-cli --json ssh process --code <code>`,
+	MsgSshProcessRequired: "Must provide --code parameter",
 	MsgSshProcessFailed:   "Failed to get process list: {{.err}}",
-	MsgSshProcessTitle:    "📋 Process List (ID: {{.id}})",
+	MsgSshProcessTitle:    "📋 Process List (code: {{.code}})",
 	MsgSshUsersShort:      "View machine user list",
 	MsgSshUsersLong: `View user list for specified machine.
 
 Agent usage:
-  mayfly-cli --json ssh users --id 1`,
-	MsgSshUsersRequired: "Must provide --id parameter",
+  mayfly-cli --json ssh users --code <code>`,
+	MsgSshUsersRequired: "Must provide --code parameter",
 	MsgSshUsersFailed:   "Failed to get user list: {{.err}}",
-	MsgSshUsersTitle:    "👥 User List (ID: {{.id}})",
+	MsgSshUsersTitle:    "👥 User List (code: {{.code}})",
 	MsgSshUsersNoData:   "No user data",
 	MsgSshUsersCount:    "{{.count}} users total",
 	MsgSshExecShort:     "Execute command on remote machine",
 	MsgSshExecLong: `Execute commands non-interactively on remote machine and return results.
 
 Agent usage:
-  mayfly-cli --json ssh exec --id 1 --cmd "ls -la"
-  mayfly-cli --json ssh exec --id 1 --cmd "df -h" --auth-cert certName`,
-	MsgSshExecRequired:    "Must provide --id parameter",
+  mayfly-cli --json ssh exec --code <code> --cmd "ls -la"
+  mayfly-cli --json ssh exec --code <code> --cmd "df -h" --auth-cert certName`,
+	MsgSshExecRequired:    "Must provide --code parameter",
 	MsgSshExecCmdRequired: "Must provide --cmd parameter",
-	MsgSshExecNotFound:    "Machine ID={{.id}} not found or cannot get auth credential",
+	MsgSshExecNotFound:    "Machine code={{.code}} not found or cannot get auth credential",
 	MsgSshExecFailed:      "Command execution failed: {{.err}}",
-	MsgSshExecTitle:       "📋 Command Result (Machine ID: {{.id}})",
+	MsgSshExecTitle:       "📋 Command Result (Machine code: {{.code}})",
 	MsgSshExecErrLabel:    "⚠️  Execution error: {{.err}}",
 	MsgSshConnectShort:    "Connect to SSH terminal",
 	MsgSshConnectLong: `Connect to remote machine SSH terminal via WebSocket.
 
 Agent usage:
-  mayfly-cli ssh connect --id 1
-  mayfly-cli ssh connect --id 1 --auth-cert certName`,
-	MsgSshConnectRequired: "Must provide --id parameter",
-	MsgSshConnectNotFound: "Machine ID={{.id}} not found or cannot get auth credential",
-	MsgSshConnecting:      "🚀 Connecting to SSH terminal (Machine ID: {{.id}})...",
+  mayfly-cli ssh connect --code <code>
+  mayfly-cli ssh connect --code <code> --auth-cert certName`,
+	MsgSshConnectRequired: "Must provide --code parameter",
+	MsgSshConnectNotFound: "Machine code={{.code}} not found or cannot get auth credential",
+	MsgSshConnecting:      "🚀 Connecting to SSH terminal (Machine code: {{.code}})...",
 	MsgSshConnectFailed:   "SSH terminal connection failed: {{.err}}",
 	MsgSshConnectClosed:   "✅ SSH session closed",
 
@@ -449,13 +450,13 @@ Agent usage:
 	MsgSshUsersHeader: "Username,Groups,Shell",
 	MsgSshNoCert:      "⚠️  Cannot get auth credential info",
 
-	MsgSshFlagStatsId:     "Machine ID (from ssh list)",
-	MsgSshFlagProcessId:   "Machine ID",
-	MsgSshFlagUsersId:     "Machine ID",
-	MsgSshFlagExecId:      "Machine ID",
+	MsgSshFlagStatsId:     "Machine code (from ssh list)",
+	MsgSshFlagProcessId:   "Machine code",
+	MsgSshFlagUsersId:     "Machine code",
+	MsgSshFlagExecId:      "Machine code",
 	MsgSshFlagExecCmd:     "Command to execute",
 	MsgSshFlagExecCert:    "Auth credential name (optional, auto-detected if not specified)",
-	MsgSshFlagConnectId:   "Machine ID",
+	MsgSshFlagConnectId:   "Machine code",
 	MsgSshFlagConnectCert: "Auth credential name (optional, auto-detected if not specified)",
 
 	MsgSshSysInfoTitle:   "📊  {{.name}} System Info",
@@ -480,25 +481,25 @@ Agent usage:
 	MsgSshLsLong: `List files and subdirectories in a remote machine directory.
 
 Examples:
-  mayfly-cli ssh ls --id 1 --path /etc
-  mayfly-cli --json ssh ls --id 1 --path /var/log`,
-	MsgSshLsRequired: "--id, --path are required",
+  mayfly-cli ssh ls --code <code> --path /etc
+  mayfly-cli --json ssh ls --code <code> --path /var/log`,
+	MsgSshLsRequired: "--code, --path are required",
 	MsgSshLsFailed:   "Failed to list directory: {{.err}}",
 	MsgSshCatShort:   "Read remote file content",
 	MsgSshCatLong: `Read file content from a remote machine (file must be < 1MB).
 
 Examples:
-  mayfly-cli ssh cat --id 1 --path /etc/hosts
-  mayfly-cli --json ssh cat --id 1 --path /etc/nginx/nginx.conf`,
-	MsgSshCatRequired:   "--id, --path are required",
+  mayfly-cli ssh cat --code <code> --path /etc/hosts
+  mayfly-cli --json ssh cat --code <code> --path /etc/nginx/nginx.conf`,
+	MsgSshCatRequired:   "--code, --path are required",
 	MsgSshCatFailed:     "Failed to read file: {{.err}}",
 	MsgSshDownloadShort: "Download remote file to local",
 	MsgSshDownloadLong: `Download a file from a remote machine to local.
 
 Examples:
-  mayfly-cli ssh download --id 1 --path /var/log/app.log
-  mayfly-cli ssh download --id 1 --path /etc/nginx/nginx.conf -o ./conf/`,
-	MsgSshDownloadRequired:    "--id, --path are required",
+  mayfly-cli ssh download --code <code> --path /var/log/app.log
+  mayfly-cli ssh download --code <code> --path /etc/nginx/nginx.conf -o ./conf/`,
+	MsgSshDownloadRequired:    "--code, --path are required",
 	MsgSshDownloadFailed:      "Download failed: {{.err}}",
 	MsgSshDownloadWriteFailed: "Failed to write local file: {{.err}}",
 	MsgSshDownloadOk:          "✅ Downloaded",
@@ -506,9 +507,9 @@ Examples:
 	MsgSshUploadLong: `Upload a local file to a remote machine directory.
 
 Examples:
-  mayfly-cli ssh upload --id 1 --path /tmp/ --file ./deploy.sh
-  mayfly-cli --json ssh upload --id 1 --path /opt/app/ --file ./app.jar`,
-	MsgSshUploadRequired:   "--id, --path, --file are required",
+  mayfly-cli ssh upload --code <code> --path /tmp/ --file ./deploy.sh
+  mayfly-cli --json ssh upload --code <code> --path /opt/app/ --file ./app.jar`,
+	MsgSshUploadRequired:   "--code, --path, --file are required",
 	MsgSshUploadReadFailed: "Failed to read local file: {{.err}}",
 	MsgSshUploadFailed:     "Upload failed: {{.err}}",
 	MsgSshUploadOk:         "✅ Uploaded",
@@ -516,28 +517,28 @@ Examples:
 	MsgSshWriteLong: `Write content to a file on a remote machine.
 
 Examples:
-  mayfly-cli ssh write --id 1 --path /tmp/test.txt --content "hello world"`,
-	MsgSshWriteRequired: "--id, --path, --content are required",
+  mayfly-cli ssh write --code <code> --path /tmp/test.txt --content "hello world"`,
+	MsgSshWriteRequired: "--code, --path, --content are required",
 	MsgSshWriteFailed:   "Write failed: {{.err}}",
 	MsgSshWriteOk:       "✅ Written",
 	MsgSshRmShort:       "Remove remote file/directory",
 	MsgSshRmLong: `Remove a file or directory on a remote machine.
 
 Examples:
-  mayfly-cli ssh rm --id 1 --path /tmp/test.txt`,
-	MsgSshRmRequired: "--id, --path are required",
+  mayfly-cli ssh rm --code <code> --path /tmp/test.txt`,
+	MsgSshRmRequired: "--code, --path are required",
 	MsgSshRmFailed:   "Remove failed: {{.err}}",
 	MsgSshRmOk:       "✅ Removed",
 	MsgSshKillShort:  "Kill remote process",
 	MsgSshKillLong: `Kill a process on a remote machine (kill -9).
 
 Examples:
-  mayfly-cli ssh kill --id 1 --pid 12345`,
-	MsgSshKillRequired: "--id, --pid are required",
+  mayfly-cli ssh kill --code <code> --pid 12345`,
+	MsgSshKillRequired: "--code, --pid are required",
 	MsgSshKillFailed:   "Failed to kill process: {{.err}}",
 	MsgSshKillOk:       "✅ Killed",
 
-	MsgSshFlagId:        "Machine ID (from ssh list)",
+	MsgSshFlagId:        "Machine code (from ssh list)",
 	MsgSshFlagPath:      "Remote file/directory path",
 	MsgSshFlagAuthCert:  "Auth credential name (optional, auto-detected)",
 	MsgSshFlagOutput:    "Local save path (default: current directory)",
@@ -562,6 +563,7 @@ Examples:
 	MsgSshMkdirLong:   "Create a directory on the remote machine",
 	MsgSshMkdirOk:     "Created directory",
 	MsgSshTouchShort:  "Create an empty remote file",
+	MsgSshTouchLong:   "Create an empty remote file (touch)",
 	MsgSshTouchOk:     "Created file",
 	MsgSshStatShort:   "View file/directory status info",
 	MsgSshOpFailed:    "Operation failed",
@@ -579,31 +581,31 @@ Agent usage:
 	MsgRedisNoResource:   "No Redis resources found",
 	MsgRedisTableHeaders: "No.,Name,Address,Mode",
 	MsgRedisTableTip:     "Enter number to select Redis, or q to quit",
-	MsgRedisExecShort:    "Execute Redis command (using actual ID)",
-	MsgRedisExecLong: `Execute Redis command using actual ID, suitable for agents and scripts.
+	MsgRedisExecShort:    "Execute Redis command (using resource code)",
+	MsgRedisExecLong: `Execute Redis command using resource code, suitable for agents and scripts.
 
 Examples:
-  mayfly-cli --json redis exec --id 1 --db 0 --cmd "GET mykey"
-  mayfly-cli --json redis exec --id 1 --db 0 --cmd "SET foo bar"
-  mayfly-cli --json redis exec --id 1 --db 0 --cmd "KEYS *"`,
-	MsgRedisExecRequired: "Must provide --id and --cmd parameters",
+  mayfly-cli --json redis exec --code <code> --db 0 --cmd "GET mykey"
+  mayfly-cli --json redis exec --code <code> --db 0 --cmd "SET foo bar"
+  mayfly-cli --json redis exec --code <code> --db 0 --cmd "KEYS *"`,
+	MsgRedisExecRequired: "Must provide --code and --cmd parameters",
 	MsgRedisExecFailed:   "Failed to execute Redis command: {{.err}}",
 	MsgRedisInfoShort:    "View Redis server info",
 	MsgRedisInfoLong: `View Redis server detailed info.
 
 Agent usage:
-  mayfly-cli --json redis info --id 1`,
-	MsgRedisInfoRequired: "Must provide --id parameter",
+  mayfly-cli --json redis info --code <code>`,
+	MsgRedisInfoRequired: "Must provide --code parameter",
 	MsgRedisInfoFailed:   "Query failed: {{.err}}",
-	MsgRedisInfoTitle:    "📊 Redis Server Info (ID: {{.id}})",
+	MsgRedisInfoTitle:    "📊 Redis Server Info (code: {{.code}})",
 	MsgRedisMemShort:     "View Redis memory usage",
 	MsgRedisMemLong: `View Redis memory usage info.
 
 Agent usage:
-  mayfly-cli --json redis mem --id 1`,
-	MsgRedisMemRequired: "Must provide --id parameter",
+  mayfly-cli --json redis mem --code <code>`,
+	MsgRedisMemRequired: "Must provide --code parameter",
 	MsgRedisMemFailed:   "Query failed: {{.err}}",
-	MsgRedisMemTitle:    "💾 Redis Memory Usage (ID: {{.id}})",
+	MsgRedisMemTitle:    "💾 Redis Memory Usage (code: {{.code}})",
 
 	MsgRedisMenuTitle:    "🔴  {{.name}} Redis Operation Menu",
 	MsgRedisMenuExec:     "Execute Redis command",
@@ -640,21 +642,21 @@ Agent usage:
 	MsgRedisKeyspaceHeader:    "Database,Keys,Expires",
 	MsgRedisKeyspaceQueryFail: "❌ Query failed: {{.err}}",
 
-	MsgRedisFlagExecId:  "Redis instance ID (from redis list)",
+	MsgRedisFlagExecId:  "Redis instance code (from redis list)",
 	MsgRedisFlagExecDb:  "Redis DB number",
 	MsgRedisFlagExecCmd: "Redis command to execute",
-	MsgRedisFlagInfoId:  "Redis instance ID",
-	MsgRedisFlagMemId:   "Redis instance ID",
+	MsgRedisFlagInfoId:  "Redis instance code",
+	MsgRedisFlagMemId:   "Redis instance code",
 
 	MsgRedisScanShort: "Scan Redis keys",
 	MsgRedisScanLong: `Scan Redis keys using SCAN command with pattern matching.
 
 Examples:
-  mayfly-cli redis scan --id 1 --db 0 --match "user:*" --count 100
-  mayfly-cli --json redis scan --id 1 --db 0`,
-	MsgRedisScanRequired:  "--id is required",
+  mayfly-cli redis scan --code <code> --db 0 --match "user:*" --count 100
+  mayfly-cli --json redis scan --code <code> --db 0`,
+	MsgRedisScanRequired:  "--code is required",
 	MsgRedisScanFailed:    "Failed to scan keys: {{.err}}",
-	MsgRedisFlagScanId:    "Redis instance ID (from redis list)",
+	MsgRedisFlagScanId:    "Redis instance code (from redis list)",
 	MsgRedisFlagScanDb:    "Redis DB number",
 	MsgRedisFlagScanMatch: "Key match pattern (default: *)",
 	MsgRedisFlagScanCount: "Scan count per iteration (default: 100)",
@@ -666,7 +668,7 @@ Examples:
 	MsgRedisKeyMemShort:  "View key memory usage (bytes)",
 	MsgRedisKeyTtlResult: "TTL: {{.ttl}}",
 	MsgRedisKeyMemResult: "Memory: {{.mem}} bytes",
-	MsgRedisFlagKeyId:    "Redis instance ID",
+	MsgRedisFlagKeyId:    "Redis instance code",
 	MsgRedisFlagKeyDb:    "Redis database number",
 	MsgRedisFlagKeyName:  "Redis key name",
 
@@ -725,8 +727,8 @@ Examples:
 	MsgMongoFindLong:       "Query documents using JSON filter",
 	MsgMongoRunShort:       "Run a MongoDB command (JSON)",
 	MsgMongoRunLong:        "Execute a raw MongoDB command",
-	MsgMongoTableTip:       "Use: mayfly-cli mongo databases --id <ID>",
-	MsgMongoFlagId:         "MongoDB instance ID",
+	MsgMongoTableTip:       "Use: mayfly-cli mongo databases --code <code>",
+	MsgMongoFlagId:         "MongoDB instance code",
 	MsgMongoFlagDb:         "Database name",
 	MsgMongoFlagCollection: "Collection name",
 	MsgMongoFlagFilter:     "Query filter (JSON)",
@@ -750,7 +752,7 @@ Examples:
 	// DB Version
 	MsgDbVersionShort:  "View database server version",
 	MsgDbVersionLong:   "Get the version info of a database instance",
-	MsgDbVersionResult: "Database ID {{.id}} ({{.db}}) version: {{.version}}",
-	MsgDbFlagVersionId: "Database instance ID",
+	MsgDbVersionResult: "Database code {{.code}} ({{.db}}) version: {{.version}}",
+	MsgDbFlagVersionId: "Database instance code",
 	MsgDbFlagVersionDb: "Database name",
 }

@@ -2,7 +2,6 @@ package application
 
 import (
 	"mayfly-go/pkg/taskx"
-	"strconv"
 )
 
 // MachineOpsGuard 机器运维操作共享的跨实例生命周期守卫。
@@ -53,6 +52,6 @@ func (m *machineOpsGuardImpl) ClearStopRequest(key, runId string) error {
 	return m.guard.ClearStopRequest(key, runId)
 }
 
-func machineLifecycleKey(machineId uint64) string {
-	return "machine-lifecycle:" + strconv.FormatUint(machineId, 10)
+func machineLifecycleKey(machineCode string) string {
+	return "machine-lifecycle:" + machineCode
 }

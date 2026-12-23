@@ -5,8 +5,8 @@ import (
 	"io"
 	"mayfly-go/internal/file/domain/entity"
 	"mayfly-go/internal/file/domain/repository"
+	filestorage "mayfly-go/internal/file/domain/storage"
 	"mayfly-go/internal/file/imsg"
-	"mayfly-go/internal/file/infra/storage"
 	"mayfly-go/pkg/base"
 	"mayfly-go/pkg/errorx"
 	"mayfly-go/pkg/logx"
@@ -101,6 +101,8 @@ type File interface {
 
 type fileAppImpl struct {
 	base.AppImpl[*entity.File, repository.File]
+
+	storageResolver filestorage.Resolver `inject:"T"`
 }
 
 var _ File = (*fileAppImpl)(nil)
@@ -164,7 +166,7 @@ func (f *fileAppImpl) newFileWriter(ctx context.Context, canEmptyFileKey string,
 	file.AccessMode = accessMode
 
 	// 记录文件所属存储介质及元信息（s3记录bucket），保证介质/桶切换后仍能按原介质访问或给出明确错误
-	info := storage.CurrentInfo()
+	info := f.storageResolver.CurrentInfo()
 	file.StorageType = info.Type
 	if info.Bucket != "" {
 		file.SetExtraValue("bucket", info.Bucket)
@@ -265,7 +267,7 @@ func (f *fileAppImpl) GetReader(ctx context.Context, fileKey string) (string, io
 	if err != nil {
 		return "", nil, err
 	}
-	s, err := storage.GetByFileInfo(ctx, file.StorageType, file.GetExtraString("bucket"))
+	s, err := f.storageResolver.GetByFileInfo(ctx, file.StorageType, file.GetExtraString("bucket"))
 	if err != nil {
 		return "", nil, err
 	}
@@ -306,7 +308,7 @@ func (f *fileAppImpl) newWriter(ctx context.Context, filename string) (string, i
 	// 统一使用'/'分隔符，兼容s3 object key格式
 	filePath := path.Join(cast.ToString(now.Year()), cast.ToString(int(now.Month())), cast.ToString(now.Day()), cast.ToString(now.Hour()), filename)
 
-	s, err := storage.GetStorage(ctx)
+	s, err := f.storageResolver.GetStorage(ctx)
 	if err != nil {
 		return "", nil, err
 	}
@@ -324,7 +326,7 @@ func (f *fileAppImpl) remove(ctx context.Context, file *entity.File) error {
 
 // removeObject 删除指定介质上的物理文件，介质按文件记录的元信息选择，失败时记录错误日志
 func (f *fileAppImpl) removeObject(ctx context.Context, storageType string, bucket string, fp string) error {
-	s, err := storage.GetByFileInfo(ctx, storageType, bucket)
+	s, err := f.storageResolver.GetByFileInfo(ctx, storageType, bucket)
 	if err != nil {
 		logx.ErrorfContext(ctx, "failed to get storage for file [%s]: %s", fp, err.Error())
 		return err

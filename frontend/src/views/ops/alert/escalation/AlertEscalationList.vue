@@ -89,7 +89,7 @@
             </el-form>
             <template #footer>
                 <el-button @click="editVisible = false">{{ $t('alert.cancel') }}</el-button>
-                <el-button type="primary" @click="onSave">{{ $t('alert.save') }}</el-button>
+                <el-button type="primary" :loading="saving" @click="onSave">{{ $t('alert.save') }}</el-button>
             </template>
         </el-dialog>
     </div>
@@ -101,8 +101,9 @@ import { useI18n } from 'vue-i18n';
 import { TableColumn } from '@/components/data-table';
 import DataTable from '@/components/data-table/DataTable.vue';
 import { SearchItem } from '@/components/data-table/SearchForm';
-import { Msg, useI18nConfirm } from '@/hooks/useI18n';
+import { Msg } from '@/hooks/useI18n';
 import { alertEscalationApi } from '../api';
+import { createAlertRowHandlers, createAlertStatusActions } from '../alertListActions';
 import { AlertRuleStatusEnum } from '../enums';
 import type { AlertEscalationVO, AlertEscalationForm, EscalationRule } from '../types';
 import ChannelSelect from '../components/ChannelSelect.vue';
@@ -114,47 +115,12 @@ import { useLabelFill } from '@/hooks/useLabelFill';
 
 const { t } = useI18n();
 
-const AlertRuleStatusEnable = AlertRuleStatusEnum.Enable.value;
-const AlertRuleStatusDisable = AlertRuleStatusEnum.Disable.value;
-
 // 标签批量填充
 const handleListData = useLabelFill<AlertEscalationVO>('alert_escalation', { labelField: 'matchLabels' });
 
 const searchItems = [
     SearchItem.input('name', 'alert.policyName').withPlaceholder('common.keyword'),
     SearchItem.select('status', 'alert.status').withOptions(Object.values(AlertRuleStatusEnum).map((e) => ({ value: e.value, label: e.label }))),
-];
-
-const columns = [
-    TableColumn.new('name', 'alert.policyName'),
-    TableColumn.new('matchLabels', 'alert.matchLabels').isSlot().setMinWidth(200),
-    TableColumn.new('rules', 'alert.escalationRules').isSlot(),
-    TableColumn.new('status', 'alert.status').isSlot().alignCenter(),
-    TableColumn.new('remark', 'alert.remark'),
-    TableColumn.new('action', 'common.operation')
-        .setActions<AlertEscalationVO>([
-            { key: 'edit', label: 'alert.edit', type: 'primary', onClick: (row) => onEdit(row) },
-            // 启用/禁用互斥：两格各自带行级条件与配色，计宽按同组最宽的一格
-            {
-                key: 'disable',
-                label: 'alert.disable',
-                type: 'warning',
-                group: 'status',
-                show: (row) => row.status === AlertRuleStatusEnable,
-                onClick: (row) => onToggleStatus(row),
-            },
-            {
-                key: 'enable',
-                label: 'alert.enable',
-                type: 'success',
-                group: 'status',
-                show: (row) => row.status !== AlertRuleStatusEnable,
-                onClick: (row) => onToggleStatus(row),
-            },
-            { key: 'del', label: 'alert.delete', type: 'danger', onClick: (row) => onDelete(row) },
-        ])
-        .fixedRight()
-        .alignCenter(),
 ];
 
 /** 升级链路摘要：延迟分钟 -> 渠道数，便于在列表一眼看出配置是否生效 */
@@ -176,6 +142,7 @@ const query = ref({
 
 const editVisible = ref(false);
 const editTitle = ref('');
+const saving = ref(false);
 
 const createEmptyForm = (): AlertEscalationForm => ({
     id: null,
@@ -200,7 +167,13 @@ const onAdd = () => {
 };
 
 const onEdit = (row: AlertEscalationVO) => {
-    Object.assign(editForm, createEmptyForm(), { ...row });
+    Object.assign(editForm, createEmptyForm(), {
+        id: row.id,
+        name: row.name,
+        status: row.status,
+        matchLabels: row.matchLabels || '',
+        remark: row.remark || '',
+    });
     // 深拷贝规则链：编辑过程中的增删改不能污染列表行数据
     editForm.rules = (row.rules ?? []).map((rule) => ({ ...rule, channelIds: [...(rule.channelIds ?? [])], receiverIds: [...(rule.receiverIds ?? [])] }));
     editTitle.value = 'alert.editEscalation';
@@ -238,31 +211,47 @@ const onSave = async () => {
         Msg.error(errorKey);
         return;
     }
-    await alertEscalationApi.save.request({ ...editForm, name: editForm.name.trim(), matchLabels: editForm.matchLabels?.trim() || '{}' });
-    Msg.saveSuccess();
-    editVisible.value = false;
-    dataTableRef.value?.search();
-};
-
-const onToggleStatus = async (row: AlertEscalationVO) => {
-    const newStatus = row.status === AlertRuleStatusEnable ? AlertRuleStatusDisable : AlertRuleStatusEnable;
-    const i18nKey = newStatus === 1 ? 'alert.confirmEnable' : 'alert.confirmDisable';
-    if (!(await useI18nConfirm(i18nKey))) {
+    if (saving.value) {
         return;
     }
-    await alertEscalationApi.changeStatus.request({ id: row.id, status: newStatus });
-    Msg.operateSuccess();
-    dataTableRef.value?.search();
+    saving.value = true;
+    try {
+        await alertEscalationApi.save.request({ ...editForm, name: editForm.name.trim(), matchLabels: editForm.matchLabels?.trim() || '{}' });
+        Msg.saveSuccess();
+        editVisible.value = false;
+        void dataTableRef.value?.search();
+    } catch {
+        // 请求层已提示失败，保留弹窗
+    } finally {
+        saving.value = false;
+    }
 };
 
-const onDelete = async (row: AlertEscalationVO) => {
-    if (!(await useI18nConfirm('alert.confirmDelete'))) {
-        return;
-    }
-    await alertEscalationApi.del.request({ id: row.id });
-    Msg.deleteSuccess();
-    dataTableRef.value?.search();
-};
+const { onToggleStatus, onDelete } = createAlertRowHandlers<AlertEscalationVO>({
+    changeStatus: (params) => alertEscalationApi.changeStatus.request(params),
+    remove: (params) => alertEscalationApi.del.request(params),
+    refresh: () => void dataTableRef.value?.search(),
+});
+
+const columns = [
+    TableColumn.new('name', 'alert.policyName'),
+    TableColumn.new('matchLabels', 'alert.matchLabels').isSlot().setMinWidth(200),
+    TableColumn.new('rules', 'alert.escalationRules').isSlot(),
+    TableColumn.new('status', 'alert.status').isSlot().alignCenter(),
+    TableColumn.new('remark', 'alert.remark'),
+    TableColumn.new('action', 'common.operation')
+        .setActions<AlertEscalationVO>(
+            createAlertStatusActions<AlertEscalationVO>({
+                savePerm: 'alert:escalation:save',
+                delPerm: 'alert:escalation:del',
+                onEdit,
+                onToggleStatus,
+                onDelete,
+            })
+        )
+        .fixedRight()
+        .alignCenter(),
+];
 </script>
 
 <style scoped>

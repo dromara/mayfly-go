@@ -64,12 +64,8 @@ func (f *fakeDbApp) DumpDb(ctx context.Context, req *dto.DumpDb) error {
 	return err
 }
 
-func (f *fakeDbApp) GetDbConn(ctx context.Context, dbId uint64, dbName string) (*dbi.DbConn, error) {
+func (f *fakeDbApp) GetDbConn(ctx context.Context, dbCode string, dbName string) (*dbi.DbConn, error) {
 	return nil, nil
-}
-
-func (f *fakeDbApp) GetDbCodesByDbIds(dbIds []uint64) (map[uint64]string, error) {
-	return make(map[uint64]string, len(dbIds)), nil
 }
 
 // fakeTransferFileApp 只记录文件状态变更
@@ -134,7 +130,7 @@ func TestTransfer2FileProducesRecoverableEncryptedBackup(t *testing.T) {
 	task := &entity.DbTransferTask{
 		TaskName:         "e2e-file",
 		RunningState:     entity.DbTransferTaskRunStateRunning,
-		SrcDbId:          1,
+		SrcDbCode:        "db_src",
 		SrcDbName:        "src",
 		TargetFileDbType: "mysql",
 	}
@@ -188,7 +184,7 @@ func TestTransfer2FileZipProducesRecoverableArchive(t *testing.T) {
 	task := &entity.DbTransferTask{
 		TaskName:         "e2e-zip",
 		RunningState:     entity.DbTransferTaskRunStateRunning,
-		SrcDbId:          1,
+		SrcDbCode:        "db_src",
 		SrcDbName:        "src",
 		TargetFileDbType: "mysql",
 	}
@@ -267,7 +263,7 @@ func TestTransfer2FileDoesNotReturnBeforeFileClose(t *testing.T) {
 	now := time.Now()
 	task := &entity.DbTransferTask{
 		TaskName: "e2e-scope", RunningState: entity.DbTransferTaskRunStateRunning,
-		SrcDbId: 1, SrcDbName: "src", TargetFileDbType: "mysql",
+		SrcDbCode: "db_src", SrcDbName: "src", TargetFileDbType: "mysql",
 	}
 	task.Id = 7003
 	task.CreateTime = &now
@@ -324,7 +320,7 @@ func TestTransfer2FileFinalStatusSurvivesCloseCancellation(t *testing.T) {
 	now := time.Now()
 	task := &entity.DbTransferTask{
 		TaskName: "e2e-close-cancel", RunningState: entity.DbTransferTaskRunStateRunning,
-		SrcDbId: 1, SrcDbName: "src", TargetFileDbType: "mysql",
+		SrcDbCode: "db_src", SrcDbName: "src", TargetFileDbType: "mysql",
 	}
 	task.Id = 7004
 	task.CreateTime = &now

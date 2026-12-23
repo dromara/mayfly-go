@@ -14,7 +14,10 @@ export function useConversations() {
         loading.value = true;
         try {
             const convs = await aiApi.listConversations.request();
-            store.conversations = convs;
+            store.conversations = Array.isArray(convs) ? convs : [];
+        } catch (e) {
+            // 加载失败（请求层已 toast）：保留现有列表，不让调用方产生未处理拒绝
+            console.error('[ai] load conversations failed:', e);
         } finally {
             loading.value = false;
         }

@@ -19,19 +19,22 @@ func newRoleResourceRepo() repository.RoleResource {
 }
 
 // 获取角色拥有的资源id数组
-func (m *roleResourceRepoImpl) GetRoleResourceIds(roleId uint64) []uint64 {
-	rrs, _ := m.SelectByCond(&entity.RoleResource{RoleId: roleId}, "ResourceId")
+func (m *roleResourceRepoImpl) GetRoleResourceIds(roleId uint64) ([]uint64, error) {
+	rrs, err := m.SelectByCond(&entity.RoleResource{RoleId: roleId}, "ResourceId")
+	if err != nil {
+		return nil, err
+	}
 
-	var rids []uint64
+	rids := make([]uint64, 0, len(rrs))
 	for _, v := range rrs {
 		rids = append(rids, v.ResourceId)
 	}
-	return rids
+	return rids, nil
 }
 
 func (m *roleResourceRepoImpl) GetRoleResources(ctx context.Context, roleId uint64, toEntity any) error {
-	sql := "SELECT rr.creator AS creator, rr.create_time AS CreateTime, rr.resource_id AS id, r.pid AS pid, " +
-		"r.name AS name, r.type AS type, r.status AS status, r.meta " +
+	sql := "SELECT rr.creator AS creator, rr.create_time AS create_time, rr.resource_id AS id, r.pid AS pid, " +
+		"r.name AS name, r.code AS code, r.type AS type, r.status AS status, r.meta " +
 		"FROM t_sys_role_resource rr JOIN t_sys_resource r ON rr.resource_id = r.id " +
 		"WHERE rr.role_id = ? AND rr.is_deleted = 0 AND r.is_deleted = 0 " +
 		"ORDER BY r.pid ASC, r.weight ASC"

@@ -43,8 +43,8 @@
                 <template #default="scope">
                     <div class="flex items-center gap-1.5">
                         <template v-if="scope.row.draft">
-                            <el-button size="small" type="primary" @click="saveDraft">{{ $t('common.save') }}</el-button>
-                            <el-button size="small" text @click="discardDraft">{{ $t('common.cancel') }}</el-button>
+                            <el-button size="small" type="primary" :loading="saving" :disabled="saving" @click="saveDraft">{{ $t('common.save') }}</el-button>
+                            <el-button size="small" text :disabled="saving" @click="discardDraft">{{ $t('common.cancel') }}</el-button>
                         </template>
                         <template v-else>
                             <el-button size="small" @click="emit('open', scope.row.data)">{{ openLabel(scope.row.data) }}</el-button>
@@ -68,7 +68,7 @@
 </template>
 
 <script lang="ts" setup>
-import { computed, reactive, toRefs, watch } from 'vue';
+import { computed, reactive, ref, toRefs, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import EnumSelect from '@/components/enum-select/EnumSelect.vue';
 import Pagination from '@/components/pagination/index.vue';
@@ -80,8 +80,8 @@ import { FILE_PERM } from './constants';
 import type { MachineFileVO } from '../types';
 
 const props = defineProps<{
-    // 调用方的机器 id 来自 defineModel，未选机器时为 null/undefined
-    machineId?: number | null;
+    // 调用方的机器 code 来自 defineModel，未选机器时为 null/undefined
+    machineCode?: string | null;
 }>();
 
 // 打开某个配置的去向（抽屉 / tab / 内容预览）由父组件决定，本组件只管列表与增删
@@ -101,6 +101,11 @@ const state = reactive({
     pageSize: resolveDefaultPageSize(),
 });
 
+const saving = ref(false);
+
+// 列表请求代际号：切机器/翻页过快时只允许最新响应落库（须在 immediate watch 前初始化）
+let filesSeq = 0;
+
 const { loading, total, pageNum, pageSize } = toRefs(state);
 
 const rows = computed<ConfRow[]>(() => state.confs.map((x) => ({ rowKey: x.id ? `conf-${x.id}` : 'conf-draft', draft: !x.id, data: x })));
@@ -108,11 +113,11 @@ const rows = computed<ConfRow[]>(() => state.confs.map((x) => ({ rowKey: x.id ? 
 const hasDraft = computed(() => rows.value.some((x) => x.draft));
 
 watch(
-    () => props.machineId,
+    () => props.machineCode,
     (id) => {
         state.pageNum = 1;
         if (id) {
-            getFiles();
+            void getFiles();
         } else {
             state.confs = [];
             state.total = 0;
@@ -129,22 +134,28 @@ const openLabel = (conf: MachineFileVO) => (conf.type === FileTypeEnum.Directory
 // 每页条数改变：回到第一页（分页器已由 v-model 写入新值）
 function onPageSizeChange() {
     state.pageNum = 1;
-    getFiles();
+    void getFiles();
 }
 
 // 必须用函数声明（提升）：下面的 watch 是 immediate 的，setup 同步阶段就要调用它，
 // 写成 const 箭头函数会命中 TDZ 抛「Cannot access 'getFiles' before initialization」
 async function getFiles() {
-    if (!props.machineId) {
+    if (!props.machineCode) {
         return;
     }
+    const seq = ++filesSeq;
     try {
         state.loading = true;
-        const res = await machineApi.files.request({ id: props.machineId, pageNum: state.pageNum, pageSize: state.pageSize });
+        const res = await machineApi.files.request({ machineCode: props.machineCode, pageNum: state.pageNum, pageSize: state.pageSize });
+        if (seq !== filesSeq) return;
         state.confs = res.list || [];
         state.total = res.total ?? 0;
+    } catch {
+        // 失败已由统一请求层提示；保留上次列表
     } finally {
-        state.loading = false;
+        if (seq === filesSeq) {
+            state.loading = false;
+        }
     }
 }
 
@@ -153,22 +164,34 @@ function addDraft() {
     if (hasDraft.value) {
         return;
     }
-    const draft = { id: 0, name: '', path: '', type: FileTypeEnum.Directory.value, machineId: props.machineId ?? 0 } as MachineFileVO;
+    const draft: MachineFileVO = { id: 0, name: '', path: '', type: FileTypeEnum.Directory.value, machineCode: props.machineCode ?? '' };
     state.confs = [draft, ...state.confs];
 }
 
 async function saveDraft() {
+    if (saving.value) return;
     const draft = state.confs.find((x) => !x.id);
     if (!draft) {
         return;
     }
-    if (!draft.name || !draft.path) {
+    const name = draft.name.trim();
+    const path = draft.path.trim();
+    if (!name || !path) {
         Msg.warning('machine.fileConfRequired');
         return;
     }
-    await machineApi.addConf.request({ ...draft, machineId: props.machineId ?? 0 });
-    Msg.saveSuccess();
-    getFiles();
+    saving.value = true;
+    try {
+        await machineApi.addConf.request({ name, path, type: draft.type, machineCode: props.machineCode ?? '' });
+        Msg.saveSuccess();
+        // 先摘掉本地草稿再刷新：刷新失败也不会留下可重复提交的草稿行
+        state.confs = state.confs.filter((x) => x.id);
+        await getFiles();
+    } catch {
+        // 失败已由统一请求层提示；草稿保留便于修改重试
+    } finally {
+        saving.value = false;
+    }
 }
 
 function discardDraft() {
@@ -179,9 +202,13 @@ async function deleteRow(conf: MachineFileVO) {
     if (!(await useI18nDeleteConfirm(conf.name))) {
         return;
     }
-    await machineApi.delConf.request({ machineId: props.machineId, id: conf.id });
-    Msg.deleteSuccess();
-    getFiles();
+    try {
+        await machineApi.delConf.request({ machineCode: props.machineCode ?? '', fileId: conf.id });
+        Msg.deleteSuccess();
+        await getFiles();
+    } catch {
+        // 失败已由统一请求层提示
+    }
 }
 
 // 供父组件在别处新增/删除配置后主动刷新

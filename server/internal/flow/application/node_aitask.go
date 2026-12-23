@@ -7,7 +7,6 @@ import (
 	"mayfly-go/internal/ai/prompt"
 	"mayfly-go/internal/flow/domain/entity"
 	"mayfly-go/internal/flow/imsg"
-	"mayfly-go/internal/flow/infra/persistence"
 	"mayfly-go/pkg/errorx"
 	"mayfly-go/pkg/i18n"
 	"mayfly-go/pkg/logx"
@@ -151,7 +150,7 @@ func (u *AiTaskNodeBehavior) Execute(ctx *ExecutionCtx) error {
 		}
 		procinstTaskCandidate.CreateTime = &now
 		procinstTaskCandidate.SetEnd()
-		if err := persistence.GetProcinstTaskCandidateRepo().Save(c, procinstTaskCandidate); err != nil {
+		if err := getProcinstTaskCandidateRepo().Save(c, procinstTaskCandidate); err != nil {
 			return err
 		}
 

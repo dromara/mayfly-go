@@ -57,7 +57,7 @@ type fakeSampler struct {
 	values map[string][]string
 }
 
-func (f *fakeSampler) ColumnValues(_ context.Context, _ uint64, _ string, table, column string, _ int) ([]string, error) {
+func (f *fakeSampler) ColumnValues(_ context.Context, _ string, _ string, table, column string, _ int) ([]string, error) {
 	return f.values[strings.ToLower(table+"."+column)], nil
 }
 
@@ -91,7 +91,7 @@ func runGoldenCase(t *testing.T, one goldenCase) *Draft {
 		meta.columns[strings.ToLower(table.Name)] = columns
 	}
 	dialect := dbi.GetDialect(dbi.ToDbType("mysql"))
-	snap, err := buildSnapshot(context.Background(), meta, dialect, dbi.ToDbType("mysql"), &fakeAcl{}, 1, "golden")
+	snap, err := buildSnapshot(context.Background(), meta, dialect, dbi.ToDbType("mysql"), &fakeAcl{}, "db_1", "golden")
 	if err != nil {
 		t.Fatalf("build snapshot: %v", err)
 	}
@@ -108,7 +108,7 @@ func runGoldenCase(t *testing.T, one goldenCase) *Draft {
 		sampler.values[strings.ToLower(key)] = values
 	}
 	run := &draftRun{
-		req:     &Req{DbId: 1, Db: "golden", Intent: one.Intent, Prompt: one.Prompt, AnchorStatement: "select 1"},
+		req:     &Req{DbCode: "db_1", Db: "golden", Intent: one.Intent, Prompt: one.Prompt, AnchorStatement: "select 1"},
 		spec:    spec,
 		snap:    snap,
 		meta:    meta,

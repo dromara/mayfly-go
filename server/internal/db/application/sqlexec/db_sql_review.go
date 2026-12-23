@@ -46,7 +46,7 @@ const (
 // 都是可安全序列化进日志的标量，不放连接对象：连接对象一旦进入事实集合，
 // 日志/回显里的 JSON 序列化要么报错要么吐出巨型结构
 const (
-	dbAttrDbId   = "dbId"
+	dbAttrDbCode = "dbCode"
 	dbAttrDbName = "dbName"
 	// dbAttrExplainCached 计划结果的缓存位（下划线前缀表示内部位，不作为可条件化的字段）。
 	// 同一语句的 estimatedRows 与 fullScan 两个派生字段共用它，避免重复 EXPLAIN
@@ -72,25 +72,25 @@ type ReviewFinding struct {
 }
 
 // reviewStatement 用该场景已注册的全部检查项预检单条语句
-func reviewStatement(ctx context.Context, dialect dbi.Dialect, dbId uint64, dbName, sql string) ([]*ReviewFinding, error) {
-	return reviewWithChecks(ctx, dialect, dbId, dbName, sql, trigger.ChecksOf(DbSQLExecFlowBizType))
+func reviewStatement(ctx context.Context, dialect dbi.Dialect, dbCode string, dbName, sql string) ([]*ReviewFinding, error) {
+	return reviewWithChecks(ctx, dialect, dbCode, dbName, sql, trigger.ChecksOf(DbSQLExecFlowBizType))
 }
 
 // reviewWithChecks 用检查项默认参数评估给定的检查项集合。
 //
-// 只收 dialect 而不是 conn：解析/切割确实需要方言，但「要查哪个库」已经写在事实里（dbId + 库名），
+// 只收 dialect 而不是 conn：解析/切割确实需要方言，但「要查哪个库」已经写在事实里（dbCode + 库名），
 // 由派生字段惰性去取连接。把 conn 传进来会让这条链路在没库可连时根本进不来，
 // 而预检必须能回答「查不到就只能判定到这一步」而不是一起报错。
 //
 // 检查项集合由参数给出而不是就地取注册表：注册表禁止重复注册，测试无法注入一个会报错的检查项
 // 来驱动下面的「无法判定」分支，而那条分支正是「不把观测缺口显示成安全」的唯一保障
-func reviewWithChecks(ctx context.Context, dialect dbi.Dialect, dbId uint64, dbName, sql string, checks []trigger.CheckDef) ([]*ReviewFinding, error) {
+func reviewWithChecks(ctx context.Context, dialect dbi.Dialect, dbCode string, dbName, sql string, checks []trigger.CheckDef) ([]*ReviewFinding, error) {
 	stmt, stmtType := sqlutil.ClassifyStatement(dialect, sql)
 
 	tc := trigger.NewContext(ctx, DbSQLExecFlowBizType, 0, map[string]string{
 		dbFieldStmtType: stmtType,
 		dbFieldSQL:      sql,
-	}, contextx.GetLoginAccount(ctx)).WithAttributes(reviewFacts(dbId, dbName, sql, stmt))
+	}, contextx.GetLoginAccount(ctx)).WithAttributes(reviewFacts(dbCode, dbName, sql, stmt))
 
 	result := make([]*ReviewFinding, 0, 2)
 	for _, check := range checks {
@@ -124,9 +124,9 @@ func reviewWithChecks(ctx context.Context, dialect dbi.Dialect, dbId uint64, dbN
 }
 
 // reviewFacts 与执行期同一份事实构造（sqlTriggerFacts + 库定位），保证两边口径不漂移
-func reviewFacts(dbId uint64, dbName, sql string, stmt sqlstmt.Stmt) map[string]any {
+func reviewFacts(dbCode string, dbName, sql string, stmt sqlstmt.Stmt) map[string]any {
 	attributes := sqlTriggerFacts(sql, stmt)
-	attributes[dbAttrDbId] = dbId
+	attributes[dbAttrDbCode] = dbCode
 	attributes[dbAttrDbName] = dbName
 	return attributes
 }
@@ -198,24 +198,24 @@ func explainOnce(tc *trigger.Context) (*dbi.ExplainResult, error) {
 
 // connFromFacts 由事实里的库定位取连接：拿不到即「无法判定」，不做放行假设
 func connFromFacts(ctx context.Context, tc *trigger.Context) (*dbi.DbConn, error) {
-	rawDbId, ok := tc.Attribute(dbAttrDbId)
+	rawDbCode, ok := tc.Attribute(dbAttrDbCode)
 	if !ok {
 		return nil, errorx.NewBizI(ctx, imsg.ErrReviewNoTargetDb)
 	}
-	dbId := cast.ToUint64(rawDbId)
-	if dbId == 0 {
+	dbCode := cast.ToString(rawDbCode)
+	if dbCode == "" {
 		return nil, errorx.NewBizI(ctx, imsg.ErrReviewNoTargetDb)
 	}
 	rawDbName, _ := tc.Attribute(dbAttrDbName)
-	return getDbConnForFacts(ctx, dbId, cast.ToString(rawDbName))
+	return getDbConnForFacts(ctx, dbCode, cast.ToString(rawDbName))
 }
 
 // getDbConnForFacts 派生字段取库连接的入口。
 //
 // 单独成变量只为让集成测试能在不启动 IOC 容器的情况下钉住「预检与执行同口径」这条契约；
 // 生产路径始终走 IOC 解析出的 Db 应用，测试替换不影响线上行为
-var getDbConnForFacts = func(ctx context.Context, dbId uint64, dbName string) (*dbi.DbConn, error) {
-	return ioc.Get[DbConnReader]().GetDbConn(ctx, dbId, dbName)
+var getDbConnForFacts = func(ctx context.Context, dbCode string, dbName string) (*dbi.DbConn, error) {
+	return ioc.Get[DbConnReader]().GetDbConn(ctx, dbCode, dbName)
 }
 
 // targetTablesOf 取本次求值已解析出的目标表清单

@@ -121,13 +121,13 @@
 
                     <el-table-column prop="mode" :label="$t('machine.attribute')" width="110" class-name="font-mono text-xs"> </el-table-column>
 
-                    <el-table-column v-if="$props.protocol == MachineProtocolEnum.Ssh.value" :label="$t('machine.user')" min-width="70" show-overflow-tooltip>
+                    <el-table-column v-if="$props.variant == MachineProtocolEnum.Ssh.value" :label="$t('machine.user')" min-width="70" show-overflow-tooltip>
                         <template #default="scope">
                             {{ userMap.get(scope.row.uid)?.uname || scope.row.uid }}
                         </template>
                     </el-table-column>
 
-                    <el-table-column v-if="$props.protocol == MachineProtocolEnum.Ssh.value" :label="$t('machine.group')" min-width="70" show-overflow-tooltip>
+                    <el-table-column v-if="$props.variant == MachineProtocolEnum.Ssh.value" :label="$t('machine.group')" min-width="70" show-overflow-tooltip>
                         <template #default="scope">
                             {{ groupMap.get(scope.row.gid)?.gname || scope.row.gid }}
                         </template>
@@ -191,7 +191,7 @@
                         <template #content>
                             <div v-for="path in copyOrMvFile.paths" :key="path">{{ path }}</div>
                         </template>
-                        <el-button size="small" type="primary" @click="pasteFile">
+                        <el-button size="small" type="primary" @click="onPaste">
                             {{ isCpFile() ? $t('machine.copy') : $t('machine.move') }}{{ $t('machine.paste') }}{{ copyOrMvFile.paths.length }}
                         </el-button>
                     </el-tooltip>
@@ -244,11 +244,11 @@
 
         <machine-file-content
             v-model:visible="fileContent.contentVisible"
-            :machine-id="machineId"
+            :machine-code="machineCode"
             :auth-cert-name="props.authCertName"
             :file-id="fileId"
             :path="fileContent.path"
-            :protocol="protocol"
+            :variant="variant"
             @saved="refresh()"
         />
     </div>
@@ -261,7 +261,6 @@ import { ElInput } from 'element-plus';
 import { computed, defineAsyncComponent, getCurrentInstance, onMounted, reactive, ref, toRefs, useTemplateRef } from 'vue';
 import { machineApi } from '../api';
 
-import { isTrue } from '@/common/assert';
 import { Contextmenu } from '@/components/contextmenu';
 import { getMachineConfig } from '@/common/sysconfig';
 import { formatByteSize } from '@/common/utils/format';
@@ -275,15 +274,16 @@ import { useFileOperations, isDir, isFile } from './composables/useFileOperation
 import { useFileActions } from './composables/useFileActions';
 import { renameSelectRange, useFileRename } from './composables/useFileRename';
 import { DIR_TYPE, FILE_PERM, PATH_SEP, PREVIEW_MAX_SIZE } from './constants';
+import { buildFilePathNav } from './utils/pathNav';
 
 const MachineFileContent = defineAsyncComponent(() => import('./MachineFileContent.vue'));
 
 const { t } = useI18n();
 
 const props = defineProps({
-    machineId: { type: Number },
+    machineCode: { type: String, default: '' },
     authCertName: { type: String },
-    protocol: { type: Number, default: 1 },
+    variant: { type: String, default: 'ssh' },
     fileId: { type: Number, default: 0 },
     path: { type: String, default: '' },
     isFolder: { type: Boolean, default: true },
@@ -342,10 +342,10 @@ const {
     handleFolderUpload: doFolderUpload,
     dontOperate,
 } = useFileOperations({
-    machineId: () => props.machineId,
+    machineCode: () => props.machineCode,
     authCertName: () => props.authCertName,
     fileId: () => props.fileId,
-    protocol: () => props.protocol,
+    variant: () => props.variant,
     nowPath: () => state.nowPath,
     setLoading: (l) => (state.loading = l),
     refresh: () => refresh(),
@@ -368,25 +368,34 @@ onMounted(async () => {
     emits('init', { name: 'tag.machineOp', tabKey: props.tabKey, ref: getCurrentInstance()?.exposed });
 
     state.basePath = props.path;
-    const machineId = props.machineId;
+    const machineCode = props.machineCode;
 
-    if (props.protocol == MachineProtocolEnum.Ssh.value) {
-        machineApi.users.request({ id: machineId }).then((res: MachineUserInfo[]) => {
-            for (let user of res) {
-                userMap.value.set(user.uid, user);
-            }
-        });
-
-        machineApi.groups.request({ id: machineId }).then((res: MachineGroupInfo[]) => {
-            for (let group of res) {
-                groupMap.value.set(group.gid, group);
-            }
-        });
+    if (props.variant == MachineProtocolEnum.Ssh.value) {
+        void loadUsersAndGroups(machineCode);
     }
 
-    setFiles(props.path);
-    state.machineConfig = await getMachineConfig();
+    void setFiles(props.path);
+    try {
+        state.machineConfig = await getMachineConfig();
+    } catch {
+        // 系统配置获取失败时沿用默认上传上限，不阻断文件列表
+    }
 });
+
+/** 用户名/组名仅用于行内 id 级联展示，失败时回退显示数字 id */
+const loadUsersAndGroups = async (machineCode: string) => {
+    const [usersRes, groupsRes] = await Promise.allSettled([machineApi.users.request({ machineCode }), machineApi.groups.request({ machineCode })]);
+    if (usersRes.status === 'fulfilled') {
+        for (const user of usersRes.value ?? []) {
+            userMap.value.set(user.uid, user);
+        }
+    }
+    if (groupsRes.status === 'fulfilled') {
+        for (const group of groupsRes.value ?? []) {
+            groupMap.value.set(group.gid, group);
+        }
+    }
+};
 
 const filterFiles = computed(() => fuzzyMatchField(state.fileNameFilter, state.files, (file: MachineFileInfo) => file.name));
 
@@ -411,39 +420,7 @@ const focusRenameInput = (el: Element | ComponentPublicInstance | null) => {
     nativeEl.setSelectionRange(start, end);
 };
 
-const filePathNav = computed(() => {
-    let basePath = state.basePath;
-    const pathNavs = [
-        {
-            path: basePath,
-            name: basePath,
-        },
-    ];
-    if (basePath == state.nowPath) {
-        return pathNavs;
-    }
-
-    const paths = state.nowPath.split(PATH_SEP).splice(1);
-    let nowPath = '';
-    for (let path of paths) {
-        if (!nowPath) {
-            nowPath = PATH_SEP + path;
-        } else {
-            nowPath = nowPath + PATH_SEP + path;
-        }
-        // 最多只能点击到basePath
-        if (nowPath.length <= basePath.length) {
-            continue;
-        }
-
-        pathNavs.push({
-            name: path,
-            path: nowPath,
-        });
-    }
-
-    return pathNavs;
-});
+const filePathNav = computed(() => buildFilePathNav(state.basePath, state.nowPath));
 
 const handleSelectionChange = (val: FileRowVM[]) => {
     state.selectionFiles = val;
@@ -502,23 +479,31 @@ const onRowContextmenu = (row: FileRowVM, _column: unknown, event: MouseEvent) =
     contextmenuRef.value?.openContextmenu(row);
 };
 
-const showFileContent = async (path: string) => {
+const showFileContent = (path: string) => {
     state.fileContent.dialogTitle = path;
     state.fileContent.path = path;
     state.fileContent.contentVisible = true;
 };
 
-const getFile = async (row: FileRowVM) => {
+const getFile = (row: FileRowVM) => {
     // 行处于重命名编辑态时，单元格内的点击不作为打开/预览操作
     if (row.nameEdit) {
         return;
     }
     if (isDir(row)) {
-        await setFiles(row.path);
-    } else {
-        isTrue(row.size < PREVIEW_MAX_SIZE, 'machine.fileTooLargeTips');
-        await showFileContent(row.path);
+        void setFiles(row.path);
+        return;
     }
+    if (row.size >= PREVIEW_MAX_SIZE) {
+        Msg.warning('machine.fileTooLargeTips');
+        return;
+    }
+    showFileContent(row.path);
+};
+
+/** 粘贴前同目录校验失败会抛 AssertError（已展示提示），此处吞掉避免事件回调产生未处理 rejection */
+const onPaste = () => {
+    pasteFile().catch(() => undefined);
 };
 
 // 目录请求代际号：连续切目录时响应可能乱序返回，只允许最新一次请求落库
@@ -540,6 +525,8 @@ const setFiles = async (path: string) => {
         // 行对象整体替换，配合表格 row-key 定位行；不在请求前清空旧数据，避免白闪与丢勾选
         state.files = files;
         state.nowPath = target;
+    } catch {
+        // 失败已由统一请求层提示；保留当前目录内容
     } finally {
         if (seq === filesRequestSeq) {
             state.loading = false;
@@ -550,13 +537,13 @@ const setFiles = async (path: string) => {
 const lsFile = async (path: string): Promise<FileRowVM[]> => {
     const res = await machineApi.lsFile.request({
         fileId: props.fileId,
-        machineId: props.machineId,
-        authCertName: props.authCertName,
-        protocol: props.protocol,
+        machineCode: props.machineCode,
+        authCertName: props.authCertName ?? '',
+        variant: props.variant,
         path,
     });
     // 后端只给事实，渲染与交互态在此一次性补齐，行视图模型的字段因此始终有值
-    return res.map((file) => ({
+    return (res ?? []).map((file) => ({
         ...file,
         isFolder: isDir(file),
         icon: isDir(file) ? 'folder' : getFileIcon(file.name),
@@ -569,7 +556,7 @@ const lsFile = async (path: string): Promise<FileRowVM[]> => {
 };
 
 const refresh = async () => {
-    setFiles(state.nowPath);
+    await setFiles(state.nowPath);
 };
 
 const showCreateFileDialog = () => {

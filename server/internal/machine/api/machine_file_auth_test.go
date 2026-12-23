@@ -35,12 +35,12 @@ func (s *fileConfigAppStub) Save(context.Context, *entity.MachineFile) error {
 
 type fileConfigAccessStub struct {
 	application.MachineAccess
-	checked []uint64
+	checked []string
 }
 
-func (s *fileConfigAccessStub) CheckById(_ context.Context, machineId uint64) error {
-	s.checked = append(s.checked, machineId)
-	if machineId == 2 {
+func (s *fileConfigAccessStub) CheckByCode(_ context.Context, machineCode string) error {
+	s.checked = append(s.checked, machineCode)
+	if machineCode == "machine_2" {
 		return errorx.NewBiz("denied")
 	}
 	return nil
@@ -60,14 +60,14 @@ func TestSaveMachineFilesCannotMoveAnotherMachinesConfig(t *testing.T) {
 	}
 	installDeletePermissionHandlerOnce.Do(func() { req.UseBeforeHandlerInterceptor(req.PermissionHandler) })
 	gin.SetMode(gin.TestMode)
-	app := &fileConfigAppStub{old: &entity.MachineFile{Id: 7, MachineId: 2}}
+	app := &fileConfigAppStub{old: &entity.MachineFile{Id: 7, MachineCode: "machine_2"}}
 	access := &fileConfigAccessStub{}
 	handler := &MachineFile{machineFileApp: app, machineAccess: access}
 	router := gin.New()
 	req.BatchSetGroup(router.Group("/api/machines"), handler.ReqConfs().Confs)
 
-	body := bytes.NewBufferString(`{"id":7,"machineId":1,"name":"stolen","path":"/tmp","type":1}`)
-	request := httptest.NewRequest(http.MethodPost, "/api/machines/1/files", body)
+	body := bytes.NewBufferString(`{"id":7,"machineCode":"machine_1","name":"stolen","path":"/tmp","type":1}`)
+	request := httptest.NewRequest(http.MethodPost, "/api/machines/machine_1/files", body)
 	request.Header.Set("Authorization", token)
 	request.Header.Set("Content-Type", "application/json")
 	recorder := httptest.NewRecorder()
@@ -80,7 +80,7 @@ func TestSaveMachineFilesCannotMoveAnotherMachinesConfig(t *testing.T) {
 	if result.IsSuccess() || app.saveCalls != 0 {
 		t.Fatalf("越权改写文件配置未被拒绝: code=%d msg=%s saveCalls=%d", result.Code, result.Msg, app.saveCalls)
 	}
-	if len(access.checked) == 0 || access.checked[0] != 2 {
+	if len(access.checked) == 0 || access.checked[0] != "machine_2" {
 		t.Fatalf("必须先校验旧记录所属机器，实际检查=%v", access.checked)
 	}
 }

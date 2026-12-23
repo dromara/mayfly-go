@@ -22,10 +22,10 @@
                     <div class="">
                         <el-input v-model="searchConfig" :placeholder="$t('mq.kafka.configName')" clearable size="small" class="w-60 mb-2" />
                     </div>
-                    <span class="text-sm text-muted-foreground">{{ `count: ${filteredBrokerConfigs.length}` }}</span>
+                    <span class="text-sm text-muted-foreground">{{ $t('common.total') }} {{ filteredBrokerConfigs.length }}</span>
                 </div>
 
-                <el-table :data="filteredBrokerConfigs" stripe style="width: 100%" v-loading="loading" height="100%">
+                <el-table :data="filteredBrokerConfigs" stripe class="w-full" v-loading="loading" height="100%">
                     <el-table-column type="index" label="#" width="50" />
                     <el-table-column prop="Key" :label="$t('mq.kafka.configName')" min-width="200" />
                     <el-table-column prop="Value" :label="$t('mq.kafka.configValue')" min-width="300" />
@@ -38,16 +38,15 @@
 </template>
 
 <script lang="ts" setup>
-import { Msg } from '@/hooks/useI18n';
 import DataTable from '@/components/data-table/DataTable.vue';
 import { TableColumn } from '@/components/data-table';
-import { computed, nextTick, onMounted, reactive, ref, toRefs } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, toRefs } from 'vue';
 import { mqApi } from '../../api';
 import type { KafkaBroker, KafkaConfigEntry } from '../../types';
 
 const props = defineProps({
-    kafkaId: {
-        type: Number,
+    kafkaCode: {
+        type: String,
         required: true,
     },
 });
@@ -88,46 +87,62 @@ const filteredBrokerConfigs = computed(() => {
     return state.brokerConfigs.filter((config) => config.Key.toLowerCase().includes(searchConfig.value.toLowerCase()));
 });
 
-onMounted(() => setTimeout(() => nextTick(refreshBrokers), 500));
+let initTimer: ReturnType<typeof setTimeout> | null = null;
 
+onMounted(() => {
+    initTimer = setTimeout(() => {
+        initTimer = null;
+        void nextTick(refreshBrokers);
+    }, 500);
+});
+
+onBeforeUnmount(() => {
+    if (initTimer) {
+        clearTimeout(initTimer);
+        initTimer = null;
+    }
+});
+
+let brokersSeq = 0;
 const refreshBrokers = async () => {
+    const seq = ++brokersSeq;
     loading.value = true;
     try {
-        const res = await mqApi.kafkaTopicBrokers.request({ id: props.kafkaId });
+        const res = await mqApi.kafkaTopicBrokers.request({ code: props.kafkaCode });
+        if (seq !== brokersSeq) return;
         state.brokers = res || [];
-    } catch (error: unknown) {
-        Msg.error((error instanceof Error ? error.message : String(error)) || 'common.requestFail');
+    } catch {
+        // 失败提示已由请求层统一 toast
     } finally {
-        loading.value = false;
+        if (seq === brokersSeq) {
+            loading.value = false;
+        }
     }
 };
 
+let brokerConfigSeq = 0;
 const viewBrokerConfig = async (broker: KafkaBroker) => {
+    const seq = ++brokerConfigSeq;
     selectedBroker.value = broker;
     openDrawer.value = true;
+    state.brokerConfigs = [];
     loading.value = true;
     try {
+        // 后端返回单个 { Name, Configs } 对象（不是 map/数组）
         const res = await mqApi.kafkaTopicBrokerConfig.request({
-            id: props.kafkaId,
+            code: props.kafkaCode,
             brokerId: broker.id,
         });
-        try {
-            if (res && res[broker.id] && res[broker.id].Configs) {
-                res[broker.id].Configs.sort((a, b) => (a.Key > b.Key ? 1 : -1));
-                state.brokerConfigs = res[broker.id].Configs;
-            } else if (res && res.length > 0) {
-                state.brokerConfigs = res.filter((a) => a.Name === '1')[0]?.Configs ?? [];
-            } else {
-                state.brokerConfigs = [];
-            }
-        } catch (e) {
-            Msg.error('解析kafka配置信息失败,请查看控制台日志');
-            console.error('解析kafka配置信息失败', e, res);
-        }
-    } catch (error: unknown) {
-        Msg.error((error instanceof Error ? error.message : String(error)) || 'common.requestFail');
+        if (seq !== brokerConfigSeq) return;
+        const configs = [...(res?.Configs ?? [])];
+        configs.sort((a, b) => a.Key.localeCompare(b.Key));
+        state.brokerConfigs = configs;
+    } catch {
+        // 失败提示已由请求层统一 toast
     } finally {
-        loading.value = false;
+        if (seq === brokerConfigSeq) {
+            loading.value = false;
+        }
     }
 };
 </script>

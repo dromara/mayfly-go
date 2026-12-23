@@ -30,10 +30,10 @@ const (
 // 零值字段 = 不限定该维度；非空字段 = 白名单命中（多维度间 AND）。刻意只保留跨来源通用的
 // 匹配维度；来源特有的复杂匹配可在对应 TriggerSource.Match 内自行扩展，不外溢到本契约。
 type MatchCondition struct {
-	ResourceType string   `json:"resourceType,omitempty"` // 资源类型（machine/db/...）
-	ResourceIds  []uint64 `json:"resourceIds,omitempty"`  // 资源 id 白名单
-	Severities   []string `json:"severities,omitempty"`   // 严重级白名单（如 P0..P3）
-	Metrics      []string `json:"metrics,omitempty"`      // 指标名白名单
+	ResourceType  string   `json:"resourceType,omitempty"`  // 资源类型（machine/db/...）
+	ResourceCodes []string `json:"resourceCodes,omitempty"` // 资源 code 白名单
+	Severities    []string `json:"severities,omitempty"`    // 严重级白名单（如 P0..P3）
+	Metrics       []string `json:"metrics,omitempty"`       // 指标名白名单
 }
 
 // ParseMatchCondition 严格解析匹配条件 JSON，是「什么算一个可用的条件」的唯一判据
@@ -135,7 +135,7 @@ func MatchByFields(evt *event.OpsTriggerEvent, cond *MatchCondition) bool {
 	if cond.ResourceType != "" && !strings.EqualFold(cond.ResourceType, evt.ResourceType) {
 		return false
 	}
-	if len(cond.ResourceIds) > 0 && !containsUint(cond.ResourceIds, evt.ResourceId) {
+	if len(cond.ResourceCodes) > 0 && !containsExactString(cond.ResourceCodes, evt.ResourceCode) {
 		return false
 	}
 	if len(cond.Severities) > 0 && !containsString(cond.Severities, evt.Severity) {
@@ -147,7 +147,8 @@ func MatchByFields(evt *event.OpsTriggerEvent, cond *MatchCondition) bool {
 	return true
 }
 
-func containsUint(list []uint64, v uint64) bool {
+// containsExactString 资源 code 精确匹配（code 区分大小写，不做 trim/大小写折叠）
+func containsExactString(list []string, v string) bool {
 	for _, x := range list {
 		if x == v {
 			return true

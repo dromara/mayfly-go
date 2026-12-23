@@ -39,17 +39,8 @@ func (r *alertRuleRepoImpl) UpdateAllColumns(ctx context.Context, rule *entity.A
 }
 
 func (r *alertRuleRepoImpl) GetAlertRuleList(condition *entity.AlertRuleQuery, orderBy ...string) (*model.PageResult[*entity.AlertRule], error) {
-	qd := model.NewCond().
-		Like("name", condition.Name).
-		Eq("status", condition.Status).
+	qd := alertListCond(condition.Name, condition.Status, condition.Keyword).
 		Eq("resource_type", condition.ResourceType)
-
-	keyword := condition.Keyword
-	if keyword != "" {
-		keyword = "%" + keyword + "%"
-		qd.And("name like ? or remark like ?", keyword, keyword)
-	}
-
 	return r.PageByCond(qd, condition.PageParam)
 }
 

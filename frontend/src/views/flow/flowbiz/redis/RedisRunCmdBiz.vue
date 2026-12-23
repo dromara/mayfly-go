@@ -7,7 +7,7 @@
                 <el-descriptions-item :span="2" :label="$t('common.code')">{{ redis.code }}</el-descriptions-item>
                 <el-descriptions-item :span="1" :label="$t('common.name')">{{ redis.name }}</el-descriptions-item>
                 <el-descriptions-item :span="1" label="Host">{{ redis.host }}</el-descriptions-item>
-                <el-descriptions-item :span="1" label="mode">{{ redis.mode }}</el-descriptions-item>
+                <el-descriptions-item :span="1" label="mode">{{ redis.variant }}</el-descriptions-item>
             </template>
             <el-descriptions-item v-else :span="3" :label="$t('common.name')">
                 <el-text type="warning">{{ $t('flow.resourceUnavailable') }}</el-text>
@@ -32,21 +32,21 @@
 
 <script lang="ts" setup>
 import { toRefs, reactive, watch, onMounted } from 'vue';
-import { redisApi } from '@/views/ops/redis/api';
-import TagCodePath from '@/views/ops/component/TagCodePath.vue';
+import { resourceApi } from '@/views/ops/resource';
+import { TagCodePath } from '@/views/ops/component/ui';
 import { tagApi } from '@/views/ops/tag/api';
 import { TagResourceTypeEnum } from '@/common/commonEnum';
 
 const props = defineProps({
     procinst: {
         type: [Object],
-        default: () => {},
+        default: () => ({}),
     },
 });
 
 const state = reactive({
     cmd: '',
-    runRes: [],
+    runRes: [] as any[],
     db: 0,
     // 取不到资源信息时必须保持为 null，面板才能落到「不可用」提示而不是渲染一串空值
     redis: null as any,
@@ -54,43 +54,67 @@ const state = reactive({
 
 const { cmd, redis, runRes } = toRefs(state);
 
+const parseJson = (raw: unknown): any => {
+    if (typeof raw !== 'string' || !raw.trim()) {
+        return null;
+    }
+    try {
+        return JSON.parse(raw);
+    } catch {
+        return null;
+    }
+};
+
+// 工单切换/重载并发时，只允许最新一次解析结果回写面板
+let loadSeq = 0;
+
+const parseRunCmdForm = async (bizFormStr?: string | null, bizHandleRes?: string | null) => {
+    const seq = ++loadSeq;
+    const handleRes = parseJson(bizHandleRes ?? props.procinst?.bizHandleRes);
+    state.runRes = Array.isArray(handleRes) ? handleRes : [];
+    state.cmd = '';
+    state.db = 0;
+    state.redis = null;
+
+    const bizForm = parseJson(bizFormStr);
+    if (!bizForm) {
+        return;
+    }
+    state.cmd = typeof bizForm.cmd === 'string' ? bizForm.cmd : '';
+    state.db = typeof bizForm.db === 'number' ? bizForm.db : 0;
+
+    // 统一资源模型下工单 bizForm 携带 redis 资源 code（历史工单 id 已由迁移改写为 code）
+    const redisRes = bizForm.code ? await resourceApi.detail.request({ code: bizForm.code }).catch(() => null) : null;
+    if (seq !== loadSeq) {
+        return;
+    }
+    state.redis = redisRes ?? null;
+    if (!state.redis) {
+        // 取不到就不查标签路径了：直接读 state.redis.code 会抛 TypeError 把面板打断
+        return;
+    }
+
+    tagApi.listByQuery
+        .request({ type: TagResourceTypeEnum.Redis.value, codes: state.redis.code })
+        .then((tags) => {
+            if (seq !== loadSeq || !state.redis) {
+                return;
+            }
+            state.redis.codePaths = (tags ?? []).map((item: any) => item.codePath);
+        })
+        .catch(() => {
+            // 标签路径只是补充信息，失败不阻断面板
+        });
+};
+
 onMounted(() => {
-    parseRunCmdForm(props.procinst.bizForm);
+    parseRunCmdForm(props.procinst?.bizForm ?? '', props.procinst?.bizHandleRes ?? '');
 });
 
 watch(
-    () => props.procinst.bizForm,
-    (newValue: any) => {
-        parseRunCmdForm(newValue);
+    () => [props.procinst?.bizForm, props.procinst?.bizHandleRes],
+    ([bizForm, bizHandleRes]) => {
+        parseRunCmdForm((bizForm as string) ?? '', (bizHandleRes as string) ?? '');
     }
 );
-
-const parseRunCmdForm = async (bizFormStr: string) => {
-    if (props.procinst.bizHandleRes) {
-        state.runRes = JSON.parse(props.procinst.bizHandleRes);
-    } else {
-        state.runRes = [];
-    }
-
-    if (!bizFormStr) {
-        return;
-    }
-    const bizForm = JSON.parse(bizFormStr);
-    state.cmd = bizForm.cmd;
-    state.db = bizForm.db;
-
-    const res = await redisApi.redisList.request({ id: bizForm.id });
-    state.redis = res?.list?.[0] ?? null;
-    if (!state.redis) {
-        // 取不到就不查标签路径了：原来这里直接读 state.redis.code，会抛 TypeError 把面板打断
-        return;
-    }
-
-    tagApi.listByQuery.request({ type: TagResourceTypeEnum.Redis.value, codes: state.redis.code }).then((tags) => {
-        state.redis.codePaths = tags.map((item: any) => item.codePath);
-    });
-};
 </script>
-<style>
-
-</style>

@@ -76,7 +76,7 @@
             </el-form>
             <template #footer>
                 <el-button @click="editVisible = false">{{ $t('alert.cancel') }}</el-button>
-                <el-button type="primary" @click="onSave">{{ $t('alert.save') }}</el-button>
+                <el-button type="primary" :loading="saving" @click="onSave">{{ $t('alert.save') }}</el-button>
             </template>
         </el-dialog>
     </div>
@@ -87,8 +87,9 @@ import { onMounted, reactive, ref, useTemplateRef } from 'vue';
 import { TableColumn } from '@/components/data-table';
 import DataTable from '@/components/data-table/DataTable.vue';
 import { SearchItem } from '@/components/data-table/SearchForm';
-import { Msg, useI18nConfirm } from '@/hooks/useI18n';
+import { Msg } from '@/hooks/useI18n';
 import { alertNotifyPolicyApi } from '../api';
+import { createAlertRowHandlers, createAlertStatusActions } from '../alertListActions';
 import { AlertRuleStatusEnum } from '../enums';
 import type { AlertNotifyPolicyVO, AlertNotifyPolicyForm } from '../types';
 import ChannelSelect from '../components/ChannelSelect.vue';
@@ -102,9 +103,6 @@ import type { MsgChannel } from '@/views/system/msg/types';
 import { accountApi } from '@/views/system/api';
 import type { Account } from '@/views/system/types';
 
-const AlertRuleStatusEnable = AlertRuleStatusEnum.Enable.value;
-const AlertRuleStatusDisable = AlertRuleStatusEnum.Disable.value;
-
 // 标签批量填充
 const handleListData = useLabelFill<AlertNotifyPolicyVO>('alert_notify_policy', { labelField: 'matchLabels' });
 
@@ -112,65 +110,31 @@ const handleListData = useLabelFill<AlertNotifyPolicyVO>('alert_notify_policy', 
 const channelMap = ref<Map<number, string>>(new Map());
 const accountMap = ref<Map<number, string>>(new Map());
 
-// 加载渠道和接收人数据
+// 加载渠道和接收人数据：两路独立失败互不影响（失败提示由请求层统一 toast）
 onMounted(async () => {
-    try {
-        const [channelsRes, accountsRes] = await Promise.all([
-            channelApi.list.request({ pageNum: 1, pageSize: 1000 }),
-            accountApi.querySimple.request({ pageNum: 1, pageSize: 1000 }),
-        ]);
+    const [channelsRes, accountsRes] = await Promise.allSettled([
+        channelApi.list.request({ pageNum: 1, pageSize: 1000 }),
+        accountApi.querySimple.request({ pageNum: 1, pageSize: 1000 }),
+    ]);
+    if (channelsRes.status === 'fulfilled') {
         const channelMapData = new Map<number, string>();
-        channelsRes.list?.forEach((ch: MsgChannel) => {
+        channelsRes.value.list?.forEach((ch: MsgChannel) => {
             channelMapData.set(ch.id, ch.name);
         });
         channelMap.value = channelMapData;
-
+    }
+    if (accountsRes.status === 'fulfilled') {
         const accountMapData = new Map<number, string>();
-        accountsRes.list?.forEach((acc: Account) => {
+        accountsRes.value.list?.forEach((acc: Account) => {
             accountMapData.set(acc.id, acc.name || acc.username);
         });
         accountMap.value = accountMapData;
-    } catch (e) {
-        console.error('Failed to load channels or accounts:', e);
     }
 });
 
 const searchItems = [
     SearchItem.input('name', 'alert.notifyPolicyName').withPlaceholder('common.keyword'),
     SearchItem.select('status', 'alert.status').withOptions(Object.values(AlertRuleStatusEnum).map((e) => ({ value: e.value, label: e.label }))),
-];
-
-const columns = [
-    TableColumn.new('name', 'alert.notifyPolicyName'),
-    TableColumn.new('matchLabels', 'alert.matchLabels').isSlot().setMinWidth(200),
-    TableColumn.new('channelIds', 'alert.notifyPolicyChannels').isSlot().alignCenter(),
-    TableColumn.new('receiverIds', 'alert.notifyPolicyReceivers').isSlot().alignCenter(),
-    TableColumn.new('status', 'alert.status').isSlot().alignCenter(),
-    TableColumn.new('remark', 'alert.remark'),
-    TableColumn.new('action', 'common.operation')
-        .setActions<AlertNotifyPolicyVO>([
-            { key: 'edit', label: 'alert.edit', type: 'primary', onClick: (row) => onEdit(row) },
-            // 启用/禁用互斥：两格各自带行级条件与配色，计宽按同组最宽的一格
-            {
-                key: 'disable',
-                label: 'alert.disable',
-                type: 'warning',
-                group: 'status',
-                show: (row) => row.status === AlertRuleStatusEnable,
-                onClick: (row) => onToggleStatus(row),
-            },
-            {
-                key: 'enable',
-                label: 'alert.enable',
-                type: 'success',
-                group: 'status',
-                show: (row) => row.status !== AlertRuleStatusEnable,
-                onClick: (row) => onToggleStatus(row),
-            },
-            { key: 'del', label: 'alert.delete', type: 'danger', onClick: (row) => onDelete(row) },
-        ])
-        .fixedRight()
-        .alignCenter(),
 ];
 
 const dataTableRef = useTemplateRef<InstanceType<typeof DataTable>>('dataTableRef');
@@ -184,6 +148,7 @@ const query = ref({
 
 const editVisible = ref(false);
 const editTitle = ref('');
+const saving = ref(false);
 
 const createEmptyForm = (): AlertNotifyPolicyForm => ({
     id: null,
@@ -206,9 +171,14 @@ const onAdd = () => {
 
 const onEdit = (row: AlertNotifyPolicyVO) => {
     Object.assign(editForm, createEmptyForm(), {
-        ...row,
+        id: row.id,
+        name: row.name,
+        status: row.status,
+        matchLabels: row.matchLabels || '',
         channelIds: [...(row.channelIds ?? [])],
         receiverIds: [...(row.receiverIds ?? [])],
+        repeatInterval: row.repeatInterval ?? 300,
+        remark: row.remark || '',
     });
     editTitle.value = 'alert.editNotifyPolicy';
     editVisible.value = true;
@@ -230,29 +200,46 @@ const onSave = async () => {
         Msg.error(errorKey);
         return;
     }
-    await alertNotifyPolicyApi.save.request({ ...editForm, name: editForm.name.trim(), matchLabels: editForm.matchLabels?.trim() || '{}' });
-    Msg.saveSuccess();
-    editVisible.value = false;
-    dataTableRef.value?.search();
-};
-
-const onToggleStatus = async (row: AlertNotifyPolicyVO) => {
-    const newStatus = row.status === AlertRuleStatusEnable ? AlertRuleStatusDisable : AlertRuleStatusEnable;
-    const i18nKey = newStatus === 1 ? 'alert.confirmEnable' : 'alert.confirmDisable';
-    if (!(await useI18nConfirm(i18nKey))) {
+    if (saving.value) {
         return;
     }
-    await alertNotifyPolicyApi.changeStatus.request({ id: row.id, status: newStatus });
-    Msg.operateSuccess();
-    dataTableRef.value?.search();
+    saving.value = true;
+    try {
+        await alertNotifyPolicyApi.save.request({ ...editForm, name: editForm.name.trim(), matchLabels: editForm.matchLabels?.trim() || '{}' });
+        Msg.saveSuccess();
+        editVisible.value = false;
+        void dataTableRef.value?.search();
+    } catch {
+        // 请求层已提示失败，保留弹窗
+    } finally {
+        saving.value = false;
+    }
 };
 
-const onDelete = async (row: AlertNotifyPolicyVO) => {
-    if (!(await useI18nConfirm('alert.confirmDelete'))) {
-        return;
-    }
-    await alertNotifyPolicyApi.del.request({ id: row.id });
-    Msg.deleteSuccess();
-    dataTableRef.value?.search();
-};
+const { onToggleStatus, onDelete } = createAlertRowHandlers<AlertNotifyPolicyVO>({
+    changeStatus: (params) => alertNotifyPolicyApi.changeStatus.request(params),
+    remove: (params) => alertNotifyPolicyApi.del.request(params),
+    refresh: () => void dataTableRef.value?.search(),
+});
+
+const columns = [
+    TableColumn.new('name', 'alert.notifyPolicyName'),
+    TableColumn.new('matchLabels', 'alert.matchLabels').isSlot().setMinWidth(200),
+    TableColumn.new('channelIds', 'alert.notifyPolicyChannels').isSlot().alignCenter(),
+    TableColumn.new('receiverIds', 'alert.notifyPolicyReceivers').isSlot().alignCenter(),
+    TableColumn.new('status', 'alert.status').isSlot().alignCenter(),
+    TableColumn.new('remark', 'alert.remark'),
+    TableColumn.new('action', 'common.operation')
+        .setActions<AlertNotifyPolicyVO>(
+            createAlertStatusActions<AlertNotifyPolicyVO>({
+                savePerm: 'alert:notifyPolicy:save',
+                delPerm: 'alert:notifyPolicy:del',
+                onEdit,
+                onToggleStatus,
+                onDelete,
+            })
+        )
+        .fixedRight()
+        .alignCenter(),
+];
 </script>

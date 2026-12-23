@@ -125,7 +125,7 @@ import { personApi } from '@/views/personal/api';
 import type { LoginResult } from '@/views/system/types';
 import type { ChangePwdParam } from '@/common/openApi';
 import QrcodeVue from 'qrcode.vue';
-import { nextTick, onMounted, reactive, ref, toRefs, useTemplateRef } from 'vue';
+import { onMounted, reactive, ref, toRefs, useTemplateRef } from 'vue';
 import type { FormInstance } from 'element-plus';
 import { useRoute, useRouter } from 'vue-router';
 
@@ -224,30 +224,41 @@ const baseInfoItems: AutoFormItem[] = [
     { prop: 'name', label: 'login.name', required: true, rules: [Rules.requiredInput('common.name')] },
 ];
 
-onMounted(async () => {
-    nextTick(async () => {
-        const res = await getAccountLoginSecurity();
-        if (res) {
-            state.accountLoginSecurity = res;
-        }
-        getCaptcha();
-
-        const ldap = await getLdapEnabled();
-        state.ldapEnabled = ldap;
-        state.loginForm.ldapLogin = ldap;
-    });
-    // 移除公钥, 方便后续重新获取
+onMounted(() => {
     sessionStorage.removeItem('RsaPublicKey');
     resetRsaCryptoKey();
+    void (async () => {
+        try {
+            const res = await getAccountLoginSecurity();
+            if (res) {
+                state.accountLoginSecurity = res;
+            }
+        } catch {
+            // 读取登录安全配置失败时沿用默认配置
+        }
+        await getCaptcha();
+        try {
+            const ldap = await getLdapEnabled();
+            state.ldapEnabled = ldap;
+            state.loginForm.ldapLogin = ldap;
+        } catch {
+            // 读取 LDAP 开关失败时保持非 LDAP 登录
+        }
+    })();
 });
 
 const getCaptcha = async () => {
     if (!state.accountLoginSecurity.useCaptcha) {
         return;
     }
-    let res = await openApi.captcha();
-    state.captchaImage = res.base64Captcha;
-    state.loginForm.cid = res.cid;
+    try {
+        const res = await openApi.captcha();
+        state.captchaImage = res.base64Captcha;
+        state.loginForm.cid = res.cid;
+    } catch {
+        state.captchaImage = '';
+        state.loginForm.cid = '';
+    }
 };
 
 // 校验登录表单并登录
@@ -260,17 +271,19 @@ const login = () => {
 };
 
 const otpVerify = async () => {
-    try {
-        await otpFormRef.value?.validate();
-    } catch (e: unknown) {
-        return false;
-    }
+    if (!otpFormRef.value || state.loading.otpConfirm) return;
+    const valid = await Promise.resolve(otpFormRef.value.validate())
+        .then(() => true)
+        .catch(() => false);
+    if (!valid) return;
 
     try {
         state.loading.otpConfirm = true;
         const res = await openApi.otpVerify(state.otpDialog.form);
         await signInSuccess(res.token, res.refresh_token);
         state.otpDialog.visible = false;
+    } catch {
+        // 失败提示已由请求层统一 toast
     } finally {
         state.loading.otpConfirm = false;
     }
@@ -278,6 +291,7 @@ const otpVerify = async () => {
 
 // 登录
 const onSignIn = async () => {
+    if (state.loading.signIn) return;
     state.loading.signIn = true;
     let loginRes;
     const originPwd = state.loginForm.password;
@@ -311,15 +325,19 @@ const onSignIn = async () => {
         return;
     }
     state.showLoginFailTips = false;
-    loginResDeal(loginRes);
+    try {
+        await loginResDeal(loginRes);
+    } catch {
+        state.loading.signIn = false;
+    }
 };
 
 const updateUserInfo = async () => {
-    try {
-        await baseInfoFormRef.value?.validate();
-    } catch (e: unknown) {
-        return false;
-    }
+    if (!baseInfoFormRef.value) return;
+    const valid = await Promise.resolve(baseInfoFormRef.value.validate())
+        .then(() => true)
+        .catch(() => false);
+    if (!valid) return;
 
     try {
         state.loading.updateUserConfirm = true;
@@ -329,6 +347,8 @@ const updateUserInfo = async () => {
         useUserInfo().userInfo.username = form.username;
         useUserInfo().userInfo.name = form.name;
         await toIndex();
+    } catch {
+        // 失败提示已由请求层统一 toast
     } finally {
         state.loading.updateUserConfirm = false;
     }
@@ -370,13 +390,14 @@ const saveLoginerInfo = async (loginRes: LoginResult) => {
     };
 
     const avatarFileKey = `avatar_${loginRes.username}`;
-    const avatarFileDetail = await openApi.getFileDetail([avatarFileKey]);
-    // 说明存在头像文件
-    if (avatarFileDetail.length > 0) {
-        userInfos.photo = getFileUrl(avatarFileKey);
-    } else {
-        userInfos.photo = letterAvatar(loginRes.username);
+    let hasAvatar = false;
+    try {
+        hasAvatar = (await openApi.getFileDetail([avatarFileKey])).length > 0;
+    } catch {
+        // 头像查询失败不阻断登录，回退到字母头像
+        hasAvatar = false;
     }
+    userInfos.photo = hasAvatar ? getFileUrl(avatarFileKey) : letterAvatar(loginRes.username);
 
     // 存储用户信息到浏览器缓存
     saveUser(userInfos);
@@ -415,11 +436,12 @@ const toIndex = async () => {
     // 登录成功，跳到转首页
     // 添加完动态路由，再进行 router 跳转，否则可能报错 No match found for location with path "/"
     // 如果是复制粘贴的路径，非首页/登录页，那么登录成功后重定向到对应的路径中
-    route.query?.redirect ? router.push(route.query.redirect as string) : router.push('/');
+    const redirect = route.query?.redirect;
+    await router.push(typeof redirect === 'string' && redirect ? redirect : '/').catch(() => undefined);
     // 登录成功提示
-    setTimeout(async () => {
+    setTimeout(() => {
         // 关闭 loading
-        state.loading.signIn = true;
+        state.loading.signIn = false;
         Msg.success('login.loginSuccessTip');
         // 水印设置用户信息
         storesThemeConfig.setWatermarkUser();
@@ -427,11 +449,11 @@ const toIndex = async () => {
 };
 
 const changePwd = async () => {
-    try {
-        await changePwdFormRef.value?.validate();
-    } catch (e: unknown) {
-        return false;
-    }
+    if (!changePwdFormRef.value) return;
+    const valid = await Promise.resolve(changePwdFormRef.value.validate())
+        .then(() => true)
+        .catch(() => false);
+    if (!valid) return;
 
     try {
         state.loading.changePwd = true;
@@ -443,7 +465,9 @@ const changePwd = async () => {
         Msg.success('login.passwordChangeSuccessTip');
         state.loginForm.password = state.changePwdDialog.form.newPassword;
         state.changePwdDialog.visible = false;
-        getCaptcha();
+        void getCaptcha();
+    } catch {
+        // 失败提示已由请求层统一 toast
     } finally {
         state.loading.changePwd = false;
     }

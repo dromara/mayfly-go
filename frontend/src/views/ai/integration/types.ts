@@ -77,13 +77,18 @@ export const FALLBACK_PLUGIN_TYPE_META: PluginTypeMeta = {
     capabilities: { health: false, versioning: false, connectivity: false },
 };
 
+/** 是否为前端已登记的插件类型（后端注册表可能下发新类型；用 hasOwn 防止 toString 等原型键误命中） */
+export function isKnownPluginType(code: string): boolean {
+    return Object.hasOwn(PLUGIN_TYPE_META, code);
+}
+
 export function pluginTypeMeta(code: string): PluginTypeMeta {
-    return PLUGIN_TYPE_META[code] ?? FALLBACK_PLUGIN_TYPE_META;
+    return Object.hasOwn(PLUGIN_TYPE_META, code) ? PLUGIN_TYPE_META[code] : FALLBACK_PLUGIN_TYPE_META;
 }
 
 /** 类型展示名：未登记类型直接显示后端 code（不伪装成已知类型的文案） */
 export function pluginTypeLabel(code: string, translate: (key: string) => string): string {
-    const meta = PLUGIN_TYPE_META[code];
+    const meta = Object.hasOwn(PLUGIN_TYPE_META, code) ? PLUGIN_TYPE_META[code] : undefined;
     return meta?.labelKey ? translate(meta.labelKey) : code;
 }
 

@@ -24,10 +24,10 @@
         </el-row>
     </template>
 
-    <!-- popover模式：默认显示按钮，悬浮时显示所有详细信息 -->
+    <!-- popover模式：默认显示触发图标（可声明为资源类型图标，与行首图标同源），悬浮时显示所有详细信息 -->
     <el-popover v-else :show-after="300" placement="bottom" :width="popoverWidth" trigger="hover" @show="handlePopoverShow">
         <template #reference>
-            <SvgIcon :size="iconSize" color="var(--el-color-primary)" name="location" />
+            <SvgIcon :size="iconSize" :color="iconColor || 'var(--el-color-primary)'" :name="icon || 'location'" />
         </template>
 
         <div v-loading="isPopoverVisible && !codePaths.length">
@@ -42,7 +42,7 @@
 import { TagResourceTypeEnum } from '@/common/commonEnum';
 import { loadTagCodeInfos, loadTagPathInfos } from './tagPathBatch';
 import type { TagTree } from '@/views/ops/tag/types';
-import { computed, nextTick, onMounted, ref, watch, type PropType } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, type PropType } from 'vue';
 import TagPathItem from './TagPathItem.vue';
 
 const emit = defineEmits<{ loaded: [width: number] }>();
@@ -66,7 +66,7 @@ const props = defineProps({
     code: {
         type: String,
     },
-    // 尺寸: normal(默认) | small
+    // 尺寸: normal(默认) | small | xs（正文附属信息的次行路径）
     size: {
         type: String,
         default: 'small',
@@ -81,6 +81,14 @@ const props = defineProps({
         type: Boolean,
         default: false,
     },
+    // popover 触发图标名（如资源类型图标）：缺省仍用通用 location 钉，不改变既有调用方
+    icon: {
+        type: String,
+    },
+    // 触发图标颜色：传类型品牌色；缺省继承主色
+    iconColor: {
+        type: String,
+    },
 });
 
 const codePath = ref(props.path);
@@ -91,19 +99,22 @@ const popoverTagInfos = ref<TagInfoMap>({});
 const isPopoverVisible = ref(false);
 
 const iconSize = computed(() => {
+    if (props.size === 'xs') {
+        return 12;
+    }
     return props.size === 'small' ? 14 : 15;
 });
 
 const moreIconMarginClass = computed(() => {
-    return props.size === 'small' ? 'mt-2 ml-1' : 'mt-1 ml-1';
+    return props.size === 'small' || props.size === 'xs' ? 'mt-2 ml-1' : 'mt-1 ml-1';
 });
 
 const arrowMarginClass = computed(() => {
-    return props.size === 'small' ? 'mx-0.5' : 'mx-1';
+    return props.size === 'small' || props.size === 'xs' ? 'mx-0.5' : 'mx-1';
 });
 
 const foldTextClass = computed(() => {
-    return props.size === 'small' ? 'text-sm' : '';
+    return props.size === 'small' ? 'text-sm' : props.size === 'xs' ? 'text-xs' : '';
 });
 
 const popoverWidth = computed(() => {
@@ -239,7 +250,9 @@ const loadPopoverTagInfo = async () => {
 
 const clear = () => {
     codePathSeq++;
-    codePath.value = '';
+    // 失焦/失败时清空展示，但保留 props.path 通道：popover 再次悬浮时可重新取数，
+    // 若一并清掉 codePath，paths 计算属性变空，重试将永远提前 return
+    codePath.value = props.path;
     codePaths.value = [];
 };
 
@@ -254,7 +267,7 @@ const parseTagPathWithInfo = (tagPath: string = '', tagInfos: TagInfoMap) => {
     const res: TagPathInfo[] = [];
     let codePath = '';
     const codes = tagPath.split('/');
-    for (let code of codes) {
+    for (const code of codes) {
         codePath += code + '/';
         const typeAndCode = code.split('|');
 
@@ -288,7 +301,10 @@ const parseTagPathWithInfo = (tagPath: string = '', tagInfos: TagInfoMap) => {
         res.push(tagInfo);
     }
 
-    res[res.length - 1].isEnd = true;
+    // 路径可能只由空段组成（如 "/"）：此时 res 为空，直接标记末段会取到 res[-1] 而抛错
+    if (res.length) {
+        res[res.length - 1].isEnd = true;
+    }
     return res;
 };
 
@@ -409,6 +425,15 @@ watch(
         void settleFold();
     }
 );
+
+// 卸载即断开尺寸观察并释放行元素引用：否则已卸载实例仍被 ResizeObserver 回调持有；
+// 同时递增代际号使在途请求回来后不再写已卸载实例的状态
+onBeforeUnmount(() => {
+    codePathSeq++;
+    foldObserver?.disconnect();
+    foldObserver = null;
+    foldRowEl = null;
+});
 
 /**
  * 获取所有标签路径信息，如 default/test1/1|machinecode -> ['default/', 'default/test1/', 'default/test1/1|machinecode']

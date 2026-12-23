@@ -50,7 +50,7 @@ const mountResultTabs = () =>
         props: {
             execResTabs: [makeTab()] as never,
             activeTab: 1,
-            dbId: 1,
+            dbCode: 'db_1',
             db: 'db1',
             tableDataEmptyText: 'No Data',
         },

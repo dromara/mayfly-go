@@ -27,4 +27,21 @@ describe('DbSqlExecLog 筛选条件', () => {
         expect(src).toMatch(/SearchItem\.input\('keyword',\s*'db\.sqlKeyword'\)/);
         expect(src).toMatch(/SearchItem\.datePicker\('execTimeRange',\s*'db\.execTime'\)/);
     });
+
+    // 真机量测：弹窗 1440 而列宽总和 ~1616，固定的「操作」列会盖住执行时间。
+    // 执行结果/原值都是原始 JSON 文本（共 358px），默认收起而不是让他们挤在弹窗里
+    it('执行结果与原值列默认收起（列配置面板可开），避免弹窗横向溢出遮住时间列', () => {
+        expect(src).toMatch(/find\(\(c\) => c\.prop === 'res'\)!\.show = 0;/);
+        expect(src).toMatch(/find\(\(c\) => c\.prop === 'oldValue'\)!\.show = 0;/);
+    });
+
+    // 入口回归：旧「数据库列表页」下线后本页面一度无人引用（数据仍在库里但界面打不开）
+    it('必须由库记录级入口承载（树命令 + 库管理抽屉行操作）', () => {
+        const dir = path.resolve(__dirname, '../..');
+        const manage = readFileSync(path.join(dir, 'resource/dbManage.ts'), 'utf-8');
+        expect(manage).toMatch(/import DbSqlExecLogDialog|openSqlExecLog/);
+        const drawer = readFileSync(path.join(dir, 'resource/DbManageDrawer.vue'), 'utf-8');
+        expect(drawer).toMatch(/label: 'db\.sqlRecord'[^\n]*openSqlExecLog/);
+        expect(drawer).toMatch(/label: 'db\.schemaDiff'[^\n]*openSchemaDiff/);
+    });
 });

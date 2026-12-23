@@ -2,45 +2,15 @@ package vo
 
 import (
 	tagentity "mayfly-go/internal/tag/domain/entity"
-	"mayfly-go/pkg/model"
-	"time"
 )
 
-type MachineVO struct {
-	model.ExtraData
-	tagentity.AuthCerts // 授权凭证信息
-
-	Id                 uint64     `json:"id"`
-	Code               string     `json:"code"`
-	Name               string     `json:"name"`
-	Protocol           int        `json:"protocol"`
-	Ip                 string     `json:"ip"`
-	Port               int        `json:"port"`
-	Status             *int8      `json:"status"`
-	SshTunnelMachineId int        `json:"sshTunnelMachineId"` // ssh隧道机器id
-	CreateTime         *time.Time `json:"createTime"`
-	Creator            *string    `json:"creator"`
-	CreatorId          *int64     `json:"creatorId"`
-	UpdateTime         *time.Time `json:"updateTime"`
-	Modifier           *string    `json:"modifier"`
-	ModifierId         *int64     `json:"modifierId"`
-	Remark             *string    `json:"remark"`
-	EnableRecorder     int8       `json:"enableRecorder"`
-
-	Stat map[string]any `json:"stat" gorm:"-"`
-}
-
-func (m *MachineVO) GetCode() string {
-	return m.Code
-}
-
 type SimpleMachineVO struct {
-	Id     uint64  `json:"id"`
-	Code   string  `json:"code"`
-	Name   string  `json:"name"`
-	Ip     string  `json:"ip"`
-	Port   int     `json:"port"`
-	Remark *string `json:"remark"`
+	Code    string `json:"code"`
+	Name    string `json:"name"`
+	Host    string `json:"host"`
+	Port    int    `json:"port"`
+	Variant string `json:"variant"`
+	Remark  string `json:"remark"`
 }
 
 type MachineScriptVO struct {
@@ -51,7 +21,7 @@ type MachineScriptVO struct {
 	Category    string  `json:"category"`
 	Description *string `json:"description"`
 	Params      *string `json:"params"`
-	MachineId   *uint64 `json:"machineId"`
+	MachineCode string  `json:"machineCode"`
 }
 
 // 机器记录任务
@@ -81,11 +51,11 @@ func (mcj *MachineCronJobVO) GetRelateId() uint64 {
 }
 
 type MachineFileVO struct {
-	Id        int64  `json:"id"`
-	Name      string `json:"name"`
-	Path      string `json:"path"`
-	Type      int8   `json:"type"`
-	MachineId uint64 `json:"machineId"`
+	Id          int64  `json:"id"`
+	Name        string `json:"name"`
+	Path        string `json:"path"`
+	Type        int8   `json:"type"`
+	MachineCode string `json:"machineCode"`
 }
 
 type MachineFileInfo struct {

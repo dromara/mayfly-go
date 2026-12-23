@@ -28,7 +28,7 @@ type CommandExecParam struct {
 // CommandExecOutput 命令执行输出
 type CommandExecOutput struct {
 	AuthCertName string `json:"authCertName" jsonschema_description:"授权凭证名称"`
-	MachineId    uint64 `json:"machineId" jsonschema_description:"机器ID"`
+	MachineCode  string `json:"machineCode" jsonschema_description:"机器编码"`
 	MachineName  string `json:"machineName" jsonschema_description:"机器名称"`
 	MachineIp    string `json:"machineIp" jsonschema_description:"机器IP地址"`
 	MachinePort  int    `json:"machinePort" jsonschema_description:"机器端口"`
@@ -186,7 +186,7 @@ func GetCommandExec() (tool.InvokableTool, error) {
 			// 即使执行失败也返回输出，让AI能看到错误信息
 			return &CommandExecOutput{
 				AuthCertName: param.AuthCertName,
-				MachineId:    machineInfo.Id,
+				MachineCode:  machineInfo.Code,
 				MachineName:  machineInfo.Name,
 				MachineIp:    machineInfo.Ip,
 				MachinePort:  machineInfo.Port,

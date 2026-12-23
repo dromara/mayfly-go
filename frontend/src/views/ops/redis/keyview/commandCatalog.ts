@@ -9,30 +9,35 @@ import type { RedisCommandSpec } from '../types';
  * 同一实例的在途请求共享同一个 Promise，避免并发双拉；拉取失败不写缓存（提示只是增强能力，
  * 下次打开还能重试），不可逆动作由 console.ts 的兜底确认名单挡住
  */
-const catalogs = new Map<number, RedisCommandSpec[]>();
-const inFlight = new Map<number, Promise<RedisCommandSpec[]>>();
+const catalogs = new Map<string, RedisCommandSpec[]>();
+const inFlight = new Map<string, Promise<RedisCommandSpec[]>>();
 
 /** 目录已就绪时直接取用（同步），供组件初始化时回填、避免首帧空提示 */
-export function cachedCommandCatalog(id: number): RedisCommandSpec[] | undefined {
-    return catalogs.get(id);
+export function cachedCommandCatalog(code: string): RedisCommandSpec[] | undefined {
+    return catalogs.get(code);
 }
 
-export function loadCommandCatalog(id: number, db: number): Promise<RedisCommandSpec[]> {
-    const hit = catalogs.get(id);
+export function loadCommandCatalog(code: string, db: number): Promise<RedisCommandSpec[]> {
+    const hit = catalogs.get(code);
     if (hit) {
         return Promise.resolve(hit);
     }
-    const pending = inFlight.get(id);
+    const pending = inFlight.get(code);
     if (pending) {
         return pending;
     }
 
-    const request = redisApi.commands.request({ id, db }).then((specs) => {
+    const request = redisApi.commands.request({ code, db }).then((specs) => {
         const list = specs ?? [];
-        catalogs.set(id, list);
+        catalogs.set(code, list);
         return list;
     });
-    inFlight.set(id, request);
-    // 无论成败都清掉在途标记：失败时下次调用重新发起（重试），成功时已落入 catalogs
-    return request.finally(() => inFlight.delete(id));
+    inFlight.set(code, request);
+    // 无论成败都清掉在途标记：失败时下次调用重新发起（重试），成功时已落入 catalogs；
+    // 只在仍是本次请求时清理，避免旧请求的 finally 误删后续请求的标记
+    return request.finally(() => {
+        if (inFlight.get(code) === request) {
+            inFlight.delete(code);
+        }
+    });
 }

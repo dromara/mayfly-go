@@ -113,12 +113,19 @@ export function chipIcon(type: string, ctx: ChipIconContext = { label: '', data:
     return getChipType(type)?.icon(ctx) ?? 'zap';
 }
 
-/** 从文档节点提取所有段 */
+/** 从文档节点提取所有段（与 TipTap getText 同一口径：hardBreak → \n，块间 → \n\n） */
 export function extractSegmentsFromNode(node: { content: { forEach: (fn: (child: any) => void) => void } }): ChipSegment[] {
     const segments: ChipSegment[] = [];
     const doc = node.content;
+    let blockIndex = 0;
 
     doc.forEach((block: any) => {
+        // 顶层块之间与 TipTap getText 的 blockSeparator 对齐（默认 '\n\n'），
+        // 否则 Shift+Enter / 多段落消息提交的 segments 会丢换行、与文本形态不一致
+        if (blockIndex > 0) {
+            segments.push({ type: 'input_text', text: '\n\n', extra: {} });
+        }
+        blockIndex++;
         block.content?.forEach((child: any) => {
             if (child.type.name === 'chip') {
                 const chipType = child.attrs.type as string;
@@ -130,6 +137,12 @@ export function extractSegmentsFromNode(node: { content: { forEach: (fn: (child:
                 segments.push({
                     type: 'input_text',
                     text: child.text,
+                    extra: {},
+                });
+            } else if (child.type.name === 'hardBreak') {
+                segments.push({
+                    type: 'input_text',
+                    text: '\n',
                     extra: {},
                 });
             }

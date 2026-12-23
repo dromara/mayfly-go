@@ -122,4 +122,11 @@ const (
 	MetricDbTlsCertDaysLeft
 	// MetricDbPitrNotReady 不具备时间点恢复前提（1 未就绪 / 0 就绪）
 	MetricDbPitrNotReady
+
+	// ---- 校验错误（追加末尾，index 不可重排，避免已入库日志 msgId 漂移） ----
+	ErrRuleLabelsInvalid
+	ErrSilenceStatusInvalid
+	ErrInhibitionNameRequired
+	ErrInhibitionNotFound
+	ErrInhibitionEqualInvalid
 )

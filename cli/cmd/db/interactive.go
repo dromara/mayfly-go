@@ -104,10 +104,10 @@ func enterInstance(cmd *cobra.Command, apiClient *client.ApiClient, dbInstance m
 	}
 
 	selectedDb := dbList[dbIdx-1]
-	dbId := cast.ToUint64(dbInstance["id"])
+	dbCode := cast.ToString(dbInstance["code"])
 
 	db := map[string]interface{}{
-		"id":   dbId,
+		"code": dbCode,
 		"name": selectedDb,
 		"type": dbInstance["type"],
 	}
@@ -115,7 +115,7 @@ func enterInstance(cmd *cobra.Command, apiClient *client.ApiClient, dbInstance m
 	if !shared.Quiet {
 		fmt.Printf("\n%s%s%s\n", terminal.Cyan, i18n.T(i18n.MsgDbSqlConnecting), terminal.Reset)
 	}
-	if err := apiClient.TestDbConnection(dbId, selectedDb); err != nil {
+	if err := apiClient.TestDbConnection(dbCode, selectedDb); err != nil {
 		return shared.Fail(i18n.MsgDbSqlConnFail, err)
 	}
 
@@ -126,16 +126,19 @@ func enterInstance(cmd *cobra.Command, apiClient *client.ApiClient, dbInstance m
 	return nil
 }
 
-// dbSqlNonInteractive 非交互式 SQL 执行（使用 --id --db --sql 标志）
+// dbSqlNonInteractive 非交互式 SQL 执行（使用 --code --db --sql 标志）
 func dbSqlNonInteractive(cmd *cobra.Command) error {
-	dbId, _ := cmd.Flags().GetUint64("id")
+	dbCode, err := shared.GetCodeFromFlags(cmd, "db")
+	if err != nil {
+		return shared.Fail(i18n.MsgDbNonInteractiveExecFail, err)
+	}
 	dbName, _ := cmd.Flags().GetString("db")
 	sqlStr, _ := cmd.Flags().GetString("sql")
 
 	apiClient := shared.NewClient(cmd)
 
 	if dbName == "" {
-		dbList, err := apiClient.GetInstanceDatabasesById(dbId)
+		dbList, err := apiClient.GetInstanceDatabasesByDbCode(dbCode)
 		if err != nil {
 			return shared.Fail(i18n.MsgDbNonInteractiveGetListFail, err)
 		}
@@ -150,22 +153,22 @@ func dbSqlNonInteractive(cmd *cobra.Command) error {
 	}
 
 	if sqlStr == "" {
-		if err := apiClient.TestDbConnection(dbId, dbName); err != nil {
+		if err := apiClient.TestDbConnection(dbCode, dbName); err != nil {
 			return shared.Fail(i18n.MsgDbNonInteractiveConnFail, err)
 		}
 		if shared.JsonOutput {
 			shared.PrintJSONSuccess(map[string]interface{}{
-				"dbId":   dbId,
+				"dbCode": dbCode,
 				"db":     dbName,
 				"status": "connected",
 			})
 		} else {
-			fmt.Printf("%s\n", i18n.T(i18n.MsgDbNonInteractiveConnOk, "db", dbName, "id", dbId))
+			fmt.Printf("%s\n", i18n.T(i18n.MsgDbNonInteractiveConnOk, "db", dbName, "code", dbCode))
 		}
 		return nil
 	}
 
-	result, err := apiClient.ExecSql(dbId, dbName, sqlStr)
+	result, err := apiClient.ExecSql(dbCode, dbName, sqlStr)
 	if err != nil {
 		return shared.Fail(i18n.MsgDbNonInteractiveExecFail, err)
 	}
@@ -181,7 +184,7 @@ func dbSqlNonInteractive(cmd *cobra.Command) error {
 
 // executeSQLQuery 交互式 SQL 执行循环
 func executeSQLQuery(cmd *cobra.Command, db map[string]interface{}, reader *bufio.Reader) {
-	dbId := cast.ToUint64(db["id"])
+	dbCode := cast.ToString(db["code"])
 	dbName := cast.ToString(db["name"])
 	apiClient := shared.NewClient(cmd)
 
@@ -225,7 +228,7 @@ func executeSQLQuery(cmd *cobra.Command, db map[string]interface{}, reader *bufi
 			continue
 		case "tables":
 			fmt.Printf("\n%s%s%s\n", terminal.Cyan, i18n.T(i18n.MsgDbSqlGetTables), terminal.Reset)
-			result, err := apiClient.GetTableInfos(dbId, dbName)
+			result, err := apiClient.GetTableInfos(dbCode, dbName)
 			if err != nil {
 				fmt.Printf("%s%s%s\n", terminal.Red, i18n.T(i18n.MsgDbTablesFailed, "err", err.Error()), terminal.Reset)
 				continue
@@ -234,7 +237,7 @@ func executeSQLQuery(cmd *cobra.Command, db map[string]interface{}, reader *bufi
 			continue
 		case "info":
 			fmt.Printf("\n%s%s%s\n", terminal.Cyan, i18n.T(i18n.MsgDbSqlGetInfo), terminal.Reset)
-			dbInfo, err := apiClient.GetDbInfo(dbId)
+			dbInfo, err := apiClient.GetDbInfo(dbCode)
 			if err != nil {
 				fmt.Printf("%s%s%s\n", terminal.Red, i18n.T(i18n.MsgDbSqlInfoFailed, "err", err.Error()), terminal.Reset)
 				continue
@@ -265,7 +268,7 @@ func executeSQLQuery(cmd *cobra.Command, db map[string]interface{}, reader *bufi
 				fmt.Printf("%s%s%s\n", terminal.Yellow, i18n.T(i18n.MsgDbSqlDescUnsupport, "type", dbType), terminal.Reset)
 				continue
 			}
-			result, err := apiClient.ExecSql(dbId, dbName, descSQL)
+			result, err := apiClient.ExecSql(dbCode, dbName, descSQL)
 			if err != nil {
 				fmt.Printf("%s%s%s\n", terminal.Red, i18n.T(i18n.MsgDbSqlQueryFailed, "err", err.Error()), terminal.Reset)
 				continue
@@ -276,7 +279,7 @@ func executeSQLQuery(cmd *cobra.Command, db map[string]interface{}, reader *bufi
 
 		addToHistory(input)
 
-		result, err := apiClient.ExecSql(dbId, dbName, input)
+		result, err := apiClient.ExecSql(dbCode, dbName, input)
 		if err != nil {
 			printSQLError(err, input)
 			continue

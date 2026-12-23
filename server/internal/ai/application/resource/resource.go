@@ -36,9 +36,7 @@ const (
 type Resource struct {
 	// Type 资源类型（machine/db/...）
 	Type string
-	// Id 资源 id（字符串统一承载）
-	Id string
-	// Code 资源编码（工具调用定位参数）
+	// Code 资源编码（统一身份，工具调用定位参数）
 	Code string
 	// Name 资源名称
 	Name string
@@ -89,9 +87,23 @@ func NewApp() App {
 
 func (a *appImpl) Types() []string {
 	a.mu.RLock()
-	defer a.mu.RUnlock()
-	types := make([]string, 0, len(a.providers))
+	explicit := make(map[string]struct{}, len(a.providers))
 	for t := range a.providers {
+		explicit[t] = struct{}{}
+	}
+	a.mu.RUnlock()
+
+	seen := make(map[string]struct{}, len(explicit)+2)
+	types := make([]string, 0, len(explicit)+2)
+	for t := range explicit {
+		seen[t] = struct{}{}
+		types = append(types, t)
+	}
+	for _, t := range resourceTypeKeysForCatalog() {
+		if _, ok := seen[t]; ok {
+			continue
+		}
+		seen[t] = struct{}{}
 		types = append(types, t)
 	}
 	sort.Strings(types)
@@ -121,10 +133,17 @@ func (a *appImpl) List(ctx context.Context, accountId uint64, query *Query) ([]*
 		a.mu.RLock()
 		p, ok := a.providers[t]
 		a.mu.RUnlock()
-		if !ok {
-			continue
+		var (
+			resources []*Resource
+			err       error
+		)
+		if ok {
+			// 显式注册的 provider 优先（测试注入 / 定制覆盖）
+			resources, err = p.List(ctx, accountId)
+		} else {
+			// 通用目录：遍历资源注册表，按类型能力展开操作目标
+			resources, err = listCatalogResources(ctx, accountId, t)
 		}
-		resources, err := p.List(ctx, accountId)
 		if err != nil {
 			return nil, err
 		}

@@ -2,10 +2,8 @@ package api
 
 import (
 	"fmt"
-	"mayfly-go/internal/machine/api/form"
 	"mayfly-go/internal/machine/api/vo"
 	"mayfly-go/internal/machine/application"
-	"mayfly-go/internal/machine/application/dto"
 	"mayfly-go/internal/machine/domain/entity"
 	"mayfly-go/internal/machine/guac"
 	"mayfly-go/internal/machine/imsg"
@@ -16,7 +14,6 @@ import (
 	"mayfly-go/pkg/biz"
 	"mayfly-go/pkg/gox"
 	"mayfly-go/pkg/logx"
-	"mayfly-go/pkg/model"
 	"mayfly-go/pkg/req"
 	"mayfly-go/pkg/utils/anyx"
 	"mayfly-go/pkg/utils/collx"
@@ -40,106 +37,39 @@ type Machine struct {
 	machineTermOpApp    application.MachineTermOp    `inject:"T"`
 	machineBatchExecApp application.MachineBatchExec `inject:"T"`
 	tagTreeApp          tagapp.TagTreeService        `inject:"T"`
-	resourceAuthCertApp tagapp.ResourceAuthCert      `inject:"T"`
 }
 
 func (m *Machine) ReqConfs() *req.Confs {
 	saveMachineP := req.NewPermission("machine:update")
 
 	reqs := [...]*req.Conf{
-		req.NewGet("", m.Machines),
-
 		req.NewGet("/simple", m.SimpleMachieInfo),
 
-		req.NewGet(":machineId/stats", m.MachineStats).RequiredPermissionCode("machine:terminal"),
+		req.NewGet(":machineCode/stats", m.MachineStats).RequiredPermissionCode("machine:terminal"),
 
-		req.NewGet(":machineId/process", m.GetProcess).RequiredPermissionCode("machine:terminal"),
+		req.NewGet(":machineCode/process", m.GetProcess).RequiredPermissionCode("machine:terminal"),
 
-		req.NewGet(":machineId/users", m.GetUsers).RequiredPermissionCode("machine:terminal"),
+		req.NewGet(":machineCode/users", m.GetUsers).RequiredPermissionCode("machine:terminal"),
 
-		req.NewGet(":machineId/groups", m.GetGroups).RequiredPermissionCode("machine:terminal"),
+		req.NewGet(":machineCode/groups", m.GetGroups).RequiredPermissionCode("machine:terminal"),
 
-		req.NewPost("", m.SaveMachine).Log(req.NewLogSaveI(imsg.LogMachineSave)).RequiredPermission(saveMachineP),
-
-		req.NewDelete(":machineId", m.DeleteMachine).Log(req.NewLogSaveI(imsg.LogMachineDelete)).RequiredPermissionCode("machine:del"),
-
-		req.NewPost("test-conn", m.TestConn).RequiredPermission(saveMachineP),
-
-		req.NewPut(":machineId/:status", m.ChangeStatus).Log(req.NewLogSaveI(imsg.LogMachineChangeStatus)).RequiredPermission(saveMachineP),
-
-		req.NewDelete(":machineId/process", m.KillProcess).Log(req.NewLogSaveI(imsg.LogMachineKillProcess)).RequiredPermissionCode("machine:killprocess"),
+		req.NewDelete(":machineCode/process", m.KillProcess).Log(req.NewLogSaveI(imsg.LogMachineKillProcess)).RequiredPermissionCode("machine:killprocess"),
 
 		// 获取机器终端回放记录列表,目前具有保存机器信息的权限标识才有权限查看终端回放
-		req.NewGet(":machineId/term-recs", m.MachineTermOpRecords).RequiredPermission(saveMachineP),
+		req.NewGet(":machineCode/term-recs", m.MachineTermOpRecords).RequiredPermission(saveMachineP),
 
 		// 终端操作
 		req.NewGet("terminal/:ac", m.WsSSH).NoRes().RequiredPermissionCode("machine:terminal"),
 		req.NewGet("rdp/:ac", m.WsGuacamole).NoRes().RequiredPermissionCode("machine:terminal"),
 
 		// 非交互式命令执行（适合 agent/CLI 使用）
-		req.NewPost(":machineId/:ac/run-cmd", m.RunCmd).Log(req.NewLogSaveI(imsg.LogMachineTerminalOp)).RequiredPermissionCode("machine:terminal"),
+		req.NewPost(":machineCode/:ac/run-cmd", m.RunCmd).Log(req.NewLogSaveI(imsg.LogMachineTerminalOp)).RequiredPermissionCode("machine:terminal"),
 
 		// 多机批量命令执行
 		req.NewPost("batch-run-cmd", m.BatchRunCmd).Log(req.NewLogSaveI(imsg.LogMachineBatchRunCmd)).RequiredPermissionCode("machine:terminal"),
 	}
 
 	return req.NewConfs("machines", reqs[:]...)
-}
-
-func (m *Machine) Machines(rc *req.Ctx) {
-	condition := rc.BindQuery[entity.MachineQuery]()
-
-	tags := m.tagTreeApp.GetAccountTags(rc.GetLoginAccount().Id, &tagentity.TagTreeQuery{
-		TypePaths:     collx.AsArray(tagentity.NewTypePaths(tagentity.TagTypeMachine, tagentity.TagTypeAuthCert)),
-		CodePathLikes: collx.AsArray(condition.TagPath),
-	})
-	// 不存在可操作的机器-授权凭证标签，即没有可操作数据
-	if len(tags) == 0 {
-		rc.ResData = model.NewEmptyPageResult[any]()
-		return
-	}
-
-	tagCodePaths := tags.GetCodePaths()
-	machineCodes := tagentity.GetCodesByCodePaths(tagentity.TagTypeMachine, tagCodePaths...)
-	condition.Codes = collx.ArrayDeduplicate(machineCodes)
-
-	res, err := m.machineApp.GetMachineList(condition)
-	biz.ErrIsNil(err)
-	if res.Total == 0 {
-		rc.ResData = res
-		return
-	}
-
-	resVo := model.PageResultConv[*entity.Machine, *vo.MachineVO](res)
-	machinevos := resVo.List
-
-	// 填充授权凭证信息
-	m.resourceAuthCertApp.FillAuthCertByAcNames(tagentity.GetCodesByCodePaths(tagentity.TagTypeAuthCert, tagCodePaths...), collx.ArrayMap(machinevos, func(mvo *vo.MachineVO) tagentity.IAuthCert {
-		return mvo
-	})...)
-
-	for _, mv := range machinevos {
-		stripMachineCredential(mv)
-		if machineStats, err := m.machineApp.GetMachineStats(mv.Id); err == nil {
-			mv.Stat = collx.M{
-				"cpuIdle":      machineStats.CPU.Idle,
-				"memAvailable": machineStats.MemInfo.Available,
-				"memTotal":     machineStats.MemInfo.Total,
-				"fsInfos":      machineStats.FSInfos,
-			}
-		}
-	}
-	rc.ResData = resVo
-}
-
-// stripMachineCredential 剥离下发前端的代理凭据：密码密文与一次性清空旗标都不回显，
-// 编辑表单密码留空代表不修改，由后端沿用旧密文。
-func stripMachineCredential(mv *vo.MachineVO) {
-	if mv == nil {
-		return
-	}
-	mv.SetExtraValue(entity.ExtraKeyProxyPassword, "")
-	mv.SetExtraValue(entity.ExtraKeyProxyPasswordClear, "")
 }
 
 func (m *Machine) SimpleMachieInfo(rc *req.Ctx) {
@@ -163,15 +93,26 @@ func (m *Machine) SimpleMachieInfo(rc *req.Ctx) {
 		return
 	}
 
-	var vos []vo.SimpleMachineVO
-	biz.ErrIsNil(m.machineApp.ListByCondToAny(model.NewCond().In("code", codes), &vos))
+	machines, err := m.machineApp.ListByCode(rc.MetaCtx, codes)
+	biz.ErrIsNil(err)
+	vos := make([]vo.SimpleMachineVO, 0, len(machines))
+	for _, me := range machines {
+		vos = append(vos, vo.SimpleMachineVO{
+			Code:    me.Code,
+			Name:    me.Name,
+			Host:    me.Host,
+			Port:    me.Port,
+			Variant: me.Variant,
+			Remark:  me.Remark,
+		})
+	}
 	rc.ResData = vos
 }
 
 func (m *Machine) MachineStats(rc *req.Ctx) {
-	machineId := GetMachineId(rc)
-	biz.ErrIsNil(m.machineAccess.CheckDefaultById(rc.MetaCtx, machineId))
-	cli, err := m.machineApp.GetCli(rc.MetaCtx, machineId)
+	machineCode := GetMachineCode(rc)
+	biz.ErrIsNil(m.machineAccess.CheckDefaultByCode(rc.MetaCtx, machineCode))
+	cli, err := m.machineApp.GetCliByCode(rc.MetaCtx, machineCode)
 	biz.ErrIsNilAppendErr(err, "connection error: %s")
 
 	if _, cmdErr := application.CheckMachineCmd(rc.MetaCtx, cli.Info.CodePath, mcm.StatsShell); cmdErr != nil {
@@ -183,47 +124,6 @@ func (m *Machine) MachineStats(rc *req.Ctx) {
 	biz.ErrIsNilAppendErr(err, "get machine stats error: %s")
 
 	rc.ResData = stats
-}
-
-// 保存机器信息
-func (m *Machine) SaveMachine(rc *req.Ctx) {
-	machineForm, me := rc.BindJsonAndCopyTo[form.MachineForm, entity.Machine]()
-
-	// 代理密码是凭据：审计日志用**脱敏副本**，不能直接删原 map 的键——
-	// BindJsonAndCopyTo 后表单与实体共享同一个 extra map，删键会把待加密落库的明文密码一并删掉
-	logForm := machineForm
-	logForm.ExtraData = entity.CloneExtraWithoutProxyCredential(machineForm.ExtraData)
-	rc.ReqParam = logForm
-
-	biz.ErrIsNil(m.machineApp.SaveMachine(rc.MetaCtx, &dto.SaveMachine{
-		Machine:      me,
-		TagCodePaths: machineForm.TagCodePaths,
-		AuthCerts:    machineForm.AuthCerts,
-	}))
-}
-
-func (m *Machine) TestConn(rc *req.Ctx) {
-	machineForm, me := rc.BindJsonAndCopyTo[form.MachineForm, entity.Machine]()
-	// 测试连接
-	biz.ErrIsNilAppendErr(m.machineApp.TestConn(rc.MetaCtx, me, machineForm.AuthCerts[0]), "connection error: %s")
-}
-
-func (m *Machine) ChangeStatus(rc *req.Ctx) {
-	id := cast.ToUint64(rc.PathParam("machineId"))
-	status := int8(rc.PathParamInt("status"))
-	rc.ReqParam = collx.Kvs("id", id, "status", status)
-	biz.ErrIsNil(m.machineAccess.CheckById(rc.MetaCtx, id))
-	biz.ErrIsNil(m.machineApp.ChangeStatus(rc.MetaCtx, id, status))
-}
-
-func (m *Machine) DeleteMachine(rc *req.Ctx) {
-	idsStr := rc.PathParam("machineId")
-	rc.ReqParam = idsStr
-	ids := strings.Split(idsStr, ",")
-
-	for _, v := range ids {
-		biz.ErrIsNil(m.machineApp.Delete(rc.MetaCtx, cast.ToUint64(v)))
-	}
 }
 
 // 获取进程列表信息
@@ -249,8 +149,9 @@ func (m *Machine) GetProcess(rc *req.Ctx) {
 	count := rc.QueryIntDefault("count", 10)
 	cmd += "| head -n " + fmt.Sprintf("%d", count)
 
-	biz.ErrIsNil(m.machineAccess.CheckDefaultById(rc.MetaCtx, GetMachineId(rc)))
-	cli, err := m.machineApp.GetCli(rc.MetaCtx, GetMachineId(rc))
+	machineCode := GetMachineCode(rc)
+	biz.ErrIsNil(m.machineAccess.CheckDefaultByCode(rc.MetaCtx, machineCode))
+	cli, err := m.machineApp.GetCliByCode(rc.MetaCtx, machineCode)
 	biz.ErrIsNilAppendErr(err, "connection error: %s")
 
 	if _, cmdErr := application.CheckMachineCmd(rc.MetaCtx, cli.Info.CodePath, cmd); cmdErr != nil {
@@ -270,8 +171,9 @@ func (m *Machine) KillProcess(rc *req.Ctx) {
 	pidNum, pidErr := strconv.Atoi(pid)
 	biz.IsTrue(pidErr == nil && pidNum > 0, "invalid pid")
 
-	biz.ErrIsNil(m.machineAccess.CheckDefaultById(rc.MetaCtx, GetMachineId(rc)))
-	cli, err := m.machineApp.GetCli(rc.MetaCtx, GetMachineId(rc))
+	machineCode := GetMachineCode(rc)
+	biz.ErrIsNil(m.machineAccess.CheckDefaultByCode(rc.MetaCtx, machineCode))
+	cli, err := m.machineApp.GetCliByCode(rc.MetaCtx, machineCode)
 	biz.ErrIsNilAppendErr(err, "connection error: %s")
 
 	cmd := fmt.Sprintf("sudo kill -9 %d", pidNum)
@@ -283,8 +185,9 @@ func (m *Machine) KillProcess(rc *req.Ctx) {
 }
 
 func (m *Machine) GetUsers(rc *req.Ctx) {
-	biz.ErrIsNil(m.machineAccess.CheckDefaultById(rc.MetaCtx, GetMachineId(rc)))
-	cli, err := m.machineApp.GetCli(rc.MetaCtx, GetMachineId(rc))
+	machineCode := GetMachineCode(rc)
+	biz.ErrIsNil(m.machineAccess.CheckDefaultByCode(rc.MetaCtx, machineCode))
+	cli, err := m.machineApp.GetCliByCode(rc.MetaCtx, machineCode)
 	biz.ErrIsNilAppendErr(err, "connection error: %s")
 
 	if _, cmdErr := application.CheckMachineCmd(rc.MetaCtx, cli.Info.CodePath, mcm.UsersShell); cmdErr != nil {
@@ -297,8 +200,9 @@ func (m *Machine) GetUsers(rc *req.Ctx) {
 }
 
 func (m *Machine) GetGroups(rc *req.Ctx) {
-	biz.ErrIsNil(m.machineAccess.CheckDefaultById(rc.MetaCtx, GetMachineId(rc)))
-	cli, err := m.machineApp.GetCli(rc.MetaCtx, GetMachineId(rc))
+	machineCode := GetMachineCode(rc)
+	biz.ErrIsNil(m.machineAccess.CheckDefaultByCode(rc.MetaCtx, machineCode))
+	cli, err := m.machineApp.GetCliByCode(rc.MetaCtx, machineCode)
 	biz.ErrIsNilAppendErr(err, "connection error: %s")
 
 	if _, cmdErr := application.CheckMachineCmd(rc.MetaCtx, cli.Info.CodePath, mcm.GroupsShell); cmdErr != nil {
@@ -347,9 +251,9 @@ func (m *Machine) WsSSH(rc *req.Ctx) {
 }
 
 func (m *Machine) MachineTermOpRecords(rc *req.Ctx) {
-	mid := GetMachineId(rc)
-	biz.ErrIsNil(m.machineAccess.CheckById(rc.MetaCtx, mid))
-	res, err := m.machineTermOpApp.GetPageList(&entity.MachineTermOp{MachineId: mid}, rc.GetPageParam())
+	machineCode := GetMachineCode(rc)
+	biz.ErrIsNil(m.machineAccess.CheckByCode(rc.MetaCtx, machineCode))
+	res, err := m.machineTermOpApp.GetPageList(&entity.MachineTermOp{MachineCode: machineCode}, rc.GetPageParam())
 	biz.ErrIsNil(err)
 	rc.ResData = res
 }
@@ -379,6 +283,11 @@ func (m *Machine) WsGuacamole(rc *req.Ctx) {
 
 	wsConn, err := upgrader.Upgrade(reqWriter, request, nil)
 	biz.ErrIsNil(err)
+	defer func() {
+		if cerr := wsConn.Close(); cerr != nil {
+			logx.Warnf("Error closing websocket: %v", cerr)
+		}
+	}()
 
 	rc = rc.WithRequiredPermission(req.NewPermission("machine:terminal"))
 	err = req.PermissionHandler(rc)
@@ -386,14 +295,16 @@ func (m *Machine) WsGuacamole(rc *req.Ctx) {
 
 	ac := GetMachineAc(rc)
 
-	mi, err := m.machineApp.ToMachineInfoByAc(ac)
+	mi, err := m.machineApp.ToMachineInfoByAc(rc.MetaCtx, ac)
 	if err != nil {
+		logx.Warnf("guacamole prepare machine info failed, ac=%s: %v", ac, err)
 		return
 	}
 	biz.ErrIsNil(m.machineAccess.CheckByAc(rc.MetaCtx, ac))
 
 	err = mi.IfUseSshTunnelChangeIpPort(rc.MetaCtx, true)
 	if err != nil {
+		logx.Warnf("guacamole open ssh tunnel failed, ac=%s: %v", ac, err)
 		return
 	}
 
@@ -404,24 +315,18 @@ func (m *Machine) WsGuacamole(rc *req.Ctx) {
 	params["password"] = mi.Password
 	params["ignore-cert"] = "true"
 
-	if mi.Protocol == 2 {
+	if mi.Variant == entity.MachineVariantRdp {
 		params["scheme"] = "rdp"
-	} else if mi.Protocol == 3 {
+	} else if mi.Variant == entity.MachineVariantVnc {
 		params["scheme"] = "vnc"
 	}
 
-	if mi.EnableRecorder == 1 {
+	if mi.EnableRecorder {
 		// 操作记录 查看文档：https://guacamole.apache.org/doc/gug/configuring-guacamole.html#graphical-recording
 		params["recording-path"] = fmt.Sprintf("/rdp-rec/%s", ac)
 		params["create-recording-path"] = "true"
 		params["recording-include-keys"] = "true"
 	}
-
-	defer func() {
-		if err = wsConn.Close(); err != nil {
-			logx.Warnf("Error closing websocket: %v", err)
-		}
-	}()
 
 	if rc.Query("force") != "" {
 		// 判断是否强制连接，是的话，查询是否有正在连接的会话，有的话强制关闭
@@ -462,10 +367,11 @@ func (m *Machine) WsGuacamole(rc *req.Ctx) {
 	//OnDisconnect
 }
 
-func GetMachineId(rc *req.Ctx) uint64 {
-	machineId, _ := strconv.Atoi(rc.PathParam("machineId"))
-	biz.IsTrue(machineId != 0, "machineId error")
-	return uint64(machineId)
+// GetMachineCode 取路径参数中的机器资源 code
+func GetMachineCode(rc *req.Ctx) string {
+	machineCode := rc.PathParam("machineCode")
+	biz.IsTrue(machineCode != "", "machineCode error")
+	return machineCode
 }
 
 func GetMachineAc(rc *req.Ctx) string {
@@ -485,7 +391,7 @@ func (m *Machine) RunCmd(rc *req.Ctx) {
 	biz.ErrIsNilAppendErr(m.machineAccess.CheckByAc(rc.MetaCtx, ac), "%s")
 	cli, err := m.machineApp.GetCliByAc(rc.MetaCtx, ac)
 	biz.ErrIsNilAppendErr(err, "connection error: %s")
-	biz.IsTrue(cast.ToUint64(rc.PathParam("machineId")) == cli.Info.Id, "the authorization credential does not belong to the target machine")
+	biz.IsTrue(rc.PathParam("machineCode") == cli.Info.Code, "the authorization credential does not belong to the target machine")
 
 	// 命令安全策略：与 Web 终端、AI Agent 共用同一个前置校验入口（流程定义触发策略）
 	warnNotice, cmdErr := application.CheckMachineCmd(rc.MetaCtx, cli.Info.CodePath, form.Cmd)
@@ -515,14 +421,14 @@ func (m *Machine) RunCmd(rc *req.Ctx) {
 // BatchRunCmd 多机批量命令执行：单台失败/超时不影响他台，逐台结果聚合返回
 func (m *Machine) BatchRunCmd(rc *req.Ctx) {
 	type BatchRunCmdForm struct {
-		MachineIds []uint64 `json:"machineIds" binding:"required"`
-		Cmd        string   `json:"cmd" binding:"required"`
+		MachineCodes []string `json:"machineCodes" binding:"required"`
+		Cmd          string   `json:"cmd" binding:"required"`
 	}
 	form := rc.BindJson[BatchRunCmdForm]()
 
-	rc.ReqParam = collx.Kvs("machineIds", form.MachineIds, "cmd", form.Cmd)
+	rc.ReqParam = collx.Kvs("machineCodes", form.MachineCodes, "cmd", form.Cmd)
 
-	res, err := m.machineBatchExecApp.RunBatchCmd(rc.MetaCtx, form.MachineIds, form.Cmd)
+	res, err := m.machineBatchExecApp.RunBatchCmd(rc.MetaCtx, form.MachineCodes, form.Cmd)
 	biz.ErrIsNil(err)
 	rc.ResData = res
 }

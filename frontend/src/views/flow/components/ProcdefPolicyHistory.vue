@@ -62,22 +62,39 @@ const ACTION_TAG_TYPES: Record<number, 'success' | 'primary' | 'danger'> = {
 
 const actionTagType = (action: number) => ACTION_TAG_TYPES[action] ?? 'primary';
 
+// 流程定义切换/重新加载并发时，只允许最新一次结果回写时间线
+let loadSeq = 0;
+
 async function load() {
-    if (!props.procdefId || !props.schema) return;
-    // 该流程定义没有过策略变更时，接口返回的 data 是 null：声明上的数组在运行时并不成立，
-    // 少一次兜底就是每次打开编辑抽屉一条未捕获 rejection（界面不崩，但控制台常年带错）
-    const records = (await procdefApi.policyHistory.request({ id: props.procdefId })) ?? [];
-    items.value = records
-        .map((record) => ({
-            id: record.id,
-            action: record.action,
-            creator: record.creator,
-            createTime: record.createTime,
-            lines: diffPolicy(record.before, record.after, props.schema, t),
-        }))
-        // 只改名称、换标签的保存也会进来，时间线若列出「什么都没改」的条目，
-        // 真正的改动反而被淹没在里面
-        .filter((record) => record.lines.length > 0);
+    const seq = ++loadSeq;
+    if (!props.procdefId || !props.schema) {
+        items.value = [];
+        return;
+    }
+    try {
+        // 该流程定义没有过策略变更时，接口返回的 data 是 null：声明上的数组在运行时并不成立，
+        // 少一次兜底就是每次打开编辑抽屉一条未捕获 rejection（界面不崩，但控制台常年带错）
+        const records = (await procdefApi.policyHistory.request({ id: props.procdefId })) ?? [];
+        if (seq !== loadSeq) {
+            return;
+        }
+        items.value = records
+            .map((record) => ({
+                id: record.id,
+                action: record.action,
+                creator: record.creator,
+                createTime: record.createTime,
+                lines: diffPolicy(record.before, record.after, props.schema, t),
+            }))
+            // 只改名称、换标签的保存也会进来，时间线若列出「什么都没改」的条目，
+            // 真正的改动反而被淹没在里面
+            .filter((record) => record.lines.length > 0);
+    } catch {
+        if (seq === loadSeq) {
+            items.value = [];
+        }
+        // 失败提示由请求层统一 toast
+    }
 }
 
 watch(() => [props.procdefId, props.schema], load, { immediate: true });

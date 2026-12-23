@@ -39,8 +39,8 @@ func (r *itBaselineRepo) Save(ctx context.Context, row *entity.DbSchemaBaseline)
 	return r.impl.Save(ctx, row)
 }
 
-func (r *itBaselineRepo) ListByDb(dbId uint64, dbName string) ([]*entity.DbSchemaBaseline, error) {
-	return r.impl.SelectByCond(&entity.DbSchemaBaseline{DbId: dbId, Db: dbName})
+func (r *itBaselineRepo) ListByDb(dbCode string, dbName string) ([]*entity.DbSchemaBaseline, error) {
+	return r.impl.SelectByCond(&entity.DbSchemaBaseline{DbCode: dbCode, Db: dbName})
 }
 
 // UpdateByCond 必须显式转发到真实仓储：内嵌的接口方法为 nil，应用层按条件补写 scope_all 时会落到它上面
@@ -48,13 +48,13 @@ func (r *itBaselineRepo) UpdateByCond(ctx context.Context, values any, cond any)
 	return r.impl.UpdateByCond(ctx, values, cond)
 }
 
-// itDbGetter 建基线时只用到 InstanceId
+// itDbGetter 建基线时只用到实例 code
 type itDbGetter struct {
-	instanceId uint64
+	instanceCode string
 }
 
-func (g itDbGetter) GetById(uint64, ...string) (*entity.Db, error) {
-	return &entity.Db{Id: 1, InstanceId: g.instanceId}, nil
+func (g itDbGetter) GetByCode(code string) (*entity.Db, error) {
+	return &entity.Db{Code: code, InstanceCode: g.instanceCode}, nil
 }
 
 func TestITSchemaBaselineScopeAndUniqueIndex(t *testing.T) {
@@ -88,20 +88,20 @@ func TestITSchemaBaselineScopeAndUniqueIndex(t *testing.T) {
 	assert.Contains(t, indexSQL, "UNIQUE", "基线唯一索引缺失，重复刷新会产生重复行")
 
 	app := &SchemaBaselineAppImpl{
-		dbApp:        itDbGetter{instanceId: 9},
+		dbApp:        itDbGetter{instanceCode: "inst_9"},
 		baselineRepo: &itBaselineRepo{},
 		schemaDiff: &SchemaDiffAppImpl{
-			dbApp:    fakeReader{byKey: map[string]*dbi.DbConn{"1/a": conn}},
+			dbApp:    fakeReader{byKey: map[string]*dbi.DbConn{"db_1/a": conn}},
 			tableAcl: allowAllTableAcl{},
 		},
 	}
 	ctx := context.Background()
 
 	// 只覆盖 A：范围必须落到 ScopeAll=false
-	saved, err := app.Save(ctx, 1, "a", []string{tblA})
+	saved, err := app.Save(ctx, "db_1", "a", []string{tblA})
 	require.NoError(t, err)
 	assert.Equal(t, 1, saved.Tables)
-	rows, err := app.List(ctx, 1, "a")
+	rows, err := app.List(ctx, "db_1", "a")
 	require.NoError(t, err)
 	require.Len(t, rows, 1)
 	assert.False(t, rows[0].ScopeAll, "显式表范围必须落成 ScopeAll=false")
@@ -110,48 +110,48 @@ func TestITSchemaBaselineScopeAndUniqueIndex(t *testing.T) {
 	assert.NotEmpty(t, rows[0].Fingerprint, "真库快照必须产出指纹")
 
 	// 重复刷新：唯一约束下走 upsert，不报错也不新增行
-	_, err = app.Save(ctx, 1, "a", []string{tblA})
+	_, err = app.Save(ctx, "db_1", "a", []string{tblA})
 	require.NoError(t, err, "重复刷新不得因唯一约束冲突失败")
-	rows, err = app.List(ctx, 1, "a")
+	rows, err = app.List(ctx, "db_1", "a")
 	require.NoError(t, err)
 	assert.Len(t, rows, 1, "重复刷新必须复用同一行，不得产生重复")
 
 	// 库内新增表 B：范围之外的增表不算漂移（Check 用 Save 时的范围）
 	exec(t, conn, fmt.Sprintf("CREATE TABLE %s (id int primary key)", quote(tblB)))
-	drift, err := app.Check(ctx, 1, "a", false)
+	drift, err := app.Check(ctx, "db_1", "a", false)
 	require.NoError(t, err)
 	assert.Empty(t, drift.DriftedTables, "显式范围之外的新增表不得报成漂移")
 
 	// 整库基线：Save 空表清单 → ScopeAll=true，建基线后新增的表进入漂移
-	saved, err = app.Save(ctx, 1, "a", nil)
+	saved, err = app.Save(ctx, "db_1", "a", nil)
 	require.NoError(t, err)
 	assert.Equal(t, 2, saved.Tables, "整库基线应覆盖当前全部表")
-	rows, err = app.List(ctx, 1, "a")
+	rows, err = app.List(ctx, "db_1", "a")
 	require.NoError(t, err)
 	require.NotEmpty(t, rows)
 	assert.True(t, rows[0].ScopeAll, "空表清单必须落成整库范围")
 
 	// 建基线之后再新增的表：整库范围下必须报漂移（上面那次 Save 已把 B 纳入基线）
 	exec(t, conn, fmt.Sprintf("CREATE TABLE %s (id int primary key)", quote(tblC)))
-	drift, err = app.Check(ctx, 1, "a", false)
+	drift, err = app.Check(ctx, "db_1", "a", false)
 	require.NoError(t, err)
 	require.Len(t, drift.DriftedTables, 1, "整库范围下新增表必须算漂移")
 	assert.Equal(t, tblC, drift.DriftedTables[0].Table)
 
 	// 漂移恢复后状态必须清零：加列 → 报漂移且行标记为 true；删列恢复 → 不报漂移且行标记回到 false
 	exec(t, conn, fmt.Sprintf("ALTER TABLE %s ADD COLUMN extra int", quote(tblA)))
-	drift, err = app.Check(ctx, 1, "a", false)
+	drift, err = app.Check(ctx, "db_1", "a", false)
 	require.NoError(t, err)
 	assert.True(t, hasDriftedTable(drift.DriftedTables, tblA), "加列后必须报 A 漂移")
-	rows, err = app.List(ctx, 1, "a")
+	rows, err = app.List(ctx, "db_1", "a")
 	require.NoError(t, err)
 	assert.True(t, findBaselineRow(t, rows, tblA).Drifted, "漂移标记必须落库")
 
 	exec(t, conn, fmt.Sprintf("ALTER TABLE %s DROP COLUMN extra", quote(tblA)))
-	drift, err = app.Check(ctx, 1, "a", false)
+	drift, err = app.Check(ctx, "db_1", "a", false)
 	require.NoError(t, err)
 	assert.False(t, hasDriftedTable(drift.DriftedTables, tblA), "结构恢复到基线后不得再报漂移")
-	rows, err = app.List(ctx, 1, "a")
+	rows, err = app.List(ctx, "db_1", "a")
 	require.NoError(t, err)
 	restored := findBaselineRow(t, rows, tblA)
 	assert.False(t, restored.Drifted, "结构恢复后漂移标记必须清掉（按实体更新会跳过零值）")

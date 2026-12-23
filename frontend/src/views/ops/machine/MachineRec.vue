@@ -57,7 +57,7 @@
                 </el-table-column>
                 <el-table-column prop="time" :label="$t('machine.execTime')" min-width="130px" show-overflow-tooltip>
                     <template #default="scope">
-                        {{ formatDate(new Date(scope.row.time * 1000).toString()) }}
+                        {{ scope.row.time ? formatDate(new Date(scope.row.time * 1000)) : '-' }}
                     </template>
                 </el-table-column>
             </el-table>
@@ -66,7 +66,7 @@
 </template>
 
 <script lang="ts" setup>
-import { toRefs, watch, ref, reactive, nextTick } from 'vue';
+import { toRefs, watch, ref, reactive, nextTick, onBeforeUnmount } from 'vue';
 import { Close } from '@element-plus/icons-vue';
 import { machineApi } from './api';
 import * as AsciinemaPlayer from 'asciinema-player';
@@ -79,7 +79,7 @@ import FileInfo from '@/components/file/FileInfo.vue';
 import type { MachineTermOp, MachineTermOpExecCmd } from './types';
 
 const props = defineProps({
-    machineId: { type: Number },
+    machineCode: { type: String },
     title: { type: String },
 });
 
@@ -106,7 +106,7 @@ const state = reactive({
     query: {
         pageNum: 1,
         pageSize: 10,
-        machineId: 0,
+        machineCode: '',
     },
     playerVisible: false,
     execCmdsDialogVisible: false,
@@ -117,31 +117,45 @@ const { query, playerVisible, execCmdsDialogVisible } = toRefs(state);
 
 // 机器上下文只用于查询条件：弹窗标题直接取 props.title，不再复制一份 state.title
 watch(
-    [visible, () => props.machineId],
+    [visible, () => props.machineCode],
     ([newVisible, newMachineId]) => {
         if (newVisible) {
-            state.query.machineId = newMachineId || 0;
+            state.query.machineCode = newMachineId || '';
         }
     },
     { immediate: true }
 );
 
+const parseExecCmds = (raw?: string | null): MachineTermOpExecCmd[] => {
+    if (!raw) {
+        return [];
+    }
+    try {
+        const parsed: unknown = JSON.parse(raw);
+        return Array.isArray(parsed) ? (parsed as MachineTermOpExecCmd[]) : [];
+    } catch {
+        return [];
+    }
+};
+
 const showExecCmds = (data: MachineTermOp) => {
-    // 历史记录的 JSON 里没有 blocked/reason 字段，缺省按已执行处理
-    state.execCmds = data.execCmds ? (JSON.parse(data.execCmds) as MachineTermOpExecCmd[]) : [];
+    // 历史记录的 JSON 里没有 blocked/reason 字段，缺省按已执行处理；非法内容降级为空列表
+    state.execCmds = parseExecCmds(data.execCmds);
     state.execCmdsDialogVisible = true;
 };
 
 let player: ReturnType<typeof AsciinemaPlayer.create> | null = null;
 
+const disposePlayer = () => {
+    if (player) {
+        player.dispose();
+        player = null;
+    }
+};
+
 const playRec = async (rec: MachineTermOp & { playRecLoding?: boolean }) => {
     try {
-        // 销毁旧播放器
-        if (player) {
-            player.dispose();
-            player = null;
-        }
-
+        disposePlayer();
         rec.playRecLoding = true;
         // 播放器是盖在列表弹窗之上的全屏层（z-index 用 --z-window=9999，高于 el-dialog 的动态层级），
         // 这里绝不能再把 visible 置 false：资源树右键走 overlay 打开时，visible 变 false 会连带卸载
@@ -162,20 +176,27 @@ const playRec = async (rec: MachineTermOp & { playRecLoding?: boolean }) => {
                 terminalFontSize: 14,
             });
         }
+    } catch {
+        disposePlayer();
+        state.playerVisible = false;
     } finally {
         rec.playRecLoding = false;
     }
 };
 
 const closePlayer = () => {
-    // 销毁播放器
-    if (player) {
-        player.dispose();
-        player = null;
-    }
+    disposePlayer();
     state.playerVisible = false;
     // 列表弹窗全程未关闭（关掉它会卸载组件），收起播放器即回到列表，无需再开一次弹窗
 };
+
+onBeforeUnmount(disposePlayer);
+
+watch(visible, (val) => {
+    if (!val && state.playerVisible) {
+        closePlayer();
+    }
+});
 
 /**
  * 关闭取消按钮触发的事件

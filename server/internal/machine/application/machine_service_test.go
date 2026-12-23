@@ -38,9 +38,9 @@ func TestParseMachineServiceStatus(t *testing.T) {
 
 func TestMachineServiceActionRejectsUntrustedInputBeforeConnecting(t *testing.T) {
 	app := new(machineServiceImpl)
-	_, err := app.Action(context.Background(), 1, "sshd.service; shutdown", "start")
+	_, err := app.Action(context.Background(), "machine_1", "sshd.service; shutdown", "start")
 	require.Error(t, err)
-	_, err = app.Action(context.Background(), 1, "sshd.service", "delete")
+	_, err = app.Action(context.Background(), "machine_1", "sshd.service", "delete")
 	require.Error(t, err)
 }
 
@@ -50,12 +50,12 @@ type machineServiceAccessStub struct {
 	called bool
 }
 
-func (m *machineServiceAccessStub) CheckById(context.Context, uint64) error {
+func (m *machineServiceAccessStub) CheckByCode(context.Context, string) error {
 	m.called = true
 	return m.err
 }
 
-func (m *machineServiceAccessStub) CheckDefaultById(context.Context, uint64) error {
+func (m *machineServiceAccessStub) CheckDefaultByCode(context.Context, string) error {
 	m.called = true
 	return m.err
 }
@@ -65,12 +65,12 @@ func TestMachineServiceChecksResourceBeforeConnecting(t *testing.T) {
 	access := &machineServiceAccessStub{err: denied}
 	app := &machineServiceImpl{machineAccess: access}
 
-	_, err := app.List(context.Background(), 7)
+	_, err := app.List(context.Background(), "machine_7")
 	require.ErrorIs(t, err, denied)
 	require.True(t, access.called)
 
 	access.called = false
-	_, err = app.Action(context.Background(), 7, "sshd.service", "status")
+	_, err = app.Action(context.Background(), "machine_7", "sshd.service", "status")
 	require.ErrorIs(t, err, denied)
 	require.True(t, access.called)
 }

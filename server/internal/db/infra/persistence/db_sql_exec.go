@@ -2,7 +2,6 @@ package persistence
 
 import (
 	"context"
-	"sort"
 	"strings"
 	"time"
 
@@ -11,6 +10,7 @@ import (
 	"mayfly-go/pkg/base"
 	"mayfly-go/pkg/gormx"
 	"mayfly-go/pkg/model"
+	"mayfly-go/pkg/utils/collx"
 )
 
 type dbSQLExecRepoImpl struct {
@@ -27,12 +27,12 @@ func newDbSQLExecRepo() repository.DbSQLExec {
 func (d *dbSQLExecRepoImpl) GetPageList(condition *entity.DbSQLExecQuery, orderBy ...string) (*model.PageResult[*entity.DbSQLExec], error) {
 	// 可见库范围必须由调用方注入；空集合直接返回空页（fail-closed）。
 	// 不能把「未注入」当成「不过滤」：执行记录里有行级旧值/新值，那等于把全平台业务数据摊开
-	if len(condition.ScopeDbIds) == 0 {
+	if len(condition.ScopeDbCodes) == 0 {
 		return model.NewEmptyPageResult[*entity.DbSQLExec](), nil
 	}
 	qd := model.NewCond().
-		In("db_id", condition.ScopeDbIds).
-		Eq("db_id", condition.DbId).
+		In("db_code", condition.ScopeDbCodes).
+		Eq("db_code", condition.DbCode).
 		// 表名用包含匹配：执行记录里的表名带前缀/大小写差异（如 t_order、order_info），
 		// 精确等值要求用户先猜中全名，作为筛选条件几乎不可用
 		Like(auditIdent("table"), condition.Table).
@@ -44,49 +44,39 @@ func (d *dbSQLExecRepoImpl) GetPageList(condition *entity.DbSQLExecQuery, orderB
 		Ge("create_time", condition.StartTime).
 		Le("create_time", condition.EndTime).
 		RLike("db", condition.Db).OrderBy(orderBy...)
-	for _, dbId := range sortedAuditDbIds(condition.DeniedTables) {
-		denied := condition.DeniedTables[dbId]
+	for _, dbCode := range collx.SortedKeys(condition.DeniedTables) {
+		denied := condition.DeniedTables[dbCode]
 		if len(denied) == 0 {
 			continue
 		}
 		placeholders := strings.TrimSuffix(strings.Repeat("?,", len(denied)), ",")
 		args := make([]any, 0, len(denied)+1)
-		args = append(args, dbId)
+		args = append(args, dbCode)
 		for _, table := range denied {
 			args = append(args, strings.ToLower(table))
 		}
-		qd.And("NOT (db_id = ? AND LOWER("+auditIdent("table")+") IN ("+placeholders+"))", args...)
+		qd.And("NOT (db_code = ? AND LOWER("+auditIdent("table")+") IN ("+placeholders+"))", args...)
 	}
 	return d.PageByCond(qd, condition.PageParam)
 }
 
 // ListAuditTables 只读窄列，避免为了预计算 ACL 把大段 OldValue/NewValue 全拉进内存。
-func (d *dbSQLExecRepoImpl) ListAuditTables(ctx context.Context, dbIds []uint64) ([]*entity.DbSQLExec, error) {
-	if len(dbIds) == 0 {
+func (d *dbSQLExecRepoImpl) ListAuditTables(ctx context.Context, dbCodes []string) ([]*entity.DbSQLExec, error) {
+	if len(dbCodes) == 0 {
 		return nil, nil
 	}
 	rows := make([]*entity.DbSQLExec, 0)
 	err := gormx.DB(ctx).Model(&entity.DbSQLExec{}).
-		Distinct("db_id", auditIdent("table")).
-		Where("db_id IN ?", dbIds).
+		Distinct("db_code", auditIdent("table")).
+		Where("db_code IN ?", dbCodes).
 		Find(&rows).Error
 	return rows, err
 }
 
+// auditIdent 给审计查询里的保留字列名（table/sql）按当前元数据库方言加引用符；
+// 引用规则统一由 gormx.QuoteIdent 委托给 GORM Dialector，不在业务仓储里判断方言名。
 func auditIdent(name string) string {
-	if gormx.DB(context.Background()).Dialector.Name() == "mysql" {
-		return "`" + name + "`"
-	}
-	return "\"" + name + "\""
-}
-
-func sortedAuditDbIds(denied map[uint64][]string) []uint64 {
-	ids := make([]uint64, 0, len(denied))
-	for id := range denied {
-		ids = append(ids, id)
-	}
-	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
-	return ids
+	return gormx.QuoteIdent(gormx.DB(context.Background()), name)
 }
 
 // DeleteBefore 物理删除早于 cutoff 的执行记录。

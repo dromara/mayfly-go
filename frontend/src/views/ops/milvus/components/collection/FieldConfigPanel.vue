@@ -8,14 +8,19 @@
                         <el-input
                             v-model="ctx.selectedField.value.name"
                             :placeholder="$t('milvus.fieldNamePlaceholder')"
-                            :disabled="ctx.isEditMode.value && ctx.selectedField.value.readonly"
+                            :disabled="isReadonlyField"
                         ></el-input>
                     </el-form-item>
 
                     <el-form-item :label="$t('milvus.dataType')">
-                        <el-select v-model="ctx.selectedField.value.dataType" filterable :disabled="ctx.isEditMode.value && ctx.selectedField.value.readonly">
-                            <el-option-group v-for="(types, category) in fieldTypeGroups" :key="category" :label="category">
-                                <el-option v-for="type in types" :key="type.value" :label="type.label" :value="type.value"></el-option>
+                        <el-select
+                            v-model="ctx.selectedField.value.dataType"
+                            filterable
+                            :disabled="isReadonlyField"
+                            @change="ctx.handleDataTypeChange(ctx.selectedField.value)"
+                        >
+                            <el-option-group v-for="category in fieldTypeCategories" :key="category" :label="$t(`milvus.fieldTypeCategory.${category}`)">
+                                <el-option v-for="type in fieldTypeGroups[category] || []" :key="type.value" :label="type.label" :value="type.value"></el-option>
                             </el-option-group>
                         </el-select>
                     </el-form-item>
@@ -23,34 +28,33 @@
                     <!-- 向量类型特有属性 -->
                     <template v-if="ctx.isVectorType(ctx.selectedField.value.dataType)">
                         <el-form-item :label="$t('milvus.dim')" prop="dim">
-                            <el-input-number v-model="ctx.selectedField.value.dim" :min="1" style="width: 100%" />
+                            <el-input-number v-model="ctx.selectedField.value.dim" :min="1" class="w-full" :disabled="isReadonlyField" />
                         </el-form-item>
                     </template>
 
                     <!-- VarChar 类型特有属性 -->
                     <template v-if="ctx.isVarCharType(ctx.selectedField.value.dataType)">
                         <el-form-item :label="$t('milvus.maxLength')" prop="maxLength">
-                            <el-input-number v-model="ctx.selectedField.value.maxLength" :min="1" :max="65535" style="width: 100%" />
+                            <el-input-number v-model="ctx.selectedField.value.maxLength" :min="1" :max="65535" class="w-full" :disabled="isReadonlyField" />
                         </el-form-item>
                     </template>
 
-                    <!-- 数组类型特有属性 -->
+                    <!-- 数组类型特有属性（元素类型值与后端 entity.FieldType 一致，必须是数字枚举） -->
                     <template v-if="ctx.isArrayType(ctx.selectedField.value.dataType)">
                         <el-form-item :label="$t('milvus.elementType')" prop="elementType">
-                            <el-select v-model="ctx.selectedField.value.elementType" style="width: 100%" filterable>
-                                <el-option label="Bool" value="Bool" />
-                                <el-option label="Int8" value="Int8" />
-                                <el-option label="Int16" value="Int16" />
-                                <el-option label="Int32" value="Int32" />
-                                <el-option label="Int64" value="Int64" />
-                                <el-option label="Float" value="Float" />
-                                <el-option label="Double" value="Double" />
-                                <el-option label="VarChar" value="VarChar" />
-                                <el-option label="Struct" value="Struct" />
+                            <el-select v-model="ctx.selectedField.value.elementType" class="w-full" filterable :disabled="isReadonlyField">
+                                <el-option label="Bool" :value="DataTypeMap.Bool" />
+                                <el-option label="Int8" :value="DataTypeMap.Int8" />
+                                <el-option label="Int16" :value="DataTypeMap.Int16" />
+                                <el-option label="Int32" :value="DataTypeMap.Int32" />
+                                <el-option label="Int64" :value="DataTypeMap.Int64" />
+                                <el-option label="Float" :value="DataTypeMap.Float" />
+                                <el-option label="Double" :value="DataTypeMap.Double" />
+                                <el-option label="VarChar" :value="DataTypeMap.VarChar" />
                             </el-select>
                         </el-form-item>
                         <el-form-item :label="$t('milvus.maxCapacity')" prop="maxCapacity">
-                            <el-input-number v-model="ctx.selectedField.value.maxCapacity" :min="1" style="width: 100%" />
+                            <el-input-number v-model="ctx.selectedField.value.maxCapacity" :min="1" class="w-full" :disabled="isReadonlyField" />
                         </el-form-item>
                     </template>
 
@@ -60,7 +64,7 @@
                         <el-checkbox
                             v-model="ctx.selectedField.value.isPrimaryKey"
                             :disabled="
-                                (ctx.isEditMode.value && ctx.selectedField.value.readonly) ||
+                                isReadonlyField ||
                                 !ctx.canBePrimaryKey(ctx.selectedField.value.dataType) ||
                                 (!!ctx.getPrimaryKeyField() && ctx.getPrimaryKeyField() !== ctx.selectedField.value)
                             "
@@ -70,34 +74,38 @@
                             :content="$t('milvus.primaryKeyOnlyInt64OrVarChar')"
                             placement="top"
                         >
-                            <SvgIcon name="WarningFilled" :size="14" style="margin-left: 4px; color: var(--el-color-warning)" />
+                            <SvgIcon name="WarningFilled" :size="14" class="field-warning-icon" />
                         </el-tooltip>
                     </el-form-item>
 
                     <el-form-item v-if="ctx.selectedField.value.isPrimaryKey && ctx.isInt64Type(ctx.selectedField.value.dataType)" :label="$t('milvus.autoID')">
-                        <el-switch v-model="ctx.selectedField.value.autoID" :disabled="ctx.isEditMode.value && ctx.selectedField.value.readonly" />
+                        <el-switch v-model="ctx.selectedField.value.autoID" :disabled="isReadonlyField" />
                     </el-form-item>
 
                     <el-form-item :label="$t('milvus.nullable')">
-                        <el-checkbox v-model="ctx.selectedField.value.nullable" />
+                        <el-checkbox v-model="ctx.selectedField.value.nullable" :disabled="isReadonlyField" />
                     </el-form-item>
 
                     <el-form-item :label="$t('milvus.partitionKey')">
-                        <el-switch v-model="ctx.selectedField.value.isPartitionKey" />
+                        <el-switch v-model="ctx.selectedField.value.isPartitionKey" :disabled="isReadonlyField" />
                     </el-form-item>
 
                     <el-form-item :label="$t('milvus.clusteringKey')">
-                        <el-switch v-model="ctx.selectedField.value.isClusteringKey" />
+                        <el-switch v-model="ctx.selectedField.value.isClusteringKey" :disabled="isReadonlyField" />
                     </el-form-item>
 
                     <el-form-item :label="$t('milvus.mmap')">
-                        <el-switch v-model="ctx.selectedField.value.mmap" /> <SvgIcon name="QuestionFilled" :size="14" />
+                        <el-switch v-model="ctx.selectedField.value.mmap" :disabled="isReadonlyField" /> <SvgIcon name="QuestionFilled" :size="14" />
                     </el-form-item>
 
                     <el-divider />
 
                     <el-form-item :label="$t('milvus.defaultValue')">
-                        <el-input v-model="ctx.selectedField.value.defaultValue" :placeholder="$t('milvus.defaultValuePlaceholder')"></el-input>
+                        <el-input
+                            v-model="ctx.selectedField.value.defaultValue"
+                            :placeholder="$t('milvus.defaultValuePlaceholder')"
+                            :disabled="isReadonlyField"
+                        ></el-input>
                     </el-form-item>
 
                     <el-form-item :label="$t('milvus.description')">
@@ -106,6 +114,7 @@
                             type="textarea"
                             :rows="3"
                             :placeholder="$t('milvus.descriptionPlaceholder')"
+                            :disabled="isReadonlyField"
                         ></el-input>
                     </el-form-item>
                 </el-form>
@@ -151,7 +160,7 @@
                                         <span>{{ idx.indexName || `${$t('milvus.index')} ${Number(idxIdx) + 1}` }}</span>
                                         <el-popconfirm :title="$t('milvus.confirmDeleteIndex')" @confirm="ctx.handleDeleteDynamicIndex(Number(idxIdx))">
                                             <template #reference>
-                                                <el-icon class="delete-icon"><close /></el-icon>
+                                                <el-icon class="delete-icon"><SvgIcon name="Close" :size="12" /></el-icon>
                                             </template>
                                         </el-popconfirm>
                                     </div>
@@ -173,7 +182,7 @@
                                     <el-form-item :label="$t('milvus.indexType')">
                                         <el-select
                                             v-model="ctx.dynamicField.value.indexes[ctx.dynamicField.value.selectedIdx].indexType"
-                                            style="width: 100%"
+                                            class="w-full"
                                             filterable
                                         >
                                             <el-option label="AUTOINDEX" value="AUTOINDEX" />
@@ -195,7 +204,7 @@
                                     <el-form-item :label="$t('milvus.jsonCastType')" required>
                                         <el-select
                                             v-model="ctx.dynamicField.value.indexes[ctx.dynamicField.value.selectedIdx].json_cast_type"
-                                            style="width: 100%"
+                                            class="w-full"
                                         >
                                             <el-option label="varchar" value="varchar" />
                                             <el-option label="double" value="double" />
@@ -250,7 +259,7 @@
                             <div class="index-header">
                                 <span class="index-title">{{ $t('milvus.currentIndex') }}</span>
                                 <el-popconfirm
-                                    v-if="!ctx.isEditMode.value"
+                                    v-if="!isReadonlyField"
                                     :title="$t('milvus.confirmDeleteIndex')"
                                     @confirm="ctx.handleRemoveIndex(ctx.selectedField.value!)"
                                 >
@@ -265,11 +274,17 @@
 
                             <el-form :model="ctx.selectedField.value" label-width="auto" class="index-form">
                                 <el-form-item :label="$t('milvus.indexType')">
-                                    <el-select v-model="ctx.selectedField.value.indexType" style="width: 100%" filterable :disabled="ctx.isEditMode.value">
+                                    <el-select
+                                        v-model="ctx.selectedField.value.indexType"
+                                        class="w-full"
+                                        filterable
+                                        :disabled="isReadonlyField"
+                                        @change="ctx.handleIndexTypeChange(ctx.selectedField.value!)"
+                                    >
                                         <el-option-group
                                             v-for="(indexes, group) in ctx.getIndexesByGroup(ctx.selectedField.value.dataType)"
                                             :key="group"
-                                            :label="group"
+                                            :label="$t(`milvus.indexGroup.${group}`)"
                                         >
                                             <el-option v-for="idx in indexes" :key="idx.value" :label="idx.label" :value="idx.value" />
                                         </el-option-group>
@@ -278,7 +293,7 @@
 
                                 <!-- 向量类型显示度量类型 -->
                                 <el-form-item v-if="ctx.getMetricOptions(ctx.selectedField.value.dataType).length > 0" :label="$t('milvus.metricType')">
-                                    <el-select v-model="ctx.selectedField.value.metricType" style="width: 100%" :disabled="ctx.isEditMode.value">
+                                    <el-select v-model="ctx.selectedField.value.metricType" class="w-full" :disabled="isReadonlyField">
                                         <el-option
                                             v-for="metric in ctx.getMetricOptions(ctx.selectedField.value.dataType)"
                                             :key="metric"
@@ -295,8 +310,8 @@
                                             v-model="ctx.selectedField.value.indexParams.M"
                                             :min="1"
                                             :max="200"
-                                            style="width: 100%"
-                                            :disabled="ctx.isEditMode.value"
+                                            class="w-full"
+                                            :disabled="isReadonlyField"
                                         />
                                     </el-form-item>
                                     <el-form-item label="efConstruction">
@@ -304,8 +319,8 @@
                                             v-model="ctx.selectedField.value.indexParams.efConstruction"
                                             :min="1"
                                             :max="65535"
-                                            style="width: 100%"
-                                            :disabled="ctx.isEditMode.value"
+                                            class="w-full"
+                                            :disabled="isReadonlyField"
                                         />
                                     </el-form-item>
                                     <el-form-item
@@ -315,8 +330,8 @@
                                         <el-input-number
                                             v-model="ctx.selectedField.value.indexParams.m"
                                             :min="1"
-                                            style="width: 100%"
-                                            :disabled="ctx.isEditMode.value"
+                                            class="w-full"
+                                            :disabled="isReadonlyField"
                                         />
                                     </el-form-item>
                                     <el-form-item
@@ -327,8 +342,8 @@
                                             v-model="ctx.selectedField.value.indexParams.nbits"
                                             :min="1"
                                             :max="16"
-                                            style="width: 100%"
-                                            :disabled="ctx.isEditMode.value"
+                                            class="w-full"
+                                            :disabled="isReadonlyField"
                                         />
                                     </el-form-item>
                                 </template>
@@ -336,29 +351,29 @@
                                 <!-- IVF 参数 -->
                                 <template v-if="ctx.selectedField.value.indexType?.startsWith('IVF') || ctx.selectedField.value.indexType === 'SCANN'">
                                     <el-form-item label="nlist">
-                                        <el-input
+                                        <el-input-number
                                             v-model="ctx.selectedField.value.indexParams.nlist"
                                             :min="1"
                                             :max="65536"
-                                            style="width: 100%"
-                                            :disabled="ctx.isEditMode.value"
+                                            class="w-full"
+                                            :disabled="isReadonlyField"
                                         />
                                     </el-form-item>
                                     <el-form-item v-if="ctx.selectedField.value.indexType?.includes('PQ')" label="m">
-                                        <el-input
+                                        <el-input-number
                                             v-model="ctx.selectedField.value.indexParams.m"
                                             :min="1"
-                                            style="width: 100%"
-                                            :disabled="ctx.isEditMode.value"
+                                            class="w-full"
+                                            :disabled="isReadonlyField"
                                         />
                                     </el-form-item>
                                     <el-form-item v-if="ctx.selectedField.value.indexType?.includes('PQ')" label="nbits">
-                                        <el-input
+                                        <el-input-number
                                             v-model="ctx.selectedField.value.indexParams.nbits"
                                             :min="1"
                                             :max="16"
-                                            style="width: 100%"
-                                            :disabled="ctx.isEditMode.value"
+                                            class="w-full"
+                                            :disabled="isReadonlyField"
                                         />
                                     </el-form-item>
                                 </template>
@@ -371,8 +386,8 @@
                                             :min="0"
                                             :max="1"
                                             :step="0.1"
-                                            style="width: 100%"
-                                            :disabled="ctx.isEditMode.value"
+                                            class="w-full"
+                                            :disabled="isReadonlyField"
                                         />
                                     </el-form-item>
                                 </template>
@@ -388,11 +403,15 @@
 </template>
 
 <script lang="ts" setup>
+import { computed } from 'vue';
 import SvgIcon from '@/components/svg-icon/index.vue';
-import { fieldTypeGroups } from './constants';
+import { DataTypeMap, fieldTypeCategories, fieldTypeGroups } from './constants';
 import { useCollectionFormInject } from '../composables/useCollectionForm';
 
 const ctx = useCollectionFormInject();
+
+// 编辑模式下已存在的字段只读：所有属性与索引配置一并禁用，避免改完又被只读字段过滤静默丢弃
+const isReadonlyField = computed(() => ctx.isEditMode.value && !!ctx.selectedField.value?.readonly);
 </script>
 
 <style scoped>
@@ -457,6 +476,11 @@ const ctx = useCollectionFormInject();
   color: var(--el-text-color-secondary);
   line-height: 1.5;
   margin-top: 4px;
+}
+
+.field-warning-icon {
+  margin-left: 4px;
+  color: var(--el-color-warning);
 }
 
 .schema-right {

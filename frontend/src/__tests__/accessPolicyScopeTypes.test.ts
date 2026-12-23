@@ -10,6 +10,7 @@ const realKinds = [
     { key: 'db.row', parent: [dbNameResourceType] },
     { key: 'machine.command', parent: [1] },
     { key: 'mongo.collection', parent: [4] },
+    { key: 'mongo.row', parent: [4] },
 ];
 
 describe('access-policy 资源类型可选项', () => {

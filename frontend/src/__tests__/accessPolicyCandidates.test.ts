@@ -17,8 +17,13 @@ const mocks = vi.hoisted(() => ({
     mongoList: vi.fn(),
     databases: vi.fn(),
     collections: vi.fn(),
+    listResourcesByTag: vi.fn(),
+    hasPerm: vi.fn(),
 }));
 
+vi.mock('@/components/auth/auth', () => ({
+    hasPerm: (code: string) => mocks.hasPerm(code),
+}));
 vi.mock('@/views/ops/tag/api', () => ({
     tagApi: { getTagTrees: { request: (params: unknown) => mocks.getTagTrees(params) } },
 }));
@@ -31,6 +36,9 @@ vi.mock('@/views/ops/db/api', () => ({
 }));
 vi.mock('@/views/ops/db/db', () => ({
     DbInst: { getDbNames: (db: unknown) => mocks.getDbNames(db) },
+}));
+vi.mock('@/views/ops/resource', () => ({
+    listResourcesByTag: (type: number, tagPath: string) => mocks.listResourcesByTag(type, tagPath),
 }));
 vi.mock('@/views/ops/mongo/api', () => ({
     mongoApi: {
@@ -132,10 +140,10 @@ const mongoTree = [
     },
 ];
 
-const dbRecords: Record<string, { id: number; code: string; name: string }> = {
-    RCAGmePZAg: { id: 7, code: 'RCAGmePZAg', name: 'ds-mayfly-go' },
-    LOCALDB: { id: 8, code: 'LOCALDB', name: 'local-db' },
-    OTHERDB: { id: 9, code: 'OTHERDB', name: 'other-db' },
+const dbRecords: Record<string, { code: string; name: string }> = {
+    RCAGmePZAg: { code: 'RCAGmePZAg', name: 'ds-mayfly-go' },
+    LOCALDB: { code: 'LOCALDB', name: 'local-db' },
+    OTHERDB: { code: 'OTHERDB', name: 'other-db' },
 };
 
 beforeEach(() => {
@@ -144,6 +152,7 @@ beforeEach(() => {
     for (const fn of Object.values(mocks)) {
         fn.mockReset();
     }
+    mocks.hasPerm.mockReturnValue(true);
     mocks.getTagTrees.mockImplementation(async (params: { type: unknown }) =>
         String(params.type) === '4' ? mongoTree : dbTree
     );
@@ -154,18 +163,19 @@ beforeEach(() => {
     mocks.getDbNames.mockImplementation(async (db: { code: string }) =>
         db.code === 'LOCALDB' ? ['local_a', 'local_b'] : db.code === 'OTHERDB' ? ['other'] : ['mayfly_go']
     );
-    mocks.tableInfos.mockImplementation(async (params: { id: number }) =>
-        params.id === 7
+    mocks.tableInfos.mockImplementation(async (params: { dbCode: string }) =>
+        params.dbCode === 'RCAGmePZAg'
             ? [
                   { tableName: 't_user', tableComment: '用户表' },
                   { tableName: 't_order', tableComment: '  ' },
               ]
-            : params.id === 8
+            : params.dbCode === 'LOCALDB'
               ? [{ tableName: 't_local', tableComment: '' }]
               : [{ tableName: 't_other', tableComment: '' }]
     );
     mocks.columnMetadata.mockResolvedValue([{ columnName: 'id' }, { columnName: 'name' }]);
-    mocks.mongoList.mockResolvedValue({ list: [{ id: 9, code: 'MONGOCODE1', name: 'mongo-dev' }] });
+    mocks.mongoList.mockResolvedValue({ list: [{ code: 'MONGOCODE1', name: 'mongo-dev' }] });
+    mocks.listResourcesByTag.mockResolvedValue([{ code: 'MONGOCODE1', name: 'mongo-dev' }]);
     mocks.databases.mockResolvedValue([{ name: 'app' }, { name: 'report' }]);
     mocks.collections.mockResolvedValue([{ name: 'users' }]);
 });
@@ -173,40 +183,40 @@ beforeEach(() => {
 describe('作用域 → 目标资源解析（祖先节点展开子树）', () => {
     it('勾父节点 dev_mayfly_go：展开到其下全部库节点，且不带上兄弟分支的库', async () => {
         const targets = (await CANDIDATE_FETCHERS['db.tables'].targets([DEV_CERT_PATH])) as DbTarget[];
-        expect(targets.map((target) => target.key).sort()).toEqual(['7:mayfly_go', '8:local_a', '8:local_b']);
-        expect(targets.find((target) => target.key === '7:mayfly_go')?.label).toBe('ds-mayfly-go.mayfly_go');
+        expect(targets.map((target) => target.key).sort()).toEqual(['LOCALDB:local_a', 'LOCALDB:local_b', 'RCAGmePZAg:mayfly_go']);
+        expect(targets.find((target) => target.key === 'RCAGmePZAg:mayfly_go')?.label).toBe('ds-mayfly-go.mayfly_go');
         // 兄弟凭证下的 OTHERDB 不在选中子树里，不能被解析出来
         expect(mocks.dbs.mock.calls.map(([params]) => params.code)).not.toContain('OTHERDB');
         // 解析到目标后能直接取表清单
-        const target = targets.find((item) => item.key === '7:mayfly_go')!;
+        const target = targets.find((item) => item.key === 'RCAGmePZAg:mayfly_go')!;
         // 表备注作为候选的展示说明返回，空白备注不占 comment 字段
         expect(await CANDIDATE_FETCHERS['db.tables'].list(target)).toEqual([
             { value: 't_user', comment: '用户表' },
             { value: 't_order' },
         ]);
-        expect(mocks.tableInfos).toHaveBeenCalledWith({ id: 7, db: 'mayfly_go', limit: 500, offset: 0 });
+        expect(mocks.tableInfos).toHaveBeenCalledWith({ dbCode: 'RCAGmePZAg', db: 'mayfly_go', limit: 500, offset: 0 });
     });
 
     it('勾叶节点库路径：直接段命中，不与树展开重复取数', async () => {
         const targets = (await CANDIDATE_FETCHERS['db.tables'].targets([DB_PATH])) as DbTarget[];
-        expect(targets.map((target) => target.key)).toEqual(['7:mayfly_go']);
+        expect(targets.map((target) => target.key)).toEqual(['RCAGmePZAg:mayfly_go']);
         expect(mocks.dbs).toHaveBeenCalledTimes(1);
         expect(mocks.dbs).toHaveBeenCalledWith({ code: 'RCAGmePZAg', pageNum: 1, pageSize: 10 });
     });
 
     it('路径不带尾斜杠也能命中节点自身', async () => {
         const targets = (await CANDIDATE_FETCHERS['db.tables'].targets([DB_PATH.replace(/\/$/, '')])) as DbTarget[];
-        expect(targets.map((target) => target.key)).toEqual(['7:mayfly_go']);
+        expect(targets.map((target) => target.key)).toEqual(['RCAGmePZAg:mayfly_go']);
     });
 
     it('纯编码引用（不含 "/"）按节点 code 命中', async () => {
         const targets = (await CANDIDATE_FETCHERS['db.tables'].targets(['RCAGmePZAg'])) as DbTarget[];
-        expect(targets.map((target) => target.key)).toEqual(['7:mayfly_go']);
+        expect(targets.map((target) => target.key)).toEqual(['RCAGmePZAg:mayfly_go']);
     });
 
     it('多选父节点 + 子节点：目标按 key 去重，同一库只反查一次', async () => {
         const targets = (await CANDIDATE_FETCHERS['db.tables'].targets([DEV_CERT_PATH, DB_PATH])) as DbTarget[];
-        expect(targets.map((target) => target.key).sort()).toEqual(['7:mayfly_go', '8:local_a', '8:local_b']);
+        expect(targets.map((target) => target.key).sort()).toEqual(['LOCALDB:local_a', 'LOCALDB:local_b', 'RCAGmePZAg:mayfly_go']);
         expect(mocks.dbs.mock.calls.length).toBe(2);
     });
 
@@ -219,23 +229,23 @@ describe('作用域 → 目标资源解析（祖先节点展开子树）', () =>
     it('标签树拉取失败时保留直接段解析兜底（路径里已含库段仍可用）', async () => {
         mocks.getTagTrees.mockRejectedValue(new Error('tag down'));
         const targets = (await CANDIDATE_FETCHERS['db.tables'].targets([DB_PATH])) as DbTarget[];
-        expect(targets.map((target) => target.key)).toEqual(['7:mayfly_go']);
+        expect(targets.map((target) => target.key)).toEqual(['RCAGmePZAg:mayfly_go']);
     });
 
     it('db.columns 按上一层表名取列清单', async () => {
         const targets = (await CANDIDATE_FETCHERS['db.columns'].targets([DEV_CERT_PATH])) as DbTarget[];
-        const target = targets.find((item) => item.key === '7:mayfly_go')!;
+        const target = targets.find((item) => item.key === 'RCAGmePZAg:mayfly_go')!;
         expect(await CANDIDATE_FETCHERS['db.columns'].list(target, 't_user')).toEqual([{ value: 'id' }, { value: 'name' }]);
-        expect(mocks.columnMetadata).toHaveBeenCalledWith({ id: 7, db: 'mayfly_go', tableName: 't_user' });
+        expect(mocks.columnMetadata).toHaveBeenCalledWith({ dbCode: 'RCAGmePZAg', db: 'mayfly_go', tableName: 't_user' });
     });
 
     it('mongo 祖先实例节点展开到其下 Mongo 实例目标，可取库与集合清单', async () => {
         const targets = await CANDIDATE_FETCHERS['mongo.databases'].targets(['default/2|mongoInst/']);
-        expect(targets).toEqual([{ key: '9', label: 'mongo-dev', mongoId: 9 }]);
+        expect(targets).toEqual([{ key: 'MONGOCODE1', label: 'mongo-dev', mongoCode: 'MONGOCODE1' }]);
         expect(mocks.getTagTrees).toHaveBeenCalledWith({ type: 4 });
         expect(await CANDIDATE_FETCHERS['mongo.databases'].list(targets[0])).toEqual([{ value: 'app' }, { value: 'report' }]);
         expect(await CANDIDATE_FETCHERS['mongo.collections'].list(targets[0], 'app')).toEqual([{ value: 'users' }]);
-        expect(mocks.collections).toHaveBeenCalledWith({ id: 9, database: 'app' });
+        expect(mocks.collections).toHaveBeenCalledWith({ code: 'MONGOCODE1', database: 'app' });
     });
 
     it('多目标中单个库连不上：保留其余可用库的目标，不拖垮整份候选', async () => {
@@ -247,12 +257,20 @@ describe('作用域 → 目标资源解析（祖先节点展开子树）', () =>
         });
         // 实例节点（其下含 RCAGmePZAg / LOCALDB / OTHERDB 三个库）
         const targets = (await CANDIDATE_FETCHERS['db.tables'].targets(['default/2|oOxhft886V/'])) as DbTarget[];
-        expect(targets.map((target) => target.key).sort()).toEqual(['7:mayfly_go', '9:other']);
+        expect(targets.map((target) => target.key).sort()).toEqual(['OTHERDB:other', 'RCAGmePZAg:mayfly_go']);
     });
 
     it('作用域内全部目标都连不上时抛出错误（由编辑器给失败重试入口）', async () => {
         mocks.getDbNames.mockRejectedValue(new Error('db connection failed'));
         await expect(CANDIDATE_FETCHERS['db.tables'].targets([DB_PATH])).rejects.toThrow('db connection failed');
+    });
+
+    it('无 db:base 权限时实时库名不请求，DB 候选降级为空（不触发 501 跳 401）', async () => {
+        mocks.hasPerm.mockReturnValue(false);
+        const targets = await CANDIDATE_FETCHERS['db.tables'].targets([DB_PATH]);
+        expect(targets).toEqual([]);
+        expect(mocks.getDbNames).not.toHaveBeenCalled();
+        expect(mocks.hasPerm).toHaveBeenCalledWith('db:base');
     });
 
     it('作用域为空时返回空目标且不请求标签树', async () => {

@@ -1,36 +1,26 @@
 <template>
     <TreeNodeRow :data="data" :show-actions="showActions">
         <template #prefix="{ data }">
-            <el-popover :show-after="500" placement="right-start" :title="$t('common.detail')" trigger="hover" :width="250">
-                <template #reference>
-                    <SvgIcon :name="ResourceTypeEnum.Mongo.extra.icon" :color="ResourceTypeEnum.Mongo.extra.iconColor" :size="13" />
-                </template>
-                <template #default>
-                    <el-descriptions :column="1" size="small" label-width="90">
-                        <el-descriptions-item :label="$t('common.name')">
-                            {{ data.params.name }}
-                        </el-descriptions-item>
-                        <el-descriptions-item label="url">
-                            {{ data.params.uri }}
-                        </el-descriptions-item>
-                    </el-descriptions>
-                </template>
-            </el-popover>
+            <ResourceNodePopover
+                :icon="ResourceTypeEnum.Mongo.extra.icon"
+                :color="ResourceTypeEnum.Mongo.extra.iconColor"
+                :fields="[
+                    { label: $t('common.name'), value: data.params.name },
+                    // mongo 的连接串存在统一资源模型的 host 列（VO 无 uri 字段）
+                    { label: $t('common.url'), value: data.params.host || '-' },
+                ]"
+            />
         </template>
     </TreeNodeRow>
 </template>
 
 <script lang="ts" setup>
 import { ResourceTypeEnum } from '@/common/commonEnum';
-import TreeNodeRow from '@/views/ops/resource/tree/TreeNodeRow.vue';
-import type { TreeNode } from '@/views/ops/resource/tree/types';
+import { ResourceNodePopover, TreeNodeRow } from '@/views/ops/resource/ui';
+import type { TreeNode } from '@/views/ops/resource';
 
 defineProps<{
     data: TreeNode;
     showActions?: boolean;
 }>();
 </script>
-
-<style>
-
-</style>

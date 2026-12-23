@@ -55,7 +55,7 @@ func startSilentEndpoint(t *testing.T) int {
 func TestDbInfoConnHonorsCtxBudget(t *testing.T) {
 	port := startSilentEndpoint(t)
 	dbInfo := &dbi.DbInfo{
-		Id:       1,
+		DbCode:   "dbname_1",
 		Type:     "mysql",
 		Host:     "127.0.0.1",
 		Port:     port,
@@ -87,14 +87,14 @@ func TestDbInfoConnHonorsCtxBudget(t *testing.T) {
 // 而「取连接」走的是 context.Background() 且连接池不感知 ctx——拨号挂住时请求
 // 只能等到内核 TCP 放弃（实测 478~530s），期间会话与连接一直被占着
 func TestGetDbConnColdDialHonorsCtxBudget(t *testing.T) {
-	const dbId = uint64(987654)
+	const dbCode = "dbname_987654"
 	const database = "cold_dial_ctx"
-	defer CloseDb(dbId)
+	defer CloseDb(dbCode)
 
 	port := startSilentEndpoint(t)
 	getDbInfo := func() (*dbi.DbInfo, error) {
 		return &dbi.DbInfo{
-			Id:       dbId,
+			DbCode:   dbCode,
 			Type:     "mysql",
 			Host:     "127.0.0.1",
 			Port:     port,
@@ -108,7 +108,7 @@ func TestGetDbConnColdDialHonorsCtxBudget(t *testing.T) {
 	defer cancel()
 
 	start := time.Now()
-	_, err := GetDbConn(ctx, dbId, database, getDbInfo)
+	_, err := GetDbConn(ctx, dbCode, "fp", database, getDbInfo)
 	elapsed := time.Since(start)
 
 	if err == nil {

@@ -25,8 +25,6 @@ func NewRedisCache(rc *redis.Client) *RedisCache {
 	return rcache
 }
 
-var _ (Cache) = (*RedisCache)(nil)
-
 func (rc *RedisCache) Set(key string, value any, duration time.Duration) error {
 	if _, ok := value.(string); !ok {
 		return errors.New("redis cache set err -> value must be string")
@@ -73,12 +71,14 @@ func (rc *RedisCache) Delete(k string) error {
 }
 
 func (rc *RedisCache) DeleteByKeyPrefix(keyPrefix string) error {
-	res, err := rc.redisCli.Keys(context.TODO(), keyPrefix+"*").Result()
+	res, err := rc.redisCli.Keys(context.Background(), keyPrefix+"*").Result()
 	if err != nil {
 		return err
 	}
 	for _, key := range res {
-		Del(key)
+		if err := rc.Delete(key); err != nil {
+			return err
+		}
 	}
 	return nil
 }

@@ -7,6 +7,7 @@
         :show-file-list="false"
         :before-upload="beforeUpload"
         :on-success="handleSuccess"
+        :on-error="handleError"
         accept=".png,.jpg,.jpeg"
     >
         <img v-if="photo && !imageFailed" :src="photo" class="user-avatar-upload__img" :alt="name || username" @error="imageFailed = true" />
@@ -67,13 +68,15 @@ const beforeUpload = (rawFile: File) => {
     return true;
 };
 
-const handleSuccess = (_response: unknown, uploadFile: import('element-plus').UploadFile) => {
-    if (uploadFile.raw) {
-        // 先给本地 blob 预览，随后以服务端回读地址为准（blob 地址刷新后失效）
-        userInfo.photo = URL.createObjectURL(uploadFile.raw);
-    }
+const handleSuccess = (_response: unknown) => {
+    // 以服务端回读地址为准（原先先赋本地 blob URL 再立即覆盖，既无效又泄漏 blob 地址）
+    imageFailed.value = false;
     userInfo.photo = getFileUrl(`avatar_${props.username}`);
     saveUser({ ...userInfo });
+};
+
+const handleError = () => {
+    Msg.error(t('personal.avatarUploadFailed'));
 };
 </script>
 

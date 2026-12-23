@@ -55,11 +55,11 @@ func (m *machineExecTaskAppImpl) GetPageList(condition *entity.MachineExecTask, 
 }
 
 func (m *machineExecTaskAppImpl) CreateTask(ctx context.Context, task *entity.MachineExecTask) error {
-	lifecycleRunID, ok := m.opsGuard.Acquire(machineLifecycleKey(task.MachineId))
+	lifecycleRunID, ok := m.opsGuard.Acquire(machineLifecycleKey(task.MachineCode))
 	if !ok {
 		return errorx.NewBiz("machine is being deleted")
 	}
-	defer m.opsGuard.Release(machineLifecycleKey(task.MachineId), lifecycleRunID)
+	defer m.opsGuard.Release(machineLifecycleKey(task.MachineCode), lifecycleRunID)
 	if strings.TrimSpace(task.Name) == "" || strings.TrimSpace(task.Cmd) == "" {
 		return errorx.NewBiz("task name and command are required")
 	}
@@ -75,11 +75,11 @@ func (m *machineExecTaskAppImpl) CreateTask(ctx context.Context, task *entity.Ma
 	if task.RetryTimes > machineExecTaskMaxRetry {
 		return errorx.NewBiz("task retry times cannot exceed 5")
 	}
-	machine, err := m.machineApp.ToMachineInfoByAc(task.AuthCertName)
+	machine, err := m.machineApp.ToMachineInfoByAc(ctx, task.AuthCertName)
 	if err != nil {
 		return err
 	}
-	if machine.Id != task.MachineId {
+	if machine.Code != task.MachineCode {
 		return errorx.NewBiz("the authorization credential does not belong to the target machine")
 	}
 	task.Status = entity.MachineExecTaskPending
@@ -168,7 +168,7 @@ func (m *machineExecTaskAppImpl) Retry(ctx context.Context, taskId uint64) (*ent
 		return nil, errorx.NewBiz("only finished tasks can be retried")
 	}
 	retry := &entity.MachineExecTask{
-		MachineId:      task.MachineId,
+		MachineCode:    task.MachineCode,
 		AuthCertName:   task.AuthCertName,
 		Name:           task.Name,
 		Cmd:            task.Cmd,
@@ -277,7 +277,7 @@ func (m *machineExecTaskAppImpl) executeTask(ctx context.Context, taskId uint64)
 
 		// 机器信息取不到必须按失败终结：把「查不到标签路径」当成「没有路径」会让
 		// 黑名单与审批策略在本次执行上整体失效，命令却照常跑（fail-open）
-		codePaths, err := taskCodePaths(m, task)
+		codePaths, err := taskCodePaths(ctx, m, task)
 		if err != nil {
 			m.finalizeTask(ctx, taskId, key, runId, entity.MachineExecTaskFailed, "", err.Error(), attempt)
 			return
@@ -346,8 +346,8 @@ func (m *machineExecTaskAppImpl) finalizeTask(ctx context.Context, taskId uint64
 	}
 }
 
-func taskCodePaths(app *machineExecTaskAppImpl, task *entity.MachineExecTask) ([]string, error) {
-	machine, err := app.machineApp.ToMachineInfoByAc(task.AuthCertName)
+func taskCodePaths(ctx context.Context, app *machineExecTaskAppImpl, task *entity.MachineExecTask) ([]string, error) {
+	machine, err := app.machineApp.ToMachineInfoByAc(ctx, task.AuthCertName)
 	if err != nil {
 		return nil, err
 	}

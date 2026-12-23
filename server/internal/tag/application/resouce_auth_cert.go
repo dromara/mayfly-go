@@ -34,8 +34,15 @@ type ResourceAuthCert interface {
 	// GetResourceAuthCert 获取资源授权凭证，优先获取默认账号，若不存在默认账号则返回 特权账号，都不存在则返回第一个
 	GetResourceAuthCert(resourceType entity.TagType, resourceCode string) (*entity.ResourceAuthCert, error)
 
+	// FindResourceAuthCert 获取资源授权凭证（优先默认账号，其次特权账号，否则第一个）。
+	// 资源未绑定任何凭证时返回 (nil, nil)，供凭证可选的资源类型区分「无凭证」与「查询/解密失败」
+	FindResourceAuthCert(resourceType entity.TagType, resourceCode string) (*entity.ResourceAuthCert, error)
+
 	// ListResourceAuthCerts 列出某资源名下的全部授权凭证（不脱敏：调用方只取名称等元信息）
 	ListResourceAuthCerts(resourceType entity.TagType, resourceCode string) ([]*entity.ResourceAuthCert, error)
+
+	// ListResourceAuthCertsByResources 批量列出多个资源（资源类型 -> code 集合）名下的全部授权凭证（不脱敏）
+	ListResourceAuthCertsByResources(ctx context.Context, resources map[int8][]string) (map[int8]map[string][]*entity.ResourceAuthCert, error)
 
 	// FillAuthCertByAcs 根据授权凭证列表填充资源的授权凭证信息
 	//  - authCerts 授权凭证列表
@@ -105,7 +112,10 @@ func (r *resourceAuthCertAppImpl) RelateAuthCert(ctx context.Context, params *dt
 		}
 	}
 
-	oldAuthCert, _ := r.ListByCond(&entity.ResourceAuthCert{ResourceCode: resourceCode, ResourceType: resourceType})
+	oldAuthCert, err := r.ListByCond(&entity.ResourceAuthCert{ResourceCode: resourceCode, ResourceType: resourceType})
+	if err != nil {
+		return err
+	}
 
 	// 新增、删除以及不变的授权凭证名
 	var addAcNames, delAcNames, unmodifyAcNames []string
@@ -164,10 +174,16 @@ func (r *resourceAuthCertAppImpl) RelateAuthCert(ctx context.Context, params *dt
 			if passphrase == "" {
 				unmodifyAc.SetExtraValue(entity.ExtraKeyPassphrase, oldAuthCert.GetExtraString(entity.ExtraKeyPassphrase))
 			}
+			// redis 哨兵节点口令同样不回显：未填写时沿用旧密文，避免被清空
+			if unmodifyAc.GetExtraString(entity.ExtraKeyRedisNodePassword) == "" {
+				unmodifyAc.SetExtraValue(entity.ExtraKeyRedisNodePassword, oldAuthCert.GetExtraString(entity.ExtraKeyRedisNodePassword))
+			}
 
 			// 如果修改了用户名，且该凭证关联至标签，则需要更新对应的标签名（资源授权凭证类型的标签名为username）
 			if oldAuthCert.Username != unmodifyAc.Username {
-				r.tagTreeApp.UpdateTagName(ctx, entity.TagTypeAuthCert, unmodifyAcName, unmodifyAc.Username)
+				if err := r.tagTreeApp.UpdateTagName(ctx, entity.TagTypeAuthCert, unmodifyAcName, unmodifyAc.Username); err != nil {
+					return err
+				}
 			}
 			logx.DebugfContext(ctx, "RelateAuthCert[%d-%s] - Update Authorization credential - [%v]", resourceType, resourceCode, unmodifyAcName)
 			if err := r.UpdateByCond(ctx, unmodifyAc, &entity.ResourceAuthCert{Name: unmodifyAcName, ResourceCode: resourceCode, ResourceType: resourceType}); err != nil {
@@ -260,7 +276,55 @@ func (r *resourceAuthCertAppImpl) ListResourceAuthCerts(resourceType entity.TagT
 	})
 }
 
+// ListResourceAuthCertsByResources 批量列出多个资源名下的全部授权凭证（不脱敏）：
+// resources 为资源类型 -> 资源 code 列表，返回资源类型 -> code -> 凭证列表。
+// 与 ListResourceAuthCerts 同口径，结果按 (type, code) 精确归属过滤，
+// 不会把类型集合与 code 集合笛卡尔积带出的无关行返回给调用方。
+func (r *resourceAuthCertAppImpl) ListResourceAuthCertsByResources(ctx context.Context, resources map[int8][]string) (map[int8]map[string][]*entity.ResourceAuthCert, error) {
+	out := make(map[int8]map[string][]*entity.ResourceAuthCert)
+	wanted, types, codes := collectResourceTypeCodes(resources)
+	if len(types) == 0 || len(codes) == 0 {
+		return out, nil
+	}
+	certs, err := r.GetRepo().SelectByCondCtx(ctx, model.NewCond().In("resource_type", types).In("resource_code", codes))
+	if err != nil {
+		return nil, err
+	}
+	for _, ac := range certs {
+		if ac == nil {
+			continue
+		}
+		set, ok := wanted[ac.ResourceType]
+		if !ok {
+			continue
+		}
+		if _, ok := set[ac.ResourceCode]; !ok {
+			continue
+		}
+		group := out[ac.ResourceType]
+		if group == nil {
+			group = make(map[string][]*entity.ResourceAuthCert)
+			out[ac.ResourceType] = group
+		}
+		group[ac.ResourceCode] = append(group[ac.ResourceCode], ac)
+	}
+	return out, nil
+}
+
 func (r *resourceAuthCertAppImpl) GetResourceAuthCert(resourceType entity.TagType, resourceCode string) (*entity.ResourceAuthCert, error) {
+	resourceAuthCert, err := r.FindResourceAuthCert(resourceType, resourceCode)
+	if err != nil {
+		return nil, err
+	}
+	if resourceAuthCert == nil {
+		return nil, errorx.NewBiz("An authorization credential account does not exist for this resource")
+	}
+	return resourceAuthCert, nil
+}
+
+// FindResourceAuthCert 获取资源授权凭证（优先默认账号，其次特权账号，否则第一个）。
+// 资源未绑定任何凭证时返回 (nil, nil)；查询或解密失败返回 error，调用方不得把失败当「无凭证」
+func (r *resourceAuthCertAppImpl) FindResourceAuthCert(resourceType entity.TagType, resourceCode string) (*entity.ResourceAuthCert, error) {
 	resourceAuthCerts, err := r.ListByCond(&entity.ResourceAuthCert{
 		ResourceType: int8(resourceType),
 		ResourceCode: resourceCode,
@@ -270,7 +334,7 @@ func (r *resourceAuthCertAppImpl) GetResourceAuthCert(resourceType entity.TagTyp
 	}
 
 	if len(resourceAuthCerts) == 0 {
-		return nil, errorx.NewBiz("An authorization credential account does not exist for this resource")
+		return nil, nil
 	}
 
 	for _, resourceAuthCert := range resourceAuthCerts {
@@ -315,7 +379,11 @@ func (r *resourceAuthCertAppImpl) FillAuthCertByAcs(authCerts []*entity.Resource
 }
 
 func (r *resourceAuthCertAppImpl) FillAuthCertByAcNames(authCertNames []string, resources ...entity.IAuthCert) {
-	acs, _ := r.ListByCond(model.NewCond().In("name", authCertNames))
+	acs, err := r.ListByCond(model.NewCond().In("name", authCertNames))
+	if err != nil {
+		logx.Warnf("fill auth cert by names failed: %v", err)
+		return
+	}
 	r.FillAuthCertByAcs(acs, resources...)
 }
 
@@ -327,7 +395,11 @@ func (r *resourceAuthCertAppImpl) FillAuthCert(resourceType int8, resources ...e
 	resourceCodes := collx.ArrayMap(resources, func(ac entity.IAuthCert) string {
 		return ac.GetCode()
 	})
-	acs, _ := r.ListByCond(model.NewCond().In("resource_code", resourceCodes).Eq("resource_type", resourceType))
+	acs, err := r.ListByCond(model.NewCond().In("resource_code", resourceCodes).Eq("resource_type", resourceType))
+	if err != nil {
+		logx.Warnf("fill auth cert failed, resourceType=%d: %v", resourceType, err)
+		return
+	}
 	r.FillAuthCertByAcs(acs, resources...)
 }
 
@@ -367,7 +439,10 @@ func (r *resourceAuthCertAppImpl) addAuthCert(ctx context.Context, rac *entity.R
 
 	var resourceTagCodePaths []string
 	// 获取资源编号对应的资源标签信息
-	resourceTags, _ := r.tagTreeApp.ListByCond(&entity.TagTree{Type: entity.TagType(resourceType), Code: resourceCode})
+	resourceTags, err := r.tagTreeApp.ListByCond(&entity.TagTree{Type: entity.TagType(resourceType), Code: resourceCode})
+	if err != nil {
+		return err
+	}
 	// 资源标签tagPath（相当于父tag）
 	resourceTagCodePaths = collx.ArrayMap(resourceTags, func(tag *entity.TagTree) string {
 		return tag.CodePath

@@ -1,10 +1,8 @@
 /** oracle 11g 及以前的版本的一些语法兼容 */
 import { DbType } from './dbType';
 import { registerDbDialectVersion } from './registry';
-import type { DialectInfo, ColumnDefinition } from './types';
-import type { TableEditContext } from './types';
+import type { DialectInfo, ColumnDefinition, TableEditContext } from './types';
 import { OracleDialect } from './oracle_dialect';
-import { buildSchemaTable, QuoteEscape } from './shared/utils';
 
 let oracle11DialectInfo: DialectInfo;
 
@@ -14,9 +12,7 @@ class Oracle11Dialect extends OracleDialect {
             return oracle11DialectInfo;
         }
 
-        oracle11DialectInfo = {} as DialectInfo;
-        Object.assign(oracle11DialectInfo, super.getInfo());
-        oracle11DialectInfo.name = 'Oracle11x';
+        oracle11DialectInfo = { ...super.getInfo(), name: 'Oracle11x' };
         return oracle11DialectInfo;
     }
 
@@ -40,49 +36,21 @@ class Oracle11Dialect extends OracleDialect {
         return this.genOracle11ColumnSql(cl);
     }
 
+    /** 建表列 DDL：改用 11g 专属列 DDL（含序列默认值） */
+    protected createTableColumnSql(cl: ColumnDefinition, data: TableEditContext): string {
+        return this.genOracle11ColumnSql(cl, data);
+    }
+
     getOtherCreateTableSql(data: TableEditContext): string {
-        // 通过字段自增信息创建自增序列
+        // 通过字段自增信息创建自增序列（每条语句必须自带分号，否则多条语句会粘连）
         let result = '';
         data.fields.res.forEach((field: ColumnDefinition) => {
-            let seqName = `${data.tableName}_${field.name}_SEQ`;
             if (field.autoIncrement) {
-                result += `CREATE SEQUENCE ${seqName} START WITH 1 INCREMENT BY 1 CACHE 20`;
+                const seqName = `${data.tableName}_${field.name}_SEQ`;
+                result += `CREATE SEQUENCE ${seqName} START WITH 1 INCREMENT BY 1 CACHE 20;\n`;
             }
         });
         return result;
-    }
-
-    /** 覆写建表：使用 11g 专属列 DDL（含序列默认值） */
-    getCreateTableSql(data: TableEditContext): string {
-        const dbTable = buildSchemaTable(this.quoteIdentifier, data.db, data.tableName);
-
-        let createSql = '';
-        let tableCommentSql = '';
-        let columCommentSql = '';
-        let pris: string[] = [];
-
-        let fields: string[] = [];
-        data.fields.res.forEach((item: ColumnDefinition) => {
-            item.name && fields.push(this.genOracle11ColumnSql(item, data));
-            if (item.comment) {
-                columCommentSql += `COMMENT ON COLUMN ${dbTable}.${this.quoteIdentifier(item.name)} IS '${QuoteEscape(item.comment)}';`;
-            }
-            if (item.isPrimaryKey) {
-                pris.push(this.quoteIdentifier(item.name));
-            }
-        });
-
-        let prisql = '';
-        if (pris.length > 0) {
-            prisql = `PRIMARY KEY (${pris.join(',')})`;
-        }
-        const fieldStr = fields.join(',');
-        createSql = `CREATE TABLE ${dbTable} (${fieldStr}${prisql ? ', ' + prisql : ''});`;
-        if (data.tableComment) {
-            tableCommentSql = `COMMENT ON TABLE ${dbTable} IS '${QuoteEscape(data.tableComment)}';`;
-        }
-        let other = this.getOtherCreateTableSql(data);
-        return createSql + tableCommentSql + columCommentSql + other;
     }
 }
 

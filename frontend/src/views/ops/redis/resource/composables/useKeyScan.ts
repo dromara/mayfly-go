@@ -1,7 +1,7 @@
 /**
  * Redis 数据操作页的 key 扫描域：SCAN 游标推进、key 摘要与视角描述符的批量拉取。
  *
- * 从 RedisDataOp 拆出的原因：扫描是纯数据获取（发请求、攒 key、算游标），
+ * 职责边界：扫描是纯数据获取（发请求、攒 key、算游标），
  * 与树渲染、tab 管理互不依赖；收敛后「切库要重置哪些状态」只需看 resetData，
  * 宿主组件只编排「扫描完成后让树重渲染」这一个会合点。
  */
@@ -10,7 +10,7 @@ import { redisApi } from '../../api';
 import { defaultViewOf } from '../../keyview/descriptor';
 import type { RedisKeySummary, RedisViewDescriptor } from '../../types';
 
-/** 浏览态（无搜索词）单次扫描的 key 数：小步快跑尽快出首屏，也作为 scanParam.count 初值 */
+/** 浏览态（无搜索词）单次扫描的 key 数：小步快跑尽快出首屏 */
 const DEFAULT_COUNT = 250;
 /** 搜索态单次扫描的 key 数：SCAN 只扫 count 个哈希桶、命中率低，放大 count 减少「点了加载更多半天不出数据」 */
 const SEARCH_COUNT = 1000;
@@ -31,11 +31,10 @@ export interface KeyScanState {
     descriptors: RedisViewDescriptor[];
     dbsize: number;
     scanParam: {
-        id: number | null;
+        code: string | null;
         mode: string;
         db: number | null;
         match: string;
-        count: number;
         cursor: Record<string, number>;
     };
 }
@@ -59,19 +58,22 @@ export function useKeyScan() {
         descriptors: [],
         dbsize: 0,
         scanParam: {
-            id: null,
+            code: null,
             mode: '',
             db: null,
             match: '',
-            count: DEFAULT_COUNT,
             cursor: {},
         },
     });
 
-    const canOperate = computed(() => !!state.scanParam.id && state.scanParam.db != null);
+    // 请求代际：切库/重置时递增，在途旧回包一律丢弃（避免旧库 key 串进新库）
+    let scanSeq = 0;
+    let descriptorsSeq = 0;
+
+    const canOperate = computed(() => !!state.scanParam.code && state.scanParam.db != null);
 
     /** SCAN 游标未全部归零就说明库里还有没扫完的 key（集群/多 master 时每个节点各占一项） */
-    const keysHasMore = computed(() => Object.values(state.scanParam.cursor).some((cursor) => Number(cursor) !== 0));
+    const keysHasMore = computed(() => Object.values(state.scanParam.cursor).some((cursor) => Number(cursor) > 0));
 
     const summaryOf = (key: string): RedisKeySummary | undefined => state.summaries[key];
 
@@ -86,13 +88,23 @@ export function useKeyScan() {
      * 接口异常时降级成「无描述符」，列表照常扫描（报错提示由请求层统一给出）
      */
     async function loadDescriptors() {
-        if (state.descriptors.length || !canOperate.value) {
+        if (state.descriptors.length) {
             return;
         }
+        const { code, db } = state.scanParam;
+        if (!code || db == null) {
+            return;
+        }
+        const seq = ++descriptorsSeq;
         try {
-            state.descriptors = (await redisApi.views.request({ id: state.scanParam.id as number, db: state.scanParam.db as number })) ?? [];
+            const list = (await redisApi.views.request({ code, db })) ?? [];
+            if (seq === descriptorsSeq) {
+                state.descriptors = list;
+            }
         } catch {
-            state.descriptors = [];
+            if (seq === descriptorsSeq) {
+                state.descriptors = [];
+            }
         }
     }
 
@@ -105,7 +117,12 @@ export function useKeyScan() {
      * @returns 本次扫描新增的原始 key（增量渲染树的依据；appendKey=false 时即本次的全量集）
      */
     async function scan(appendKey = true): Promise<string[]> {
+        if (!canOperate.value) {
+            return [];
+        }
+        const seq = ++scanSeq;
         const match = state.scanParam.match?.trim() ?? '';
+        const { code, db, mode } = state.scanParam;
         if (!appendKey) {
             state.scanParam.cursor = {};
         }
@@ -115,18 +132,21 @@ export function useKeyScan() {
         try {
             for (let attempt = 0; attempt <= MAX_EMPTY_RESCAN; attempt++) {
                 const res = await redisApi.scan.request({
-                    id: state.scanParam.id,
-                    db: state.scanParam.db,
+                    code,
+                    db,
                     match,
                     // dbsize 首轮可能未知（为 0），拿到首批响应后即自校正，续扫轮次按真实库规模取 count
-                    count: resolveScanCount(match, state.dbsize, state.scanParam.mode),
+                    count: resolveScanCount(match, state.dbsize, mode),
                     cursor: state.scanParam.cursor,
                 });
-                collected.push(...(res.keys ?? []));
-                state.dbsize = res.dbSize;
-                state.scanParam.cursor = res.cursor;
+                if (seq !== scanSeq) {
+                    return [];
+                }
+                collected.push(...(res?.keys ?? []));
+                state.dbsize = res?.dbSize ?? state.dbsize;
+                state.scanParam.cursor = res?.cursor ?? {};
                 // 摘要随 SCAN 批次返回，直接并入：树角标随批就位，无需再发独立摘要请求
-                (res.summaries ?? []).forEach((item) => {
+                (res?.summaries ?? []).forEach((item) => {
                     state.summaries[item.key] = item;
                 });
                 // 拿到数据、或游标已归零（整库扫完）即停；仅当本批空且还有剩余时才自动续扫
@@ -134,10 +154,28 @@ export function useKeyScan() {
                     break;
                 }
             }
-            state.keys = appendKey ? [...state.keys, ...collected] : collected;
-            return collected;
+            if (seq !== scanSeq) {
+                return [];
+            }
+            // SCAN 不保证不重复返回同一个 key（rehash/多 master），按已有集去重；
+            // 返回值用本批真正新增的 key，增量插入树时才不会重复计数
+            const seen = new Set(appendKey ? state.keys : []);
+            const fresh: string[] = [];
+            for (const key of collected) {
+                if (!seen.has(key)) {
+                    seen.add(key);
+                    fresh.push(key);
+                }
+            }
+            state.keys = appendKey ? [...state.keys, ...fresh] : fresh;
+            return fresh;
+        } catch {
+            // 请求层已统一提示；扫描失败保持原有 key 与游标，避免未处理拒绝打断调用方
+            return [];
         } finally {
-            state.scanning = false;
+            if (seq === scanSeq) {
+                state.scanning = false;
+            }
         }
     }
 
@@ -146,17 +184,25 @@ export function useKeyScan() {
      * @returns 是否真的切换了库——同库重复点击返回 false，宿主据此跳过重置与重扫
      */
     function applyDatabase(dbInfo: Record<string, unknown>): boolean {
-        if (state.scanParam.db == dbInfo.db) {
+        const code = dbInfo.code == null ? '' : String(dbInfo.code);
+        const rawDb = Number(dbInfo.db);
+        const fallback = String(dbInfo.dbs ?? '0').split(',')[0]?.trim();
+        const parsedDb = Number.isFinite(rawDb) ? rawDb : Number.parseInt(fallback ?? '0', 10);
+        const db = Number.isFinite(parsedDb) ? parsedDb : 0;
+        if (state.scanParam.code === code && state.scanParam.db === db) {
             return false;
         }
-        state.scanParam.id = dbInfo.id as number;
-        state.scanParam.mode = dbInfo.mode as string;
-        state.scanParam.db = dbInfo.db as number;
+        state.scanParam.code = code;
+        state.scanParam.mode = dbInfo.mode == null ? '' : String(dbInfo.mode);
+        state.scanParam.db = db;
         return true;
     }
 
     /** 切库后清空本域全部数据：旧库的 key、摘要与描述符对下一个库毫无意义 */
     function resetData() {
+        scanSeq++;
+        descriptorsSeq++;
+        state.scanning = false;
         state.scanParam.match = '';
         state.scanParam.cursor = {};
         state.keys = [];

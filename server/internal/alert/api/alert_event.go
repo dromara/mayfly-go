@@ -1,12 +1,13 @@
 package api
 
 import (
-	"github.com/spf13/cast"
 	"mayfly-go/internal/alert/application"
 	"mayfly-go/internal/alert/domain/entity"
 	"mayfly-go/internal/alert/imsg"
 	"mayfly-go/pkg/biz"
 	"mayfly-go/pkg/req"
+
+	"github.com/spf13/cast"
 )
 
 type AlertEvent struct {
@@ -15,12 +16,14 @@ type AlertEvent struct {
 }
 
 func (a *AlertEvent) ReqConfs() *req.Confs {
+	// 查看/处置分开定级：ack 与 close 同属「处置」，物理删除事件单独用 alert:event:del（与
+	// 其他告警子模块 :save/:del 成对的约定一致）
 	reqs := [...]*req.Conf{
-		req.NewGet("", a.List),
-		req.NewPut(":id/ack", a.Ack).Log(req.NewLogSaveI(imsg.LogAlertEventAck)),
-		req.NewPut(":id/close", a.Close).Log(req.NewLogSaveI(imsg.LogAlertEventClose)),
-		req.NewDelete(":id", a.Delete).Log(req.NewLogSaveI(imsg.LogAlertEventDelete)),
-		req.NewGet("overview", a.Overview),
+		req.NewGet("", a.List).RequiredPermissionCode("alert:event"),
+		req.NewPut(":id/ack", a.Ack).Log(req.NewLogSaveI(imsg.LogAlertEventAck)).RequiredPermissionCode("alert:event:ack"),
+		req.NewPut(":id/close", a.Close).Log(req.NewLogSaveI(imsg.LogAlertEventClose)).RequiredPermissionCode("alert:event:ack"),
+		req.NewDelete(":id", a.Delete).Log(req.NewLogSaveI(imsg.LogAlertEventDelete)).RequiredPermissionCode("alert:event:del"),
+		req.NewGet("overview", a.Overview).RequiredPermissionCode("alert:event"),
 	}
 	return req.NewConfs("alert-events", reqs[:]...)
 }

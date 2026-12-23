@@ -91,6 +91,7 @@ export default {
         forkTip: '追问会新开一个会话并预填本次运行的上下文，不会改动这次运行的记录',
         forkDraft:
             '【运行上下文】\n运行：{title}（编号 {runNo}）\n状态：{status} · 档位：{profile} · 触发：{trigger} · 运行身份：{owner}\n失败原因：{err}\n本次输入：\n{input}\n任务指令：\n{instruction}\n运行结论：\n{summary}\n\n请基于以上运行上下文继续分析：',
+        forkTruncated: '…（共 {total} 字符，已截断）',
         runEmpty: '暂无运行记录',
         runEmptyTip: '任务触发或手动执行后，运行记录会出现在这里',
 
@@ -106,6 +107,7 @@ export default {
         // 匹配条件可视化控件
         matchResType: '资源类型',
         matchResTypePh: '资源类型：不限定',
+        matchResOption: '{name}（{detail}）',
         matchResIds: '资源白名单',
         matchResIdsPh: '按名字选资源（可多选），留空=该类型全部',
         matchResIdsNeedType: '请先选资源类型',
@@ -121,6 +123,7 @@ export default {
         runConfigGroup: '运行配置',
         runConfigGroupTip: '关联任务则复用其指令/档位/身份/超时/通知等全套配置；否则使用下方内联指令',
         bindTask: '关联任务',
+        bindTaskLabel: '{label}：{name}',
         bindTaskMissing: '已删除的任务 #{id}',
         bindTaskTip: '选择要复用的运维任务（含禁用任务）；选定后无需再填内联指令与档位',
         cooldown: '冷却（秒）',

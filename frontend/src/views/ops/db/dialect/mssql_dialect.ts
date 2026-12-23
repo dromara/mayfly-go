@@ -10,7 +10,7 @@ import type {
     SqlSnippetTemplate,
 } from './types';
 import { createDefaultColumns, defaultColumnConfigs } from './shared/defaultColumns';
-import { buildSchemaTable, extractSchema, getDefaultDataType, QuoteEscape, wrapValueMssql } from './shared/utils';
+import { buildSchemaTable, escapeSqlStringLiteral, extractSchema, getDefaultDataType, QuoteEscape, wrapValueMssql } from './shared/utils';
 import { defineCapabilities, mssqlQuotePairs, mssqlSplitOptions } from './shared/capabilities';
 import { diffPrimaryKey } from './shared/primaryKey';
 import { offsetFetchPageSnippet } from './shared/snippets';
@@ -162,18 +162,20 @@ class MssqlDialect implements DbDialect {
 
     getDefaultSelectSql(db: string, table: string, condition: string, orderBy: string, pageNum: number, limit: number) {
         let schema = extractSchema(db);
+        // 不能对整句 toUpperCase：会把条件里的字符串字面量/表名一起改写，改变查询语义
         return `SELECT *, 0 AS _MAY_ORDER_F_ FROM ${this.quoteIdentifier(schema)}.${this.quoteIdentifier(table)} ${condition ? 'WHERE ' + condition : ''} ${
-            orderBy ? orderBy + ', _MAY_ORDER_F_' : 'order by _MAY_ORDER_F_'
-        } ${this.getPageSql(pageNum, limit)};`.toUpperCase();
+            orderBy ? orderBy + ', _MAY_ORDER_F_' : 'ORDER BY _MAY_ORDER_F_'
+        } ${this.getPageSql(pageNum, limit)};`;
     }
 
     getPageSql(pageNum: number, limit: number) {
-        return ` offset ${(pageNum - 1) * limit} rows fetch next ${limit} rows only`.toUpperCase();
+        return ` OFFSET ${(pageNum - 1) * limit} ROWS FETCH NEXT ${limit} ROWS ONLY`;
     }
 
     getPreviewSql(sql: string, limit = 1): string {
-        // T-SQL 无 LIMIT，TOP 须包裹为子查询
-        return `SELECT TOP ${limit} * FROM (${sql}) a`;
+        // T-SQL 无 LIMIT，TOP 须包裹为子查询；子查询内不能带尾分号
+        const inner = sql.trim().replace(/;+\s*$/, '');
+        return `SELECT TOP ${limit} * FROM (${inner}) a`;
     }
 
     getPageSnippet(): SqlSnippetTemplate {
@@ -196,11 +198,20 @@ class MssqlDialect implements DbDialect {
     }
 
     quoteIdentifier = (name: string) => {
-        return `[${name}]`;
+        return `[${name.replace(/\]/g, ']]')}]`;
     };
 
     genColumnBasicSql(cl: ColumnDefinition): string {
-        let val = cl.value ? (cl.value === 'CURRENT_TIMESTAMP' ? cl.value : `'${cl.value}'`) : '';
+        let val = '';
+        if (cl.value) {
+            if (cl.valueIsExpression) {
+                val = cl.value;
+            } else if (cl.value.toUpperCase() === 'CURRENT_TIMESTAMP') {
+                val = cl.value;
+            } else {
+                val = `'${escapeSqlStringLiteral(cl.value)}'`;
+            }
+        }
         let defVal = val ? `DEFAULT ${val}` : '';
         const parts = [this.quoteIdentifier(cl.name), cl.type + typeLengthSql(cl), cl.autoIncrement ? 'IDENTITY(1,1)' : '', defVal, cl.nullable ? 'NULL' : 'NOT NULL'];
         return parts.filter(Boolean).join(' ');
@@ -223,7 +234,7 @@ class MssqlDialect implements DbDialect {
             item.name && fields.push(this.genColumnBasicSql(item));
             item.comment &&
                 fieldComments.push(
-                    `EXECUTE sp_addextendedproperty N'MS_Description', N'${QuoteEscape(item.comment)}', N'SCHEMA', N'${schema}', N'TABLE', N'${data.tableName}', N'COLUMN', N'${item.name}'`
+                    `EXECUTE sp_addextendedproperty N'MS_Description', N'${QuoteEscape(item.comment)}', N'SCHEMA', N'${QuoteEscape(schema)}', N'TABLE', N'${QuoteEscape(data.tableName)}', N'COLUMN', N'${QuoteEscape(item.name)}'`
                 );
             if (item.isPrimaryKey) {
                 pks.push(this.quoteIdentifier(item.name));
@@ -240,7 +251,7 @@ class MssqlDialect implements DbDialect {
 
         // 表注释
         if (data.tableComment) {
-            createTable += `\nEXECUTE sp_addextendedproperty N'MS_Description', N'${QuoteEscape(data.tableComment)}', N'SCHEMA', N'${schema}', N'TABLE', N'${data.tableName}';`;
+            createTable += `\nEXECUTE sp_addextendedproperty N'MS_Description', N'${QuoteEscape(data.tableComment)}', N'SCHEMA', N'${QuoteEscape(schema)}', N'TABLE', N'${QuoteEscape(data.tableName)}';`;
         }
 
         return createTable + (createIndexSql ? '\n' + createIndexSql : '') + (fieldComments.length > 0 ? '\n' + fieldComments.join(';\n') : '');
@@ -256,10 +267,11 @@ class MssqlDialect implements DbDialect {
         let sql: string[] = [];
         data.indexes.res.forEach((a: IndexDefinition) => {
             let columnNames = a.columnNames.map((b: string) => this.quoteIdentifier(b));
-            sql.push(`CREATE ${a.unique ? 'UNIQUE ' : ''}NONCLUSTERED INDEX ${this.quoteIdentifier(a.indexName)} ON ${baseTable} (${columnNames.join(',')})`);
+            const indexType = (a.indexType || 'NONCLUSTERED').toUpperCase();
+            sql.push(`CREATE ${a.unique ? 'UNIQUE ' : ''}${indexType} INDEX ${this.quoteIdentifier(a.indexName)} ON ${baseTable} (${columnNames.join(',')})`);
             if (a.indexComment) {
                 indexComment.push(
-                    `EXECUTE sp_addextendedproperty N'MS_Description', N'${QuoteEscape(a.indexComment ?? '')}', N'SCHEMA', N'${schema}', N'TABLE', N'${data.tableName}', N'INDEX', N'${a.indexName}'`
+                    `EXECUTE sp_addextendedproperty N'MS_Description', N'${QuoteEscape(a.indexComment ?? '')}', N'SCHEMA', N'${QuoteEscape(schema)}', N'TABLE', N'${QuoteEscape(data.tableName)}', N'INDEX', N'${QuoteEscape(a.indexName)}'`
                 );
             }
         });
@@ -278,6 +290,8 @@ class MssqlDialect implements DbDialect {
     getModifyColumnSql(tableData: TableEditContext, tableName: string, changeData: ChangeDiff<ColumnDefinition>): string {
         let schema = extractSchema(tableData.db);
         let baseTable = buildSchemaTable(this.quoteIdentifier, tableData.db, tableName);
+        const safeSchema = QuoteEscape(schema);
+        const safeTable = QuoteEscape(tableName);
 
         let delSql = '';
         let addArr = [] as string[];
@@ -294,7 +308,7 @@ class MssqlDialect implements DbDialect {
                 addArr.push(`ALTER TABLE ${baseTable} ADD ${this.genColumnBasicSql(a)}`);
                 if (a.comment) {
                     addCommentArr.push(
-                        `EXECUTE sp_addextendedproperty N'MS_Description', N'${QuoteEscape(a.comment)}', N'SCHEMA', N'${schema}', N'TABLE', N'${tableName}', N'COLUMN', N'${a.name}'`
+                        `EXECUTE sp_addextendedproperty N'MS_Description', N'${QuoteEscape(a.comment)}', N'SCHEMA', N'${safeSchema}', N'TABLE', N'${safeTable}', N'COLUMN', N'${QuoteEscape(a.name)}'`
                     );
                 }
             });
@@ -302,27 +316,40 @@ class MssqlDialect implements DbDialect {
 
         if (changeData.upd.length > 0) {
             changeData.upd.forEach((a) => {
+                const old = tableData.fields.oldFields.find((f) => f.name === (a.oldName || a.name));
                 if (a.oldName && a.name !== a.oldName) {
-                    renameArr.push(`EXEC sp_rename '${baseTable}.${this.quoteIdentifier(a.oldName)}', '${QuoteEscape(a.name)}', 'COLUMN'`);
+                    const oldRef = QuoteEscape(`${baseTable}.${this.quoteIdentifier(a.oldName)}`);
+                    renameArr.push(`EXEC sp_rename '${oldRef}', '${QuoteEscape(a.name)}', 'COLUMN'`);
                 }
                 // ALTER COLUMN 只允许 type 和 nullability，不允许 IDENTITY/DEFAULT
                 updArr.push(`ALTER TABLE ${baseTable} ALTER COLUMN ${this.genAlterColumnSql(a)}`);
                 if (a.comment) {
                     changeCommentArr.push(`IF ((SELECT COUNT(*) FROM fn_listextendedproperty('MS_Description',
-'SCHEMA', N'${schema}',
-'TABLE', N'${tableName}',
-'COLUMN', N'${a.name}')) > 0)
+'SCHEMA', N'${safeSchema}',
+'TABLE', N'${safeTable}',
+'COLUMN', N'${QuoteEscape(a.name)}')) > 0)
   EXEC sp_updateextendedproperty
 'MS_Description', N'${QuoteEscape(a.comment)}',
-'SCHEMA', N'${schema}',
-'TABLE', N'${tableName}',
-'COLUMN', N'${a.name}'
+'SCHEMA', N'${safeSchema}',
+'TABLE', N'${safeTable}',
+'COLUMN', N'${QuoteEscape(a.name)}'
 ELSE
   EXEC sp_addextendedproperty
 'MS_Description', N'${QuoteEscape(a.comment)}',
-'SCHEMA', N'${schema}',
-'TABLE', N'${tableName}',
-'COLUMN', N'${a.name}'`);
+'SCHEMA', N'${safeSchema}',
+'TABLE', N'${safeTable}',
+'COLUMN', N'${QuoteEscape(a.name)}'`);
+                } else if (old?.comment) {
+                    // 注释被清空：删除扩展属性，否则旧注释残留
+                    changeCommentArr.push(`IF ((SELECT COUNT(*) FROM fn_listextendedproperty('MS_Description',
+'SCHEMA', N'${safeSchema}',
+'TABLE', N'${safeTable}',
+'COLUMN', N'${QuoteEscape(a.name)}')) > 0)
+  EXEC sp_dropextendedproperty
+'MS_Description',
+'SCHEMA', N'${safeSchema}',
+'TABLE', N'${safeTable}',
+'COLUMN', N'${QuoteEscape(a.name)}'`);
                 }
             });
         }
@@ -365,12 +392,13 @@ ELSE
             dropArr.push(`DROP INDEX ${this.quoteIdentifier(a.indexName)} ON ${baseTable}`);
         };
         const pushAdd = (a: IndexDefinition) => {
+            const indexType = (a.indexType || 'NONCLUSTERED').toUpperCase();
             addArr.push(
-                `CREATE ${a.unique ? 'UNIQUE ' : ''}NONCLUSTERED INDEX ${this.quoteIdentifier(a.indexName)} ON ${baseTable} (${a.columnNames.map((b: string) => this.quoteIdentifier(b)).join(',')})`
+                `CREATE ${a.unique ? 'UNIQUE ' : ''}${indexType} INDEX ${this.quoteIdentifier(a.indexName)} ON ${baseTable} (${a.columnNames.map((b: string) => this.quoteIdentifier(b)).join(',')})`
             );
             if (a.indexComment) {
                 commentArr.push(
-                    `EXECUTE sp_addextendedproperty N'MS_Description', N'${QuoteEscape(a.indexComment)}', N'SCHEMA', N'${schema}', N'TABLE', N'${tableName}', N'INDEX', N'${a.indexName}'`
+                    `EXECUTE sp_addextendedproperty N'MS_Description', N'${QuoteEscape(a.indexComment)}', N'SCHEMA', N'${QuoteEscape(schema)}', N'TABLE', N'${QuoteEscape(tableName)}', N'INDEX', N'${QuoteEscape(a.indexName)}'`
                 );
             }
         };
@@ -404,28 +432,42 @@ ELSE
 
     getModifyTableInfoSql(tableData: TableInfoEditContext): string {
         let schema = extractSchema(tableData.db);
+        const safeSchema = QuoteEscape(schema);
 
         let sql = '';
 
         if (tableData.oldTableName !== tableData.tableName) {
             let baseTable = `${this.quoteIdentifier(schema)}.${this.quoteIdentifier(tableData.oldTableName)}`;
-            sql += `EXEC sp_rename '${baseTable}', '${tableData.tableName}';\n`;
+            sql += `EXEC sp_rename '${QuoteEscape(baseTable)}', '${QuoteEscape(tableData.tableName)}';\n`;
         }
 
         if (tableData.oldTableComment !== tableData.tableComment) {
-            let tableComment = tableData.tableComment.replaceAll(/'/g, "'").replaceAll(/[\r\n]/g, ' ');
-            sql += `IF ((SELECT COUNT(*) FROM fn_listextendedproperty('MS_Description',
-'SCHEMA', N'${schema}',
-'TABLE', N'${tableData.tableName}', NULL, NULL)) > 0)
+            const safeTable = QuoteEscape(tableData.tableName);
+            if (tableData.tableComment) {
+                // 原实现 replaceAll(/'/g, "'") 是无效替换，带单引号的注释会破坏字符串闭合
+                let tableComment = escapeSqlStringLiteral(tableData.tableComment).replace(/[\r\n]/g, ' ');
+                sql += `IF ((SELECT COUNT(*) FROM fn_listextendedproperty('MS_Description',
+'SCHEMA', N'${safeSchema}',
+'TABLE', N'${safeTable}', NULL, NULL)) > 0)
   EXEC sp_updateextendedproperty
 'MS_Description', N'${tableComment}',
-'SCHEMA', N'${schema}',
-'TABLE', N'${tableData.tableName}'
+'SCHEMA', N'${safeSchema}',
+'TABLE', N'${safeTable}'
 ELSE
   EXEC sp_addextendedproperty
 'MS_Description', N'${tableComment}',
-'SCHEMA', N'${schema}',
-'TABLE', N'${tableData.tableName}'`;
+'SCHEMA', N'${safeSchema}',
+'TABLE', N'${safeTable}'`;
+            } else {
+                // 清空表注释：删除扩展属性
+                sql += `IF ((SELECT COUNT(*) FROM fn_listextendedproperty('MS_Description',
+'SCHEMA', N'${safeSchema}',
+'TABLE', N'${safeTable}', NULL, NULL)) > 0)
+  EXEC sp_dropextendedproperty
+'MS_Description',
+'SCHEMA', N'${safeSchema}',
+'TABLE', N'${safeTable}'`;
+            }
         }
         return sql;
     }

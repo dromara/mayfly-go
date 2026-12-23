@@ -2,66 +2,34 @@ package api
 
 import (
 	"archive/zip"
-	"bufio"
-	"encoding/csv"
-	"encoding/json"
 	"fmt"
 	"io"
 	"mayfly-go/internal/es/api/form"
-	"mayfly-go/internal/es/api/vo"
 	"mayfly-go/internal/es/application"
-	"mayfly-go/internal/es/application/dto"
-	"mayfly-go/internal/es/domain/entity"
 	"mayfly-go/internal/es/esm/esi"
-	"mayfly-go/internal/es/imsg"
-	tagapp "mayfly-go/internal/tag/application"
-	tagentity "mayfly-go/internal/tag/domain/entity"
 	"mayfly-go/pkg/biz"
 	"mayfly-go/pkg/gox"
 	"mayfly-go/pkg/logx"
-	"mayfly-go/pkg/model"
 	"mayfly-go/pkg/req"
-	"mayfly-go/pkg/utils/collx"
-	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
-	"strconv"
-	"strings"
 	"sync"
 	"time"
-
-	"github.com/spf13/cast"
-	"github.com/xuri/excelize/v2"
 )
 
 type Instance struct {
-	inst                application.Instance    `inject:"T"`
-	tagApp              tagapp.TagTreeReader    `inject:"T"`
-	resourceAuthCertApp tagapp.ResourceAuthCert `inject:"T"`
+	inst application.Instance `inject:"T"`
 }
 
 func (d *Instance) ReqConfs() *req.Confs {
 	reqs := [...]*req.Conf{
-
-		// /es/instance 获取实例列表
-		req.NewGet("", d.Instances),
-
-		// /es/instance/test-conn 测试连接
-		req.NewPost("/test-conn", d.TestConn),
-
-		// /es/instance 添加实例
-		req.NewPost("", d.SaveInstance).Log(req.NewLogSaveI(imsg.LogEsInstSave)),
-
-		// /es/instance/:id 删除实例
-		req.NewDelete(":instanceId", d.DeleteInstance).Log(req.NewLogSaveI(imsg.LogEsInstDelete)),
-
 		// /es/instance/proxy 反向代理es接口请求
-		req.NewAny("/proxy/:instanceId/*path", d.Proxy),
+		// NoRes：响应体由反代原样写出，不能再由框架追写统一成功包装（会拼出两段 JSON 导致前端解析失败）
+		req.NewAny("/proxy/:code/*path", d.Proxy).NoRes(),
 
-		// /es/instance/export/:instanceId 导出索引数据
-		req.NewPost("/export/:instanceId", d.ExportData).NoRes(),
+		// /es/instance/export/:code 导出索引数据
+		req.NewPost("/export/:code", d.ExportData).NoRes(),
 
 		// /es/instance/export/progress/:exportId 查询导出进度
 		req.NewGet("/export/progress/:exportId", d.ExportProgress),
@@ -70,84 +38,23 @@ func (d *Instance) ReqConfs() *req.Confs {
 	return req.NewConfs("/es/instance", reqs[:]...)
 }
 
-func (d *Instance) Instances(rc *req.Ctx) {
-	queryCond := rc.BindQuery[entity.InstanceQuery]()
-
-	// 只查询实例，兼容没有录入密码的实例
-	instTags := d.tagApp.GetAccountTags(rc.GetLoginAccount().Id, &tagentity.TagTreeQuery{
-		TypePaths:     collx.AsArray(tagentity.NewTypePaths(tagentity.TagTypeEsInstance)),
-		CodePathLikes: collx.AsArray(queryCond.TagPath),
-	})
-
-	// 不存在可操作的数据库，即没有可操作数据
-	if len(instTags) == 0 {
-		rc.ResData = model.NewEmptyPageResult[any]()
-		return
-	}
-	dbInstCodes := tagentity.GetCodesByCodePaths(tagentity.TagTypeEsInstance, instTags.GetCodePaths()...)
-	queryCond.Codes = dbInstCodes
-
-	res, err := d.inst.GetPageList(queryCond)
-	biz.ErrIsNil(err)
-	resVo := model.PageResultConv[*entity.EsInstance, *vo.InstanceListVO](res)
-	instvos := resVo.List
-
-	// 只查询标签
-	certTags := d.tagApp.GetAccountTags(rc.GetLoginAccount().Id, &tagentity.TagTreeQuery{
-		TypePaths:     collx.AsArray(tagentity.NewTypePaths(tagentity.TagTypeEsInstance, tagentity.TagTypeAuthCert)),
-		CodePathLikes: collx.AsArray(queryCond.TagPath),
-	})
-
-	// 填充授权凭证信息
-	d.resourceAuthCertApp.FillAuthCertByAcNames(tagentity.GetCodesByCodePaths(tagentity.TagTypeAuthCert, certTags.GetCodePaths()...), collx.ArrayMap(instvos, func(vos *vo.InstanceListVO) tagentity.IAuthCert {
-		return vos
-	})...)
-
-	rc.ResData = resVo
-}
-
-func (d *Instance) TestConn(rc *req.Ctx) {
-	fm, instance := rc.BindJsonAndCopyTo[form.InstanceForm, entity.EsInstance]()
-
-	var ac *tagentity.ResourceAuthCert
-	if len(fm.AuthCerts) > 0 {
-		ac = fm.AuthCerts[0]
-	}
-
-	res, err := d.inst.TestConn(rc.MetaCtx, instance, ac)
-	biz.ErrIsNil(err)
-	rc.ResData = res
-}
-func (d *Instance) SaveInstance(rc *req.Ctx) {
-	fm, instance := rc.BindJsonAndCopyTo[form.InstanceForm, entity.EsInstance]()
-
-	rc.ReqParam = fm
-	id, err := d.inst.SaveInst(rc.MetaCtx, &dto.SaveEsInstance{
-		EsInstance:   instance,
-		AuthCerts:    fm.AuthCerts,
-		TagCodePaths: fm.TagCodePaths,
-	})
-	biz.ErrIsNil(err)
-	rc.ResData = id
-}
-func (d *Instance) DeleteInstance(rc *req.Ctx) {
-	idsStr := rc.PathParam("instanceId")
-	rc.ReqParam = idsStr
-	ids := strings.Split(idsStr, ",")
-
-	for _, v := range ids {
-		biz.ErrIsNilAppendErr(d.inst.Delete(rc.MetaCtx, cast.ToUint64(v)), "delete db instance failed: %s")
-	}
-}
 func (d *Instance) Proxy(rc *req.Ctx) {
 	path := rc.PathParam("path")
-	instanceId := getInstanceId(rc)
+	code := getInstanceCode(rc)
 	// 去掉request中的 id 和 path参数，否则es会报错
 
 	r := rc.GetRequest()
+	// 写/删动词必须带 es:data:* 权限码（动词→码的映射见 proxy_permission.go）；拒绝时 panic 原错，
+	// 以保住 ErrPermission 的 501，与路由级 RequiredPermissionCode 同一口径
+	if perm := esProxyPermission(r.Method, path); perm != "" {
+		rc = rc.WithRequiredPermission(req.NewPermission(perm))
+		if err := req.PermissionHandler(rc); err != nil {
+			panic(err)
+		}
+	}
 	_ = RemoveQueryParam(r, "id", "path")
 
-	err := d.inst.DoConn(rc.MetaCtx, instanceId, func(conn *esi.EsConn) error {
+	err := d.inst.DoConn(rc.MetaCtx, code, func(conn *esi.EsConn) error {
 		conn.Proxy(rc.GetWriter(), r, path)
 		return nil
 	})
@@ -155,32 +62,10 @@ func (d *Instance) Proxy(rc *req.Ctx) {
 	biz.ErrIsNil(err)
 }
 
-func RemoveQueryParam(req *http.Request, paramNames ...string) error {
-	parsedURL, err := url.ParseRequestURI(req.RequestURI)
-	if err != nil {
-		return err
-	}
-	// Get the query parameters
-	queryParams, err := url.ParseQuery(parsedURL.RawQuery)
-	if err != nil {
-		return err
-	}
-	// Remove the specified query parameter
-	for i := range paramNames {
-		delete(queryParams, paramNames[i])
-	}
-	// Reconstruct the query string
-	parsedURL.RawQuery = queryParams.Encode()
-	// Update the request URL
-	req.URL = parsedURL
-	req.RequestURI = parsedURL.String()
-	return nil
-}
-
-func getInstanceId(rc *req.Ctx) uint64 {
-	instanceId := cast.ToUint64(rc.PathParam("instanceId"))
-	biz.IsTrue(instanceId > 0, "instanceId error")
-	return instanceId
+func getInstanceCode(rc *req.Ctx) string {
+	code := rc.PathParam("code")
+	biz.NotEmpty(code, "code is required")
+	return code
 }
 
 // ---- Export progress tracking ----
@@ -214,12 +99,12 @@ func deleteProgress(id string) {
 
 // ExportData 导出索引数据（scroll 全量数据 -> 文件 -> zip -> 下载）
 func (d *Instance) ExportData(rc *req.Ctx) {
-	instanceId := getInstanceId(rc)
+	code := getInstanceCode(rc)
 	exportForm := rc.BindJson[form.EsExportForm]()
 
 	rc.ReqParam = exportForm
 
-	err := d.inst.DoConn(rc.MetaCtx, instanceId, func(conn *esi.EsConn) error {
+	err := d.inst.DoConn(rc.MetaCtx, code, func(conn *esi.EsConn) error {
 		return doExportData(rc, conn, exportForm)
 	})
 
@@ -395,7 +280,9 @@ func doExportData(rc *req.Ctx, conn *esi.EsConn, exportForm *form.EsExportForm) 
 	defer func() {
 		// Clean up scroll context on exit
 		if scrollId != "" {
-			conn.Info.ExecApi("delete", "/_search/scroll", map[string]any{"scroll_id": scrollId})
+			if _, delErr := conn.Info.ExecApi("delete", "/_search/scroll", map[string]any{"scroll_id": scrollId}); delErr != nil {
+				logx.Debugf("cleanup es scroll failed: %v", delErr)
+			}
 		}
 	}()
 
@@ -512,348 +399,4 @@ func doExportData(rc *req.Ctx, conn *esi.EsConn, exportForm *form.EsExportForm) 
 		setProgress(exportId, progress)
 	}
 	return nil
-}
-
-// streamWriter defines the interface for streaming export data to disk.
-// Each batch of hits is written immediately without accumulating in memory.
-type streamWriter interface {
-	WriteBatch(hits []map[string]any) error
-	Close() error
-	// Files returns all output file paths created by the writer.
-	// CSV may produce multiple files when row count exceeds maxRowsPerFile.
-	Files() []string
-}
-
-// ---- CSV stream writer ----
-
-type csvStreamWriter struct {
-	file        *os.File
-	writer      *csv.Writer
-	fields      []string
-	filePath    string // original file path (first output file)
-	dir         string // directory for output files
-	baseName    string // file name without extension (e.g. "myindex")
-	ext         string // file extension (e.g. "csv")
-	rowNum      int    // current row number (1 = header, 2+ = data)
-	fileIndex   int    // current file index (1-based)
-	outputFiles []string
-}
-
-func newCsvStreamWriter(filePath string, fields []string) (*csvStreamWriter, error) {
-	dir := filepath.Dir(filePath)
-	ext := filepath.Ext(filePath)
-	baseName := strings.TrimSuffix(filepath.Base(filePath), ext)
-
-	w := &csvStreamWriter{
-		fields:   fields,
-		filePath: filePath,
-		dir:      dir,
-		baseName: baseName,
-		ext:      ext,
-	}
-	if err := w.addNewFile(); err != nil {
-		return nil, err
-	}
-	return w, nil
-}
-
-func (w *csvStreamWriter) currentFileName() string {
-	if w.fileIndex == 1 {
-		return w.baseName + w.ext
-	}
-	return fmt.Sprintf("%s_%d%s", w.baseName, w.fileIndex, w.ext)
-}
-
-func (w *csvStreamWriter) addNewFile() error {
-	w.fileIndex++
-	newPath := filepath.Join(w.dir, w.currentFileName())
-	f, err := os.Create(newPath)
-	if err != nil {
-		return fmt.Errorf("create csv file failed: %w", err)
-	}
-	// Write BOM for Excel compatibility
-	f.WriteString("\xef\xbb\xbf")
-	cw := csv.NewWriter(f)
-	// Write header
-	if err := cw.Write(w.fields); err != nil {
-		f.Close()
-		return err
-	}
-	w.file = f
-	w.writer = cw
-	w.rowNum = 2 // start from row 2 (after header)
-	w.outputFiles = append(w.outputFiles, newPath)
-	return nil
-}
-
-func (w *csvStreamWriter) WriteBatch(hits []map[string]any) error {
-	for _, hit := range hits {
-		// Check if current file is full, switch to a new file
-		if w.rowNum > maxRowsPerFile {
-			w.writer.Flush()
-			if err := w.writer.Error(); err != nil {
-				w.file.Close()
-				return err
-			}
-			w.file.Close()
-			if err := w.addNewFile(); err != nil {
-				return err
-			}
-		}
-		row := make([]string, len(w.fields))
-		for j, field := range w.fields {
-			row[j] = formatValue(hit[field])
-		}
-		if err := w.writer.Write(row); err != nil {
-			return err
-		}
-		w.rowNum++
-	}
-	return nil
-}
-
-func (w *csvStreamWriter) Close() error {
-	w.writer.Flush()
-	if err := w.writer.Error(); err != nil {
-		w.file.Close()
-		return err
-	}
-	return w.file.Close()
-}
-
-func (w *csvStreamWriter) Files() []string {
-	return w.outputFiles
-}
-
-// ---- JSON stream writer ----
-
-type jsonStreamWriter struct {
-	file     *os.File
-	buf      *bufio.Writer
-	filePath string
-	first    bool
-}
-
-func newJsonStreamWriter(filePath string) (*jsonStreamWriter, error) {
-	f, err := os.Create(filePath)
-	if err != nil {
-		return nil, fmt.Errorf("create json file failed: %w", err)
-	}
-	buf := bufio.NewWriterSize(f, 64*1024)
-	if _, err := buf.WriteString("[\n"); err != nil {
-		f.Close()
-		return nil, err
-	}
-	return &jsonStreamWriter{file: f, buf: buf, filePath: filePath, first: true}, nil
-}
-
-func (w *jsonStreamWriter) WriteBatch(hits []map[string]any) error {
-	// Build entire batch into buffer, then flush once
-	for _, hit := range hits {
-		if !w.first {
-			w.buf.WriteString(",\n")
-		}
-		w.first = false
-		w.buf.WriteString("  ")
-		b, err := json.Marshal(hit)
-		if err != nil {
-			return err
-		}
-		w.buf.Write(b)
-	}
-	return w.buf.Flush()
-}
-
-func (w *jsonStreamWriter) Close() error {
-	if _, err := w.buf.WriteString("\n]\n"); err != nil {
-		w.file.Close()
-		return err
-	}
-	if err := w.buf.Flush(); err != nil {
-		w.file.Close()
-		return err
-	}
-	return w.file.Close()
-}
-
-func (w *jsonStreamWriter) Files() []string {
-	return []string{w.filePath}
-}
-
-// ---- Excel stream writer (excelize StreamWriter) ----
-
-// Max rows per file/sheet (including header row).
-// Applies to both Excel (new sheet) and CSV (new file).
-const maxRowsPerFile = 1000000
-
-type excelStreamWriter struct {
-	file         *excelize.File
-	streamWriter *excelize.StreamWriter
-	sheetIndex   int
-	fields       []string
-	rowNum       int
-	headerStyle  int
-}
-
-func newExcelStreamWriter(filePath string, fields []string) (*excelStreamWriter, error) {
-	f := excelize.NewFile()
-
-	// Header style
-	headerStyle, _ := f.NewStyle(&excelize.Style{
-		Font: &excelize.Font{Bold: true},
-	})
-
-	w := &excelStreamWriter{file: f, sheetIndex: 0, fields: fields, headerStyle: headerStyle}
-	if err := w.addNewSheet(); err != nil {
-		f.Close()
-		return nil, err
-	}
-	// Delete the default "Sheet1" AFTER creating "Data" sheet.
-	// DeleteSheet is a no-op when SheetCount==1, so we must create
-	// a new sheet first to bring the count to 2.
-	f.DeleteSheet("Sheet1")
-	return w, nil
-}
-
-func (w *excelStreamWriter) sheetName() string {
-	if w.sheetIndex == 1 {
-		return "Data"
-	}
-	return fmt.Sprintf("Data_%d", w.sheetIndex)
-}
-
-func (w *excelStreamWriter) addNewSheet() error {
-	w.sheetIndex++
-	name := w.sheetName()
-	index, _ := w.file.NewSheet(name)
-	w.file.SetActiveSheet(index)
-
-	sw, err := w.file.NewStreamWriter(name)
-	if err != nil {
-		return fmt.Errorf("create excel stream writer failed: %w", err)
-	}
-
-	// Write header row with bold style via StreamWriter's StyledCell
-	headerRow := make([]any, len(w.fields))
-	for i, field := range w.fields {
-		headerRow[i] = excelize.Cell{StyleID: w.headerStyle, Value: field}
-	}
-	if err := sw.SetRow("A1", headerRow); err != nil {
-		sw.Flush()
-		return err
-	}
-	w.streamWriter = sw
-	w.rowNum = 2 // start from row 2 (after header)
-	return nil
-}
-
-func (w *excelStreamWriter) WriteBatch(hits []map[string]any) error {
-	for _, hit := range hits {
-		// Check if current sheet is full, switch to a new sheet
-		if w.rowNum > maxRowsPerFile {
-			if err := w.streamWriter.Flush(); err != nil {
-				return err
-			}
-			if err := w.addNewSheet(); err != nil {
-				return err
-			}
-		}
-		row := make([]any, len(w.fields))
-		for j, field := range w.fields {
-			row[j] = formatValue(hit[field])
-		}
-		cellName, _ := excelize.CoordinatesToCellName(1, w.rowNum)
-		if err := w.streamWriter.SetRow(cellName, row); err != nil {
-			return err
-		}
-		w.rowNum++
-	}
-	return nil
-}
-
-func (w *excelStreamWriter) Close() error {
-	if err := w.streamWriter.Flush(); err != nil {
-		w.file.Close()
-		return err
-	}
-	return w.file.Close()
-}
-
-func newStreamWriter(exportType, filePath string, fields []string) (streamWriter, error) {
-	switch exportType {
-	case "csv":
-		return newCsvStreamWriter(filePath, fields)
-	case "excel":
-		sw, err := newExcelStreamWriter(filePath, fields)
-		if err != nil {
-			return nil, err
-		}
-		// Override close to save to specific path
-		return &excelStreamWriterCloser{sw: sw, filePath: filePath}, nil
-	case "json":
-		return newJsonStreamWriter(filePath)
-	default:
-		return nil, fmt.Errorf("unsupported export type: %s", exportType)
-	}
-}
-
-// excelStreamWriterCloser wraps excelStreamWriter to save to the correct path
-type excelStreamWriterCloser struct {
-	sw       *excelStreamWriter
-	filePath string
-}
-
-func (c *excelStreamWriterCloser) WriteBatch(hits []map[string]any) error {
-	return c.sw.WriteBatch(hits)
-}
-
-func (c *excelStreamWriterCloser) Close() error {
-	if err := c.sw.streamWriter.Flush(); err != nil {
-		c.sw.file.Close()
-		return err
-	}
-	saveErr := c.sw.file.SaveAs(c.filePath)
-	// Always close to release temp files created by bufferedWriter
-	c.sw.file.Close()
-	return saveErr
-}
-
-func (c *excelStreamWriterCloser) Files() []string {
-	return []string{c.filePath}
-}
-
-func exportTypeExt(exportType string) string {
-	switch exportType {
-	case "excel":
-		return "xlsx"
-	default:
-		return exportType
-	}
-}
-
-// formatValue converts any ES field value to its string representation.
-// Uses strconv for numbers which is significantly faster than fmt.Sprintf.
-func formatValue(val any) string {
-	if val == nil {
-		return ""
-	}
-	switch v := val.(type) {
-	case string:
-		return v
-	case float64:
-		if v == float64(int64(v)) {
-			return strconv.FormatInt(int64(v), 10)
-		}
-		return strconv.FormatFloat(v, 'g', -1, 64)
-	case bool:
-		if v {
-			return "true"
-		}
-		return "false"
-	case json.Number:
-		return v.String()
-	default:
-		b, _ := json.Marshal(v)
-		return string(b)
-	}
 }

@@ -3,12 +3,12 @@ package form
 import "mayfly-go/internal/db/domain/entity"
 
 type DbForm struct {
-	Id              uint64                   `json:"id"`
+	Code            string                   `json:"code"`
 	Name            string                   `binding:"required" json:"name"`
 	GetDatabaseMode entity.DbGetDatabaseMode `json:"getDatabaseMode"` // 获取数据库方式
 	Database        string                   `json:"database"`
 	Remark          string                   `json:"remark"`
-	InstanceId      uint64                   `binding:"required" json:"instanceId"`
+	InstanceCode    string                   `binding:"required" json:"instanceCode"`
 	AuthCertName    string                   `json:"authCertName"`
 }
 
@@ -35,38 +35,38 @@ type DbSQLExecForm struct {
 
 // DbSqlAnalysisForm SQL 只读分析入参：供取执行计划入口绑定（sql 原文与已切割的 sqls 合并成一批语句）
 type DbSqlAnalysisForm struct {
-	Id   uint64   `json:"id" binding:"required"` // 数据库id
-	Db   string   `json:"db" binding:"required"` // 数据库名
-	SQLs []string `json:"sqls"`                  // 待分析语句（已按方言切割）
-	SQL  string   `json:"sql"`                   // 单条待分析语句，与 SQLs 二选一
+	DbCode string   `json:"dbCode" binding:"required"` // 数据库 code
+	Db     string   `json:"db" binding:"required"`     // 数据库名
+	SQLs   []string `json:"sqls"`                      // 待分析语句（已按方言切割）
+	SQL    string   `json:"sql"`                       // 单条待分析语句，与 SQLs 二选一
 }
 
 // QueryExportForm 查询结果集全量导出入参
 type QueryExportForm struct {
 	Db     string `json:"db" binding:"required"`  // 数据库名
 	SQL    string `json:"sql" binding:"required"` // 要导出的查询语句（单条）
-	Format string `json:"format"`                 // 导出格式（csv/json，默认 csv）
+	Format string `json:"format"`                 // 导出格式（csv/json/xlsx，默认 csv）
 }
 
 // DbSchemaDiffForm 结构对比（库间表结构漂移检测）入参
 type DbSchemaDiffForm struct {
-	SrcDbId uint64   `json:"srcDbId" binding:"required"` // 源库id
-	SrcDb   string   `json:"srcDb" binding:"required"`   // 源库名
-	DstDbId uint64   `json:"dstDbId" binding:"required"` // 目标库id
-	DstDb   string   `json:"dstDb" binding:"required"`   // 目标库名
-	Tables  []string `json:"tables"`                     // 限定比对的表名；为空则比对两侧表名并集（限额内）
+	SrcDbCode string   `json:"srcDbCode" binding:"required"` // 源库 code
+	SrcDb     string   `json:"srcDb" binding:"required"`     // 源库名
+	DstDbCode string   `json:"dstDbCode" binding:"required"` // 目标库 code
+	DstDb     string   `json:"dstDb" binding:"required"`     // 目标库名
+	Tables    []string `json:"tables"`                       // 限定比对的表名；为空则比对两侧表名并集（限额内）
 }
 
 // DbSchemaBaselineForm 表结构基线入参（建立/刷新与删除共用）
 type DbSchemaBaselineForm struct {
-	Id     uint64   `json:"id" binding:"required"` // 数据库id
-	Db     string   `json:"db" binding:"required"` // 库名
-	Tables []string `json:"tables"`                // 限定纳入基线的表名；为空则该库全部表（限额内）
+	DbCode string   `json:"dbCode" binding:"required"` // 数据库 code
+	Db     string   `json:"db" binding:"required"`     // 库名
+	Tables []string `json:"tables"`                    // 限定纳入基线的表名；为空则该库全部表（限额内）
 }
 
 // DbSessionCancelForm 取消数据库会话
 type DbSessionCancelForm struct {
-	Id        uint64 `json:"id" binding:"required"`        // 数据库id
+	DbCode    string `json:"dbCode" binding:"required"`    // 数据库 code
 	Db        string `json:"db" binding:"required"`        // 数据库名
 	SessionId string `json:"sessionId" binding:"required"` // 会话标识（来自活动会话列表）
 }
@@ -78,7 +78,7 @@ type DbCancelExecForm struct {
 
 // 数据库复制表
 type DbCopyTableForm struct {
-	Id        uint64 `binding:"required" json:"id"`
+	DbCode    string `binding:"required" json:"dbCode"`
 	Db        string `binding:"required" json:"db" `
 	TableName string `binding:"required" json:"tableName"`
 	CopyData  bool   `json:"copyData"` // 是否复制数据

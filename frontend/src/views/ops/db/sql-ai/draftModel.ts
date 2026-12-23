@@ -4,7 +4,16 @@
  * 全部做成纯函数：这些规则（能不能写回、多语句怎么拼）是「业务判定」，
  * 放进组件后只能靠 DOM 断言验证，放在这里可以用表驱动单测钉住。
  */
-import type { DraftContextTable, DraftFinding, DraftIntentId, DraftSeverity, DraftStatement, DraftVerification, SqlDraftRequest } from './types';
+import type {
+    DraftContextTable,
+    DraftFinding,
+    DraftIntentId,
+    DraftSeverity,
+    DraftStatement,
+    DraftVerification,
+    SqlDraftRequest,
+    SqlDraftResult,
+} from './types';
 
 /** 描述长度上限（超出由界面提示，不做静默截断——半句描述会生成更离谱的 SQL） */
 export const MAX_PROMPT_LENGTH = 2000;
@@ -90,9 +99,9 @@ export function materialLength(input: DraftInput): number {
  */
 export function validateDraftInput(input: DraftInput): DraftInputIssue | null {
     const prompt = input.prompt.trim();
-    if (!prompt) {
-        // 零输入意图（解释/优化/改写）不需要描述：材料里的 SQL 就是需求对象
-        return input.promptOptional ? null : { key: 'db.draft.promptRequired' };
+    // 零输入意图（解释/优化/改写）不需要描述，但其余材料校验（必须带 SQL、材料总长）仍要执行
+    if (!prompt && !input.promptOptional) {
+        return { key: 'db.draft.promptRequired' };
     }
     if ([...prompt].length > MAX_PROMPT_LENGTH) {
         return { key: 'db.draft.promptTooLong', params: { max: MAX_PROMPT_LENGTH } };
@@ -113,6 +122,11 @@ export function canWriteback(verification: DraftVerification): boolean {
         return false;
     }
     return verification !== 'invalid';
+}
+
+/** 结果是否可以采纳写回：结论允许且确实有非空语句 */
+export function canAdoptDraft(result: Pick<SqlDraftResult, 'verification' | 'statements'> | null | undefined): boolean {
+    return !!result && canWriteback(result.verification) && !isEmptyDraft(result.statements);
 }
 
 /** 结论标签样式 */
@@ -146,7 +160,9 @@ export function severityTagType(severity: DraftSeverity): 'danger' | 'warning' |
 export function summarizeChecks(checks: DraftFinding[] | null | undefined): Record<DraftSeverity, number> {
     const summary: Record<DraftSeverity, number> = { invalid: 0, unverified: 0, note: 0 };
     for (const check of checks ?? []) {
-        summary[check.severity] += 1;
+        if (check.severity in summary) {
+            summary[check.severity] += 1;
+        }
     }
     return summary;
 }
@@ -172,7 +188,7 @@ export function joinStatements(statements: DraftStatement[] | null | undefined):
     // 后端对散文意图可能返回 null（JSON null）：这里必须容错，否则 map() 抛异常会让
     // 整个结果卡片渲染中断、界面停在 loading（真机踩到过）
     const parts = (statements ?? [])
-        .map((statement) => statement.sql.trim())
+        .map((statement) => (statement.sql ?? '').trim())
         .filter((sql) => sql.length > 0)
         .map((sql) => (sql.endsWith(';') ? sql : `${sql};`));
     return parts.join('\n\n');
@@ -193,12 +209,12 @@ export const RECENT_PROMPT_KEY_PREFIX = 'db-sql-ai-recent';
  * 坏值（非数组、非字符串项、JSON 解析失败）一律当「没有历史」而不是抛错：
  * 这是便利功能，不能因为 localStorage 脏了就挡住生成
  */
-export function readRecentPrompts(storage: Storage | undefined, dbId: number): string[] {
+export function readRecentPrompts(storage: Storage | undefined, dbCode: string): string[] {
     if (!storage) {
         return [];
     }
     try {
-        const raw = storage.getItem(`${RECENT_PROMPT_KEY_PREFIX}:${dbId}`);
+        const raw = storage.getItem(`${RECENT_PROMPT_KEY_PREFIX}:${dbCode}`);
         if (!raw) {
             return [];
         }
@@ -213,14 +229,14 @@ export function readRecentPrompts(storage: Storage | undefined, dbId: number): s
 }
 
 /** 记录一条本次使用的需求描述，返回新的最近列表（去重、置顶、限量） */
-export function pushRecentPrompt(storage: Storage | undefined, dbId: number, prompt: string): string[] {
+export function pushRecentPrompt(storage: Storage | undefined, dbCode: string, prompt: string): string[] {
     const text = prompt.trim();
     if (!storage || !text) {
-        return readRecentPrompts(storage, dbId);
+        return readRecentPrompts(storage, dbCode);
     }
-    const next = [text, ...readRecentPrompts(storage, dbId).filter((item) => item !== text)].slice(0, RECENT_PROMPT_LIMIT);
+    const next = [text, ...readRecentPrompts(storage, dbCode).filter((item) => item !== text)].slice(0, RECENT_PROMPT_LIMIT);
     try {
-        storage.setItem(`${RECENT_PROMPT_KEY_PREFIX}:${dbId}`, JSON.stringify(next));
+        storage.setItem(`${RECENT_PROMPT_KEY_PREFIX}:${dbCode}`, JSON.stringify(next));
     } catch {
         // 写失败（隐私模式、配额）不影响本次生成：便利功能不能变成故障源
     }

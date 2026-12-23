@@ -5,8 +5,8 @@
 import { defineAsyncComponent } from 'vue';
 
 import { ResourceTypeEnum } from '@/common/commonEnum';
-import { createResourceOpTab, allResourceOpTabs, activeResourceOpTabKey, getResourceOpTab } from '../../resource/resourceOp';
-import type { TreeNode } from '../../resource/tree';
+import { createResourceOpTab, allResourceOpTabs, activeResourceOpTabKey, getResourceOpTab } from '@/views/ops/resource';
+import type { TreeNode } from '@/views/ops/resource';
 import { getDbDialect } from '../dialect/index';
 import type { DbTreeNodeData, TreeNodeCallbackData, DbNodeParams, DbTableNodeParams, DbObjectNodeParams } from '../types';
 
@@ -56,6 +56,8 @@ export const DbTableSearchKind = 'db-table-search';
 export const DbTableResultsKind = 'db-table-results';
 // 「加载更多」伪节点：分页续载入口，单击取下一页 offset 增量追加到结果容器尾部
 export const DbTableLoadMoreKind = 'db-table-load-more';
+// 表搜索零命中提示行（禁用态伪节点，非真实资源；kind 收口成常量，避免字面量散落）
+export const DbTableEmptyKind = 'db-table-empty';
 // 超过该表数量则不直接渲染全量表节点，改为搜索框 + 首屏分页（探测用 limit=阈值+1，不全量拉取）
 export const DB_TABLE_SEARCH_THRESHOLD = 500;
 // 单页表数量上限：首屏/续载/搜索共用同一页宽（满页即认为还有下一页，短页即到底）
@@ -161,8 +163,8 @@ export interface DbOpTabApi {
     /** 查看建表 DDL */
     onGenDdl: (data: TreeNodeCallbackData) => Promise<void>;
     /** 查看扩展元数据对象（视图/序列…）DDL */
-    onGenObjectDdl: (args: { id: number; db: string; type: string; schema?: string; kind: string; name: string }) => Promise<void>;
-    onShowObjectProps: (args: { id: number; db: string; type: string; schema?: string; kind: string; name: string; attrs: Record<string, unknown> }) => void;
+    onGenObjectDdl: (args: { dbCode: string; db: string; type: string; schema?: string; kind: string; name: string }) => Promise<void>;
+    onShowObjectProps: (args: { dbCode: string; db: string; type: string; schema?: string; kind: string; name: string; attrs: Record<string, unknown> }) => void;
     /** 重命名表 */
     onRenameTable: (data: TreeNodeCallbackData) => Promise<void>;
     /** 关闭指定页签 */
@@ -172,9 +174,9 @@ export interface DbOpTabApi {
     /** 新增表管理页签 */
     addTablesOpTab: (db: DbTreeNodeData) => Promise<void>;
     /** 重新加载 SQL 模板列表 */
-    reloadSqls: (dbId: number, db: string) => void;
+    reloadSqls: (dbCode: string, db: string) => void;
     /** 删除 SQL 模板 */
-    deleteSql: (dbId: number, db: string, sqlName: string) => Promise<void>;
+    deleteSql: (dbCode: string, db: string, sqlName: string) => Promise<void>;
     /** 局部刷新资源树节点 */
     reloadNode: (nodeKey: string) => void;
 }
@@ -222,7 +224,8 @@ const getDbOpTab = async (params: Record<string, unknown>, nodeKey?: string | nu
         component: DbDataOp,
         componentProps: {
             dbInfo: {
-                id: params.id,
+                code: params.dbCode as string,
+                instanceCode: params.instCode as string,
                 host: `${params.host}`,
                 name: params.name,
                 type: params.type,

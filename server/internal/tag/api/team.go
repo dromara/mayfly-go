@@ -71,7 +71,7 @@ func (p *Team) DelTeam(rc *req.Ctx) {
 	ids := strings.Split(idsStr, ",")
 
 	for _, v := range ids {
-		p.teamApp.Delete(rc.MetaCtx, cast.ToUint64(v))
+		biz.ErrIsNil(p.teamApp.Delete(rc.MetaCtx, cast.ToUint64(v)))
 	}
 }
 
@@ -108,7 +108,7 @@ func (p *Team) SaveTeamMember(rc *req.Ctx) {
 		teamMember.TeamId = teamId
 		teamMember.AccountId = accountId
 		teamMember.Username = account.Username
-		p.teamApp.SaveMember(rc.MetaCtx, teamMember)
+		biz.ErrIsNil(p.teamApp.SaveMember(rc.MetaCtx, teamMember))
 	}
 
 	rc.ReqParam = teamMems

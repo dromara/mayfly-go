@@ -18,10 +18,9 @@
             </template>
 
             <!-- 源库选择 -->
-            <template #srcDbId="{ form }">
+            <template #srcDbCode="{ form }">
                 <db-select-tree
-                    v-model:db-id="form.srcDbId"
-                    v-model:code="form.srcDbCode"
+                    v-model:db-code="form.srcDbCode"
                     v-model:db-name="form.srcDbName"
                     v-model:db-type="form.srcDbType"
                     @select-db="onSelectSrcDb"
@@ -29,10 +28,9 @@
             </template>
 
             <!-- 目标库选择 -->
-            <template #targetDbId="{ form }">
+            <template #targetDbCode="{ form }">
                 <db-select-tree
-                    v-model:db-id="form.targetDbId"
-                    v-model:code="form.targetDbCode"
+                    v-model:db-code="form.targetDbCode"
                     v-model:db-name="form.targetDbName"
                     v-model:db-type="form.targetDbType"
                     @select-db="onSelectTargetDb"
@@ -100,45 +98,8 @@
 
             <template #footer>
                 <div>
-                    <el-button
-                        v-if="tabActiveName != basicTab"
-                        @click="
-                            () => {
-                                switch (tabActiveName) {
-                                    case fieldTab:
-                                        tabActiveName = basicTab;
-                                        break;
-                                    case advancedTab:
-                                        tabActiveName = fieldTab;
-                                        break;
-                                    case sqlPreviewTab:
-                                        tabActiveName = advancedTab;
-                                        break;
-                                }
-                            }
-                        "
-                        >{{ $t('common.previousStep') }}</el-button
-                    >
-                    <el-button
-                        v-if="tabActiveName != sqlPreviewTab"
-                        :disabled="!baseFieldCompleted"
-                        @click="
-                            () => {
-                                switch (tabActiveName) {
-                                    case basicTab:
-                                        tabActiveName = fieldTab;
-                                        break;
-                                    case fieldTab:
-                                        tabActiveName = advancedTab;
-                                        break;
-                                    case advancedTab:
-                                        tabActiveName = sqlPreviewTab;
-                                        break;
-                                }
-                            }
-                        "
-                        >{{ $t('common.nextStep') }}</el-button
-                    >
+                    <el-button v-if="tabActiveName != basicTab" @click="moveTab(-1)">{{ $t('common.previousStep') }}</el-button>
+                    <el-button v-if="tabActiveName != sqlPreviewTab" :disabled="!baseFieldCompleted" @click="moveTab(1)">{{ $t('common.nextStep') }}</el-button>
 
                     <el-button @click="cancel()">{{ $t('common.cancel') }}</el-button>
                     <el-button type="primary" :loading="drawerRef?.submitting" @click="drawerRef?.submit()">{{ $t('common.confirm') }}</el-button>
@@ -150,7 +111,7 @@
 
 <script lang="ts" setup>
 import CrontabInput from '@/components/crontab/CrontabInput.vue';
-import { AutoFormDrawer, type AutoFormTab } from '@/components/auto-form';
+import { AutoFormDrawer } from '@/components/auto-form';
 import { useAutoFormModel } from '@/hooks/useAutoFormModel';
 import { Msg } from '@/hooks/useI18n';
 import { dbApi } from '@/views/ops/db/api';
@@ -159,15 +120,9 @@ import { DbInst } from '@/views/ops/db/db';
 import { createSqlCompletionScope } from '@/views/ops/db/completion/lazy';
 import { getDbDialect, getDialectCapabilities } from '@/views/ops/db/dialect';
 import { dbSyncApi } from '@/views/ops/db/sync/api';
+import { advancedTab, basicTab, buildSyncTaskTabs, fieldTab, sqlPreviewTab } from '@/views/ops/db/sync/syncTaskFormTabs';
 import { TASK_EXTRA_KEYS, readExtraNumber, readExtraBool } from '@/views/ops/db/sync/taskExtra';
-import {
-    DbDataSyncDuplicateStrategyEnum,
-    DbDataSyncModeEnum,
-    DbNullStrategyEnum,
-    DbSchemaEvolveModeEnum,
-    DbConflictStrategyEnum,
-    DbCursorInclusivityEnum,
-} from '@/views/ops/db/sync/enums';
+import { DbDataSyncModeEnum } from '@/views/ops/db/sync/enums';
 import { computed, onBeforeUnmount, reactive, ref, useTemplateRef, watch, type PropType } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { ColumnMetadata, DataSyncTaskListVO, Db, DbNodeParams, DbTableInfo } from '@/views/ops/db/types';
@@ -196,197 +151,25 @@ const dialogVisible = defineModel<boolean>('visible', { default: false });
 
 const drawerRef = useTemplateRef<{ validate: (...args: unknown[]) => Promise<unknown>; submitting: boolean; submit: () => Promise<void> }>('drawerRef');
 
-const basicTab = 'basic';
-const fieldTab = 'field';
-const advancedTab = 'advanced';
-const sqlPreviewTab = 'sqlPreview';
-
 const targetTableOptions = () =>
     Promise.resolve(state.targetTableList.map((item) => ({ value: item.tableName, label: item.tableName + (item.tableComment && '-' + item.tableComment) })));
 
-const tabs: AutoFormTab[] = [
-    {
-        name: basicTab,
-        label: 'common.basic',
-        items: [
-            { prop: 'taskName', label: 'db.taskName', required: true, span: 12 },
-            { prop: 'taskCron', label: 'cron', type: 'custom', required: true, span: 8 },
-            {
-                prop: 'status',
-                label: 'common.status',
-                type: 'switch',
-                required: true,
-                span: 4,
-                props: { inlinePrompt: true, activeText: t('common.enable'), inactiveText: t('common.disable'), activeValue: 1, inactiveValue: -1 },
-            },
-            {
-                prop: 'syncMode',
-                label: 'db.syncMode',
-                type: 'enum',
-                enums: DbDataSyncModeEnum,
-                required: true,
-                span: 8,
-                tooltip: 'db.syncModeTips',
-            },
-            { prop: 'srcDbId', label: 'db.srcDb', type: 'custom', required: true },
-            { prop: 'targetDbId', label: 'db.targetDb', type: 'custom', required: true },
-            { prop: 'dataSql', label: 'db.srcDataSql', type: 'monaco', required: true, props: { language: 'sql', height: '200px' } },
-            { prop: 'targetTableName', label: 'db.targetDbTable', type: 'select', required: true, span: 12, options: targetTableOptions },
-            { prop: 'pageSize', label: 'db.pageSize', type: 'number', required: true, span: 12, placeholder: 'db.pageSizePlaceholder' },
-            { prop: 'updField', label: 'db.updateField', tooltip: 'db.updateFieldTips', placeholder: 'db.updateFiledPlaceholder', span: 12 },
-            { prop: 'updFieldVal', label: 'db.updateFieldValue', tooltip: 'db.updateFieldValueTips', placeholder: 'db.updateFieldValuePlaceholder', span: 12 },
-            { prop: 'updFieldSrc', label: 'db.fieldValueSrc', tooltip: 'db.fieldValueSrcTips', placeholder: 'db.fieldValueSrcPlaceholder', span: 12 },
-            // 辅助增量字段
-            {
-                prop: 'updFieldSecondary',
-                label: 'db.updFieldSecondary',
-                tooltip: 'db.updFieldSecondaryTips',
-                placeholder: 'db.updFieldSecondaryPlaceholder',
-                span: 12,
-            },
-        ],
-    },
-    {
-        name: fieldTab,
-        label: 'db.fieldMap',
-        disabled: () => !baseFieldCompleted.value,
-        items: [{ prop: 'fieldMap', label: 'db.fieldMap', type: 'custom', required: true }],
-    },
-    // 高级配置 tab
-    {
-        name: advancedTab,
-        label: 'db.advancedSettings',
-        disabled: () => !baseFieldCompleted.value,
-        items: [
-            // 数据转换与过滤
-            { prop: 'filterCondition', label: 'db.filterCondition', tooltip: 'db.filterConditionTips', placeholder: 'db.filterConditionPlaceholder', span: 12 },
-            {
-                prop: 'nullStrategy',
-                label: 'db.nullStrategy',
-                type: 'enum',
-                enums: DbNullStrategyEnum,
-                tooltip: 'db.nullStrategyTips',
-                span: 8,
-            },
-            { prop: 'nullDefault', label: 'db.nullDefault', placeholder: 'db.nullDefaultPlaceholder', span: 8 },
-            // Schema 演化
-            {
-                prop: 'schemaEvolveMode',
-                label: 'db.schemaEvolveMode',
-                type: 'enum',
-                enums: DbSchemaEvolveModeEnum,
-                tooltip: 'db.schemaEvolveTips',
-                span: 8,
-            },
-            // 双向同步
-            {
-                prop: 'biDirEnabled',
-                label: 'db.biDirEnabled',
-                type: 'switch',
-                tooltip: 'db.biDirEnabledTips',
-                span: 6,
-                props: { inlinePrompt: true, activeText: t('common.enable'), inactiveText: t('common.disable') },
-            },
-            {
-                prop: 'conflictStrategy',
-                label: 'db.conflictStrategy',
-                type: 'enum',
-                enums: DbConflictStrategyEnum,
-                tooltip: 'db.conflictStrategyTips',
-                span: 8,
-                when: (f) => !!f.biDirEnabled,
-            },
-            {
-                prop: 'biDirTimestampField',
-                label: 'db.biDirTimestampField',
-                placeholder: 'db.biDirTimestampFieldPlaceholder',
-                span: 10,
-                when: (f) => !!f.biDirEnabled,
-            },
-            // 交付语义与节流（P0）：存于后端 Extra，非查询维度不占列
-            {
-                prop: 'cursorInclusivity',
-                label: 'db.cursorInclusivity',
-                type: 'enum',
-                enums: DbCursorInclusivityEnum,
-                tooltip: 'db.cursorInclusivityTips',
-                span: 8,
-            },
-            {
-                prop: 'sleepBetweenBatchesMs',
-                label: 'db.sleepBetweenBatchesMs',
-                type: 'number',
-                tooltip: 'db.sleepBetweenBatchesTips',
-                props: { min: 0, max: 60000, step: 100 },
-                span: 8,
-            },
-            // P1：跳过增量字段索引校验（视图/函数索引/无法定位单表时的逃生阀）
-            {
-                prop: 'skipIndexValidation',
-                label: 'db.skipIndexValidation',
-                type: 'switch',
-                tooltip: 'db.skipIndexValidationTips',
-                span: 8,
-                props: { inlinePrompt: true },
-            },
-            // 源侧主键分片扫描的单片行数（0=自动）；上限与语义真源在服务端 application/shard
-            {
-                prop: 'shardTargetRows',
-                label: 'db.shardTargetRows',
-                type: 'number',
-                tooltip: 'db.shardTargetRowsTips',
-                props: { min: 0, max: 5000000, step: 1000 },
-                span: 8,
-            },
-            // 写入前冲突键探测开关：纯观测口径，关掉可省每批 PageSize/100 条 COUNT 探测
-            {
-                prop: 'countWriteSplit',
-                label: 'db.countWriteSplit',
-                type: 'switch',
-                tooltip: 'db.countWriteSplitTips',
-                span: 8,
-                props: { inlinePrompt: true },
-            },
-        ],
-    },
-    {
-        name: sqlPreviewTab,
-        label: 'db.sqlPreview',
-        disabled: () => !baseFieldCompleted.value,
-        items: [
-            {
-                prop: 'duplicateStrategy',
-                label: 'db.keyDuplicateStrategy',
-                type: 'enum',
-                enums: DbDataSyncDuplicateStrategyEnum,
-                // 校验模式不写数据，重复策略无意义
-                when: (f) =>
-                    !!f.targetDbType &&
-                    f.syncMode !== DbDataSyncModeEnum.Validation.value &&
-                    getDialectCapabilities(getDbDialect(f.targetDbType)).supportsDuplicateStrategy,
-                onChange: () => handleDuplicateStrategy(),
-            },
-            { prop: 'previewDataSql', label: 'db.selectSql', type: 'custom' },
-            {
-                prop: 'previewInsertSql',
-                label: 'db.insertSql',
-                type: 'custom',
-                // 校验模式不写数据，插入 SQL 预览无意义（与键冲突策略同语义）
-                when: (f) => f.syncMode !== DbDataSyncModeEnum.Validation.value,
-            },
-        ],
-    },
-];
+const tabs = computed(() =>
+    buildSyncTaskTabs({
+        t: (key) => t(key),
+        targetTableOptions,
+        baseFieldCompleted,
+        onDuplicateStrategyChange: handleDuplicateStrategy,
+    })
+);
 
 type SyncTaskForm = {
     id?: number;
     taskName?: string;
     taskCron: string;
-    srcDbId?: number;
     srcDbCode?: string;
     srcDbName?: string;
     srcDbType?: string;
-    targetDbId?: number;
     targetDbCode?: string;
     targetDbName?: string;
     targetTableName?: string;
@@ -444,8 +227,8 @@ function parseFieldMapRows(raw?: string): NonNullable<SyncTaskForm['fieldMap']> 
 
 const basicFormData: SyncTaskForm = {
     taskCron: '',
-    srcDbId: -1,
-    targetDbId: -1,
+    srcDbCode: '',
+    targetDbCode: '',
     dataSql: 'select * from',
     pageSize: 1000,
     updField: '',
@@ -486,6 +269,12 @@ const state = reactive({
 });
 
 const tabActiveName = ref('basic');
+const tabOrder = [basicTab, fieldTab, advancedTab, sqlPreviewTab];
+const moveTab = (offset: -1 | 1) => {
+    const index = tabOrder.indexOf(tabActiveName.value);
+    if (index < 0 || index + offset < 0 || index + offset >= tabOrder.length) return;
+    tabActiveName.value = tabOrder[index + offset];
+};
 
 // 宿主抽屉的内部表单在 @opened 接管（指向宿主同一个响应式对象）：
 // 交互期读取（提交/字段联动/表加载）走 requireForm；
@@ -495,7 +284,7 @@ const internalForm = computed(requireForm);
 
 const baseFieldCompleted = computed(() => {
     const form = hostForm.value;
-    return !!form && !!form.srcDbId && !!form.srcDbName && !!form.targetDbId && !!form.targetDbName && !!form.targetTableName;
+    return !!form && !!form.srcDbCode && !!form.srcDbName && !!form.targetDbCode && !!form.targetDbName && !!form.targetTableName;
 });
 
 const { execute: saveExec } = dbSyncApi.saveDatasyncTask.useApi();
@@ -507,7 +296,10 @@ const onOpened = openedWith(async () => {
         return;
     }
 
-    let data = await dbSyncApi.getDatasyncTask.request({ taskId: propsData?.id });
+    const data = await dbSyncApi.getDatasyncTask.request({ taskId: propsData.id }).catch(() => null);
+    if (!data) {
+        return;
+    }
     // 实体里的 fieldMap 是 JSON 串，必须先解析成行数组，剩下的字段才能整体当表单视图模型用
     const { fieldMap: fieldMapJson, ...taskFields } = data;
     const formData: SyncTaskForm = { ...taskFields, fieldMap: parseFieldMapRows(fieldMapJson) };
@@ -533,30 +325,34 @@ const onOpened = openedWith(async () => {
     // 默认开启：只有显式 false 才表示关闭（与后端 ShouldCountWriteSplit 的默认口径对称）
     formData.countWriteSplit = readExtraBool(extra, TASK_EXTRA_KEYS.countWriteSplit, true);
     Object.assign(internalForm.value, formData);
-    let { srcDbId, srcDbName, targetDbId } = formData;
+    const { srcDbCode, srcDbName, targetDbCode } = formData;
 
-    if (srcDbId) {
-        const dbInfoRes = await dbApi.dbs.request({ id: srcDbId });
-        const db = dbInfoRes.list[0] as Db & { databases?: string[] };
-        db.databases = db.database?.split(' ').sort() || [];
-        state.srcDbInst = await DbInst.getOrNewInst(db);
-        internalForm.value.srcDbType = state.srcDbInst.type;
+    if (srcDbCode) {
+        const dbInfoRes = await dbApi.dbs.request({ code: srcDbCode }).catch(() => null);
+        const db = dbInfoRes?.list?.[0] as (Db & { databases?: string[] }) | undefined;
+        if (db) {
+            db.databases = (db.database ?? '').split(' ').filter(Boolean).sort();
+            state.srcDbInst = DbInst.getOrNewInst(db);
+            internalForm.value.srcDbType = state.srcDbInst.type;
+        }
     }
 
-    if (targetDbId) {
-        const dbInfoRes = await dbApi.dbs.request({ id: targetDbId });
-        const db = dbInfoRes.list[0] as Db & { databases?: string[] };
-        db.databases = db.database?.split(' ').sort() || [];
-        state.targetDbInst = await DbInst.getOrNewInst(db);
-        internalForm.value.targetDbType = state.targetDbInst.type;
+    if (targetDbCode) {
+        const dbInfoRes = await dbApi.dbs.request({ code: targetDbCode }).catch(() => null);
+        const db = dbInfoRes?.list?.[0] as (Db & { databases?: string[] }) | undefined;
+        if (db) {
+            db.databases = (db.database ?? '').split(' ').filter(Boolean).sort();
+            state.targetDbInst = DbInst.getOrNewInst(db);
+            internalForm.value.targetDbType = state.targetDbInst.type;
+        }
     }
 
-    if (targetDbId && formData.targetDbName) {
-        await loadDbTables(targetDbId, formData.targetDbName);
+    if (targetDbCode && formData.targetDbName) {
+        await loadDbTables(targetDbCode, formData.targetDbName);
     }
 
-    if (srcDbId && srcDbName) {
-        sqlCompletion.register(srcDbId, srcDbName, state.srcDbInst.databases, state.srcDbInst.type);
+    if (srcDbCode && srcDbName) {
+        sqlCompletion.register(srcDbCode, srcDbName, state.srcDbInst.databases, state.srcDbInst.type);
     }
 });
 
@@ -567,11 +363,11 @@ watch(tabActiveName, async (newValue: string) => {
             await handleGetTargetFields();
             break;
         case sqlPreviewTab:
-            let targetDbDialect = getDbDialect(state.targetDbInst.type);
-            let updField = internalForm.value.updField ?? '';
-            let dataSql = internalForm.value.dataSql ?? '';
+            const targetDbDialect = getDbDialect(state.targetDbInst.type ?? '');
+            const updField = internalForm.value.updField ?? '';
+            const dataSql = internalForm.value.dataSql ?? '';
 
-            let hasCondition = /where/i.test(dataSql);
+            const hasCondition = /where/i.test(dataSql);
             if (internalForm.value.syncMode === DbDataSyncModeEnum.Validation.value) {
                 // 校验模式执行时按整条 DataSQL 查全表比对行数（buildSyncQuery 的水位条件不参与），
                 // 且不写目标表：select 预览展示真正会执行的查询本身，插入语句预览不生成
@@ -581,8 +377,8 @@ watch(tabActiveName, async (newValue: string) => {
             }
             state.previewDataSql = `${dataSql.trim() || t('db.noDataSqlMsg')} \n ${hasCondition ? 'and' : 'where'} ${updField} > '${internalForm.value.updFieldVal || ''}'`;
 
-            let fields = new Set();
-            internalForm.value.fieldMap?.map((a) => {
+            const fields = new Set<string>();
+            internalForm.value.fieldMap?.forEach((a) => {
                 if (a.target) {
                     fields.add(a.target);
                 }
@@ -593,7 +389,7 @@ watch(tabActiveName, async (newValue: string) => {
                 return;
             }
 
-            let fieldArr = internalForm.value.fieldMap?.map((a) => targetDbDialect.quoteIdentifier(a.target)) || [];
+            const fieldArr = internalForm.value.fieldMap?.map((a) => targetDbDialect.quoteIdentifier(a.target)) || [];
             state.previewFieldArr = fieldArr;
             refreshPreviewInsertSql();
             break;
@@ -603,7 +399,7 @@ watch(tabActiveName, async (newValue: string) => {
 });
 
 const refreshPreviewInsertSql = () => {
-    let targetDbDialect = getDbDialect(state.targetDbInst.type);
+    const targetDbDialect = getDbDialect(state.targetDbInst.type ?? '');
     state.previewInsertSql = targetDbDialect.getBatchInsertPreviewSql(
         internalForm.value.targetTableName ?? '',
         state.previewFieldArr,
@@ -611,25 +407,28 @@ const refreshPreviewInsertSql = () => {
     );
 };
 
-const onSelectSrcDb = async (params: DbNodeParams) => {
-    params.databases = params.dbs;
-    state.srcDbInst = await DbInst.getOrNewInst(params);
-    sqlCompletion.register(params.id, params.db, params.dbs, params.type ?? '');
+const onSelectSrcDb = (params: DbNodeParams) => {
+    state.srcDbInst = DbInst.getOrNewInst({ ...params, code: params.dbCode, instanceCode: params.instCode, databases: params.dbs });
+    sqlCompletion.register(params.dbCode, params.db, params.dbs, params.type ?? '');
 };
 
 const onSelectTargetDb = async (params: DbNodeParams) => {
-    state.targetDbInst = await DbInst.getOrNewInst(params);
-    await loadDbTables(params.id, params.db);
+    state.targetDbInst = DbInst.getOrNewInst({ ...params, code: params.dbCode, instanceCode: params.instCode, databases: params.dbs });
+    await loadDbTables(params.dbCode, params.db);
 };
 
-const loadDbTables = async (dbId: number, db: string) => {
-    let data = await dbApi.tableInfos.request({ id: dbId, db });
-    state.targetTableList = data;
-    if (data && data.length > 0) {
-        let names = data.map((a: DbTableInfo) => a.tableName);
-        if (!names.includes(internalForm.value.targetTableName ?? '')) {
-            internalForm.value.targetTableName = data[0].tableName;
+const loadDbTables = async (dbCode: string, db: string) => {
+    try {
+        const data = await dbApi.tableInfos.request({ dbCode, db });
+        state.targetTableList = data;
+        if (data && data.length > 0) {
+            const names = data.map((a: DbTableInfo) => a.tableName);
+            if (!names.includes(internalForm.value.targetTableName ?? '')) {
+                internalForm.value.targetTableName = data[0].tableName;
+            }
         }
+    } catch {
+        /* 请求层已提示 */
     }
 };
 
@@ -649,20 +448,24 @@ const handleGetSrcFields = async () => {
     }
 
     const sql = getDbDialect(internalForm.value.srcDbType ?? '').getPreviewSql(dataSql);
-    const res = await dbApi.sqlExec.request({
-        id: internalForm.value.srcDbId,
-        db: internalForm.value.srcDbName,
-        sql,
-    });
+    const res = await dbApi.sqlExec
+        .request({
+            dbCode: internalForm.value.srcDbCode ?? '',
+            db: internalForm.value.srcDbName,
+            sql,
+        })
+        .catch(() => null);
+    if (!res) {
+        return;
+    }
 
-    if (res.length && !res[0].columns) {
+    const data = res[0];
+    if (!data || !data.columns) {
         Msg.warning('db.notColumnSql');
         return;
     }
 
-    let data = res[0];
-
-    let filedMap: Record<string, { target: string; transformType: string; transformConfig: string }> = {};
+    const filedMap: Record<string, { target: string; transformType: string; transformConfig: string }> = {};
     if (internalForm.value.fieldMap && internalForm.value.fieldMap.length > 0) {
         internalForm.value.fieldMap.forEach((a) => {
             filedMap[a.src] = { target: a.target, transformType: a.transformType || 'column', transformConfig: a.transformConfig || '' };
@@ -685,17 +488,17 @@ const handleGetSrcFields = async () => {
 
 const handleGetTargetFields = async () => {
     if (internalForm.value.targetDbName && internalForm.value.targetTableName) {
-        let columns = await state.targetDbInst.loadColumns(internalForm.value.targetDbName, internalForm.value.targetTableName);
+        const columns = await state.targetDbInst.loadColumns(internalForm.value.targetDbName, internalForm.value.targetTableName).catch(() => null);
         if (columns && Array.isArray(columns)) {
             state.targetColumnList = columns;
-            let names = columns.map((a) => a.columnName?.toLowerCase());
+            const names = columns.map((a) => a.columnName?.toLowerCase());
 
             internalForm.value.fieldMap?.forEach((a) => {
                 if (a.target && !names.includes(a.target)) {
                     a.target = '';
                 }
                 if (names.includes(a.src?.toLowerCase())) {
-                    let res = columns.find((col) => col.columnName?.toLowerCase() === a.src?.toLowerCase());
+                    const res = columns.find((col) => col.columnName?.toLowerCase() === a.src?.toLowerCase());
                     if (res) {
                         a.target = res.columnName;
                     }
@@ -710,8 +513,6 @@ const btnOk = async () => {
     const form = requireForm();
     // 字段映射（含转换类型与配置）序列化为 JSON 后提交
     const reqForm = { ...form, fieldMap: JSON.stringify(form.fieldMap ?? []) };
-    delete reqForm.srcDbCode;
-    delete reqForm.targetDbCode;
     await saveExec(reqForm);
     emit('val-change', form);
 };

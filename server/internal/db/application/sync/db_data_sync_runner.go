@@ -78,13 +78,13 @@ func (app *DataSyncAppImpl) Run(ctx context.Context, id uint64) error {
 		})
 
 		// 获取源/目标库连接（源库连接同时用于运行时校验与增量字段类型探测）
-		srcConn, err := app.dbApp.GetDbConn(ctx, uint64(task.SrcDbId), task.SrcDbName)
+		srcConn, err := app.dbApp.GetDbConn(ctx, task.SrcDbCode, task.SrcDbName)
 		if err != nil {
 			syncLog.ErrText = i18n.T(imsg.DataSyncFailMsg, "msg", err.Error())
 			logx.ErrorContext(ctx, syncLog.ErrText)
 			return
 		}
-		targetConn, err := app.dbApp.GetDbConn(ctx, uint64(task.TargetDbId), task.TargetDbName)
+		targetConn, err := app.dbApp.GetDbConn(ctx, task.TargetDbCode, task.TargetDbName)
 		if err != nil {
 			syncLog.ErrText = i18n.T(imsg.DataSyncFailMsg, "msg", err.Error())
 			logx.ErrorContext(ctx, syncLog.ErrText)
@@ -114,8 +114,8 @@ func (app *DataSyncAppImpl) assertSyncSourceAcl(ctx context.Context, task *entit
 		return errorx.NewBiz("data sql parse failed for source acl check")
 	}
 	tables, resolvable := sqlexec.StatementTableScope(task.DataSQL, stmt, parser, cfg)
-	dbId := uint64(task.SrcDbId)
-	hasRules, err := app.tableAcl.HasRules(ctx, dbId)
+	dbCode := task.SrcDbCode
+	hasRules, err := app.tableAcl.HasRules(ctx, dbCode)
 	if err != nil {
 		return err
 	}
@@ -136,11 +136,11 @@ func (app *DataSyncAppImpl) assertSyncSourceAcl(ctx context.Context, task *entit
 		tables = viewScope.Tables
 		// 视图投影列与底层列映射无法静态确定：命中任一列/行规则整条拒绝；
 		// 视图定义取不到时也是不可解析，直接拒绝（不按盲区放行）。
-		if err := sqlexec.AssertViewScopeRulesAllowed(ctx, app.tableAcl, dbId, viewScope); err != nil {
+		if err := sqlexec.AssertViewScopeRulesAllowed(ctx, app.tableAcl, dbCode, viewScope); err != nil {
 			return err
 		}
 	}
-	if err := app.tableAcl.AssertExportAllowed(ctx, dbId, tables, stmt, cfg); err != nil {
+	if err := app.tableAcl.AssertExportAllowed(ctx, dbCode, tables, stmt, cfg); err != nil {
 		return err
 	}
 
@@ -159,14 +159,14 @@ func (app *DataSyncAppImpl) assertSyncSourceAcl(ctx context.Context, task *entit
 			refs = append(refs, sqlexec.ColumnRef{Column: column})
 		}
 	}
-	return app.tableAcl.AssertColumnsAllowed(ctx, dbId, tables, refs)
+	return app.tableAcl.AssertColumnsAllowed(ctx, dbCode, tables, refs)
 }
 
 // runSync 在已给定源/目标连接下执行一轮同步：运行时校验 → 构建同步查询 → 写入/删除对账 或 数据校验。
 // 供异步 Run 与导出入口 SyncTask 复用；负责落定 syncLog 的状态与错误文本，不负责并发守卫与任务态持久化。
 func (app *DataSyncAppImpl) runSync(ctx context.Context, task *entity.DataSyncTask, srcConn, targetConn *dbi.DbConn, syncLog *entity.DataSyncLog, metrics *SyncMetrics) error {
 	// 运行时双重拦截：存量脏数据（校验引入前创建的任务）防御
-	if verr := validateDataSyncSQL(srcConn.GetDialect(), task); verr != nil {
+	if verr := validateDataSyncSQL(ctx, srcConn.GetDialect(), task); verr != nil {
 		syncLog.ErrText = i18n.T(imsg.DataSyncFailMsg, "msg", verr.Error())
 		logx.ErrorContext(ctx, syncLog.ErrText)
 		return verr

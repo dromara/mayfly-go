@@ -31,4 +31,5 @@ var En = map[i18n.MsgId]string{
 
 	// sysconf
 	LogSaveSysConfig: "Save system configuration",
+	ErrRoleCodeExist: "Role code already exists",
 }

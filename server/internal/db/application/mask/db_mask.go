@@ -34,14 +34,14 @@ type MaskEngine interface {
 	// MaskValue 对单个值执行脱敏，返回脱敏后的值。
 	// nil值原样返回nil；字符串值按命中算法脱敏后返回string；
 	// 数值/布尔等非字符串输入会先转为字符串再脱敏，返回类型为string。
-	// instanceId: 数据库实例ID；dbCode: 数据库资源稳定 code；db/table/column: 列的上下文定位。
+	// instanceCode: 数据库实例 code；dbCode: 数据库资源稳定 code；db/table/column: 列的上下文定位。
 	// 未启用脱敏/账号豁免/无规则命中时返回原值(nil error)。
-	MaskValue(ctx context.Context, instanceId uint64, dbCode, db, table, column string, value any) (any, error)
+	MaskValue(ctx context.Context, instanceCode string, dbCode, db, table, column string, value any) (any, error)
 
 	// MaskRowMap 对map结构的一行数据执行脱敏（就地修改map中的值）。
-	// instanceId: 数据库实例ID；dbCode: 数据库资源稳定 code；db/table: 表级上下文。
+	// instanceCode: 数据库实例 code；dbCode: 数据库资源稳定 code；db/table: 表级上下文。
 	// 未启用脱敏/账号豁免时不做任何修改。
-	MaskRowMap(ctx context.Context, instanceId uint64, dbCode, db, table string, row map[string]any) error
+	MaskRowMap(ctx context.Context, instanceCode string, dbCode, db, table string, row map[string]any) error
 
 	// BuildStmtRowMasker 根据解析后的stmt与查询结果列构建行脱敏器
 	// 未启用脱敏/账号豁免/无规则命中时返回(nil, nil)；
@@ -110,7 +110,7 @@ type MaskAppImpl struct {
 // 任一规则/列标签变更时主动失效，并设置TTL兜底（防直接改库绕过失效逻辑）
 type planCache struct {
 	mu         sync.RWMutex
-	plans      map[uint64]*planCacheEntry
+	plans      map[string]*planCacheEntry
 	exempts    map[uint64]time.Time // 豁免账号正结果缓存
 	notExempts map[uint64]time.Time // 非豁免账号负结果缓存（避免反复查角色）
 	version    int64                // 变更版本号
@@ -133,9 +133,9 @@ var errInvalidColumnTagIdentity = errors.New("invalid mask column tag identity")
 // getPlan 获取指定实例的脱敏计划，优先读缓存。
 // 构建失败时按MaskFailClosed配置：fail-close上抛错误阻断本次查询，
 // fail-open（默认）降级为不脱敏，避免系统库抖动阻断正常查询
-func (m *MaskAppImpl) getPlan(ctx context.Context, instanceId uint64) (*masksvc.Plan, error) {
+func (m *MaskAppImpl) getPlan(ctx context.Context, instanceCode string) (*masksvc.Plan, error) {
 	m.planCache.mu.RLock()
-	entry, ok := m.planCache.plans[instanceId]
+	entry, ok := m.planCache.plans[instanceCode]
 	version := m.planCache.version
 	m.planCache.mu.RUnlock()
 
@@ -143,7 +143,7 @@ func (m *MaskAppImpl) getPlan(ctx context.Context, instanceId uint64) (*masksvc.
 		return entry.plan, nil
 	}
 
-	plan, err := m.buildPlan(ctx, instanceId)
+	plan, err := m.buildPlan(ctx, instanceCode)
 	if err != nil {
 		// 残缺的数据库级标签无法证明归属，任何配置下都必须阻断，不能降级为明文。
 		if errors.Is(err, errInvalidColumnTagIdentity) {
@@ -152,20 +152,20 @@ func (m *MaskAppImpl) getPlan(ctx context.Context, instanceId uint64) (*masksvc.
 		if config.GetDbms().MaskFailClosed {
 			return nil, errorx.NewBizf("mask plan build failed, query blocked by maskFailClosed: %s", err.Error())
 		}
-		logx.ErrorfContext(ctx, "build mask plan failed, masking disabled for instance %d: %s", instanceId, err.Error())
+		logx.ErrorfContext(ctx, "build mask plan failed, masking disabled for instance %s: %s", instanceCode, err.Error())
 		return nil, nil
 	}
 
 	m.planCache.mu.Lock()
 	// IOC以new()创建实例，planCache为零值，懒初始化防nil map写入panic
 	if m.planCache.plans == nil {
-		m.planCache.plans = make(map[uint64]*planCacheEntry)
+		m.planCache.plans = make(map[string]*planCacheEntry)
 	}
 	// 零值 ttl 会让 expireAt 恒为当前时刻（缓存永不命中），此处惰性补上默认值
 	if m.planCache.ttl <= 0 {
 		m.planCache.ttl = planCacheTtl
 	}
-	m.planCache.plans[instanceId] = &planCacheEntry{plan: plan, version: version, expireAt: time.Now().Add(m.planCache.ttl)}
+	m.planCache.plans[instanceCode] = &planCacheEntry{plan: plan, version: version, expireAt: time.Now().Add(m.planCache.ttl)}
 	m.planCache.mu.Unlock()
 	return plan, nil
 }
@@ -175,18 +175,18 @@ func (m *MaskAppImpl) invalidate() {
 	m.planCache.mu.Lock()
 	defer m.planCache.mu.Unlock()
 	m.planCache.version++
-	m.planCache.plans = make(map[uint64]*planCacheEntry)
+	m.planCache.plans = make(map[string]*planCacheEntry)
 	m.planCache.exempts = make(map[uint64]time.Time)
 	m.planCache.notExempts = make(map[uint64]time.Time)
 }
 
 // buildPlan 加载规则与列标签并构建脱敏计划
-func (m *MaskAppImpl) buildPlan(ctx context.Context, instanceId uint64) (*masksvc.Plan, error) {
+func (m *MaskAppImpl) buildPlan(ctx context.Context, instanceCode string) (*masksvc.Plan, error) {
 	ruleEntities, err := m.maskRuleRepo.ListEnabled()
 	if err != nil {
 		return nil, err
 	}
-	tags, err := m.maskColumnRepo.ListByInstance(instanceId)
+	tags, err := m.maskColumnRepo.ListByInstance(instanceCode)
 	if err != nil {
 		return nil, err
 	}
@@ -427,7 +427,7 @@ func (m *MaskAppImpl) maskPlanForQuery(ctx context.Context, dbConn *dbi.DbConn) 
 		return nil, nil
 	}
 
-	plan, err := m.getPlan(ctx, dbConn.Info.InstanceId)
+	plan, err := m.getPlan(ctx, dbConn.Info.InstanceCode)
 	if err != nil {
 		return nil, err
 	}
@@ -439,14 +439,14 @@ func (m *MaskAppImpl) maskPlanForQuery(ctx context.Context, dbConn *dbi.DbConn) 
 
 // MaskValue 对单个值执行脱敏（通用能力，任意模块可调用）。
 // 未启用脱敏/账号豁免/无规则命中时返回原值。
-func (m *MaskAppImpl) MaskValue(ctx context.Context, instanceId uint64, dbCode, db, table, column string, value any) (any, error) {
+func (m *MaskAppImpl) MaskValue(ctx context.Context, instanceCode string, dbCode, db, table, column string, value any) (any, error) {
 	if !config.GetDbms().MaskEnabled {
 		return value, nil
 	}
 	if account := contextx.GetLoginAccount(ctx); account != nil && m.isExemptAccount(ctx, account.Id) {
 		return value, nil
 	}
-	plan, err := m.getPlan(ctx, instanceId)
+	plan, err := m.getPlan(ctx, instanceCode)
 	if err != nil {
 		return nil, err
 	}
@@ -458,14 +458,14 @@ func (m *MaskAppImpl) MaskValue(ctx context.Context, instanceId uint64, dbCode, 
 
 // MaskRowMap 对map结构的一行数据执行脱敏（就地修改map中的值）。
 // 未启用脱敏/账号豁免时不做任何修改。
-func (m *MaskAppImpl) MaskRowMap(ctx context.Context, instanceId uint64, dbCode, db, table string, row map[string]any) error {
+func (m *MaskAppImpl) MaskRowMap(ctx context.Context, instanceCode string, dbCode, db, table string, row map[string]any) error {
 	if !config.GetDbms().MaskEnabled || len(row) == 0 {
 		return nil
 	}
 	if account := contextx.GetLoginAccount(ctx); account != nil && m.isExemptAccount(ctx, account.Id) {
 		return nil
 	}
-	plan, err := m.getPlan(ctx, instanceId)
+	plan, err := m.getPlan(ctx, instanceCode)
 	if err != nil {
 		return err
 	}

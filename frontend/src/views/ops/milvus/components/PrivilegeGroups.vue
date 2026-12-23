@@ -8,13 +8,23 @@
             :card="false"
             :show-selection="true"
             v-model:selection-data="selectedGroups"
+            v-loading="loading"
             border
             stripe
         >
             <template #tableHeader>
-                <el-button size="small" type="primary" icon="plus" @click="handleCreate">{{ $t('milvus.addPrivilegeGroup') }}</el-button>
-                <el-button size="small" icon="edit" :disabled="!canEditSelected" @click="handleEdit">{{ $t('milvus.editPrivilegeGroup') }}</el-button>
-                <el-button size="small" type="danger" icon="delete" :disabled="!canDeleteSelected" @click="handleDelete" plain>{{
+                <el-button v-auth="perms.dataSave" size="small" type="primary" icon="plus" @click="handleCreate">{{ $t('milvus.addPrivilegeGroup') }}</el-button>
+                <el-button v-auth="perms.dataSave" size="small" icon="edit" :disabled="!canEditSelected" @click="handleEdit">{{ $t('milvus.editPrivilegeGroup') }}</el-button>
+                <el-button
+                    v-auth="perms.dataDel"
+                    size="small"
+                    type="danger"
+                    icon="delete"
+                    :disabled="!canDeleteSelected || deleting"
+                    :loading="deleting"
+                    @click="handleDelete"
+                    plain
+                >{{
                     $t('milvus.deletePrivilegeGroup')
                 }}</el-button>
             </template>
@@ -24,7 +34,7 @@
         </data-table>
 
         <!-- 编辑弹窗 -->
-        <PrivilegeGroupEdit v-model:visible="editDialogVisible" :milvus-id="milvusId" :privilege-group="editingGroup" @saved="loadList" />
+        <PrivilegeGroupEdit v-model:visible="editDialogVisible" :milvus-code="milvusCode" :privilege-group="editingGroup" @saved="loadList" />
     </div>
 </template>
 
@@ -33,16 +43,17 @@ import { Msg, useI18nConfirm } from '@/hooks/useI18n';
 import DataTable from '@/components/data-table/DataTable.vue';
 import { TableColumn } from '@/components/data-table';
 import { computed, onMounted, ref, watch } from 'vue';
-import { useI18n } from 'vue-i18n';
-import { milvusApi } from '../api';
-import { IPrivilegeGroup } from '../types';
+import { useMilvusStore } from '@/views/ops/milvus/resource/store';
+import { milvusApi, perms } from '../api';
+import type { IPrivilegeGroup } from '../types';
 import PrivilegeGroupEdit from './PrivilegeGroupEdit.vue';
 
-const { t } = useI18n();
-
 const props = defineProps<{
-    milvusId: number;
+    milvusCode: string;
+    tabKey?: string;
 }>();
+
+const milvusStore = useMilvusStore(props.tabKey || 'milvusStore');
 
 const BUILTIN_PRIVILEGE_GROUPS = [
     'ClusterReadOnly',
@@ -58,6 +69,8 @@ const BUILTIN_PRIVILEGE_GROUPS = [
 
 const privilegeGroups = ref<IPrivilegeGroup[]>([]);
 const selectedGroups = ref<IPrivilegeGroup[]>([]);
+const loading = ref(false);
+const deleting = ref(false);
 
 // 声明式列：privileges 走插槽（tag 列表）；选中列由 DataTable 的 show-selection 接管
 const columns = [
@@ -83,9 +96,19 @@ const canDeleteSelected = computed(() => {
     return selectedGroups.value.length > 0 && selectedGroups.value.every((g) => !isBuiltinGroup(g.GroupName));
 });
 
+let loadSeq = 0;
 const loadList = async () => {
-    const res = await milvusApi.getPrivilegeGroups(props.milvusId);
-    privilegeGroups.value = res || [];
+    const seq = ++loadSeq;
+    loading.value = true;
+    try {
+        const res = await milvusApi.getPrivilegeGroups(props.milvusCode);
+        if (seq !== loadSeq) return;
+        privilegeGroups.value = res || [];
+    } catch {
+        // 失败提示已由请求层统一 toast；吞掉拒绝避免挂载/监听调用产生未处理 Promise 拒绝，列表保持空态
+    } finally {
+        if (seq === loadSeq) loading.value = false;
+    }
 };
 
 const handleCreate = () => {
@@ -101,26 +124,37 @@ const handleEdit = () => {
 };
 
 const handleDelete = async () => {
+    if (deleting.value) return;
     const names = selectedGroups.value.map((g) => g.GroupName).join(', ');
     if (!(await useI18nConfirm('milvus.confirmDeletePrivilegeGroup', { name: names }))) {
         return;
     }
-    for (const group of selectedGroups.value) {
-        await milvusApi.dropPrivilegeGroup(props.milvusId, group.GroupName);
+    deleting.value = true;
+    try {
+        for (const group of selectedGroups.value) {
+            await milvusApi.dropPrivilegeGroup(props.milvusCode, group.GroupName);
+        }
+        Msg.success('milvus.privilegeGroupDeleteSuccess');
+    } catch {
+        // 失败提示已由请求层统一 toast；部分删除已生效时也刷新列表保持展示一致
+    } finally {
+        deleting.value = false;
+        selectedGroups.value = [];
+        await loadList();
     }
-    Msg.success('milvus.privilegeGroupDeleteSuccess');
-    await loadList();
 };
 
 onMounted(() => {
-    loadList();
+    void loadList();
 });
 
+// 同一实例切换授权凭证后面板需重新加载（不能只看 milvusCode）
 watch(
-    () => props.milvusId,
+    [() => props.milvusCode, () => milvusStore.authCertName],
     () => {
         privilegeGroups.value = [];
-        loadList();
+        selectedGroups.value = [];
+        void loadList();
     }
 );
 </script>

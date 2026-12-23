@@ -11,7 +11,7 @@ import (
 )
 
 type EsConn struct {
-	Id   uint64
+	Code string
 	Info *EsInfo
 
 	proxy *httputil.ReverseProxy
@@ -23,7 +23,9 @@ func (d *EsConn) Close() error {
 	if d == nil || d.Info == nil {
 		return nil
 	}
-	mcm.CloseSshTunnel(d.Info)
+	if d.Info.SshTunnelMachineCode != "" {
+		mcm.CloseSshTunnelByCode(d.Info.SshTunnelMachineCode, d.Info.GetRemoteAddr())
+	}
 	return nil
 }
 

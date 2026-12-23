@@ -31,11 +31,11 @@ type rowFilterCheckAcl struct {
 	rowRules bool
 }
 
-func (f *rowFilterCheckAcl) RowFilters(context.Context, uint64, []string) (map[string][]string, error) {
+func (f *rowFilterCheckAcl) RowFilters(context.Context, string, []string) (map[string][]string, error) {
 	return f.filters, nil
 }
 
-func (f *rowFilterCheckAcl) HasRowRules(context.Context, uint64) (bool, error) {
+func (f *rowFilterCheckAcl) HasRowRules(context.Context, string) (bool, error) {
 	return f.rowRules, nil
 }
 
@@ -43,7 +43,7 @@ func (f *rowFilterCheckAcl) HasRowRules(context.Context, uint64) (bool, error) {
 // 命中行谓词必须拒绝，否则调用方执行原 SQL 等于绕过；不可解析语句存在行规则时同样拒绝。
 func TestApplyRowFiltersForCheckNeverRewritesAndRejects(t *testing.T) {
 	param := &sqlExecParam{
-		DbConn: &dbi.DbConn{Info: &dbi.DbInfo{Id: 1}},
+		DbConn: &dbi.DbConn{Info: &dbi.DbInfo{InstanceCode: "inst_1", DbCode: "db_1"}},
 		SQL:    "SELECT * FROM t_user",
 		Stmt:   starSelect(),
 	}

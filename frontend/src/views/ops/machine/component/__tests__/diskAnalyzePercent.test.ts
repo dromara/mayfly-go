@@ -32,7 +32,7 @@ describe('DiskAnalyzeDialog 占比口径', () => {
     it('占比条以数值最大目录为基准（100%），且不存在超过 100% 的行', async () => {
         const DiskAnalyzeDialog = (await import('../DiskAnalyzeDialog.vue')).default;
         const wrapper = mount(DiskAnalyzeDialog, {
-            props: { visible: true, machineId: 1, machineName: 'm1' },
+            props: { visible: true, machineCode: 'machine_1', machineName: 'm1' },
             global: { plugins: [ElementPlus, i18n] },
             attachTo: document.body,
         });

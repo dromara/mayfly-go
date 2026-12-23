@@ -60,7 +60,7 @@ func saveSQLReqCtx(t *testing.T) *req.Ctx {
 	c.Request = httptest.NewRequest("POST", "/api/dbs/7/sql",
 		strings.NewReader(`{"name":"n","sql":"select 1","type":1,"db":"d"}`))
 	c.Request.Header.Set("Content-Type", "application/json")
-	c.Params = gin.Params{{Key: "dbId", Value: "7"}}
+	c.Params = gin.Params{{Key: "dbCode", Value: "db_7"}}
 
 	rc := req.NewCtxWithGin(c)
 	rc.MetaCtx = contextx.WithLoginAccount(context.Background(), &model.LoginAccount{Id: 9, Username: "tester"})

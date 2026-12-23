@@ -22,7 +22,7 @@ type compactionRecorder struct {
 
 // registerCompactionRecorder 注册压缩事件项订阅（幂等：固定 subId 覆盖注册）
 func registerCompactionRecorder(recorder *compactionRecorder) {
-	session.EventBus.SubscribeAsync(session.EventTopicSummarized, "AiCompactionRecorder",
+	if err := session.EventBus.SubscribeAsync(session.EventTopicSummarized, "AiCompactionRecorder",
 		func(ctx context.Context, event *eventbus.Event[any]) error {
 			evt, ok := event.Val.(*session.SummarizedEvent)
 			if !ok {
@@ -40,7 +40,9 @@ func registerCompactionRecorder(recorder *compactionRecorder) {
 			}
 			// 落库失败不阻塞事件总线（fail-open）
 			return nil
-		}, false)
+		}, false); err != nil {
+		logx.Warnf("subscribe session summarized event failed: %v", err)
+	}
 }
 
 // record 构建并落库压缩事件项，归属到会话最新的 turn

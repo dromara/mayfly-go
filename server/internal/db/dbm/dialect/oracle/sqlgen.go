@@ -196,23 +196,7 @@ func (sg *SQLGenerator) GenInsert(tableName string, columns []dbi.Column, values
 
 // GenBatchDelete Oracle 使用 DELETE FROM t WHERE pk NOT IN (SELECT v FROM dual UNION ALL ...)
 func (sg *SQLGenerator) GenBatchDelete(tableName string, keyColumns []string, keyValues [][]any, targetTableMeta *dbi.TargetTableMeta) ([]string, error) {
-	if len(keyColumns) == 0 || len(keyValues) == 0 {
-		return nil, nil
-	}
-	quote := sg.Dialect.Quoter().QuoteIdent
-	subQuery := dbi.BuildBatchDeleteSubQuery(keyColumns, keyValues, quote)
-
-	var where string
-	if len(keyColumns) == 1 {
-		where = fmt.Sprintf("%s NOT IN (%s)", quote(keyColumns[0]), subQuery)
-	} else {
-		quotedCols := make([]string, len(keyColumns))
-		for i, col := range keyColumns {
-			quotedCols[i] = quote(col)
-		}
-		where = fmt.Sprintf("(%s) NOT IN (%s)", strings.Join(quotedCols, ", "), subQuery)
-	}
-	return []string{fmt.Sprintf("DELETE FROM %s WHERE %s", quote(tableName), where)}, nil
+	return dbi.BuildBatchDeleteByNotInSQL(tableName, keyColumns, keyValues, sg.Dialect.Quoter().QuoteIdent), nil
 }
 
 // genSimpleInserts 生成直接插入语句，oracle/达梦类数据库只能一条条执行insert，所以将values拆分为多条insert语句
@@ -230,10 +214,6 @@ func (sg *SQLGenerator) genSimpleInserts(tableName string, columns []dbi.Column,
 		columnStr, valuesStrs := dbi.GenInsertSQLColumnAndValues(sg.Dialect, DbTypeOracle, columns, [][]any{value})
 		return fmt.Sprintf("%s insert into %s %s values %s", identityInsert, quote(tableName), columnStr, strings.Join(valuesStrs, ",\n"))
 	})
-}
-
-func (sg *SQLGenerator) genColumnBasicSQL(quoter dbi.Quoter, column dbi.Column) string {
-	return sg.genColumnBasicSQLWithOptions(quoter, column, false, 0)
 }
 
 func (sg *SQLGenerator) genColumnBasicSQLWithOptions(quoter dbi.Quoter, column dbi.Column, preserveRawDefault bool, identityStart int64) string {
@@ -282,7 +262,7 @@ func (sg *SQLGenerator) genColumnBasicSQLWithOptions(quoter dbi.Quoter, column d
 }
 
 // GenerateTableOtherDDL 生成 CREATE TABLE 之外的附加 DDL。
-// 11g 及以下无 IDENTITY 语法，自增列改用「序列 + 触发器」实现（列体建为普通 NUMBER，见 genColumnBasicSQL）；
+// 11g 及以下无 IDENTITY 语法，自增列改用「序列 + 触发器」实现（列体建为普通 NUMBER，见 genColumnBasicSQLWithOptions）；
 // 12c+ 的自增由列内 IDENTITY 表达，无附加 DDL。
 func (sg *SQLGenerator) GenerateTableOtherDDL(tableInfo dbi.Table, quoteTableName string, columns []dbi.Column) []string {
 	return sg.generateTableOtherDDL(tableInfo, quoteTableName, columns, nil)

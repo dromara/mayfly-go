@@ -90,6 +90,9 @@ export default {
             memberID: '成员 ID',
             assignedTopics: '分配的 Topic 分区',
             partitionsFeatureComingSoon: '分区详情功能即将上线',
+            refreshGroups: '刷新消费组',
+            configParseFailed: '解析 Kafka 配置信息失败，请查看控制台日志',
+            autoGenerateGroup: '自动生成',
         },
     },
 };

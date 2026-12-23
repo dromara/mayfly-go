@@ -17,7 +17,7 @@ import (
 type MachineMetric struct {
 	model.CreateModelNLD
 
-	MachineId   uint64    `json:"machineId" gorm:"not null;index:idx_machine_collect,priority:1;comment:机器id"`
+	MachineCode string    `json:"machineCode" gorm:"size:32;not null;default:'';index:idx_machine_collect,priority:1;comment:机器code"`
 	CollectTime time.Time `json:"collectTime" gorm:"not null;index:idx_machine_collect,priority:2;comment:采集时间"`
 	CpuUsage    float64   `json:"cpuUsage" gorm:"comment:CPU使用率%"`
 	MemUsage    float64   `json:"memUsage" gorm:"comment:内存使用率%"`

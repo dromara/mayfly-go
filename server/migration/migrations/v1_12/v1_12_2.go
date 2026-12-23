@@ -9,6 +9,7 @@ import (
 	"mayfly-go/internal/ai/pkg/headless"
 	alertentity "mayfly-go/internal/alert/domain/entity"
 	"mayfly-go/migration/migrations/migrationx"
+	"mayfly-go/pkg/gormx"
 	"mayfly-go/pkg/utils/collx"
 	"mayfly-go/pkg/utils/jsonx"
 
@@ -136,7 +137,8 @@ func v1122() []*gormigrate.Migration {
 			// ② 评测/编排会话标题前缀（评审运行的 conversationId 未必回写 run 行）。
 			// 顺带把 t_ai_turn_item.extra 扩为 mediumtext（varchar(2000) 曾被参数补全
 			// 中断事件携带的完整选项列表撑爆，Error 1406 致整批 turn items 落库失败；
-			// 仅 mysql 需要 ALTER，sqlite 动态类型无长度限制）
+			// 仅 mysql 需要 ALTER，sqlite 动态类型无长度限制；PostgreSQL 历史库由
+			// v1.13.0-pg-turn-item-extra-text 补扩为 text）
 			ID: "v1.12.2-ai-conversation-source",
 			Migrate: func(tx *gorm.DB) error {
 				if err := tx.AutoMigrate(&aientity.Conversation{}, &aientity.TurnItem{}); err != nil {
@@ -620,14 +622,15 @@ var BuiltinRunbookTemplates = []builtinRunbookTemplate{
 // t_aiops_task 的 key 上有唯一索引 uk_aiops_task_key，故查重刻意不加 is_deleted 过滤：
 // 无论模板行是否被软删，只要 key 已存在即跳过，避免唯一索引冲突（迁移本就仅执行一次，
 // 查重是防重复执行/测试的兜底）。owner 缺省为 admin（id=1），status 一律禁用，待用户启用。
-// 注意：key 是 MySQL 保留字，裸 SQL 中必须反引号转义（sqlite 无此要求，勿删）
+// 注意：key 是 MySQL 保留字，查重走 clause.Eq、裸 INSERT 列名走 gormx.QuoteIdent，
+// 由 GORM 按当前方言生成引用符（不写死反引号/双引号）
 //
 // 负责人账号名与备注不写独立列（已收敛进 extra，见 entity/extra.go）：建表时这两列根本不存在，
 // 旧写法在此会直接报错。键名引用 domain 常量，与实体 AfterFind 读回的键同源，不另立字面量。
 func seedBuiltinRunbooks(tx *gorm.DB) error {
 	for _, t := range BuiltinRunbookTemplates {
 		var count int64
-		if err := tx.Model(&agentopsentity.AgentTask{}).Where("`key` = ?", t.Key).Count(&count).Error; err != nil {
+		if err := tx.Model(&agentopsentity.AgentTask{}).Where(clause.Eq{Column: "key", Value: t.Key}).Count(&count).Error; err != nil {
 			return err
 		}
 		if count > 0 {
@@ -639,7 +642,7 @@ func seedBuiltinRunbooks(tx *gorm.DB) error {
 			extra[agentopsentity.ExtraKeyRemark] = t.Remark
 		}
 		if err := tx.Exec(
-			"INSERT INTO t_aiops_task (name, `key`, instruction, cron, profile_id, "+
+			"INSERT INTO t_aiops_task (name, "+gormx.QuoteIdent(tx, "key")+", instruction, cron, profile_id, "+
 				"owner_account_id, extra, status, timeout_seconds, retry_times, max_step, "+
 				"notify_type, notify_tmpl_code, misfire_policy, last_fire_time, "+
 				"creator_id, creator, modifier_id, modifier, create_time, update_time, is_deleted, delete_time) "+
@@ -660,7 +663,7 @@ func seedBuiltinRunbooks(tx *gorm.DB) error {
 func updateBuiltinRunbookInstructions(tx *gorm.DB) error {
 	for _, t := range BuiltinRunbookTemplates {
 		if err := tx.Model(&agentopsentity.AgentTask{}).
-			Where("`key` = ?", t.Key).
+			Where(clause.Eq{Column: "key", Value: t.Key}).
 			Update("instruction", fullInstruction(t)).Error; err != nil {
 			return err
 		}

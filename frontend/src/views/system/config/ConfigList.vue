@@ -21,7 +21,7 @@
         </data-table>
 
         <el-dialog @close="onCloseSetConfigDialog" :title="$t('system.sysconf.confItemSetting')" v-model="paramsDialog.visible" width="700px">
-            <auto-form ref="paramsFormRef" v-if="paramsDialog.schema" :schema="paramsDialog.schema" v-model="paramsDialog.params as any" />
+            <auto-form ref="paramsFormRef" v-if="paramsDialog.schema" :schema="paramsDialog.schema" v-model="schemaForm" />
 
             <!-- 无 schema 时降级为单值输入（params 为原始值，经 computed 代理为对象表单） -->
             <auto-form v-else ref="paramsFormRef" v-model="fallbackForm" :items="fallbackItems" label-width="auto" />
@@ -49,7 +49,7 @@ import { TableColumn } from '@/components/data-table';
 import DataTable from '@/components/data-table/DataTable.vue';
 import { SearchItem } from '@/components/data-table/SearchForm';
 import { Msg } from '@/hooks/useI18n';
-import { computed, defineAsyncComponent, onMounted, reactive, ref, toRefs, useTemplateRef } from 'vue';
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, reactive, ref, toRefs, useTemplateRef } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { configApi } from '../api';
 import type { SysConfig } from '../types';
@@ -90,7 +90,7 @@ const state = reactive({
     query: {
         pageNum: 1,
         pageSize: 0,
-        name: null,
+        key: null,
     },
     selectionData: [],
     paramsDialog: {
@@ -109,9 +109,15 @@ const state = reactive({
 
 const { query, paramsDialog } = toRefs(state);
 
+/** schema 表单代理：仅在 schema 生效时绑定对象表单（页面侧用普通对象类型，不引用表单袋类型） */
+const schemaForm = computed<Record<string, unknown>>({
+    get: () => (typeof paramsDialog.value.params === 'object' ? paramsDialog.value.params : {}),
+    set: (v) => (state.paramsDialog.params = v),
+});
+
 /** 降级表单代理：params 为原始值，包装为 { value } 对象供 auto-form 使用 */
 const fallbackForm = computed({
-    get: () => ({ value: paramsDialog.value.params as string }),
+    get: () => ({ value: typeof paramsDialog.value.params === 'string' ? paramsDialog.value.params : '' }),
     set: (v) => (state.paramsDialog.params = v.value),
 });
 
@@ -126,8 +132,8 @@ onMounted(() => {
     }
 });
 
-const search = async () => {
-    dataTableRef.value?.search();
+const search = () => {
+    void dataTableRef.value?.search();
 };
 
 const handleData = (res: PageResult<SysConfig & { i18nName?: string; i18nRemark?: string }>) => {
@@ -142,52 +148,79 @@ const handleData = (res: PageResult<SysConfig & { i18nName?: string; i18nRemark?
 
 const showSetConfigDialog = (row: SysConfig) => {
     state.paramsDialog.config = row;
+    let schema: AutoFormJsonSchema | null = null;
     // 存在配置项表单定义则弹窗提示输入对应的配置项
     if (row.params) {
         try {
-            const parsed = JSON.parse(row.params);
-            state.paramsDialog.schema = isJsonFormSchema(parsed) ? parsed : null;
+            const parsed: unknown = JSON.parse(row.params);
+            schema = isJsonFormSchema(parsed) ? parsed : null;
+        } catch {
+            schema = null;
+        }
+    }
+    if (!schema?.fields?.length) {
+        state.paramsDialog.schema = null;
+        state.paramsDialog.params = row.value ?? '';
+        state.paramsDialog.visible = true;
+        return;
+    }
+    // schema 生效时 params 必须是对象，解析失败（或不是对象）统一降级为单值输入，避免对象/字符串混用
+    if (row.value) {
+        try {
+            const parsedValue: unknown = JSON.parse(row.value);
+            if (typeof parsedValue === 'object' && parsedValue !== null && !Array.isArray(parsedValue)) {
+                state.paramsDialog.schema = schema;
+                state.paramsDialog.params = parsedValue as Record<string, unknown>;
+            } else {
+                state.paramsDialog.schema = null;
+                state.paramsDialog.params = row.value;
+            }
         } catch {
             state.paramsDialog.schema = null;
-        }
-    } else {
-        state.paramsDialog.schema = null;
-    }
-    if (state.paramsDialog.schema?.fields?.length && row.value) {
-        try {
-            state.paramsDialog.params = JSON.parse(row.value);
-        } catch {
             state.paramsDialog.params = row.value;
         }
-    } else if (!state.paramsDialog.schema?.fields?.length) {
-        state.paramsDialog.schema = null;
-        state.paramsDialog.params = row.value;
+    } else {
+        state.paramsDialog.schema = schema;
+        state.paramsDialog.params = {};
     }
     state.paramsDialog.visible = true;
 };
 
+let resetTimer: ReturnType<typeof setTimeout> | undefined;
+
 const onCloseSetConfigDialog = () => {
     state.paramsDialog.visible = false;
-    setTimeout(() => {
+    if (resetTimer) {
+        clearTimeout(resetTimer);
+    }
+    resetTimer = setTimeout(() => {
+        resetTimer = undefined;
         state.paramsDialog.config = {} as SysConfig;
         state.paramsDialog.params = {};
         state.paramsDialog.schema = null;
     }, 300);
 };
 
+onBeforeUnmount(() => {
+    if (resetTimer) {
+        clearTimeout(resetTimer);
+        resetTimer = undefined;
+    }
+});
+
 const setConfig = async () => {
+    // AutoForm暴露的validate为Promise风格（不接收回调参数），校验失败时reject
+    const valid = await Promise.resolve(paramsFormRef.value?.validate())
+        .then(() => true)
+        .catch(() => false);
+    if (!valid) {
+        return;
+    }
     let paramsValue: Record<string, unknown> | string | null = state.paramsDialog.params;
     if (state.paramsDialog.schema) {
-        // AutoForm暴露的validate为Promise风格（不接收回调参数），校验失败时reject
-        try {
-            await paramsFormRef.value?.validate();
-        } catch (e) {
-            // 校验失败，不保存
-            return;
-        }
-        const paramsObj = state.paramsDialog.params as Record<string, unknown>;
+        const paramsObj: Record<string, unknown> = { ...schemaForm.value };
         // 如果配置项删除，则需要将value中对应的字段移除
-        for (let paramKey in paramsObj) {
+        for (const paramKey in paramsObj) {
             if (!hasParam(paramKey, state.paramsDialog.schema.fields)) {
                 delete paramsObj[paramKey];
             }
@@ -198,15 +231,19 @@ const setConfig = async () => {
     if (paramsValue == null) {
         return;
     }
-    await configApi.save.request({
-        id: state.paramsDialog.config.id,
-        key: state.paramsDialog.config.key,
-        name: state.paramsDialog.config.name,
-        value: paramsValue,
-    });
-    Msg.saveSuccess();
-    onCloseSetConfigDialog();
-    search();
+    try {
+        await configApi.save.request({
+            id: state.paramsDialog.config.id,
+            key: state.paramsDialog.config.key,
+            name: state.paramsDialog.config.name,
+            value: paramsValue,
+        });
+        Msg.saveSuccess();
+        onCloseSetConfigDialog();
+        search();
+    } catch {
+        // 失败提示已由请求层统一 toast
+    }
 };
 
 const hasParam = (paramKey: string, fields: { prop: string }[]) => {
@@ -222,6 +259,7 @@ const onConfigEditChange = () => {
     search();
 };
 
+
 const onEditConfig = (data: SysConfig | false) => {
     if (data) {
         state.configEdit.title = 'common.edit';
@@ -234,6 +272,3 @@ const onEditConfig = (data: SysConfig | false) => {
     state.configEdit.visible = true;
 };
 </script>
-<style>
-
-</style>

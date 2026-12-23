@@ -16,15 +16,15 @@ const deleteSchemaBaseline = vi.fn();
 let baselineRows: Array<Record<string, unknown>> = [];
 
 // 目标库经资源树选择器选中：桩件把「选到哪条库记录 + 哪个具体库」暴露给用例设置
-let stubTarget = { id: 2, db: 'other_db' };
+let stubTarget = { code: 'c2', db: 'other_db' };
 const DbSelectTreeStub = defineComponent({
     name: 'DbSelectTree',
-    props: { dbId: { type: Number, default: undefined }, dbName: { type: String, default: '' } },
-    emits: ['update:dbId', 'update:dbName', 'selectDb'],
+    props: { dbCode: { type: String, default: '' }, dbName: { type: String, default: '' } },
+    emits: ['update:dbCode', 'update:dbName', 'selectDb'],
     setup(_props, { emit }) {
         return {
             pick: () => {
-                emit('update:dbId', stubTarget.id);
+                emit('update:dbCode', stubTarget.code);
                 emit('update:dbName', stubTarget.db);
                 emit('selectDb', {});
             },
@@ -54,12 +54,12 @@ type Wrapper = ReturnType<typeof mountPanel>;
 
 function mountPanel() {
     return mount(DbSchemaDiff, {
-        props: { srcDbId: 1, srcDbs: ['mayfly_go'] },
+        props: { srcDbCode: 'c1', srcDbs: ['mayfly_go'] },
         global: { plugins: [i18n, ElementPlus], stubs: { DbSelectTree: DbSelectTreeStub, TagCodePath: true } },
     });
 }
 
-/** 选中目标库：点桩件按钮即回传 dbId + 具体库名，与真人从资源树选到某个库同一条路径 */
+/** 选中目标库：点桩件按钮即回传 dbCode + 具体库名，与真人从资源树选到某个库同一条路径 */
 async function selectTarget(wrapper: Wrapper) {
     await wrapper.find('.stub-target').trigger('click');
     await flushPromises();
@@ -81,8 +81,8 @@ describe('DbSchemaDiff 结论呈现', () => {
         checkSchemaBaseline.mockReset();
         deleteSchemaBaseline.mockReset();
         baselineRows = [];
-        stubTarget = { id: 2, db: 'other_db' };
-        dbs.mockResolvedValue({ list: [{ id: 1, code: 'c1', name: '本地库', creator: 'admin' }], total: 1 });
+        stubTarget = { code: 'c2', db: 'other_db' };
+        dbs.mockResolvedValue({ list: [{ code: 'c1', name: '本地库', creator: 'admin' }], total: 1 });
         tableInfos.mockResolvedValue([{ tableName: 't_user', tableComment: '', dataLength: 0, tableRows: 0, indexLength: 0 }]);
     });
 
@@ -99,7 +99,7 @@ describe('DbSchemaDiff 结论呈现', () => {
             { table: 't_user', fingerprint: 'a', columnCount: 2, primaryKeys: 'id', indexCount: 0, drifted: true, driftDetail: '列数 2→3' },
             { table: 't_order', fingerprint: 'b', columnCount: 5, primaryKeys: 'id', indexCount: 1, drifted: false, driftDetail: '' },
         ];
-        checkSchemaBaseline.mockResolvedValue({ dbId: 1, db: 'mayfly_go', driftedTables: [{ table: 't_user', detail: '列数 2→3' }] });
+        checkSchemaBaseline.mockResolvedValue({ dbCode: 'c1', db: 'mayfly_go', driftedTables: [{ table: 't_user', detail: '列数 2→3' }] });
 
         const wrapper = mountPanel();
         await flushPromises();
@@ -112,7 +112,7 @@ describe('DbSchemaDiff 结论呈现', () => {
             .trigger('click');
         await flushPromises();
 
-        expect(checkSchemaBaseline).toHaveBeenCalledWith({ id: 1, db: 'mayfly_go' });
+        expect(checkSchemaBaseline).toHaveBeenCalledWith({ dbCode: 'c1', db: 'mayfly_go' });
         expect(wrapper.text()).toContain('t_user');
         expect(wrapper.text()).toContain('列数 2→3');
         expect(wrapper.text()).not.toContain('db.baselineNoDrift');
@@ -120,7 +120,7 @@ describe('DbSchemaDiff 结论呈现', () => {
 
     it('比对结果无漂移时给出明确一致结论，而不是空表格', async () => {
         baselineRows = [{ table: 't_user', fingerprint: 'a', columnCount: 2, primaryKeys: 'id', indexCount: 0, drifted: false, driftDetail: '' }];
-        checkSchemaBaseline.mockResolvedValue({ dbId: 1, db: 'mayfly_go', driftedTables: [] });
+        checkSchemaBaseline.mockResolvedValue({ dbCode: 'c1', db: 'mayfly_go', driftedTables: [] });
 
         const wrapper = mountPanel();
         await flushPromises();
@@ -144,7 +144,7 @@ describe('DbSchemaDiff 结论呈现', () => {
     });
 
     it('两侧落到同一个库时不发请求：自比的「无差异」不是结论', async () => {
-        stubTarget = { id: 1, db: 'mayfly_go' };
+        stubTarget = { code: 'c1', db: 'mayfly_go' };
         const wrapper = mountPanel();
         await flushPromises();
         await selectTarget(wrapper);
@@ -176,9 +176,9 @@ describe('DbSchemaDiff 结论呈现', () => {
         await clickCompare(wrapper);
 
         expect(schemaDiff).toHaveBeenCalledWith({
-            srcDbId: 1,
+            srcDbCode: 'c1',
             srcDb: 'mayfly_go',
-            dstDbId: 2,
+            dstDbCode: 'c2',
             dstDb: 'other_db',
             tables: undefined,
         });
@@ -186,18 +186,18 @@ describe('DbSchemaDiff 结论呈现', () => {
 
     it('表清单候选跟着源库走：切了源库不重拉，用户会选到上一个库的表名', async () => {
         const wrapper = mount(DbSchemaDiff, {
-            props: { srcDbId: 1, srcDbs: ['mayfly_go', 'tokhub'] },
+            props: { srcDbCode: 'c1', srcDbs: ['mayfly_go', 'tokhub'] },
             global: { plugins: [i18n, ElementPlus], stubs: { DbSelectTree: DbSelectTreeStub, TagCodePath: true } },
         });
         await flushPromises();
-        expect(tableInfos).toHaveBeenLastCalledWith({ id: 1, db: 'mayfly_go', limit: 500, offset: 0 });
+        expect(tableInfos).toHaveBeenLastCalledWith({ dbCode: 'c1', db: 'mayfly_go', limit: 500, offset: 0 }, { silentError: true });
 
         // 换源库（多真实库名时的源库下拉）
         const sourceSelect = wrapper.findAllComponents({ name: 'ElSelect' })[0];
         await sourceSelect.vm.$emit('update:modelValue', 'tokhub');
         await flushPromises();
 
-        expect(tableInfos).toHaveBeenLastCalledWith({ id: 1, db: 'tokhub', limit: 500, offset: 0 });
+        expect(tableInfos).toHaveBeenLastCalledWith({ dbCode: 'c1', db: 'tokhub', limit: 500, offset: 0 }, { silentError: true });
     });
 
     it('差异与「比不了」分开计数：合并成一个数字就等于把观测缺口算进结论', async () => {
@@ -226,5 +226,80 @@ describe('DbSchemaDiff 结论呈现', () => {
         expect(wrapper.text()).toContain('only the first 50 tables were compared');
         expect(wrapper.text()).toContain('db.diffColumnCount');
         expect(wrapper.text()).toContain('db.diffUnavailableCount');
+    });
+});
+
+/**
+ * 浮层入口的首帧回归（真机抓到）：结构对比弹窗的库名候选是宿主异步取好再传进来的，
+ * 面板首次挂载时 srcDbs 还是空数组。当时 srcDb 就停在空值，而 onMounted 直接拿它去请
+ * tableInfos / listSchemaBaseline，后端 db 必填→用户刚点开就弹一条「db cannot be empty」。
+ * 上面所有用例都传了非空 srcDbs，正好把这个时序盖住了。
+ */
+describe('DbSchemaDiff 库名候选后到货（浮层入口首帧）', () => {
+    beforeEach(() => {
+        dbs.mockReset();
+        tableInfos.mockReset();
+        baselineRows = [];
+        dbs.mockResolvedValue({ list: [{ code: 'c1', name: '本地库' }], total: 1 });
+        tableInfos.mockResolvedValue([{ tableName: 't_user', tableComment: '', dataLength: 0, tableRows: 0, indexLength: 0 }]);
+    });
+
+    const mountEmpty = () =>
+        mount(DbSchemaDiff, {
+            props: { srcDbCode: 'c1', srcDbs: [] as string[] },
+            global: { plugins: [i18n, ElementPlus], stubs: { DbSelectTree: DbSelectTreeStub, TagCodePath: true } },
+        });
+
+    it('候选为空时不发任何按库取数请求（也不会带回一条后端必填错误）', async () => {
+        const wrapper = mountEmpty();
+        await flushPromises();
+
+        // 不依赖 db 的反查照发（它只需库记录 code）
+        expect(dbs).toHaveBeenCalled();
+        expect(tableInfos).not.toHaveBeenCalled();
+        expect(baselineRows.length).toBe(0);
+    });
+
+    it('候选到货后自动选中第一个库并补拉表清单', async () => {
+        const wrapper = mountEmpty();
+        await flushPromises();
+
+        await wrapper.setProps({ srcDbs: ['mayfly_go', 'tokhub'] });
+        await flushPromises();
+
+        expect(tableInfos).toHaveBeenLastCalledWith({ dbCode: 'c1', db: 'mayfly_go', limit: 500, offset: 0 }, { silentError: true });
+    });
+
+    it('源库未定时点「开始对比」不发请求，并给出可行动的提示', async () => {
+        const wrapper = mountEmpty();
+        await flushPromises();
+
+        await clickCompare(wrapper);
+        expect(schemaDiff).not.toHaveBeenCalled();
+        expect(wrapper.text()).toContain('db.diffNeedSource');
+    });
+
+    // 基线三个动作同样按库必填：只拦住「开始对比」的话，用户点「建立结构基线」仍会收到一条空库报错
+    it('源库未定时基线动作也不发请求', async () => {
+        saveSchemaBaseline.mockReset();
+        checkSchemaBaseline.mockReset();
+        const wrapper = mountEmpty();
+        await flushPromises();
+
+        await wrapper
+            .findAllComponents({ name: 'ElButton' })
+            .find((btn) => btn.text().includes('db.baselineSave'))!
+            .trigger('click');
+        await flushPromises();
+        expect(saveSchemaBaseline).not.toHaveBeenCalled();
+
+        await wrapper
+            .findAllComponents({ name: 'ElButton' })
+            .find((btn) => btn.text().includes('db.baselineCheck'))!
+            .trigger('click');
+        await flushPromises();
+        expect(checkSchemaBaseline).not.toHaveBeenCalled();
+
+        expect(wrapper.text()).toContain('db.diffNeedSource');
     });
 });

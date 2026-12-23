@@ -29,13 +29,14 @@ func TestSqliteDsnAppliesPragmas(t *testing.T) {
 // 收成一条连接能让写入完全串行、避开所有锁冲突，但代价是事务内的读永远等不到第二条连接而挂死
 // —— 基座那批不收 ctx 的读入口在业务事务链上大量存在，因此这里必须钉住「池不被改小」
 func TestInitSqliteKeepsPoolAndBusyTimeout(t *testing.T) {
-	db, err := initSQLite(DBConf{
+	db, err := initDB(DBConf{
+		Dialect:      DialectSQLite,
 		Address:      filepath.Join(t.TempDir(), "meta.db"),
 		MaxIdleConns: 5,
 		MaxOpenConns: 50,
 	})
 	if err != nil {
-		t.Fatalf("initSQLite failed: %v", err)
+		t.Fatalf("initDB failed: %v", err)
 	}
 
 	var busy int

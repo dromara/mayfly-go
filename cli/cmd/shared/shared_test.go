@@ -4,6 +4,8 @@ import (
 	"bufio"
 	"strings"
 	"testing"
+
+	"github.com/spf13/cobra"
 )
 
 func TestReadLine(t *testing.T) {
@@ -56,25 +58,94 @@ func TestFormatAddress(t *testing.T) {
 	}
 }
 
-func TestFormatId(t *testing.T) {
+func TestParseCodes(t *testing.T) {
 	tests := []struct {
-		name  string
-		input interface{}
-		want  string
+		name string
+		in   string
+		want []string
 	}{
-		{"uint64", uint64(123), "123"},
-		{"float64", float64(456), "456"},
-		{"int", 789, "789"},
-		{"string", "100", "100"},
-		{"zero", 0, "0"},
+		{"empty", "", nil},
+		{"single", "mc-1", []string{"mc-1"}},
+		{"multiple", "mc-1,mc-2", []string{"mc-1", "mc-2"}},
+		{"spaces and empties", " mc-1 , , mc-2 ,", []string{"mc-1", "mc-2"}},
 	}
-
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := FormatId(tt.input)
-			if got != tt.want {
-				t.Errorf("FormatId() = %q, want %q", got, tt.want)
+			got := ParseCodes(tt.in)
+			if len(got) != len(tt.want) {
+				t.Fatalf("ParseCodes(%q) = %v, want %v", tt.in, got, tt.want)
+			}
+			for i := range got {
+				if got[i] != tt.want[i] {
+					t.Fatalf("ParseCodes(%q)[%d] = %q, want %q", tt.in, i, got[i], tt.want[i])
+				}
 			}
 		})
+	}
+}
+
+func newCodeTestCmd() *cobra.Command {
+	cmd := &cobra.Command{Use: "test"}
+	AddResourceCodeFlags(cmd, "machine", "machine code")
+	AddResourceCodesFlags(cmd, "machine codes")
+	return cmd
+}
+
+func TestGetCodeFromFlags(t *testing.T) {
+	tests := []struct {
+		name string
+		args []string
+		want string
+	}{
+		{"code flag", []string{"--code", "mc-1"}, "mc-1"},
+		{"blank code falls through", []string{"--code", "   "}, ""},
+		{"none", nil, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cmd := newCodeTestCmd()
+			if err := cmd.ParseFlags(tt.args); err != nil {
+				t.Fatalf("ParseFlags: %v", err)
+			}
+			got, err := GetCodeFromFlags(cmd, "machine")
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if got != tt.want {
+				t.Fatalf("GetCodeFromFlags() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestGetCodesFromFlags(t *testing.T) {
+	t.Run("codes", func(t *testing.T) {
+		cmd := newCodeTestCmd()
+		if err := cmd.ParseFlags([]string{"--codes", "mc-1, mc-2"}); err != nil {
+			t.Fatal(err)
+		}
+		got := GetCodesFromFlags(cmd)
+		if len(got) != 2 || got[0] != "mc-1" || got[1] != "mc-2" {
+			t.Fatalf("GetCodesFromFlags() = %v", got)
+		}
+	})
+	t.Run("none", func(t *testing.T) {
+		cmd := newCodeTestCmd()
+		if got := GetCodesFromFlags(cmd); got != nil {
+			t.Fatalf("GetCodesFromFlags() = %v, want nil", got)
+		}
+	})
+}
+
+func TestHasResourceCodeFlag(t *testing.T) {
+	cmd := newCodeTestCmd()
+	if HasResourceCodeFlag(cmd) {
+		t.Fatal("expected false before flags parsed")
+	}
+	if err := cmd.ParseFlags([]string{"--code", "mc-1"}); err != nil {
+		t.Fatal(err)
+	}
+	if !HasResourceCodeFlag(cmd) {
+		t.Fatal("expected true when --code is given")
 	}
 }

@@ -1,6 +1,7 @@
 package sync
 
 import (
+	"context"
 	"strings"
 	"testing"
 	"time"
@@ -369,7 +370,7 @@ func TestValidateShardTargetRowsBounds(t *testing.T) {
 	for _, rows := range []int{1, shard.MinTargetRows - 1, shard.MaxTargetRows + 1, 99999999} {
 		task := &entity.DataSyncTask{DataSQL: "select * from t"}
 		task.SetShardTargetRows(rows)
-		err := validateDataSyncSQL(dialect, task)
+		err := validateDataSyncSQL(context.Background(), dialect, task)
 		require.Error(t, err, "shardTargetRows=%d 应被拒绝", rows)
 		assert.Contains(t, err.Error(), "shardTargetRows")
 	}
@@ -378,7 +379,7 @@ func TestValidateShardTargetRowsBounds(t *testing.T) {
 	for _, rows := range []int{0, shard.MinTargetRows, 50000, shard.MaxTargetRows} {
 		task := &entity.DataSyncTask{DataSQL: "select * from t"}
 		task.SetShardTargetRows(rows)
-		assert.NoError(t, validateDataSyncSQL(dialect, task), "shardTargetRows=%d 应合法", rows)
+		assert.NoError(t, validateDataSyncSQL(context.Background(), dialect, task), "shardTargetRows=%d 应合法", rows)
 	}
 }
 

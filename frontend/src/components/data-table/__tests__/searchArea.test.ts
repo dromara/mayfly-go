@@ -55,8 +55,28 @@ describe('搜索区的重置可达性', () => {
         expect(toolbarResetTag()).toMatch(/@click="reset"/);
     });
 
-    it('重置入口必须有可读名称（title/aria-label），不靠图标猜', () => {
-        expect(toolbarResetTag()).toMatch(/\$t\('common\.reset'\)/);
+    it('重置入口必须有可读名称（aria-label），不靠图标猜', () => {
+        expect(toolbarResetTag()).toMatch(/:aria-label="\$t\('common\.reset'\)"/);
+    });
+
+    it('工具条纯图标钮只留 aria-label，不挂 el-tooltip / 原生 title（图标自明，双气泡叠着弹观感更差）', () => {
+        const start = dataTable.indexOf('<div class="ml-2">');
+        const end = dataTable.indexOf('<!-- v-loading');
+        expect(start, '工具条按钮区定位失败，判据已失效').toBeGreaterThan(-1);
+        expect(end, '工具条按钮区定位失败，判据已失效').toBeGreaterThan(start);
+        const toolbar = dataTable.slice(start, end);
+        expect(toolbar, '纯图标钮不再套 el-tooltip（hover 会与原生气泡叠双份）').not.toMatch(/<el-tooltip\b/);
+        const buttons = toolbar.match(/<el-button\b(?:[^>"']|"[^"]*"|'[^']*')*>/g) ?? [];
+        expect(buttons.length, '没扫到工具条圆形钮，判据已失效').toBe(4);
+        for (const btn of buttons) {
+            expect(btn, `工具条钮不得再挂原生 title：${btn}`).not.toMatch(/\s:title=/);
+            expect(btn, `工具条钮必须保留 aria-label 给读屏：${btn}`).toMatch(/\s:aria-label=/);
+        }
+        // 简易搜索条的字段触发器同为 hover 文案：只留 aria-label
+        const fieldTrigger = dataTable.match(/<span[\s\S]*?class="simple-search-field"[\s\S]*?>/)?.[0] ?? '';
+        expect(fieldTrigger, '简易搜索条字段触发器定位失败').toContain('simple-search-field');
+        expect(fieldTrigger).not.toMatch(/\s:title=/);
+        expect(fieldTrigger).toMatch(/\s:aria-label=/);
     });
 });
 

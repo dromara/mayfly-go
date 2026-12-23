@@ -133,7 +133,7 @@ func (r *draftRun) sampleColumns(ctx context.Context, targets []sampleTarget) []
 			}
 			continue
 		}
-		values, err := r.sampler.ColumnValues(ctx, r.req.DbId, r.req.Db, target.Table, target.Column, sampleValueLimit)
+		values, err := r.sampler.ColumnValues(ctx, r.req.DbCode, r.req.Db, target.Table, target.Column, sampleValueLimit)
 		if err != nil {
 			// 权限不足 / 方言无分页改写能力 / 表不可达都会走到这里：取值只是增强项，
 			// 不应让整次生成失败（缺失由上下文不出现该列取值体现，不静默伪装成"没有取值"）

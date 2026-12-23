@@ -28,7 +28,7 @@
                 <template #footer>
                     <div class="dialog-footer">
                         <el-button @click="onCancelAddAccount()">{{ $t('common.cancel') }}</el-button>
-                        <el-button @click="onRelateAccount(1, addAccountDialog.accountId ?? 0)" type="primary">{{ $t('common.confirm') }}</el-button>
+                        <el-button @click="onRelateAccount(1, addAccountDialog.accountId ?? 0)" :disabled="!addAccountDialog.accountId" type="primary">{{ $t('common.confirm') }}</el-button>
                     </div>
                 </template>
             </el-dialog>
@@ -46,7 +46,7 @@ import { onMounted, reactive, ref, toRefs, useTemplateRef } from 'vue';
 import AccountSelectFormItem from '../account/components/AccountSelectFormItem.vue';
 import { accountApi, roleApi } from '../api';
 import { AccountStatusEnum } from '../enums';
-import type { Account, AccountRole, SysRole } from '../types';
+import type { AccountRoleVO, SysRole } from '../types';
 
 const props = defineProps({
     role: Object as () => SysRole | null,
@@ -57,25 +57,25 @@ const perms = {
 };
 
 const searchItems = [SearchItem.input('name', 'system.account.name'), SearchItem.input('username', 'common.username')];
-const columns = [
+const columns = ref([
     TableColumn.new('accountName', 'system.account.name'),
     TableColumn.new('username', 'common.username'),
     TableColumn.new('accountStatus', 'system.role.userStatus').typeTag(AccountStatusEnum),
     TableColumn.new('creator', 'system.role.assigner'),
     TableColumn.new('createTime', 'system.role.allocateTime').isTime(),
-];
+]);
 
 // 该用户拥有的的操作列按钮权限
 const actionBtns = hasPerms([perms.saveAccountRole]);
 const actionColumn = TableColumn.new('action', 'common.operation')
-    .setActions<AccountRole>([
+    .setActions<AccountRoleVO>([
         {
             key: 'remove',
             label: 'common.remove',
             type: 'danger',
             icon: 'delete',
             perm: perms.saveAccountRole,
-            onClick: (row) => onRelateAccount(-1, row.accountId),
+            onClick: (row) => onRelateAccount(-1, row.accountId ?? 0),
         },
     ])
     .fixedRight()
@@ -97,7 +97,6 @@ const state = reactive({
     },
     addAccountDialog: {
         visible: false,
-        accounts: [] as Account[],
         accountId: null as number | null,
     },
 });
@@ -108,27 +107,34 @@ const dialogVisible = defineModel('visible', { default: false });
 
 onMounted(() => {
     if (Object.keys(actionBtns).length > 0) {
-        columns.push(actionColumn);
+        columns.value.push(actionColumn);
     }
 });
 
 const searchRoleAccount = () => {
     state.query.id = props.role?.id || 0;
-    dataTableRef.value?.search();
+    void dataTableRef.value?.search();
 };
 
 const onRelateAccount = async (relateType: number, accountId: number) => {
-    await accountApi.saveRole.request({
-        id: accountId,
-        roleId: props.role?.id || 0,
-        relateType,
-    });
-    Msg.operateSuccess();
-    // 如果是新增账号，则关闭新增账号弹窗
-    if (relateType == 1) {
-        onCancelAddAccount();
+    if (!accountId || !props.role) {
+        return;
     }
-    searchRoleAccount();
+    try {
+        await accountApi.saveRole.request({
+            id: accountId,
+            roleId: props.role.id,
+            relateType,
+        });
+        Msg.operateSuccess();
+        // 如果是新增账号，则关闭新增账号弹窗
+        if (relateType == 1) {
+            onCancelAddAccount();
+        }
+        searchRoleAccount();
+    } catch {
+        // 失败提示已由请求层统一 toast
+    }
 };
 
 const onShowAddAccount = () => {
@@ -137,10 +143,6 @@ const onShowAddAccount = () => {
 
 const onCancelAddAccount = () => {
     state.addAccountDialog.accountId = null;
-    state.addAccountDialog.accounts = [];
     state.addAccountDialog.visible = false;
 };
 </script>
-<style>
-
-</style>

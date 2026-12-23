@@ -130,7 +130,7 @@ defineExpose({ focusInput: () => inputRef.value?.focus() });
 }
 
 .tree-find-trigger:hover {
-  color: var(--el-color-primary);
+  color: var(--app-color-primary-readable);
   border-color: var(--el-color-primary-light-5);
   opacity: 1;
 }
@@ -144,7 +144,8 @@ defineExpose({ focusInput: () => inputRef.value?.focus() });
   display: flex;
   align-items: center;
   gap: 4px;
-  height: 22px;
+  /* 26px：内嵌 EP small 输入盒最小高 24px，22px 会把输入裁出圆角外 */
+  height: 26px;
   padding: 0 6px;
   background: var(--el-bg-color);
   border: 1px solid var(--el-color-primary-light-5);
@@ -169,7 +170,8 @@ defineExpose({ focusInput: () => inputRef.value?.focus() });
   padding: 0 5px;
   overflow: hidden;
   font-size: var(--font-size-2xs);
-  color: var(--el-color-primary);
+  /* 主色当文字吃可读档（浅蓝底上 #409eff 仅 2.56:1） */
+  color: var(--app-color-primary-readable);
   background: var(--el-color-primary-light-9);
   border-radius: 8px;
   text-overflow: ellipsis;

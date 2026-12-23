@@ -1,9 +1,8 @@
 package v112
 
 import (
+	"mayfly-go/migration/migrations/migrationx"
 	"testing"
-
-	dbentity "mayfly-go/internal/db/domain/entity"
 
 	"github.com/glebarez/sqlite"
 	"github.com/go-gormigrate/gormigrate/v2"
@@ -160,15 +159,15 @@ func TestBackfillMaskColumnDbCodesRejectsUnresolvedIdentity(t *testing.T) {
 }
 
 func TestMatchMaskColumnDbCodeRequiresUniquePhysicalMatch(t *testing.T) {
-	assigned := dbentity.Db{Code: "assigned", Name: "resource-name", Database: "app analytics", GetDatabaseMode: dbentity.DbGetDatabaseModeAssign}
-	auto := dbentity.Db{Code: "auto", Name: "auto-resource", GetDatabaseMode: dbentity.DbGetDatabaseModeAuto}
+	assigned := migrationx.LegacyV112Db{Code: "assigned", Name: "resource-name", Database: "app analytics", GetDatabaseMode: migrationx.LegacyV112DbGetDatabaseModeAssign}
+	auto := migrationx.LegacyV112Db{Code: "auto", Name: "auto-resource", GetDatabaseMode: migrationx.LegacyV112DbGetDatabaseModeAuto}
 
-	require.Equal(t, "assigned", matchMaskColumnDbCode("app", []dbentity.Db{assigned}))
-	require.Empty(t, matchMaskColumnDbCode("resource-name", []dbentity.Db{assigned}), "资源记录名不能冒充物理库名")
-	require.Empty(t, matchMaskColumnDbCode("missing", []dbentity.Db{assigned}), "无匹配不能回退到第一个资源")
-	require.Empty(t, matchMaskColumnDbCode("app", []dbentity.Db{assigned, {Code: "other", Database: "app", GetDatabaseMode: dbentity.DbGetDatabaseModeAssign}}), "多个资源命中同一物理库时必须保持空 code")
-	require.Equal(t, "auto", matchMaskColumnDbCode("physical_db", []dbentity.Db{auto}), "实例下唯一自动获取资源可安全回填")
-	require.Empty(t, matchMaskColumnDbCode("physical_db", []dbentity.Db{auto, assigned}), "自动获取资源与其他资源并存时无法反推归属")
+	require.Equal(t, "assigned", matchMaskColumnDbCode("app", []migrationx.LegacyV112Db{assigned}))
+	require.Empty(t, matchMaskColumnDbCode("resource-name", []migrationx.LegacyV112Db{assigned}), "资源记录名不能冒充物理库名")
+	require.Empty(t, matchMaskColumnDbCode("missing", []migrationx.LegacyV112Db{assigned}), "无匹配不能回退到第一个资源")
+	require.Empty(t, matchMaskColumnDbCode("app", []migrationx.LegacyV112Db{assigned, {Code: "other", Database: "app", GetDatabaseMode: migrationx.LegacyV112DbGetDatabaseModeAssign}}), "多个资源命中同一物理库时必须保持空 code")
+	require.Equal(t, "auto", matchMaskColumnDbCode("physical_db", []migrationx.LegacyV112Db{auto}), "实例下唯一自动获取资源可安全回填")
+	require.Empty(t, matchMaskColumnDbCode("physical_db", []migrationx.LegacyV112Db{auto, assigned}), "自动获取资源与其他资源并存时无法反推归属")
 }
 
 func TestDropDbTaskDisplaySnapshots(t *testing.T) {

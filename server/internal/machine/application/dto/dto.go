@@ -2,18 +2,12 @@ package dto
 
 import (
 	"mayfly-go/internal/machine/domain/entity"
-	tagentity "mayfly-go/internal/tag/domain/entity"
 )
 
-type SaveMachine struct {
-	Machine      *entity.Machine
-	TagCodePaths []string
-	AuthCerts    []*tagentity.ResourceAuthCert
-}
-
+// MachineFileOp 机器文件操作参数（统一资源模型口径：机器以 code 标识，协议以 variant 标识）
 type MachineFileOp struct {
-	MachineId    uint64 `json:"machineId" binding:"required" form:"machineId"`
-	Protocol     int    `json:"protocol" binding:"required" form:"protocol"`
+	MachineCode  string `json:"machineCode" binding:"required" form:"machineCode"`
+	Variant      string `json:"variant" binding:"required" form:"variant"`
 	AuthCertName string `json:"authCertName"  binding:"required" form:"authCertName"` // 授权凭证
 	Path         string `json:"path" form:"path"`                                     // 文件路径
 }
@@ -26,7 +20,7 @@ type SaveMachineCronJob struct {
 // BatchCmdResult 单台机器的批量命令执行结果。
 // 单台失败/超时不影响他台，逐台聚合后整体返回
 type BatchCmdResult struct {
-	MachineId    uint64 `json:"machineId"`
+	MachineCode  string `json:"machineCode"`
 	Name         string `json:"name"`
 	Ip           string `json:"ip"`
 	Port         int    `json:"port"`

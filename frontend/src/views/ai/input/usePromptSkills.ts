@@ -12,8 +12,10 @@ import type { SkillItem } from './types';
 
 let cached: SkillItem[] | null = null;
 let inflight: Promise<SkillItem[]> | null = null;
-/** 失效代际号：失效发生在请求在途时，旧响应不得写回缓存 */
+/** 失效代际号：失效发生在请求在途时，旧响应不得写回缓存/共享状态 */
 let generation = 0;
+/** 全局共享技能列表：已挂载的输入框（含常驻 FAB 抽屉）随失效/重新拉取自动刷新 */
+const sharedSkills = ref<SkillItem[]>(cached ?? []);
 
 const fetchSkills = (): Promise<SkillItem[]> => {
     if (cached) return Promise.resolve(cached);
@@ -23,8 +25,11 @@ const fetchSkills = (): Promise<SkillItem[]> => {
             .request()
             .then((list) => {
                 const skills = list || [];
-                // 期间被 invalidate 过（技能刚改完）：丢掉这份旧结果，不写回缓存
-                if (gen === generation) cached = skills;
+                // 期间被 invalidate 过（技能刚改完）：丢掉这份旧结果，不写回缓存/共享列表
+                if (gen === generation) {
+                    cached = skills;
+                    sharedSkills.value = skills;
+                }
                 return skills;
             })
             .catch((e) => {
@@ -32,21 +37,20 @@ const fetchSkills = (): Promise<SkillItem[]> => {
                 return [] as SkillItem[];
             })
             .finally(() => {
-                inflight = null;
+                // 只清理自己这一代：失效后新发起的请求不能被老请求的 finally 误清
+                if (gen === generation) inflight = null;
             });
     }
     return inflight;
 };
 
 export function usePromptSkills() {
-    const skills = ref<SkillItem[]>(cached ?? []);
-
-    /** 加载技能列表（已缓存则同步命中）；调用方在挂载时触发一次即可 */
+    /** 加载技能列表（已缓存则命中；结果由 fetchSkills 单点写入共享 ref） */
     const load = async () => {
-        skills.value = await fetchSkills();
+        await fetchSkills();
     };
 
-    return { skills, load };
+    return { skills: sharedSkills, load };
 }
 
 /**
@@ -62,4 +66,6 @@ export function invalidatePromptSkills(): void {
     generation++;
     cached = null;
     inflight = null;
+    // 主动刷新共享列表：常驻挂载的输入框不会重新 onMounted，不刷新就会一直用旧技能列表
+    void fetchSkills();
 }

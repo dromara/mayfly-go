@@ -11,7 +11,7 @@ import type {
     SqlSnippetTemplate,
 } from './types';
 import { createDefaultColumns, defaultColumnConfigs } from './shared/defaultColumns';
-import { appendLimitSql, getDefaultDataType, wrapValueDefault } from './shared/utils';
+import { appendLimitSql, escapeSqlStringLiteral, getDefaultDataType, wrapValueDefault } from './shared/utils';
 import { defineCapabilities, sqliteQuotePairs, sqliteSplitOptions } from './shared/capabilities';
 import { limitCommaPageSnippet } from './shared/snippets';
 import { DbType } from './dbType';
@@ -65,7 +65,7 @@ const functions: EditorCompletionItem[] = [
     { label: 'hex', insertText: 'hex(X)', description: '返回给定字符的hex值' },
     { label: 'ifnull', insertText: 'ifnull(X,Y)', description: '返回第一个不为空的值' },
     { label: 'iif', insertText: 'iif(X,Y,Z)', description: '如果x为真则返回y，否则返回z' },
-    { label: 'instr', insertText: 'instr(X,Y)', description: '返回字符y在x的第n个位置' },
+    { label: 'instr', insertText: 'instr(X,Y)', description: '返回 Y 在 X 中首次出现的位置' },
     { label: 'length', insertText: 'length(X)', description: '返回给定字符的长度' },
     { label: 'load_extension', insertText: 'load_extension(X[,Y])', description: '加载扩展块' },
     { label: 'lower', insertText: 'lower(X)', description: '返回小写字符' },
@@ -93,27 +93,27 @@ const functions: EditorCompletionItem[] = [
     { label: 'trim', insertText: 'trim(X[,Y])', description: '去除给定字符串前后的字符，默认空格' },
     { label: 'typeof', insertText: 'typeof(X)', description: '返回X的基本类型：null,integer,real,text,blob' },
     { label: 'unicode', insertText: 'unicode(X)', description: '返回与字符串X的第一个字符相对应的数字unicode代码点' },
-    { label: 'unlikely', insertText: 'unlikely(X)', description: '返回大写字符' },
-    { label: 'upper', insertText: 'upper(X)', description: '返回由0x00的N个字节组成的BLOB' },
-    { label: 'zeroblob', insertText: 'zeroblob(N)', description: '返回分组中的平均值' },
-    { label: 'avg', insertText: 'avg(X)', description: '返回总条数' },
-    { label: 'count', insertText: 'count(*)', description: '返回分组中用给定非空字符串连接的值' },
-    { label: 'group_concat', insertText: 'group_concat(X[,Y])', description: '返回分组中最大值' },
-    { label: 'max', insertText: 'max(X)', description: '返回分组中最小值' },
-    { label: 'min', insertText: 'min(X)', description: '返回分组中非空值的总和。' },
-    { label: 'sum', insertText: 'sum(X)', description: '返回分组中非空值的总和。' },
-    { label: 'total', insertText: 'total(X)', description: '返回YYYY-MM-DD格式的字符串' },
-    { label: 'date', insertText: 'date(time-value[, modifier, ...])', description: '返回HH:MM:SS格式的字符串' },
+    { label: 'unlikely', insertText: 'unlikely(X)', description: '返回 X，并提示查询优化器该表达式几乎不为真' },
+    { label: 'upper', insertText: 'upper(X)', description: '将字符串转换为大写' },
+    { label: 'zeroblob', insertText: 'zeroblob(N)', description: '返回一个包含 N 个零字节的 BLOB' },
+    { label: 'avg', insertText: 'avg(X)', description: '返回分组中的平均值' },
+    { label: 'count', insertText: 'count(*)', description: '返回分组中的行数' },
+    { label: 'group_concat', insertText: 'group_concat(X[,Y])', description: '返回分组中用给定分隔符连接的非空字符串' },
+    { label: 'max', insertText: 'max(X)', description: '返回分组中的最大值' },
+    { label: 'min', insertText: 'min(X)', description: '返回分组中的最小值' },
+    { label: 'sum', insertText: 'sum(X)', description: '返回分组中非空值的总和' },
+    { label: 'total', insertText: 'total(X)', description: '返回分组中所有数值的总和（无行时返回 0.0）' },
+    { label: 'date', insertText: 'date(time-value[, modifier, ...])', description: '返回 YYYY-MM-DD 格式的日期字符串' },
     {
         label: 'time',
         insertText: 'time(time-value[, modifier, ...])',
-        description: '将日期和时间字符串转换为特定的日期和时间格式',
+        description: '返回 HH:MM:SS 格式的时间字符串',
     },
-    { label: 'datetime', insertText: 'datetime(time-value[, modifier, ...])', description: '计算日期和时间的儒略日数' },
+    { label: 'datetime', insertText: 'datetime(time-value[, modifier, ...])', description: '返回 YYYY-MM-DD HH:MM:SS 格式的日期时间字符串' },
     {
         label: 'julianday',
         insertText: 'julianday(time-value[, modifier, ...])',
-        description: '将日期和时间格式化为指定的字符串',
+        description: '返回日期对应的儒略日数',
     },
 ];
 
@@ -207,12 +207,20 @@ class SqliteDialect implements DbDialect {
     }
 
     quoteIdentifier = (name: string) => {
-        return `\"${name}\"`;
+        return `"${name.replace(/"/g, '""')}"`;
     };
 
     genColumnBasicSql(cl: ColumnDefinition, inlinePk: boolean = true): string {
-        let val = cl.value ? (cl.value === 'CURRENT_TIMESTAMP' ? cl.value : `'${cl.value}'`) : '';
-        let defVal = val ? `DEFAULT ${val}` : '';
+        let defVal = '';
+        if (cl.value) {
+            if (cl.valueIsExpression) {
+                defVal = `DEFAULT (${cl.value})`;
+            } else if (cl.value.toUpperCase() === 'CURRENT_TIMESTAMP') {
+                defVal = `DEFAULT ${cl.value}`;
+            } else {
+                defVal = `DEFAULT '${escapeSqlStringLiteral(cl.value)}'`;
+            }
+        }
         let length = '';
         if (cl.length) {
             length = cl.numScale ? `(${cl.length},${cl.numScale})` : `(${cl.length})`;
@@ -266,8 +274,8 @@ class SqliteDialect implements DbDialect {
         // sqlite修改表结构需要先删除再创建
         let sql = [] as string[];
 
-        // 1.删除旧表索引
-        tableData.indexes.res.forEach((a: IndexDefinition) => {
+        // 1.删除旧表索引（重建后由新定义重新创建，删的是库里现有的旧索引而非目标清单）
+        tableData.indexes.oldIndexes.forEach((a: IndexDefinition) => {
             a.indexName && sql.push(`DROP INDEX ${this.quoteIdentifier(a.indexName)}`);
         });
 
@@ -275,8 +283,8 @@ class SqliteDialect implements DbDialect {
         let oldTableName = `_${tableName}_old_${new Date().getTime()}`;
         sql.push(`ALTER TABLE ${this.quoteIdentifier(tableName)} RENAME TO ${this.quoteIdentifier(oldTableName)}`);
 
-        // 3.创建新表
-        sql.push(this.getCreateTableSql(tableData));
+        // 3.创建新表（语句自带分号，去掉后由 join 统一分隔，避免拼出 `;;`）
+        sql.push(this.getCreateTableSql(tableData).replace(/;+\s*$/, ''));
 
         // 4.复制数据
         let delFields = changeData.del.map((a) => a.name);
@@ -288,7 +296,7 @@ class SqliteDialect implements DbDialect {
             if (addFields.includes(a.name) || delFields.includes(a.name)) {
                 return;
             }
-            queryFields.push(this.quoteIdentifier(a.name === a.oldName ? a.name : (a.oldName ?? a.name)));
+            queryFields.push(this.quoteIdentifier(a.oldName || a.name));
             insertFields.push(this.quoteIdentifier(a.name));
         });
         if (insertFields.length > 0 && queryFields.length > 0) {
@@ -312,28 +320,23 @@ class SqliteDialect implements DbDialect {
     }
 
     getModifyIndexSql(tableData: TableEditContext, tableName: string, changeData: ChangeDiff<IndexDefinition>): string {
-        let sql = [] as string[];
+        const sql: string[] = [];
+        const addIndexes: IndexDefinition[] = [];
 
-        if (changeData.del.length > 0) {
-            changeData.del.forEach((a) => {
-                sql.push(`DROP INDEX ${this.quoteIdentifier(a.indexName)}`);
-            });
-        }
+        // 删与改都要先 DROP 同名旧索引，否则同名 CREATE 会报 already exists
+        changeData.del.forEach((a) => {
+            a.indexName && sql.push(`DROP INDEX ${this.quoteIdentifier(a.indexName)}`);
+        });
+        changeData.upd.forEach((a) => {
+            a.indexName && sql.push(`DROP INDEX ${this.quoteIdentifier(a.indexName)}`);
+            addIndexes.push(a);
+        });
+        changeData.add.forEach((a) => addIndexes.push(a));
 
-        let indexData = [] as IndexDefinition[];
-        if (changeData.add.length > 0) {
-            indexData = indexData.concat(changeData.add);
-        }
-        if (changeData.upd.length > 0) {
-            indexData = indexData.concat(changeData.upd);
-        }
-
-        if (indexData.length > 0) {
-            indexData.forEach((a) => {
-                const cols = a.columnNames.map((c) => this.quoteIdentifier(c)).join(',');
-                sql.push(`CREATE ${a.unique ? 'UNIQUE ' : ''}INDEX ${this.quoteIdentifier(a.indexName)} ON ${this.quoteIdentifier(tableName)} (${cols})`);
-            });
-        }
+        addIndexes.forEach((a) => {
+            const cols = a.columnNames.map((c) => this.quoteIdentifier(c)).join(',');
+            sql.push(`CREATE ${a.unique ? 'UNIQUE ' : ''}INDEX ${this.quoteIdentifier(a.indexName)} ON ${this.quoteIdentifier(tableName)} (${cols})`);
+        });
         return sql.join(';');
     }
 

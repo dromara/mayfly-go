@@ -44,9 +44,9 @@ func inclTask(id uint64, inclusivity entity.CursorInclusivity) *entity.DataSyncT
 	task := &entity.DataSyncTask{
 		Id:              id,
 		TaskName:        "it-incl-cursor",
-		SrcDbId:         1,
+		SrcDbCode:       "db_1",
 		SrcDbName:       "mayfly_dbm_it",
-		TargetDbId:      2,
+		TargetDbCode:    "db_2",
 		TargetDbName:    "mayfly_pg_it",
 		TargetTableName: inclTgtTable,
 		FieldMap:        `[{"src":"id","target":"id"},{"src":"version","target":"version"},{"src":"name","target":"name"}]`,

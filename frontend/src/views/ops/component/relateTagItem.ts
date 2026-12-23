@@ -10,9 +10,9 @@ import type { AutoFormData, AutoFormItemOf } from '@/components/auto-form/types'
  * 收口在工厂里而不是各表单逐个书写，是因为漏声明的表现很隐蔽：分组留空时前端照常放行，
  * 直到提交被后端 400 拒绝才暴露（且提示不是字段级中文文案）。新增资源类型时直接引用本工厂即可。
  *
- * 控件由各表单提供同名插槽（<template #tagCodePaths="{ form }">）渲染 TagTreeSelect；
- * 字段走插槽渲染，故必填规则只能经 rules 声明（type='custom' 的默认文案是「请输入」，
- * 而这里是下拉式多选树，取 Rules.requiredSelect 得到「请选择资源分组」）。
+ * 统一资源编辑抽屉收敛后，字段声明（label 等）仍只经本工厂引用（ResourceCommonSection），
+ * 不再按 8 类资源各写一份；type='custom' 的默认文案是「请输入」，
+ * 而这里是下拉式多选树，取 Rules.requiredSelect 得到「请选择资源分组」。
  */
 export const relateTagItem = <TForm extends AutoFormData = AutoFormData>(): AutoFormItemOf<TForm> => ({
     prop: 'tagCodePaths',

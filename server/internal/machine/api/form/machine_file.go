@@ -5,11 +5,11 @@ import (
 )
 
 type MachineFileForm struct {
-	Id        uint64 `json:"id"`
-	Name      string `json:"name" binding:"required"`
-	MachineId uint64 `json:"machineId" binding:"required"`
-	Type      int8   `json:"type" binding:"required"`
-	Path      string `json:"path" binding:"required"`
+	Id          uint64 `json:"id"`
+	Name        string `json:"name" binding:"required"`
+	MachineCode string `json:"machineCode" binding:"required"`
+	Type        int8   `json:"type" binding:"required"`
+	Path        string `json:"path" binding:"required"`
 }
 
 type MachineFileUpdateForm struct {

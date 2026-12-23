@@ -1,5 +1,6 @@
 import { templateResolve } from '@/common/utils/string';
 import { RequestOptions, useApiFetch } from '@/hooks/useRequest';
+import { type MaybeRef } from 'vue';
 import config from './config';
 import request, { joinClientParams } from './request';
 
@@ -98,11 +99,10 @@ class Api<T = unknown, P = unknown> {
 
     /**
      * 响应式使用该api
-     * @param param 请求参数
+     * @param param 请求参数（可传 ref，执行请求时才取值）
      * @param reqOptions 其他可选值
-     * @returns
      */
-    useApi(param?: P, reqOptions?: RequestOptions) {
+    useApi(param?: MaybeRef<P>, reqOptions?: RequestOptions) {
         return useApiFetch<T, P>(this, param, reqOptions);
     }
 
@@ -115,7 +115,7 @@ class Api<T = unknown, P = unknown> {
      * @param {Object} param 请求该api的参数
      * @param options options
      */
-    async request(param?: P, options: RequestOptions = {}): Promise<T> {
+    async request(param?: MaybeRef<P>, options: RequestOptions = {}): Promise<T> {
         const { execute, data } = this.useApi(param, options);
         const res = await execute();
         return (data.value as T) ?? (res as T);

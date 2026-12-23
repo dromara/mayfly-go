@@ -5,7 +5,7 @@ import (
 )
 
 func InitIoc() {
-	ioc.Register(NewInstanceRepo())
+	// 实例已并入统一资源模型（t_resource），不再有独立仓储
 	ioc.Register(newDbRepo())
 	ioc.Register(newDbSQLRepo())
 	ioc.Register(newDbSQLExecRepo())

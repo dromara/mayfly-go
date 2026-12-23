@@ -1,7 +1,7 @@
 /**
  * usePromptEditor - 提示词编辑器内核（TipTap 文档 + 芯片节点 + 触发器浮层状态）
  *
- * 为什么抽出来：聊天输入框与「任务/触发器指令」表单需要同一个编辑能力（`/` 引用技能、
+ * 单独成模块的原因：聊天输入框与「任务/触发器指令」表单需要同一个编辑能力（`/` 引用技能、
  * `@` 引用资源、原子芯片、段序列化）。留在 ChatInput 里就会出现第二套 TipTap 装配——
  * 加一个扩展或改一条键盘语义时很容易只改一处，两处行为静默分叉（芯片渲染、触发词检测
  * 已经在 chipNode/triggers 单点，装配层也必须同源才完整）。
@@ -137,6 +137,7 @@ export function usePromptEditor(options: UsePromptEditorOptions) {
 
     onBeforeUnmount(() => {
         editor.value?.destroy();
+        editor.value = null;
     });
 
     watch(isDisabled, (val) => {

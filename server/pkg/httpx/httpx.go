@@ -143,13 +143,14 @@ func (r *Req) PostMulipart(files []MultipartFile, reqParams collx.M) *Resp {
 	writer := multipart.NewWriter(buf)
 	for _, uploadFile := range files {
 		var reader io.Reader
+		var closer io.Closer
 		// 如果文件路径不为空，则读取该路径文件，否则使用bytes
 		if uploadFile.FilePath != "" {
 			file, err := os.Open(uploadFile.FilePath)
 			if err != nil {
 				return &Resp{err: err}
 			}
-			defer file.Close()
+			closer = file
 			reader = file
 		} else {
 			reader = bytes.NewBuffer(uploadFile.Bytes)
@@ -157,10 +158,21 @@ func (r *Req) PostMulipart(files []MultipartFile, reqParams collx.M) *Resp {
 
 		part, err := writer.CreateFormFile(uploadFile.FieldName, uploadFile.FileName)
 		if err != nil {
+			if closer != nil {
+				_ = closer.Close()
+			}
 			return &Resp{err: err}
 		}
-		if _, err := io.Copy(part, reader); err != nil {
-			return &Resp{err: err}
+		_, copyErr := io.Copy(part, reader)
+		var closeErr error
+		if closer != nil {
+			closeErr = closer.Close()
+		}
+		if copyErr != nil {
+			return &Resp{err: copyErr}
+		}
+		if closeErr != nil {
+			return &Resp{err: closeErr}
 		}
 	}
 	// 如果有其他参数，则写入body

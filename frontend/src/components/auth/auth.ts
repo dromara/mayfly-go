@@ -15,6 +15,20 @@ export function hasPerm(code: string): boolean {
 }
 
 /**
+ * 判断当前用户是否被授予了指定菜单 code（如 `/my-resource`）。
+ *
+ * 菜单与按钮权限码来自权限接口的不同集合：`permissions` 只含 type=2 的按钮码。
+ * 角色授权树允许只勾子权限、父菜单半选落表，存量角色可能持有菜单却缺少独立的入口基础码，
+ * 页面级入口在基础码之外可用本函数兜底；不要用 router.hasRoute 判显隐。
+ */
+export function hasMenu(code: string): boolean {
+    if (!code) {
+        return true;
+    }
+    return useUserInfo().userInfo.menuCodes?.some((v: string) => v === code) ?? false;
+}
+
+/**
  * 判断用户是否拥有权限对象里对应的code
  * @returns {"xxx:save": true}  key->permission code
  * @param permCodes

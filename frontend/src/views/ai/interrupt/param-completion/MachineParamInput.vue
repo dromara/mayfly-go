@@ -6,16 +6,16 @@
 
         <!-- 使用 MachineSelectTree 组件：单向传值 + 事件写回（不在对象属性上直接 v-model） -->
         <MachineSelectTree
-            :auth-cert-name="machineValue.authCertName"
-            :machine-id="machineValue.machineId"
-            :machine-name="machineValue.machineName"
-            :machine-ip="machineValue.machineIp"
-            :machine-port="machineValue.machinePort"
-            :username="machineValue.username"
-            :tag-path="machineValue.tagPath"
-            :disabled="isConfirmed"
+            :auth-cert-name="model.authCertName"
+            :machine-code="model.machineCode"
+            :machine-name="model.machineName"
+            :machine-ip="model.machineIp"
+            :machine-port="model.machinePort"
+            :username="model.username"
+            :tag-path="model.tagPath"
+            :disabled="readonly || isConfirmed"
             @update:auth-cert-name="patch({ authCertName: $event })"
-            @update:machine-id="patch({ machineId: $event })"
+            @update:machine-code="patch({ machineCode: $event })"
             @update:machine-name="patch({ machineName: $event })"
             @update:machine-ip="patch({ machineIp: $event })"
             @update:machine-port="patch({ machinePort: $event })"
@@ -24,16 +24,16 @@
         />
 
         <!-- 已选中的机器详细信息 -->
-        <div v-if="machineValue.authCertName || machineValue.machineId" class="machine-param-input__detail">
+        <div v-if="model.authCertName || model.machineCode" class="machine-param-input__detail">
             <div class="machine-param-input__detail-row">
                 <SvgIcon name="Monitor" :size="20" />
                 <div class="machine-param-input__detail-info">
-                    <div class="machine-param-input__detail-name">{{ machineValue.machineName || t('ai.interrupt.paramCompletion.machineSelected') }}</div>
+                    <div class="machine-param-input__detail-name">{{ model.machineName || t('ai.interrupt.paramCompletion.machineSelected') }}</div>
                     <div class="machine-param-input__detail-meta">
-                        {{ t('ai.interrupt.paramCompletion.machineIp') }}: {{ machineValue.machineIp || '-' }}:{{ machineValue.machinePort || '-' }}
+                        {{ t('ai.interrupt.paramCompletion.machineIp') }}: {{ model.machineIp || '-' }}:{{ model.machinePort || '-' }}
                     </div>
                     <div class="machine-param-input__detail-meta">
-                        {{ t('ai.interrupt.paramCompletion.authCert') }}: {{ machineValue.authCertName }} ({{ machineValue.username || '-' }})
+                        {{ t('ai.interrupt.paramCompletion.authCert') }}: {{ model.authCertName }} ({{ model.username || '-' }})
                     </div>
                 </div>
                 <SvgIcon v-if="isConfirmed" class="text-success-readable" name="check" />
@@ -43,12 +43,13 @@
 </template>
 
 <script setup lang="ts">
+import { computed } from 'vue';
 import { useI18n } from 'vue-i18n';
 import MachineSelectTree from '@/views/ops/machine/component/MachineSelectTree.vue';
 
 interface MachineParamValue {
     authCertName: string;
-    machineId: number;
+    machineCode: string;
     machineName: string;
     machineIp: string;
     machinePort: number;
@@ -75,11 +76,21 @@ const props = withDefaults(defineProps<Props>(), {
 
 const { t } = useI18n();
 
-// 使用 defineModel 实现双向绑定
+const emptyMachineValue = (): MachineParamValue => ({
+    authCertName: '',
+    machineCode: '',
+    machineName: '',
+    machineIp: '',
+    machinePort: 0,
+    username: '',
+    tagPath: '',
+});
+
+// 使用 defineModel 实现双向绑定（default 会被提升到 setup 外，必须内联字面量，不能引用本地变量）
 const machineValue = defineModel<MachineParamValue>('modelValue', {
-    default: () => ({
+    default: (): MachineParamValue => ({
         authCertName: '',
-        machineId: 0,
+        machineCode: '',
         machineName: '',
         machineIp: '',
         machinePort: 0,
@@ -88,33 +99,37 @@ const machineValue = defineModel<MachineParamValue>('modelValue', {
     }),
 });
 
+/** 归一化后的值：父层初值可能为 {}，补齐缺省字段避免读 undefined / 误判有效 */
+const model = computed<MachineParamValue>(() => ({ ...emptyMachineValue(), ...(machineValue.value ?? {}) }));
+
 /**
  * 以「整体替换值对象」的方式写回 model（与 DbParamInput 同一约定）：
  * 原地 mutate 传入对象的属性不会触发 update:modelValue，父层失去变更事件与回滚点
  */
 const patch = (partial: Partial<MachineParamValue>) => {
-    machineValue.value = { ...machineValue.value, ...partial };
+    if (props.readonly || props.isConfirmed) return;
+    machineValue.value = { ...model.value, ...partial };
 };
 
 // 检查是否有效
 const isValid = () => {
-    return machineValue.value.machineId > 0;
+    return !!model.value.machineCode;
 };
 
 // 获取参数值
 const getValues = () => {
     return {
-        id: machineValue.value.machineId,
+        code: model.value.machineCode,
         params: {
-            authCertName: machineValue.value.authCertName,
-            machineId: machineValue.value.machineId,
-            machineName: machineValue.value.machineName,
-            machineIp: machineValue.value.machineIp,
-            machinePort: machineValue.value.machinePort,
-            username: machineValue.value.username,
-            tagPath: machineValue.value.tagPath,
+            authCertName: model.value.authCertName,
+            machineCode: model.value.machineCode,
+            machineName: model.value.machineName,
+            machineIp: model.value.machineIp,
+            machinePort: model.value.machinePort,
+            username: model.value.username,
+            tagPath: model.value.tagPath,
         },
-        displayName: `${machineValue.value.machineName} (${machineValue.value.machineIp})`,
+        displayName: `${model.value.machineName} (${model.value.machineIp})`,
     };
 };
 

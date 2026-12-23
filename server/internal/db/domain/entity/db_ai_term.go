@@ -18,7 +18,7 @@ import (
 type DbAiTerm struct {
 	model.Model
 
-	DbId uint64 `json:"dbId" gorm:"not null;index:idx_db_ai_term_db;comment:数据库资源id"`
+	DbCode string `json:"dbCode" gorm:"size:32;not null;index:idx_db_ai_term_db;comment:数据库资源code"`
 	// 列名用 schema_name：schema 在部分方言里是关键字，直接当列名会建表失败
 	Schema  string   `json:"schema" gorm:"column:schema_name;size:150;comment:库名，空=该资源下所有库共用"`
 	Term    string   `json:"term" gorm:"size:150;not null;comment:业务术语/指标名"`

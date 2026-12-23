@@ -2,12 +2,13 @@
  * DB 模块实体类型定义
  * 对应后端: db/domain/entity/*
  */
-import type { MachineAuthCert } from '@/views/ops/machine/types';
 import type { BaseModel, PageParam } from '@/types/common';
 
-/** 数据库实例VO (用于 DbInst.getOrNewInst 参数) */
+/** 数据库资源VO (用于 DbInst.getOrNewInst 参数；统一资源模型身份为 t_db.code) */
 export interface DbInstInfo {
-    id: number;
+    code: string;
+    /** 所属数据库实例 code（t_resource.code，type=2） */
+    instanceCode?: string;
     tagPath?: string;
     host?: string;
     name?: string;
@@ -18,73 +19,54 @@ export interface DbInstInfo {
     authCertName?: string;
 }
 
-/** 数据库实体 (对应 entity.Db) */
+/** 数据库资源实体 (对应 entity.Db；code 为 t_db 稳定业务身份) */
 export interface Db extends BaseModel {
-    id: number;
     code: string;
     name: string;
     getDatabaseMode?: number;
     database?: string;
     remark?: string;
-    instanceId?: number;
+    instanceCode?: string;
     authCertName?: string;
     /** 以下字段仅列表 API 返回（后端 vo.DbListVO 关联实例信息填充） */
-    instanceCode?: string;
     type?: string;
     host?: string;
     port?: number;
 }
 
 /**
- * Db 编辑表单 (id/name/instanceId 允许 null 表示未选择)
+ * Db 编辑表单 (code/name/instanceCode 允许 null 表示未选择)
  *
- * 它是 `DbEdit` 组件 confirm 事件的载荷类型，父级（DbList）收到后补 instanceId 直接提交给
- * saveDb 的 upsert 接口，故属于跨组件的边界契约，定义在此而非组件内部。
+ * 它是新增/编辑库记录表单 confirm 事件的载荷类型，提交给 saveDb 的 upsert 接口，
+ * 故属于跨组件的边界契约，定义在此而非组件内部。
  */
-export type DbForm = Partial<Omit<Db, 'id' | 'name' | 'instanceId'>> & {
-    id?: number | null;
+export type DbForm = Partial<Omit<Db, 'code' | 'name' | 'instanceCode'>> & {
+    code?: string | null;
     name?: string | null;
-    instanceId?: number | null;
+    instanceCode?: string | null;
 };
 
-/** 获取库名所需参数 (Db/DbInstance 或动态记录中的相关字段) */
+/** 获取库名所需参数 (Db 或动态记录中的相关字段) */
 export type DbNamesParam = {
     getDatabaseMode?: number;
     database?: string;
     authCertName?: string;
 };
 
-/** 数据库实例实体 (对应 entity.DbInstance) */
-export interface DbInstance extends BaseModel {
-    id: number;
-    code: string;
-    name: string;
-    type: string;
-    host: string;
-    port: number;
-    network: string;
-    params?: string;
-    remark?: string;
-    sshTunnelMachineId: number;
-    authCerts?: MachineAuthCert[];
-    selectAuthCert?: MachineAuthCert;
-    extra?: Record<string, unknown>;
-}
-
-/** 数据库SQL实体 (对应 entity.DbSql) */
+/** 数据库SQL实体 (对应 entity.DbSql；dbCode 为 t_db.code) */
 export interface DbSql extends BaseModel {
     id: number;
-    dbId: number;
+    dbCode: string;
     db: string;
     type: number;
     sql: string;
     name: string;
 }
 
-/** 数据库SQL执行记录实体 (对应 entity.DbSqlExec) */
+/** 数据库SQL执行记录实体 (对应 entity.DbSqlExec；dbCode 为 t_db.code) */
 export interface DbSqlExec extends BaseModel {
     id: number;
-    dbId: number;
+    dbCode: string;
     db: string;
     table: string;
     type: number;
@@ -96,18 +78,11 @@ export interface DbSqlExec extends BaseModel {
     flowBizKey: string;
 }
 
-/** 数据库实例列表查询参数 */
-export interface DbInstanceListParam extends PageParam {
-    id?: number;
-    tagPath?: string;
-}
-
-/** 数据库列表查询参数 */
+/** 数据库列表查询参数（数据库实例身份用 instanceCode，数据库资源身份用 code） */
 export interface DbListParam extends PageParam {
-    id?: number;
     code?: string;
     tagPath?: string;
-    instanceId?: number;
+    instanceCode?: string;
 }
 
 /** 数据同步任务实体 (对应 entity.DataSyncTask) */
@@ -120,7 +95,6 @@ export interface DataSyncTask extends BaseModel {
     recentState: number;
     runningState: number;
     syncMode: number;
-    srcDbId: number;
     srcDbCode: string;
     srcDbName: string;
     dataSql: string;
@@ -135,7 +109,6 @@ export interface DataSyncTask extends BaseModel {
     filterCondition: string;
     nullStrategy: number;
     nullDefault: string;
-    targetDbId: number;
     targetDbCode: string;
     targetDbName: string;
     targetTableName: string;
@@ -164,12 +137,10 @@ export interface DataSyncTaskListVO {
     status: number;
     recentState: number;
     runningState: number;
-    srcDbId: number;
     srcDbCode: string;
     srcDbName: string;
-    /** 库类型由后端列表按库id回查实例带出（同步任务表未冗余存该字段），库被删除时为空 */
+    /** 库类型由后端列表按库code回查实例带出（同步任务表未冗余存该字段），库被删除时为空 */
     srcDbType: string;
-    targetDbId: number;
     targetDbCode: string;
     targetDbName: string;
     targetTableName: string;
@@ -252,10 +223,8 @@ export interface DbTransferTask extends BaseModel {
     strategy: number;
     /** 并发度（迁移到数据库时的分片并行度，0表示用后端默认值4） */
     concurrency: number;
-    srcDbId: number;
     srcDbCode: string;
     srcDbName: string;
-    targetDbId: number;
     targetDbCode: string;
     targetDbName: string;
     targetDbType: string;
@@ -283,12 +252,10 @@ export interface DbTransferTaskListVO {
     nameCase: number;
     strategy: number;
     concurrency: number;
-    srcDbId: number;
     srcDbCode: string;
     srcDbName: string;
-    /** 源库类型由列表按 dbId 回查，不在任务表冗余存储 */
+    /** 源库类型由列表按 dbCode 回查，不在任务表冗余存储 */
     srcDbType: string;
-    targetDbId: number;
     targetDbCode: string;
     targetDbName: string;
     targetDbType: string;
@@ -377,7 +344,8 @@ export interface DbMaskRule extends BaseModel {
 /** 脱敏列标签 (对应 entity.DbMaskColumn) */
 export interface DbMaskColumn extends BaseModel {
     id: number;
-    instanceId: number;
+    /** 所属数据库实例 code（t_resource.code） */
+    instanceCode?: string;
     /** 数据库稳定 code，直接用于资源路径展示 */
     dbCode?: string;
     dbName?: string;
@@ -409,7 +377,7 @@ export type DbMaskRuleSaveForm = Partial<Omit<DbMaskRule, keyof BaseModel>>;
  */
 export interface DbTableAcl extends BaseModel {
     id: number;
-    dbId: number;
+    dbCode: string;
     tableName: string;
     /** 1 禁止（默认，黑名单）/ 2 允许（白名单：该库出现任一条 allow 即默认拒绝） */
     effect?: number;
@@ -427,7 +395,7 @@ export type DbTableAclSaveForm = Partial<Omit<DbTableAcl, keyof BaseModel>>;
  */
 export interface DbColumnAcl extends BaseModel {
     id: number;
-    dbId: number;
+    dbCode: string;
     tableName: string;
     columnName: string;
     roleIds?: number[];
@@ -438,7 +406,7 @@ export type DbColumnAclSaveForm = Partial<Omit<DbColumnAcl, keyof BaseModel>>;
 
 /** 脱敏列标签查询条件 */
 export interface DbMaskColumnQuery extends PageParam {
-    instanceId?: number;
+    instanceCode?: string;
     dbName?: string;
     tableName?: string;
     columnName?: string;

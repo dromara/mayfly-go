@@ -43,7 +43,7 @@ const loading = ref(false);
 
 interface Params {
     isAdd: boolean;
-    instId: number;
+    instCode: string;
     doc: string;
     idxName: string;
     _id: string;
@@ -55,10 +55,10 @@ const getZeroValueByProperties = async () => {
     // 根据mapping字段赋值
     const mp = await esApi.proxyReq<Record<string, { mappings: { properties: Record<string, { type?: string }> } }>>(
         'get',
-        model.value.instId,
+        model.value.instCode,
         `/${model.value.idxName}/_mappings`
     );
-    const properties = mp[model.value.idxName].mappings.properties;
+    const properties = mp?.[model.value.idxName]?.mappings?.properties ?? {};
     const data: Record<string, unknown> = {};
 
     for (const key in properties) {
@@ -90,46 +90,71 @@ const getZeroValueByProperties = async () => {
     return data;
 };
 
+let loadSeq = 0;
+
 watch(visible, async (newValue) => {
     if (!newValue) {
+        // 关闭即作废在途模板请求，避免旧回包写进下一次打开
+        loadSeq++;
         model.value._id = '';
         model.value.doc = '';
         loading.value = false;
-    } else {
-        if (!model.value.doc) {
-            model.value.doc = JSON.stringify(await getZeroValueByProperties(), null, 2);
+        return;
+    }
+    if (model.value.doc) {
+        return;
+    }
+    const seq = ++loadSeq;
+    try {
+        const template = await getZeroValueByProperties();
+        if (seq !== loadSeq) {
+            return;
         }
+        model.value.doc = JSON.stringify(template, null, 2);
+    } catch (error) {
+        if (seq !== loadSeq) {
+            return;
+        }
+        console.error('load mapping template failed:', error);
+        model.value.doc = '{}';
     }
 });
 
 const onSaveDoc = async () => {
-    loading.value = true;
-    let doc = model.value.doc;
-    let data;
+    if (loading.value) {
+        return;
+    }
+    let parsed: unknown;
     try {
-        data = JSON.parse(doc);
-    } catch (error) {
+        parsed = JSON.parse(model.value.doc);
+    } catch {
         Msg.error('es.docJsonError');
-        loading.value = false;
+        return;
+    }
+    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        Msg.error('es.docJsonError');
         return;
     }
 
-    // 如果数据中带有_id，则删除_id
-    if (data._id) {
-        delete data._id;
-    }
-    // 2 秒后关闭loading，避免接口报错后不关闭loading
-    setTimeout(async () => {
-        loading.value = false;
-    }, 2000);
+    // 如果数据中带有_id，则删除_id（不直接改动解析结果以外的引用）
+    const data = { ...(parsed as Record<string, unknown>) };
+    delete data._id;
 
-    await esApi.proxyReq('post', model.value.instId, `/${model.value.idxName}/_doc/${model.value._id}`, data);
-    Msg.saveSuccess();
-
-    setTimeout(() => {
+    // 指定了 _id 用 PUT /_doc/{id}（幂等写入/覆盖）；未指定用 POST /_doc 由 ES 自动生成 id
+    const docId = model.value._id;
+    const path = docId ? `/${model.value.idxName}/_doc/${encodeURIComponent(docId)}` : `/${model.value.idxName}/_doc`;
+    loading.value = true;
+    try {
+        await esApi.proxyReq(docId ? 'put' : 'post', model.value.instCode, path, data);
+        Msg.saveSuccess();
         visible.value = false;
         emit('success');
-    }, 500);
+    } catch (error) {
+        // 失败详情已由 esApi.alertError 展示；保持抽屉打开便于修改后重试
+        console.error('save document failed:', error);
+    } finally {
+        loading.value = false;
+    }
 };
 </script>
 

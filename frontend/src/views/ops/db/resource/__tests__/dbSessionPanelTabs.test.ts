@@ -57,7 +57,7 @@ const authDirective = { mounted: () => undefined, updated: () => undefined };
 
 function mountPanel() {
     return mount(DbSessionPanel, {
-        props: { dbId: 1, dbName: 'mayfly_go' },
+        props: { dbCode: 'db_1', dbName: 'mayfly_go' },
         global: {
             plugins: [i18n, ElementPlus],
             directives: { auth: authDirective },
@@ -174,7 +174,8 @@ describe('数据库诊断面板', () => {
         await flushPromises();
 
         expect(metrics).toHaveBeenCalledTimes(1);
-        expect(metrics).toHaveBeenCalledWith({ id: 1, metric: 'sessions_active', minutes: 60 });
+        // silentError：错误由面板内联展示，不走请求层全局 toast 避免双份提示
+        expect(metrics).toHaveBeenCalledWith({ dbCode: 'db_1', metric: 'sessions_active', minutes: 60 }, { silentError: true });
         // 有数据点时渲染图表组件，并把 [[ts,value]] 交给它
         const chart = wrapper.findComponent({ name: 'ECharts' });
         expect(chart.exists()).toBe(true);
@@ -206,7 +207,7 @@ describe('数据库诊断面板', () => {
         await wrapper.findAll('.el-tabs__item')[4].trigger('click');
         await flushPromises();
 
-        expect(recovery).toHaveBeenCalledWith({ id: 1, db: 'mayfly_go' });
+        expect(recovery).toHaveBeenCalledWith({ dbCode: 'db_1', db: 'mayfly_go' }, { silentError: true });
         const text = wrapper.text();
         expect(text).toContain('db.recoveryNotPrepared');
         // 原因必须原样呈现：这是运维要不要改部署形态的唯一依据
@@ -252,7 +253,7 @@ describe('数据库诊断面板', () => {
         await wrapper.findAll('.el-tabs__item')[5].trigger('click');
         await flushPromises();
 
-        expect(accounts).toHaveBeenCalledWith({ id: 1, db: 'mayfly_go' });
+        expect(accounts).toHaveBeenCalledWith({ dbCode: 'db_1', db: 'mayfly_go' }, { silentError: true });
         const text = wrapper.text();
         expect(text).toContain('db.accountTotal');
         // 2 个必须处置 / 1 个建议处置

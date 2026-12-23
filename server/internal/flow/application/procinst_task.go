@@ -9,6 +9,7 @@ import (
 	"mayfly-go/pkg/base"
 	"mayfly-go/pkg/errorx"
 	"mayfly-go/pkg/eventbus"
+	"mayfly-go/pkg/logx"
 	"mayfly-go/pkg/model"
 
 	"github.com/spf13/cast"
@@ -42,12 +43,10 @@ type procinstTaskAppImpl struct {
 
 var _ ProcinstTask = (*procinstTaskAppImpl)(nil)
 
-var _ (ProcinstTask) = (*procinstTaskAppImpl)(nil)
-
 func (p *procinstTaskAppImpl) Init() {
 	const subId = "ProcinstTaskApp"
 
-	flowEventBus.Subscribe(EventTopicFlowProcinstCancel, subId, func(ctx context.Context, event *eventbus.Event[any]) error {
+	if err := flowEventBus.Subscribe(EventTopicFlowProcinstCancel, subId, func(ctx context.Context, event *eventbus.Event[any]) error {
 		procinstId := event.Val.(uint64)
 		if err := p.UpdateByCond(ctx, &entity.ProcinstTask{Status: entity.ProcinstTaskStatusCanceled}, &entity.ProcinstTask{ProcinstId: procinstId, Status: entity.ProcinstTaskStatusProcess}); err != nil {
 			return err
@@ -58,7 +57,9 @@ func (p *procinstTaskAppImpl) Init() {
 		return p.procinstTaskCandidateRepo.DeleteByCond(ctx, &entity.ProcinstTaskCandidate{
 			ProcinstId: procinstId, Status: entity.ProcinstTaskStatusProcess,
 		})
-	})
+	}); err != nil {
+		logx.Errorf("subscribe flow procinst cancel event failed: %v", err)
+	}
 
 }
 
@@ -71,8 +72,7 @@ func (p *procinstTaskAppImpl) PassTask(ctx context.Context, taskOp dto.UserTaskO
 }
 
 func (p *procinstTaskAppImpl) RejectTask(ctx context.Context, taskOp dto.UserTaskOp) error {
-	taskId := taskOp.TaskId
-	instTask, taskCandidates, procinst, execution, err := p.getAndValidInstTask(ctx, taskId, taskOp.Candidate)
+	instTask, taskCandidates, procinst, execution, err := p.getAndValidInstTask(ctx, taskOp.TaskId, taskOp.Candidate)
 	if err != nil {
 		return err
 	}
@@ -87,45 +87,11 @@ func (p *procinstTaskAppImpl) RejectTask(ctx context.Context, taskOp dto.UserTas
 	procinst.BizStatus = entity.ProcinstBizStatusNo
 	procinst.SetEnd()
 
-	procinstId := procinst.Id
-
-	return p.Tx(ctx, func(ctx context.Context) error {
-		executionCtx := NewExecutionCtx(ctx, procinst, execution)
-		executionCtx.OpExtra.Set("approvalResult", instTask.Status)
-
-		for _, taskCandidate := range taskCandidates {
-			taskCandidate.Status = entity.ProcinstTaskStatusReject
-			taskCandidate.SetEnd()
-			taskCandidate.Handler = &taskOp.Handler
-			// 同 CompleteTask：拒绝意见也属于本次操作的候选人，不能只留在任务级共享字段上
-			taskCandidate.Remark = taskOp.Remark
-			if err := p.completeTaskCandidate(ctx, taskCandidate); err != nil {
-				return err
-			}
-		}
-
-		if err := p.procinstApp.Save(ctx, procinst); err != nil {
-			return err
-		}
-		if err := p.completeInstTask(ctx, instTask); err != nil {
-			return err
-		}
-		if err := p.UpdateByCond(ctx, &entity.ProcinstTask{Status: entity.ProcinstTaskStatusCanceled}, &entity.ProcinstTask{ProcinstId: procinstId, Status: entity.ProcinstTaskStatusProcess}); err != nil {
-			return err
-		}
-		// 跳转至结束节点
-		if err := p.executionApp.MoveTo(executionCtx, executionCtx.GetFlowDef().GetNodeByType(FlowNodeTypeEnd)[0]); err != nil {
-			return err
-		}
-
-		// 删除待处理的其他候选人任务
-		return p.procinstTaskCandidateRepo.DeleteByCond(ctx, &entity.ProcinstTaskCandidate{ProcinstId: procinstId, Status: entity.ProcinstTaskStatusProcess})
-	})
+	return p.finishTaskAsTerminal(ctx, taskOp, instTask, taskCandidates, procinst, execution, FlowNodeTypeEnd)
 }
 
 func (p *procinstTaskAppImpl) BackTask(ctx context.Context, taskOp dto.UserTaskOp) error {
-	taskId := taskOp.TaskId
-	instTask, taskCandidates, procinst, execution, err := p.getAndValidInstTask(ctx, taskId, taskOp.Candidate)
+	instTask, taskCandidates, procinst, execution, err := p.getAndValidInstTask(ctx, taskOp.TaskId, taskOp.Candidate)
 	if err != nil {
 		return err
 	}
@@ -140,17 +106,24 @@ func (p *procinstTaskAppImpl) BackTask(ctx context.Context, taskOp dto.UserTaskO
 	// 执行流挂起
 	execution.State = entity.ExectionStateSuspended
 
-	procinstId := procinst.Id
+	return p.finishTaskAsTerminal(ctx, taskOp, instTask, taskCandidates, procinst, execution, FlowNodeTypeStart)
+}
 
+// finishTaskAsTerminal 拒绝/退回共用的终态收尾：候选人行落终态、实例与任务落库、
+// 取消其余待办、执行流跳转到目标节点并清理待处理候选人。
+func (p *procinstTaskAppImpl) finishTaskAsTerminal(ctx context.Context, taskOp dto.UserTaskOp,
+	instTask *entity.ProcinstTask, taskCandidates []*entity.ProcinstTaskCandidate,
+	procinst *entity.Procinst, execution *entity.Execution, targetNodeType entity.FlowNodeType) error {
+	procinstId := procinst.Id
 	return p.Tx(ctx, func(ctx context.Context) error {
 		executionCtx := NewExecutionCtx(ctx, procinst, execution)
 		executionCtx.OpExtra.Set("approvalResult", instTask.Status)
 
 		for _, taskCandidate := range taskCandidates {
-			taskCandidate.Status = entity.ProcinstTaskStatusBack
+			taskCandidate.Status = instTask.Status
 			taskCandidate.SetEnd()
 			taskCandidate.Handler = &taskOp.Handler
-			// 同 CompleteTask：退回意见属于本次操作的候选人
+			// 同 CompleteTask：审批意见落在本次操作的候选人行上，不能只留在任务级共享字段上
 			taskCandidate.Remark = taskOp.Remark
 			if err := p.completeTaskCandidate(ctx, taskCandidate); err != nil {
 				return err
@@ -166,8 +139,8 @@ func (p *procinstTaskAppImpl) BackTask(ctx context.Context, taskOp dto.UserTaskO
 		if err := p.UpdateByCond(ctx, &entity.ProcinstTask{Status: entity.ProcinstTaskStatusCanceled}, &entity.ProcinstTask{ProcinstId: procinstId, Status: entity.ProcinstTaskStatusProcess}); err != nil {
 			return err
 		}
-		// 跳转至开始节点
-		if err := p.executionApp.MoveTo(executionCtx, executionCtx.GetFlowDef().GetNodeByType(FlowNodeTypeStart)[0]); err != nil {
+		// 跳转至目标节点：拒绝→结束节点，退回→开始节点
+		if err := p.executionApp.MoveTo(executionCtx, executionCtx.GetFlowDef().GetNodeByType(targetNodeType)[0]); err != nil {
 			return err
 		}
 

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { firstMissingRequired, resolveFormAction } from '../formMode';
+import { firstMissingRequired, resolveFormAction } from '../model/formMode';
 
 /**
  * 回归：新增行必须生成 INSERT。

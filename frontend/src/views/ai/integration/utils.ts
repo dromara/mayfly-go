@@ -9,7 +9,9 @@ export function buildTree(items: (SkillResource | LocalResource)[]): TreeNode[] 
     const dirMap = new Map<string, TreeNode>();
 
     for (const item of items) {
-        const parts = item.path.split('/');
+        // 过滤空段：路径含首尾/连续斜杠时不产生空名节点，空路径整条跳过
+        const parts = item.path.split('/').filter(Boolean);
+        if (parts.length === 0) continue;
         let currentPath = '';
 
         for (let i = 0; i < parts.length; i++) {
@@ -57,15 +59,16 @@ const EXT_LANGUAGE_MAP: Record<string, string> = {
 /** 按文件扩展名推断 Monaco language */
 export function languageFromPath(path: string): string {
     const ext = path.split('.').pop()?.toLowerCase() ?? '';
-    return EXT_LANGUAGE_MAP[ext] ?? 'text';
+    return Object.hasOwn(EXT_LANGUAGE_MAP, ext) ? EXT_LANGUAGE_MAP[ext] : 'text';
 }
 
-/** 文件类型 → 展示色（编辑器行业惯例配色，集中维护） */
+/** 文件类型 → 展示色（编辑器行业惯例配色，集中维护；大小写不敏感） */
 export function fileTypeColor(fileName: string): string {
-    if (fileName.endsWith('.md')) return 'var(--el-color-primary)';
-    if (/\.(ts|js|tsx|jsx)$/.test(fileName)) return '#d4a017';
-    if (fileName.endsWith('.json')) return 'var(--el-color-success)';
-    if (/\.(sh|py)$/.test(fileName)) return 'var(--el-color-purple, #9d5bd2)';
+    const name = fileName.toLowerCase();
+    if (name.endsWith('.md')) return 'var(--el-color-primary)';
+    if (/\.(ts|js|tsx|jsx)$/.test(name)) return '#d4a017';
+    if (name.endsWith('.json')) return 'var(--el-color-success)';
+    if (/\.(sh|py)$/.test(name)) return 'var(--el-color-purple, #9d5bd2)';
     return 'var(--el-text-color-secondary)';
 }
 

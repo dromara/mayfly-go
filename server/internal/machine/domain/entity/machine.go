@@ -1,57 +1,77 @@
 package entity
 
 import (
-	"mayfly-go/pkg/model"
-	"mayfly-go/pkg/utils/collx"
+	resentity "mayfly-go/internal/resource/domain/entity"
 )
 
-type Machine struct {
-	model.Model
-	model.ExtraData
-
-	Code               string `json:"code" gorm:"size:32;comment:code"`                      // code
-	Name               string `json:"name" gorm:"size:32"`                                   // 名称
-	Protocol           int    `json:"protocol" gorm:"default:1;comment:连接协议 1.ssh  2.rdp"`   // 连接协议 1.ssh  2.rdp
-	Ip                 string `json:"ip" gorm:"not null;size:100;comment:IP地址"`              // IP地址
-	Port               int    `json:"port" gorm:"not null;comment:端口号"`                      // 端口号
-	Status             int8   `json:"status" gorm:"not null;default:1;comment:状态 1:启用；2:停用"` // 状态 1:启用；2:停用
-	Remark             string `json:"remark" gorm:"comment:备注"`                              // 备注
-	SshTunnelMachineId int    `json:"sshTunnelMachineId" gorm:"comment:ssh隧道机器id"`           // ssh隧道机器id
-	EnableRecorder     int8   `json:"enableRecorder" gorm:"comment:是否启用终端回放记录"`              // 是否启用终端回放记录
-}
-
 const (
-	MachineStatusEnable  int8 = 1  // 启用状态
-	MachineStatusDisable int8 = -1 // 禁用状态
+	MachineStatusEnable int8 = 1 // 启用状态
 
-	MachineProtocolSsh = 1
-	MachineProtocolRdp = 2
-	MachineProtocolVnc = 3
+	// 机器子类型（统一资源模型 variant，取代旧 protocol 1/2/3 枚举）
+	MachineVariantSsh = "ssh"
+	MachineVariantRdp = "rdp"
+	MachineVariantVnc = "vnc"
 
-	// 机器扩展配置（extra）中的出网代理键：保存/装配/接口脱敏共用这一组键名
-	ExtraKeyProxyType          = "proxyType"
-	ExtraKeyProxyAddr          = "proxyAddr"
-	ExtraKeyProxyUsername      = "proxyUsername"
+	// 机器内置扩展属性（extra 顶层键）
+	ExtraKeyCiphers       = "ciphers"
+	ExtraKeyKeyExchanges  = "keyExchanges"
+	ExtraKeyProxyType     = "proxyType"
+	ExtraKeyProxyAddr     = "proxyAddr"
+	ExtraKeyProxyUsername = "proxyUsername"
+
+	// SecretKeyProxyPassword 代理密码在 secret_attrs 中的键名
+	SecretKeyProxyPassword = "proxyPassword"
+
+	// 代理密文与一次性清空旗标不得进 extra（密文只落 secret_attrs）：这两个键名可能出现在
+	// 客户端提交的属性里，保存归一化按它们从 extra 删除，构建 MachineInfo 时也按它们剔除，
+	// 避免密文随运行态对象泄入连接层
 	ExtraKeyProxyPassword      = "proxyPassword"
 	ExtraKeyProxyPasswordClear = "proxyPasswordClear"
+
 	// MachineProxyTypeNone proxyType 取值：显式直连
 	MachineProxyTypeNone = "none"
 	// MachineProxyTypeSocks5 proxyType 取值：SOCKS5 代理
 	MachineProxyTypeSocks5 = "socks5"
 )
 
-// CloneExtraWithoutProxyCredential 返回不含代理凭据的 extra 副本。
-// 审计日志、下发前脱敏等场景必须基于副本操作：表单与实体在 BindJsonAndCopyTo 后共享同一个 map，
-// 直接删键会连带删掉待加密落库的明文密码（实测导致“保存成功但密码未存”）。
-func CloneExtraWithoutProxyCredential(extra model.ExtraData) model.ExtraData {
-	if len(extra.Extra) == 0 {
-		return model.ExtraData{}
+// MachineSpec 机器的内置扩展属性（extra 顶层键）。
+// ciphers / keyExchanges 为自由多值标签（旧库为逗号分隔字符串，迁移已转 JSON 数组）。
+type MachineSpec struct {
+	Ciphers        []string `json:"ciphers,omitempty"`
+	KeyExchanges   []string `json:"keyExchanges,omitempty"`
+	ProxyType      string   `json:"proxyType,omitempty"`
+	ProxyAddr      string   `json:"proxyAddr,omitempty"`
+	ProxyUsername  string   `json:"proxyUsername,omitempty"`
+	EnableRecorder bool     `json:"enableRecorder,omitempty"`
+}
+
+// Machine 机器领域投影：稳定语义快照 + 类型化配置。
+//
+// 不再是 GORM 实体（没有 TableName、没有仓储），持久化由统一资源模型（t_resource）承接；
+// Variant 为连接协议（ssh/rdp/vnc），隧道机器以 code 表达。
+type Machine struct {
+	resentity.ResourceSnapshot
+	Spec MachineSpec
+}
+
+// NewMachine 由稳定快照构造领域投影
+func NewMachine(snap *resentity.ResourceSnapshot) (*Machine, error) {
+	if snap == nil {
+		return nil, nil
 	}
-	cloned := make(collx.M, len(extra.Extra))
-	for k, v := range extra.Extra {
-		cloned[k] = v
+	spec, err := resentity.DecodeSpec[MachineSpec](snap)
+	if err != nil {
+		return nil, err
 	}
-	delete(cloned, ExtraKeyProxyPassword)
-	delete(cloned, ExtraKeyProxyPasswordClear)
-	return model.ExtraData{Extra: cloned}
+	return &Machine{ResourceSnapshot: *snap, Spec: spec}, nil
+}
+
+// IsEnabled 机器是否启用
+func (m *Machine) IsEnabled() bool {
+	return m.Status == MachineStatusEnable
+}
+
+// IsSsh 是否为 SSH 协议机器
+func (m *Machine) IsSsh() bool {
+	return m.Variant == MachineVariantSsh
 }

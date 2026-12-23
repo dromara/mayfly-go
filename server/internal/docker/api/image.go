@@ -24,14 +24,15 @@ func (d *Image) ReqConfs() *req.Confs {
 	reqs := [...]*req.Conf{
 		req.NewGet("", d.GetImages),
 
-		req.NewPost("/remove", d.ImageRemove).Log(req.NewLogSaveI(imsg.LogDockerImageRemove)),
+		// 镜像增删写的是宿主机磁盘，与容器写操作同级：沿用界面已在用的 container 码
+		req.NewPost("/remove", d.ImageRemove).Log(req.NewLogSaveI(imsg.LogDockerImageRemove)).RequiredPermissionCode("container"),
 
 		req.NewGet("/save", d.ImageExport).NoRes(),
 
-		req.NewPost("/load", d.ImageLoad).Log(req.NewLogSaveI(imsg.LogDockerImageLoad)),
+		req.NewPost("/load", d.ImageLoad).Log(req.NewLogSaveI(imsg.LogDockerImageLoad)).RequiredPermissionCode("container"),
 	}
 
-	return req.NewConfs("docker/:id/images", reqs[:]...)
+	return req.NewConfs("docker/:code/images", reqs[:]...)
 }
 
 func (d *Image) GetImages(rc *req.Ctx) {
@@ -39,7 +40,8 @@ func (d *Image) GetImages(rc *req.Ctx) {
 	is, err := cli.ImageList()
 	biz.ErrIsNil(err)
 
-	containers, _ := cli.ContainerList()
+	containers, err := cli.ContainerList()
+	biz.ErrIsNil(err)
 	imageId2Container := collx.ArrayToMap(containers, func(item container.Summary) string {
 		return item.ImageID
 	})

@@ -2,7 +2,7 @@
 //
 // 提供 ListResources 工具：查询当前用户有权限操作的全部资源（机器、数据库等），
 // 供 LLM 在用户未指定目标资源或询问资源清单/整体状态前获取资源定位信息
-// （id/code/ip 等），再调用具体资源工具。数据源为 ai/application/resource
+// （code/ip 等），再调用具体资源工具。数据源为 ai/application/resource
 // 统一资源查询服务（账号级权限过滤，参数补全选项构建共用同一数据源）。
 package resourcetool
 
@@ -42,8 +42,7 @@ type ListResourcesParam struct {
 // ResourceItem 统一资源条目
 type ResourceItem struct {
 	ResourceType string            `json:"resourceType" jsonschema_description:"资源类型"`
-	Id           string            `json:"id" jsonschema_description:"资源ID（作为机器/数据库等工具调用的定位参数）"`
-	Code         string            `json:"code" jsonschema_description:"资源编码。注意：机器的 code 不是授权凭证名，调 MachineCommandExec 时 authCertName 必须取 detail.authCertName"`
+	Code         string            `json:"code" jsonschema_description:"资源编码（统一身份，作为机器/数据库等工具调用的定位参数）。注意：机器的 code 不是授权凭证名，调 MachineCommandExec 时 authCertName 必须取 detail.authCertName"`
 	Name         string            `json:"name" jsonschema_description:"资源名称"`
 	Description  string            `json:"description" jsonschema_description:"辅助描述（机器为 ip:port，数据库为编码）"`
 	Detail       map[string]string `json:"detail,omitempty" jsonschema_description:"类型相关明细：机器为 ip/port/authCertName（authCertName 即调用工具所需的授权凭证名），数据库为可连接库名 databases"`
@@ -51,7 +50,7 @@ type ResourceItem struct {
 
 // ListResourcesOutput 资源清单查询输出
 type ListResourcesOutput struct {
-	Total     int            `json:"total" jsonschema_description:"符合条件的资源条目数（机器按可用凭证展开，同一机器可能多条，此时 id 相同而 detail.authCertName 不同）"`
+	Total     int            `json:"total" jsonschema_description:"符合条件的资源条目数（机器按可用凭证展开，同一机器可能多条，此时 code 相同而 detail.authCertName 不同）"`
 	Truncated bool           `json:"truncated" jsonschema_description:"结果是否因超过单次输出上限被截断，截断时请细化 resourceType 或 keyword 后重试"`
 	Resources []ResourceItem `json:"resources" jsonschema_description:"资源列表"`
 }
@@ -108,7 +107,6 @@ func typeFilter(resourceType string) []string {
 func toResourceItem(r *resource.Resource) ResourceItem {
 	item := ResourceItem{
 		ResourceType: r.Type,
-		Id:           r.Id,
 		Code:         r.Code,
 		Name:         r.Name,
 		Description:  r.Description,

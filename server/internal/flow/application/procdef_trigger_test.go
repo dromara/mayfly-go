@@ -35,7 +35,7 @@ func registerSimulateScenario() {
 					},
 				},
 			},
-			SimulateFields: []trigger.SimulateInput{{Key: "machineId", TitleKey: "flow.simulate.machineId", Type: trigger.TypeNumber, Required: true}},
+			SimulateFields: []trigger.SimulateInput{{Key: "machineCode", TitleKey: "flow.simulate.machineCode", Type: trigger.TypeString, Required: true}},
 			Simulate: func(ctx context.Context, raw map[string]string) (*trigger.SimulatedFacts, error) {
 				return &trigger.SimulatedFacts{
 					Raw:       map[string]string{"cmdText": "rm -rf x"},
@@ -92,7 +92,7 @@ func registerSchemaFactsScenario() {
 			},
 			SimulateFields: []trigger.SimulateInput{
 				{Key: "raw", TitleKey: "flow.simulate.cmdText", Type: trigger.TypeString, Required: true, Multiline: true},
-				{Key: "ref", TitleKey: "flow.simulate.machineId", Type: trigger.TypeNumber, EditorKey: "machine-select", NameKey: "name"},
+				{Key: "ref", TitleKey: "flow.simulate.machineCode", Type: trigger.TypeString, EditorKey: "machine-select", NameKey: "name"},
 				{Key: "name", TitleKey: "flow.field.cmdText", Type: trigger.TypeString},
 			},
 			Simulate: func(context.Context, map[string]string) (*trigger.SimulatedFacts, error) {

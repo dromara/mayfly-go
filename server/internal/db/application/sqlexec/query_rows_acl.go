@@ -24,14 +24,14 @@ import (
 // 独立成小接口而不是给 TableAclGate 加方法：后者被大量测试替身实现，加一个方法会逼所有替身
 // 跟着改（ISP）；未提供该能力的实现与「没有任何策略」等价。
 type PolicyColumnMasker interface {
-	DeniedPolicyColumns(ctx context.Context, dbId uint64, columns []string) (map[string]struct{}, error)
+	DeniedPolicyColumns(ctx context.Context, dbCode string, columns []string) (map[string]struct{}, error)
 }
 
 // RowsAcl 一次结果集的列级处置计划：判定一次（作用域与断言共用 aclScopeFor，含视图展开），
 // 逐批或逐行应用。零值/未配置规则的计划退化为「什么都不做」
 type RowsAcl struct {
-	acl  TableAclGate
-	dbId uint64
+	acl    TableAclGate
+	dbCode string
 	// trimTables 参与「裁掉无权列」的表清单；nil = 本出口不裁列（产物出口）
 	trimTables []string
 	// masker 对象级列策略的按名判定（可选能力）：交互出口的可见表已由 TrimDeniedColumns 裁掉，
@@ -70,7 +70,7 @@ func (d *DbSQLExecAppImpl) rowsAclFor(ctx context.Context, conn *dbi.DbConn, sql
 	if err != nil {
 		return nil, err
 	}
-	plan := &RowsAcl{acl: d.tableAcl, dbId: conn.Info.Id}
+	plan := &RowsAcl{acl: d.tableAcl, dbCode: conn.Info.DbCode}
 	if masker, ok := d.tableAcl.(PolicyColumnMasker); ok {
 		plan.masker = masker
 	}
@@ -106,7 +106,7 @@ func (a *RowsAcl) Apply(ctx context.Context, cols []*dbi.QueryColumn, rows []map
 	if err := a.loadPolicyMask(ctx, cols); err != nil {
 		return nil, nil, err
 	}
-	trimmed, trimmedRows, err := a.acl.TrimDeniedColumns(ctx, a.dbId, a.trimTables, cols, rows)
+	trimmed, trimmedRows, err := a.acl.TrimDeniedColumns(ctx, a.dbCode, a.trimTables, cols, rows)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -136,7 +136,7 @@ func (a *RowsAcl) loadPolicyMask(ctx context.Context, cols []*dbi.QueryColumn) e
 	if a == nil || a.policyMaskLoaded || a.skipPolicyMask {
 		return nil
 	}
-	if a.masker == nil || a.dbId == 0 || len(cols) == 0 {
+	if a.masker == nil || a.dbCode == "" || len(cols) == 0 {
 		a.policyMaskLoaded = true
 		return nil
 	}
@@ -146,7 +146,7 @@ func (a *RowsAcl) loadPolicyMask(ctx context.Context, cols []*dbi.QueryColumn) e
 			names = append(names, col.Name)
 		}
 	}
-	denied, err := a.masker.DeniedPolicyColumns(ctx, a.dbId, names)
+	denied, err := a.masker.DeniedPolicyColumns(ctx, a.dbCode, names)
 	if err != nil {
 		// 不标记已加载：失败必须持续上抛，不能因为第一次失败就把后续行当「无策略」放行
 		return err

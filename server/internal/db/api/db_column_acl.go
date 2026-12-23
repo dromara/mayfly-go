@@ -34,9 +34,9 @@ func (d *DbColumnAcl) ReqConfs() *req.Confs {
 // List 某库的列级规则
 // @router /api/dbs/column-acls [get]
 func (d *DbColumnAcl) List(rc *req.Ctx) {
-	dbId := cast.ToUint64(rc.Query("dbId"))
-	assertDbResourceAccess(rc, d.dbApp, dbId)
-	res, err := d.columnAclApp.ListColumns(rc.MetaCtx, dbId)
+	dbCode := rc.Query("dbCode")
+	assertDbResourceAccess(rc, d.dbApp, dbCode)
+	res, err := d.columnAclApp.ListColumns(rc.MetaCtx, dbCode)
 	biz.ErrIsNil(err)
 	rc.ResData = res
 }
@@ -48,18 +48,18 @@ func (d *DbColumnAcl) Save(rc *req.Ctx) {
 	rc.ReqParam = f
 
 	acl := &dto.ColumnAclVO{
-		DbId:    uint64(f.DbId),
+		DbCode:  f.DbCode,
 		Table:   f.TableName,
 		Column:  f.ColumnName,
 		RoleIds: []uint64(f.RoleIds),
 		Remark:  f.Remark,
 	}
 	acl.Id = uint64(f.Id)
-	assertDbResourceAccess(rc, d.dbApp, acl.DbId)
+	assertDbResourceAccess(rc, d.dbApp, acl.DbCode)
 	if acl.Id > 0 {
 		existing, err := d.columnAclApp.GetColumnById(rc.MetaCtx, acl.Id)
 		biz.ErrIsNil(err)
-		biz.IsTrue(existing != nil && existing.DbId == acl.DbId, "column acl does not belong to this db")
+		biz.IsTrue(existing != nil && existing.DbCode == acl.DbCode, "column acl does not belong to this db")
 	}
 	biz.ErrIsNil(d.columnAclApp.SaveColumn(rc.MetaCtx, acl))
 }
@@ -72,7 +72,7 @@ func (d *DbColumnAcl) Delete(rc *req.Ctx) {
 	existing, err := d.columnAclApp.GetColumnById(rc.MetaCtx, id)
 	biz.ErrIsNil(err)
 	biz.IsTrue(existing != nil, "column acl not found")
-	assertDbResourceAccess(rc, d.dbApp, existing.DbId)
+	assertDbResourceAccess(rc, d.dbApp, existing.DbCode)
 	rc.ReqParam = id
 	biz.ErrIsNil(d.columnAclApp.DeleteColumn(rc.MetaCtx, id))
 }
