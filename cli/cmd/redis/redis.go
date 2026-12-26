@@ -358,7 +358,7 @@ func init() {
 
 	addRequiredCodeFlag := func(c *cobra.Command, usage string) {
 		shared.AddResourceCodeFlags(c, "redis", usage)
-		c.MarkFlagRequired(shared.FlagCode)
+		shared.MarkResourceCodeRequired(c)
 	}
 
 	// redis exec 标志

@@ -24,29 +24,18 @@
                 </el-tooltip>
                 <span>{{ data.taskName }}</span>
             </template>
+            <!-- 资源路径按稳定 dbCode 实时展示；库名/表名作为第二行，避免只看到路径不知道同步目标。 -->
             <template #srcDb="{ data }">
-                <div class="flex min-w-0 flex-col gap-[4px]">
-                    <div v-if="data.srcDbCode" class="min-w-0 truncate">
-                        <tag-code-path :code="data.srcDbCode" @loaded="onPathLoaded(srcDbColumn, $event)" />
-                    </div>
-                    <span v-else class="block truncate">{{ data.srcDbName }}</span>
-                    <span class="block truncate">
-                        <SvgIcon v-if="data.srcDbType" :name="getDbDialect(data.srcDbType).getInfo().icon" :size="16" />
-                        {{ data.srcDbName }}
-                    </span>
-                </div>
+                <DbResourceCell :db-code="data.srcDbCode" :db-name="data.srcDbName" :db-type="data.srcDbType" @path-loaded="onPathLoaded(srcDbColumn, $event)" />
             </template>
             <template #targetTable="{ data }">
-                <div class="flex min-w-0 flex-col gap-[4px]">
-                    <div v-if="data.targetDbCode" class="min-w-0 truncate">
-                        <tag-code-path :code="data.targetDbCode" @loaded="onPathLoaded(targetDbColumn, $event)" />
-                    </div>
-                    <span v-else class="block truncate">{{ data.targetDbName }}</span>
-                    <span class="block truncate">
-                        <SvgIcon v-if="data.targetDbType" :name="getDbDialect(data.targetDbType).getInfo().icon" :size="16" />
-                        {{ `${data.targetDbName}.${data.targetTableName}` }}
-                    </span>
-                </div>
+                <DbResourceCell
+                    :db-code="data.targetDbCode"
+                    :db-name="data.targetDbName"
+                    :db-type="data.targetDbType"
+                    :display-name="`${data.targetDbName}.${data.targetTableName}`"
+                    @path-loaded="onPathLoaded(targetDbColumn, $event)"
+                />
             </template>
             <template #updFieldVal="{ data }">
                 <span>{{ syncCursorText(data) }}</span>
@@ -85,14 +74,13 @@ import { TableColumn } from '@/components/data-table';
 import DataTable from '@/components/data-table/DataTable.vue';
 import { SearchItem } from '@/components/data-table/SearchForm';
 import { Msg, useI18nConfirm, useI18nCreateTitle, useI18nDeleteConfirm, useI18nEditTitle } from '@/hooks/useI18n';
-import { getDbDialect } from '@/views/ops/db/dialect';
 import { dbSyncApi } from '@/views/ops/db/sync/api';
 import { DbDataSyncModeEnum, DbDataSyncDuplicateStrategyEnum, DbDataSyncRecentStateEnum, DbDataSyncRunningStateEnum } from '@/views/ops/db/sync/enums';
 import { defineAsyncComponent, onMounted, reactive, ref, toRefs, useTemplateRef } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { PageResult } from '@/types/common';
 import type { DataSyncTaskListVO } from '../types';
-import { TagCodePath } from '@/views/ops/component/ui';
+import DbResourceCell from '../widgets/DbResourceCell.vue';
 
 const DataSyncTaskEdit = defineAsyncComponent(() => import('./SyncTaskEdit.vue'));
 const DataSyncTaskLog = defineAsyncComponent(() => import('./SyncTaskLog.vue'));

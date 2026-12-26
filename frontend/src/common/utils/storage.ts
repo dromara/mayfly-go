@@ -101,11 +101,6 @@ export function removeLocal(key: string) {
     window.localStorage.removeItem(key);
 }
 
-// 移除全部永久缓存
-export function clearLocal() {
-    window.localStorage.clear();
-}
-
 // 2. sessionStorage
 // 设置临时缓存
 export function setSession(key: string, val: unknown) {

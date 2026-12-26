@@ -14,23 +14,9 @@ import (
 	"github.com/cloudwego/eino/components/tool"
 )
 
-// DBToolsExtension 数据库工具扩展
-type DBToolsExtension struct{}
-
-// NewExtension 创建数据库工具扩展
-func NewExtension() *DBToolsExtension {
-	return &DBToolsExtension{}
-}
-
-var _ contributor.ToolContributor = (*DBToolsExtension)(nil)
-
-func (e *DBToolsExtension) Id() string { return "db_tools" }
-
-func (e *DBToolsExtension) Tools(ctx context.Context, tc *contributor.ToolContributionContext) ([]tool.BaseTool, error) {
-	return dbtool.Tools()
-}
-
-// Install 注册扩展到 Builder
+// Install 注册数据库工具扩展到 Builder
 func Install(b *contributor.Builder) {
-	b.RegisterTool(NewExtension())
+	b.RegisterTool(contributor.NewStaticToolContributor("db_tools", func(context.Context, *contributor.ToolContributionContext) ([]tool.BaseTool, error) {
+		return dbtool.Tools()
+	}))
 }

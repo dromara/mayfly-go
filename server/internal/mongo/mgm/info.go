@@ -44,7 +44,7 @@ func (mi *MongoInfo) Conn() (*MongoConn, error) {
 	// 默认值不能再是旧的 1：driver 会为每个并发操作检出一条连接，上限 1 等于把
 	// 同一实例上的所有操作串行（多个 tab、多个用户都在排队）。
 	if mongoOptions.MaxPoolSize == nil {
-		mongoOptions.SetMaxPoolSize(uint64(config.GetMongo().PoolSize))
+		mongoOptions.SetMaxPoolSize(uint64(config.GetMongo(ctx).PoolSize))
 	}
 	// 启用ssh隧道则连接隧道机器（以机器 code 为身份，池键含连接配置指纹）
 	if mi.SshTunnelMachineCode != "" {

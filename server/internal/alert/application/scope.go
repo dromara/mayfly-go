@@ -17,7 +17,7 @@ import (
 //   - AlertScopeResource: ScopeValue 为单个资源 code
 //   - AlertScopeTagPath:  通过 ruleId 从标签关联表获取标签路径，再展开为资源 code
 //   - AlertScopeAll:      不展开，返回 nil（由调用方解释为"该资源类型下全部资源"）
-func expandResourceScope(ctx context.Context, tagTreeRelateApp tagapp.TagTreeRelate, tagTreeApp tagapp.TagTree, resourceType int8, ruleId uint64, scopeType entity.AlertScopeType, scopeValue string) []string {
+func expandResourceScope(ctx context.Context, tagTreeRelateApp tagapp.TagTreeRelate, tagTreeApp tagapp.TagTreeReader, resourceType int8, ruleId uint64, scopeType entity.AlertScopeType, scopeValue string) []string {
 	switch scopeType {
 	case entity.AlertScopeResource:
 		code := strings.TrimSpace(scopeValue)
@@ -43,13 +43,13 @@ func expandResourceScope(ctx context.Context, tagTreeRelateApp tagapp.TagTreeRel
 //  2. 或从 scopeValue 解析标签路径（ruleId = 0 时使用，用于静默规则）
 //  3. ListByQuery: 查找这些标签路径下的所有资源标签
 //  4. 返回资源标签的 code 列表（即资源 code）
-func expandByTagPath(ctx context.Context, tagTreeRelateApp tagapp.TagTreeRelate, tagTreeApp tagapp.TagTree, resourceType int8, ruleId uint64, scopeValue string) []string {
+func expandByTagPath(ctx context.Context, tagTreeRelateApp tagapp.TagTreeRelate, tagTreeApp tagapp.TagTreeReader, resourceType int8, ruleId uint64, scopeValue string) []string {
 	// 1. 获取标签路径
 	var relateCodePaths []string
 	if ruleId > 0 {
 		// 告警规则：从标签关联表获取
 		var err error
-		if relateCodePaths, err = tagTreeRelateApp.GetTagPathsByRelate(tagentity.TagRelateTypeAlertRule, ruleId); err != nil {
+		if relateCodePaths, err = tagTreeRelateApp.GetTagPathsByRelate(ctx, tagentity.TagRelateTypeAlertRule, ruleId); err != nil {
 			// 查不到范围时按「不覆盖任何资源」处理并留日志：静默当成空集会让规则看似生效实则不匹配
 			logx.Errorf("[alert] failed to get tag paths for rule %d: %v", ruleId, err)
 			return nil
@@ -70,9 +70,9 @@ func expandByTagPath(ctx context.Context, tagTreeRelateApp tagapp.TagTreeRelate,
 	// 2. 查找这些标签路径下的所有资源标签
 	var resourceTags []tagentity.TagTree
 	resourceTagType := tagentity.TagType(resourceType)
-	if err := tagTreeApp.ListByQuery(&tagentity.TagTreeQuery{
-		CodePathLikes: relateCodePaths,
-		Types:         []tagentity.TagType{resourceTagType},
+	if err := tagTreeApp.ListByQuery(ctx, &tagentity.TagTreeQuery{
+		CodePathPrefixes: relateCodePaths,
+		Types:            []tagentity.TagType{resourceTagType},
 	}, &resourceTags); err != nil {
 		logx.Errorf("[alert] expandByTagPath: list resource tags error: %s", err.Error())
 		return nil

@@ -223,11 +223,14 @@ var En = map[i18n.MsgId]string{
 	ErrDbTlsModeUnsupported:           "unsupported TLS mode [{{.mode}}]",
 	ErrDbTypeUnsupported:              "unsupported database type [{{.variant}}]",
 	ErrDbTlsModeNotSupportedByDialect: "database type [{{.variant}}] does not support TLS mode [{{.mode}}]",
-	ErrDbInstanceHasDatabases:         "this instance still has databases configured, please delete them first",
+	// Deprecated: instance deletion now cascades to its databases; kept to freeze the message id (see imsg.go)
+	ErrDbInstanceHasDatabases: "this instance still has databases configured, please delete them first",
 
 	ErrSessionsUnsupported: "the current database type does not support listing active sessions",
 	ErrSessionsListFailed:  "failed to list active sessions: %s",
 
 	ErrSyncFullRefreshBidirConflict: "full refresh replaces all target rows, so it cannot be combined with bidirectional conflict resolution; turn off bidirectional sync or use incremental merge mode instead",
 	ErrSyncReconcileWithFilter:      "delete reconciliation requires the complete source set, so it cannot be combined with a filter condition: filtered-out rows would be treated as surplus on the target side and deleted",
+
+	ErrDbAuthCertMismatch: "authorization credential [{{.acCode}}] does not belong to the selected database instance, please choose one under this instance",
 }

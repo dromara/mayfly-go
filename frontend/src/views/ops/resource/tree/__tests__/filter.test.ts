@@ -23,19 +23,20 @@ const resourceNode = (key: string, label: string, children: TreeNode[] = []): Tr
     label,
     params: {},
     hasChildren: children.length > 0,
+    path: [],
     children,
 });
 
 describe('resource/tree/filter nodeMatchesQuery', () => {
     it('空查询放行所有节点（含伪节点，交由引擎不过滤）', () => {
-        expect(nodeMatchesQuery('', { kind: LOADING_KIND, label: 'common.processing' })).toBe(true);
+        expect(nodeMatchesQuery('', { kind: LOADING_KIND, label: '', labelKey: 'common.processing' })).toBe(true);
         expect(nodeMatchesQuery('', { kind: 'db', label: 'mysql' })).toBe(true);
     });
 
     it('占位/错误伪节点永不命中，即使查询词是其 i18n key 的子序列', () => {
         // 'org' ⊆ 'common.processing'、'com' ⊆ 'common.retry'：修复前会被误命中并撑开父链
-        expect(nodeMatchesQuery('org', { kind: LOADING_KIND, label: 'common.processing' })).toBe(false);
-        expect(nodeMatchesQuery('com', { kind: ERROR_KIND, label: 'common.retry' })).toBe(false);
+        expect(nodeMatchesQuery('org', { kind: LOADING_KIND, label: '', labelKey: 'common.processing' })).toBe(false);
+        expect(nodeMatchesQuery('com', { kind: ERROR_KIND, label: '', labelKey: 'common.retry' })).toBe(false);
     });
 
     it('真实节点按前缀子序列匹配（排除只针对伪 kind，不误伤真实命中）', () => {
@@ -46,11 +47,14 @@ describe('resource/tree/filter nodeMatchesQuery', () => {
         expect(nodeMatchesQuery('org', { kind: 'db', label: 'local_pgsql' })).toBe(false);
     });
 
-    it('匹配对象是界面展示文本，不是裸 i18n key', () => {
+    it('固定文案节点显式声明 labelKey 翻译；label 原文不靠点号猜 i18n key', () => {
         // 'db.table' 在界面上是「表」：搜中文要能命中，而 key 里的字母不该反过来命中
-        expect(nodeDisplayLabel({ label: 'db.table' })).toBe('表');
-        expect(nodeMatchesQuery('表', { kind: 'db-table-menu', label: 'db.table' })).toBe(true);
-        expect(nodeMatchesQuery('tab', { kind: 'db-table-menu', label: 'db.table' })).toBe(false);
+        expect(nodeDisplayLabel({ label: '', labelKey: 'db.table' })).toBe('表');
+        expect(nodeMatchesQuery('表', { kind: 'db-table-menu', label: '', labelKey: 'db.table' })).toBe(true);
+        expect(nodeMatchesQuery('tab', { kind: 'db-table-menu', label: '', labelKey: 'db.table' })).toBe(false);
+        // 资源名可能天然带点（schema.table）：按原文展示与匹配，不误当 i18n key 查询
+        expect(nodeDisplayLabel({ label: 'public.orders' })).toBe('public.orders');
+        expect(nodeMatchesQuery('orders', { kind: 'db-table', label: 'public.orders' })).toBe(true);
     });
 
     it('贡献者声明 displayLabel 时，行渲染/过滤/高亮/计数跟着它走同一个值', () => {
@@ -92,7 +96,7 @@ describe('resource/tree/filter labelHitSegments', () => {
 });
 
 describe('resource/tree/filter isNodeVisible（引擎谓词与计数/行序共用的组合判定）', () => {
-    const loading: TreeNode = { key: 'l', kind: LOADING_KIND, label: 'common.processing', params: {}, hasChildren: false };
+    const loading: TreeNode = { key: 'l', kind: LOADING_KIND, label: '', labelKey: 'common.processing', params: {}, hasChildren: false, path: [] };
     const onlyTables = (node: { kind?: unknown }) => node.kind === 'table';
 
     it('文本命中与视图级判定 AND 组合', () => {
@@ -113,18 +117,22 @@ describe('resource/tree/filter withPlaceholderFollow（懒加载占位/重试行
     const loading = (key: string, parentKey: string): TreeNode => ({
         key,
         kind: LOADING_KIND,
-        label: 'common.processing',
+        label: '',
+        labelKey: 'common.processing',
         params: {},
         hasChildren: false,
         parentKey,
+        path: [],
     });
     const errorRow = (key: string, parentKey: string): TreeNode => ({
         key,
         kind: ERROR_KIND,
-        label: 'common.retry',
+        label: '',
+        labelKey: 'common.retry',
         params: {},
         hasChildren: false,
         parentKey,
+        path: [],
     });
     const onlyTables = (node: { kind?: unknown }) => node.kind === 'table';
     const tag = resourceNode('t/', 'tag');
@@ -181,7 +189,7 @@ describe('resource/tree/filter collectMatchKeys', () => {
     });
 
     it('伪节点永不计入命中', () => {
-        const loading: TreeNode = { key: 'l', kind: LOADING_KIND, label: 'common.processing', params: {}, hasChildren: false };
+        const loading: TreeNode = { key: 'l', kind: LOADING_KIND, label: '', labelKey: 'common.processing', params: {}, hasChildren: false, path: [] };
         const tree = [resourceNode('a', 'a', [loading])];
         expect(collectMatchKeys('org', tree, new Set(['a']))).toEqual([]);
     });
@@ -196,7 +204,8 @@ describe('resource/tree/filter collectMatchKeys', () => {
 });
 
 describe('resource/tree/filter collectVisibleRowKeys', () => {
-    const loading: TreeNode = { key: 'a__loading', kind: LOADING_KIND, label: 'common.processing', params: {}, hasChildren: false };
+    const loading: TreeNode = { key: 'a__loading', kind: LOADING_KIND, label: '', labelKey: 'common.processing', params: {}, hasChildren: false, path: [] };
+    const introMenu = (children: TreeNode[]): TreeNode => ({ ...resourceNode('m', '', children), labelKey: 'db.table' });
 
     it('无过滤：展开链上每一行都算，含懒加载占位行（漏了它行序就会整体上移一行）', () => {
         const tree = [resourceNode('a', 'alpha', [resourceNode('a.b', 'beta'), loading])];
@@ -209,9 +218,18 @@ describe('resource/tree/filter collectVisibleRowKeys', () => {
     });
 
     it('有过滤：只保留命中节点及其祖先链，未命中兄弟与命中节点的未命中子级都不算行', () => {
-        const menu = resourceNode('m', 'db.table', [resourceNode('m.hit', 't_alert'), resourceNode('m.miss', 'other')]);
+        const menu = introMenu([resourceNode('m.hit', 't_alert'), resourceNode('m.miss', 'other')]);
         const tree = [resourceNode('root', 'root', [menu, resourceNode('x', 'zzz')])];
         expect(collectVisibleRowKeys('alert', tree, new Set(['root', 'm']))).toEqual(['root', 'm', 'm.hit']);
+    });
+
+    it('有过滤且祖先未展开：命中后代的祖先仍占一行，但不下钻其子级（doFilter 不依赖展开态）', () => {
+        const menu = introMenu([resourceNode('m.hit', 't_alert')]);
+        const tree = [resourceNode('root', 'root', [menu])];
+        // 全收起：root 与 menu 自身都不命中，但后代命中 → 引擎 flatten 只渲染折叠的 root 一行
+        expect(collectVisibleRowKeys('alert', tree, new Set())).toEqual(['root']);
+        // root 展开而 menu 收起：menu 自身不命中仍占一行（引擎 hiddenKeys 不收录有命中后代的祖先），子级不展开
+        expect(collectVisibleRowKeys('alert', tree, new Set(['root']))).toEqual(['root', 'm']);
     });
 
     it('文本查询时占位/错误行不混入行序（引擎谓词也不让它们命中）', () => {

@@ -99,7 +99,7 @@ const { t } = useI18n();
 
 const visible = defineModel<boolean>('visible', { default: false });
 const machineCode = defineModel<string>('machineCode', { default: '' });
-const authCertName = defineModel<string>('authCertName', { default: '' });
+const authCertCode = defineModel<string>('authCertCode', { default: '' });
 const machineName = defineModel<string>('machineName', { default: '' });
 const dataTableRef = useTemplateRef<InstanceType<typeof DataTable>>('dataTableRef');
 
@@ -190,7 +190,7 @@ const withTaskPending = async (taskId: number, action: () => Promise<void>) => {
 };
 
 const openCreate = () => {
-    editForm.value = { machineCode: machineCode.value, authCertName: authCertName.value, timeoutSeconds: 60, retryTimes: 0 };
+    editForm.value = { machineCode: machineCode.value, authCertCode: authCertCode.value, timeoutSeconds: 60, retryTimes: 0 };
     editVisible.value = true;
 };
 
@@ -198,7 +198,7 @@ const submit = async (form: Partial<MachineExecTaskForm>) => {
     const payload: MachineExecTaskForm = {
         ...form,
         machineCode: machineCode.value,
-        authCertName: authCertName.value,
+        authCertCode: authCertCode.value,
         name: form.name ?? '',
         cmd: form.cmd ?? '',
     };

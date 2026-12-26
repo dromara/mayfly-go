@@ -787,11 +787,11 @@ const candidateProbeNames = computed<string[]>(() => {
 const probeNames = computed(() => (mode.value === 'expression' ? trialSamples.value : candidateProbeNames.value));
 const listComplete = computed(() => {
     if (mode.value === 'picker') {
-        return fieldFetcher(singleField.value)?.complete() ?? false;
+        return fieldFetcher(singleField.value)?.complete(activeTarget()) ?? false;
     }
     if (mode.value === 'cascade') {
         const fetcher = fieldFetcher(lastField.value);
-        return fetcher ? fetcher.complete(lastQualifier.value) : false;
+        return fetcher ? fetcher.complete(activeTarget(), lastQualifier.value) : false;
     }
     return false;
 });

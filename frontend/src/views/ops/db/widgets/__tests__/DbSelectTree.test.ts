@@ -4,6 +4,15 @@ import { flushPromises, mount } from '@vue/test-utils';
 import ElementPlus from 'element-plus';
 import { createI18n } from 'vue-i18n';
 import DbSelectTree from '../DbSelectTree.vue';
+import { buildDbNodeKey, buildDbResourceNodeKey, buildDbSchemaNodeKey } from '../../resource/helpers';
+
+const KEY_TREE_APP = buildDbNodeKey('inst-code', 'tree-code', 'app');
+const KEY_APP = buildDbNodeKey('inst-code', 'db-code', 'app');
+const KEY_APP_SCHEMA = buildDbSchemaNodeKey('inst-code', 'db-code', 'app', 'public');
+const KEY_PHYSICAL = buildDbNodeKey('inst-code', 'db-code', 'physical_db');
+const KEY_RESOURCE = buildDbResourceNodeKey('inst-code', 'db-code');
+const KEY_SECOND = buildDbNodeKey('inst-code', 'second-code', 'second');
+const KEY_TREE_SCHEMA = buildDbSchemaNodeKey('inst-code', 'tree-code', 'app', 'public');
 
 const apiMocks = vi.hoisted(() => ({ dbs: vi.fn() }));
 vi.mock('@/views/ops/db/api', () => ({ dbApi: { dbs: { request: apiMocks.dbs } } }));
@@ -25,9 +34,9 @@ const ResourceSelectStub = defineComponent({
     },
     setup(_, { emit, slots }) {
         const select = () => {
-            emit('update:modelValue', 'inst-code.tree-code.app');
+            emit('update:modelValue', KEY_TREE_APP);
             emit('change', {
-                key: 'inst-code.tree-code.app',
+                key: KEY_TREE_APP,
                 label: 'app',
                 params: { instCode: 'inst-code', dbCode: 'tree-code', db: 'app', name: 'local', type: 'mysql', tagPath: 'default/' },
             });
@@ -87,8 +96,8 @@ describe('DbSelectTree 选择值与清除', () => {
         await flushPromises();
 
         const select = wrapper.findComponent(ResourceSelectStub);
-        expect(select.props('modelValue')).toBe('inst-code.db-code.app');
-        expect(select.props('cacheData')).toEqual([{ key: 'inst-code.db-code.app', label: 'app' }]);
+        expect(select.props('modelValue')).toBe(KEY_APP);
+        expect(select.props('cacheData')).toEqual([{ key: KEY_APP, label: 'app' }]);
         expect(wrapper.emitted('update:instanceCode')?.at(-1)).toEqual(['inst-code']);
         expect(wrapper.find('.tag-code-path-stub').attributes('data-code')).toBe('db-code');
         wrapper.unmount();
@@ -113,8 +122,8 @@ describe('DbSelectTree 选择值与清除', () => {
         await flushPromises();
 
         const select = wrapper.findComponent(ResourceSelectStub);
-        expect(select.props('modelValue')).toBe('inst-code.db-code.app');
-        expect(select.props('cacheData')).toEqual([{ key: 'inst-code.db-code.app', label: 'app' }]);
+        expect(select.props('modelValue')).toBe(KEY_APP);
+        expect(select.props('cacheData')).toEqual([{ key: KEY_APP, label: 'app' }]);
         expect((wrapper.vm as unknown as { dbCode: string }).dbCode).toBe('db-code');
         wrapper.unmount();
     });
@@ -141,9 +150,9 @@ describe('DbSelectTree 选择值与清除', () => {
     it('树选择直接使用节点 code，不再重复请求数据库详情', async () => {
         const wrapper = mountTree();
         const select = wrapper.findComponent(ResourceSelectStub);
-        select.vm.$emit('update:modelValue', 'inst-code.tree-code.app/public');
+        select.vm.$emit('update:modelValue', KEY_TREE_SCHEMA);
         select.vm.$emit('change', {
-            key: 'inst-code.tree-code.app/public',
+            key: KEY_TREE_SCHEMA,
             label: 'public',
             params: { instCode: 'inst-code', dbCode: 'tree-code', db: 'app/public', name: 'local', type: 'postgres', tagPath: 'default/' },
         });
@@ -151,7 +160,7 @@ describe('DbSelectTree 选择值与清除', () => {
         expect(wrapper.emitted('update:dbCode')?.at(-1)).toEqual(['tree-code']);
         await flushPromises();
 
-        expect(select.props('modelValue')).toBe('inst-code.tree-code.app/public');
+        expect(select.props('modelValue')).toBe(KEY_TREE_SCHEMA);
         expect(wrapper.emitted('update:dbName')?.at(-1)).toEqual(['app/public']);
         expect(apiMocks.dbs).not.toHaveBeenCalled();
         wrapper.unmount();
@@ -165,8 +174,8 @@ describe('DbSelectTree 选择值与清除', () => {
         await flushPromises();
 
         const select = wrapper.findComponent(ResourceSelectStub);
-        expect(select.props('modelValue')).toBe('inst-code.db-code.physical_db');
-        expect(select.props('cacheData')).toEqual([{ key: 'inst-code.db-code.physical_db', label: 'physical_db' }]);
+        expect(select.props('modelValue')).toBe(KEY_PHYSICAL);
+        expect(select.props('cacheData')).toEqual([{ key: KEY_PHYSICAL, label: 'physical_db' }]);
         expect(wrapper.emitted('update:dbName')).toBeUndefined();
         wrapper.unmount();
     });
@@ -179,23 +188,23 @@ describe('DbSelectTree 选择值与清除', () => {
         await flushPromises();
 
         const select = wrapper.findComponent(ResourceSelectStub);
-        expect(select.props('modelValue')).toBe('inst-code.db-code');
-        expect(select.props('cacheData')).toEqual([{ key: 'inst-code.db-code', label: 'resource-label' }]);
+        expect(select.props('modelValue')).toBe(KEY_RESOURCE);
+        expect(select.props('cacheData')).toEqual([{ key: KEY_RESOURCE, label: 'resource-label' }]);
         expect(wrapper.emitted('update:dbName')).toBeUndefined();
         wrapper.unmount();
     });
 
     it('外部真实 nodeKey 可直接水合，切换同一 dbCode 也能更新', async () => {
-        const wrapper = mountTree({ dbCode: 'db-code', dbName: 'app', nodeKey: 'inst-code.db-code.app', nodeLabel: 'app' });
+        const wrapper = mountTree({ dbCode: 'db-code', dbName: 'app', nodeKey: KEY_APP, nodeLabel: 'app' });
         await flushPromises();
         expect(apiMocks.dbs).not.toHaveBeenCalled();
 
-        await wrapper.setProps({ nodeKey: 'inst-code.db-code.app/public', nodeLabel: 'public' });
+        await wrapper.setProps({ nodeKey: KEY_APP_SCHEMA, nodeLabel: 'public' });
         await flushPromises();
 
         const select = wrapper.findComponent(ResourceSelectStub);
-        expect(select.props('modelValue')).toBe('inst-code.db-code.app/public');
-        expect(select.props('cacheData')).toEqual([{ key: 'inst-code.db-code.app/public', label: 'public' }]);
+        expect(select.props('modelValue')).toBe(KEY_APP_SCHEMA);
+        expect(select.props('cacheData')).toEqual([{ key: KEY_APP_SCHEMA, label: 'public' }]);
         expect(apiMocks.dbs).not.toHaveBeenCalled();
         wrapper.unmount();
     });
@@ -215,12 +224,12 @@ describe('DbSelectTree 选择值与清除', () => {
 
         pending.get('db-2')!({ list: [{ code: 'second-code', name: 'second', instanceCode: 'inst-code' }] });
         await flushPromises();
-        expect(wrapper.findComponent(ResourceSelectStub).props('modelValue')).toBe('inst-code.second-code.second');
+        expect(wrapper.findComponent(ResourceSelectStub).props('modelValue')).toBe(KEY_SECOND);
 
         pending.get('db-1')!({ list: [{ code: 'first-code', name: 'first', instanceCode: 'inst-code' }] });
         await flushPromises();
-        expect(wrapper.findComponent(ResourceSelectStub).props('modelValue')).toBe('inst-code.second-code.second');
-        expect(wrapper.findComponent(ResourceSelectStub).props('cacheData')).toEqual([{ key: 'inst-code.second-code.second', label: 'second' }]);
+        expect(wrapper.findComponent(ResourceSelectStub).props('modelValue')).toBe(KEY_SECOND);
+        expect(wrapper.findComponent(ResourceSelectStub).props('cacheData')).toEqual([{ key: KEY_SECOND, label: 'second' }]);
         wrapper.unmount();
     });
 

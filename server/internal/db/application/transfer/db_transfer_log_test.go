@@ -31,7 +31,7 @@ type stubTransferLogRepo struct {
 	*base.RepoImpl[*entity.DbTransferLog]
 }
 
-func (s *stubTransferLogRepo) GetPageList(*entity.DbTransferLogQuery, ...string) (*model.PageResult[*entity.DbTransferLog], error) {
+func (s *stubTransferLogRepo) GetPageList(context.Context, *entity.DbTransferLogQuery, ...string) (*model.PageResult[*entity.DbTransferLog], error) {
 	return nil, nil
 }
 
@@ -39,7 +39,7 @@ type stubTransferTaskRepo struct {
 	*base.RepoImpl[*entity.DbTransferTask]
 }
 
-func (s *stubTransferTaskRepo) GetPageList(*entity.DbTransferTaskQuery, ...string) (*model.PageResult[*entity.DbTransferTask], error) {
+func (s *stubTransferTaskRepo) GetPageList(context.Context, *entity.DbTransferTaskQuery, ...string) (*model.PageResult[*entity.DbTransferTask], error) {
 	return nil, nil
 }
 
@@ -226,7 +226,7 @@ func TestCreateLogPurposeDistinguishesRunKind(t *testing.T) {
 	verifyLogId, err := app.CreateLog(ctx, task.Id, entity.DbTransferLogPurposeVerify)
 	require.NoError(t, err)
 	cache.Del(getTransferLogKey(verifyLogId))
-	app.setVerifyMetrics(verifyLogId, &TransferVerifyReport{Results: []TableVerifyResult{{SrcCount: 5}, {SrcCount: 7}}})
+	app.setVerifyMetrics(ctx, verifyLogId, &TransferVerifyReport{Results: []TableVerifyResult{{SrcCount: 5}, {SrcCount: 7}}})
 	app.EndVerify(ctx, verifyLogId, task.Id, "data verification complete", nil)
 
 	vlog := getLog(t, db, verifyLogId)
@@ -259,7 +259,7 @@ func TestLogConcurrentAppendsDoNotLoseLines(t *testing.T) {
 	}
 	wg.Wait()
 
-	final := app.getTransferLog(logId)
+	final := app.getTransferLog(ctx, logId)
 	require.NotNil(t, final)
 	for i := 0; i < n; i++ {
 		require.Contains(t, final.RunLog, fmt.Sprintf("line-%d", i), "并发追加丢行：line-%d 缺失", i)

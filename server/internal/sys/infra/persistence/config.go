@@ -19,10 +19,10 @@ func newConfigRepo() repository.Config {
 	return &configRepoImpl{}
 }
 
-func (m *configRepoImpl) GetPageList(condition *entity.Config, pageParam model.PageParam, orderBy ...string) (*model.PageResult[*entity.Config], error) {
+func (m *configRepoImpl) GetPageList(ctx context.Context, condition *entity.Config, pageParam model.PageParam, orderBy ...string) (*model.PageResult[*entity.Config], error) {
 	qd := model.NewCond().
 		Like(gormx.QuoteIdent(gormx.DB(context.Background()), "key"), condition.Key).
 		And("permission = 'all' OR LOWER(permission) LIKE LOWER(?)", "%"+condition.Permission+",%").
 		OrderBy(orderBy...)
-	return m.PageByCond(qd, pageParam)
+	return m.PageByCond(ctx, qd, pageParam)
 }

@@ -29,7 +29,7 @@ type MachineTriage interface {
 type machineTriageAppImpl struct {
 	ruleApp          AlertRule            `inject:"T"`
 	tagTreeRelateApp tagapp.TagTreeRelate `inject:"T"`
-	tagTreeApp       tagapp.TagTree       `inject:"T"`
+	tagTreeApp       tagapp.TagTreeReader `inject:"T"`
 }
 
 var _ MachineTriage = (*machineTriageAppImpl)(nil)
@@ -47,7 +47,7 @@ func (t *machineTriageAppImpl) TriageMachineHealth(ctx context.Context, rows []*
 		return nil
 	}
 
-	rules, err := t.ruleApp.ListEnabled()
+	rules, err := t.ruleApp.ListEnabled(ctx)
 	if err != nil {
 		return err
 	}

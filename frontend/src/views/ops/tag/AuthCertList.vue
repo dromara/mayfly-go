@@ -11,10 +11,15 @@
                 <el-button v-auth="'authcert:save'" type="primary" icon="plus" @click="onEdit(false)">{{ $t('common.create') }}</el-button>
             </template>
 
+            <template #username="{ data }">
+                {{ usernameOf(data) }}
+            </template>
+
             <template #resourceCode="{ data }">
                 <SvgIcon
-                    :name="EnumValue.getEnumByValue(TagResourceTypeEnum, data.resourceType)?.extra.icon"
-                    :color="EnumValue.getEnumByValue(TagResourceTypeEnum, data.resourceType)?.extra.iconColor"
+                    v-if="resourceTypeOf(data)?.extra?.icon"
+                    :name="resourceTypeOf(data)?.extra?.icon"
+                    :color="resourceTypeOf(data)?.extra?.iconColor"
                 />
                 {{ data.resourceCode }}
             </template>
@@ -26,6 +31,7 @@
             :title="editor.title"
             v-model:visible="editor.visible"
             :auth-cert="editor.authcert"
+            :confirm-loading="editor.saving"
             @confirm="onConfirmSave"
             @cancel="editor.authcert = null"
             :disable-type="state.disableAuthCertType"
@@ -41,35 +47,43 @@ import EnumValue from '@/common/Enum';
 import { TableColumn } from '@/components/data-table';
 import DataTable from '@/components/data-table/DataTable.vue';
 import { SearchItem } from '@/components/data-table/SearchForm';
+import SvgIcon from '@/components/svg-icon/index.vue';
 import { Msg, useI18nCreateTitle, useI18nDeleteConfirm, useI18nEditTitle } from '@/hooks/useI18n';
-import { reactive, toRefs, useTemplateRef } from 'vue';
+import { onMounted, reactive, toRefs, useTemplateRef } from 'vue';
+import { useI18n } from 'vue-i18n';
 import { ResourceAuthCertEdit } from '@/views/ops/component/ui';
 import { resourceAuthCertApi } from './api';
+import { authCertDisplayName, authCertUsername, refreshPublicAuthCerts } from './authCertDisplay';
 import { AuthCertCiphertextTypeEnum, AuthCertTypeEnum } from './enums';
 import type { ResourceAuthCert } from '@/types/common';
 
 const dataTableRef = useTemplateRef<InstanceType<typeof DataTable>>('dataTableRef');
+const { t } = useI18n();
+/** 公共引用行的 username 存的是被引用公共凭证编码，展示时按共享索引翻译为可读用户名 */
+const usernameOf = (cert: ResourceAuthCert) => authCertUsername(cert) || '-';
+/** 凭证归属资源的类型枚举：资源编号列用它取图标与配色，未知类型不渲染图标 */
+const resourceTypeOf = (cert: ResourceAuthCert) => EnumValue.getEnumByValue(TagResourceTypeEnum, cert.resourceType);
+
 const state = reactive({
     query: {
         pageNum: 1,
         pageSize: 0,
         resourceCode: null,
-        name: null,
         resourceType: null,
         type: null,
         ciphertextType: null,
     },
     searchItems: [
         SearchItem.input('resourceCode', 'ac.resourceCode'),
-        SearchItem.input('name', 'ac.credentialName'),
         SearchItem.select('resourceType', 'ac.resourceType').withEnum(ResourceTypeEnum),
         SearchItem.select('type', 'ac.credentialType').withEnum(AuthCertTypeEnum),
         SearchItem.select('ciphertextType', 'ac.ciphertextType').withEnum(AuthCertCiphertextTypeEnum),
     ],
     columns: [
-        TableColumn.new('name', 'common.name'),
         TableColumn.new('type', 'ac.credentialType').typeTag(AuthCertTypeEnum),
-        TableColumn.new('username', 'common.username'),
+        TableColumn.new('username', 'common.username')
+            .isSlot()
+            .setSlotText<ResourceAuthCert>((row) => usernameOf(row)),
         TableColumn.new('ciphertextType', 'ac.ciphertextType').typeTag(AuthCertCiphertextTypeEnum),
         TableColumn.new('resourceCode', 'ac.resourceCode').isSlot(),
         TableColumn.new('remark', 'common.remark'),
@@ -88,6 +102,7 @@ const state = reactive({
     editor: {
         title: '',
         visible: false,
+        saving: false,
         authcert: null as Partial<ResourceAuthCert> | null,
     },
     disableAuthCertType: [] as number[],
@@ -95,6 +110,10 @@ const state = reactive({
 });
 
 const { query, editor } = toRefs(state);
+
+onMounted(() => {
+    void refreshPublicAuthCerts();
+});
 
 const search = () => {
     void dataTableRef.value?.search();
@@ -116,6 +135,12 @@ const onEdit = (data: ResourceAuthCert | false) => {
         }
     } else {
         state.editor.title = useI18nCreateTitle('ac.ac');
+        // 凭证页只新建公共凭证；资源私有凭证在资源编辑页签发
+        state.disableAuthCertType = [
+            AuthCertTypeEnum.Private.value,
+            AuthCertTypeEnum.PrivateDefault.value,
+            AuthCertTypeEnum.Privileged.value,
+        ];
         state.editor.authcert = {
             type: AuthCertTypeEnum.Public.value,
             ciphertextType: AuthCertCiphertextTypeEnum.Password.value,
@@ -127,23 +152,31 @@ const onEdit = (data: ResourceAuthCert | false) => {
 };
 
 const onConfirmSave = async (authCert: ResourceAuthCert) => {
+    if (state.editor.saving) {
+        return;
+    }
+    state.editor.saving = true;
     try {
         await resourceAuthCertApi.save.request(authCert);
         Msg.saveSuccess();
         state.editor.visible = false;
+        void refreshPublicAuthCerts();
         search();
     } catch {
         // 失败提示由请求层统一弹出：保留弹窗让用户修正后重试，不让拒绝冒泡成未处理异常
+    } finally {
+        state.editor.saving = false;
     }
 };
 
 const onDeleteAc = async (data: ResourceAuthCert) => {
-    if (!(await useI18nDeleteConfirm(data.name))) {
+    if (!(await useI18nDeleteConfirm(authCertDisplayName(data) || t('ac.ac')))) {
         return;
     }
     try {
         await resourceAuthCertApi.delete.request({ id: data.id });
         Msg.deleteSuccess();
+        void refreshPublicAuthCerts();
         search();
     } catch {
         // 失败提示由请求层统一弹出

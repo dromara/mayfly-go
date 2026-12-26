@@ -37,10 +37,10 @@ type Instance interface {
 	ListAll(ctx context.Context) ([]*entity.DbInstance, error)
 
 	// GetDatabasesByAc 根据授权凭证名获取所有数据库名称列表（凭证已唯一确定实例）
-	GetDatabasesByAc(ctx context.Context, acName string) ([]string, error)
+	GetDatabasesByAc(ctx context.Context, acCode string) ([]string, error)
 
 	// ToDbInfo 根据实例与授权凭证返回对应的 DbInfo（含连接指纹与运行期 TLS 配置）
-	ToDbInfo(ctx context.Context, instance *entity.DbInstance, authCertName string, database string) (*dbi.DbInfo, error)
+	ToDbInfo(ctx context.Context, instance *entity.DbInstance, authCertCode string, database string) (*dbi.DbInfo, error)
 
 	// Health 采样实例的运行时健康事实（可达性 + 活动会话），供告警评估器消费。
 	//
@@ -111,8 +111,8 @@ func toDbInstances(snaps []*resentity.ResourceSnapshot) ([]*entity.DbInstance, e
 	return out, nil
 }
 
-func (app *instanceAppImpl) GetDatabasesByAc(ctx context.Context, acName string) ([]string, error) {
-	ac, err := app.resourceAuthCertApp.GetAuthCert(acName)
+func (app *instanceAppImpl) GetDatabasesByAc(ctx context.Context, acCode string) ([]string, error) {
+	ac, err := app.resourceAuthCertApp.GetAuthCert(acCode)
 	if err != nil {
 		return nil, errorx.NewBiz("db ac not found")
 	}
@@ -130,8 +130,8 @@ func (app *instanceAppImpl) GetDatabasesByAc(ctx context.Context, acName string)
 	return app.getDatabases(ctx, instance, ac)
 }
 
-func (app *instanceAppImpl) ToDbInfo(ctx context.Context, instance *entity.DbInstance, authCertName string, database string) (*dbi.DbInfo, error) {
-	ac, err := app.resourceAuthCertApp.GetAuthCert(authCertName)
+func (app *instanceAppImpl) ToDbInfo(ctx context.Context, instance *entity.DbInstance, authCertCode string, database string) (*dbi.DbInfo, error) {
+	ac, err := app.resourceAuthCertApp.GetAuthCert(authCertCode)
 	if err != nil {
 		return nil, err
 	}
@@ -204,7 +204,7 @@ func (app *instanceAppImpl) Health(ctx context.Context, instanceCode string) (*d
 
 	// 漂移事实先填：它存在平台自己的基线表里，不依赖库可达——库连不上时「结构有没有走形」仍然是已知事实，
 	// 排在后面就会被两条提前 return 跳过
-	if rows, drifted, err := app.baselineRepo.DriftStat(instanceCode); err == nil {
+	if rows, drifted, err := app.baselineRepo.DriftStat(ctx, instanceCode); err == nil {
 		// 基线行数为 0 就是没建过基线：BaselineExists 保持 false，不能拿「没漂移行」当成「有基线且稳定」
 		health.BaselineExists = rows > 0
 		health.DriftedTables = int(drifted)

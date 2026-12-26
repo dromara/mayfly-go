@@ -26,11 +26,11 @@ type AlertInhibition interface {
 	base.App[*entity.AlertInhibition]
 
 	SaveAlertInhibition(ctx context.Context, inhibition *entity.AlertInhibition) error
-	GetAlertInhibitionList(condition *entity.AlertInhibitionQuery, orderBy ...string) (*model.PageResult[*entity.AlertInhibition], error)
+	GetAlertInhibitionList(ctx context.Context, condition *entity.AlertInhibitionQuery, orderBy ...string) (*model.PageResult[*entity.AlertInhibition], error)
 	ChangeStatus(ctx context.Context, id uint64, status int8) error
 	DeleteInhibition(ctx context.Context, id uint64) error
 	// IsInhibited 检查目标事件是否被源事件抑制
-	IsInhibited(sourceEvent *entity.AlertEvent, targetEvent *entity.AlertEvent) bool
+	IsInhibited(ctx context.Context, sourceEvent *entity.AlertEvent, targetEvent *entity.AlertEvent) bool
 }
 
 type alertInhibitionAppImpl struct {
@@ -70,15 +70,15 @@ func (a *alertInhibitionAppImpl) SaveAlertInhibition(ctx context.Context, inhibi
 	return nil
 }
 
-func (a *alertInhibitionAppImpl) GetAlertInhibitionList(condition *entity.AlertInhibitionQuery, orderBy ...string) (*model.PageResult[*entity.AlertInhibition], error) {
-	return a.GetRepo().GetAlertInhibitionList(condition, orderBy...)
+func (a *alertInhibitionAppImpl) GetAlertInhibitionList(ctx context.Context, condition *entity.AlertInhibitionQuery, orderBy ...string) (*model.PageResult[*entity.AlertInhibition], error) {
+	return a.GetRepo().GetAlertInhibitionList(ctx, condition, orderBy...)
 }
 
 func (a *alertInhibitionAppImpl) ChangeStatus(ctx context.Context, id uint64, status int8) error {
 	if status != entity.AlertInhibitionStatusEnable && status != entity.AlertInhibitionStatusDisable {
 		return errorx.NewBizI(ctx, imsg.ErrInhibitionStatusInvalid)
 	}
-	if _, err := a.GetById(id); err != nil {
+	if _, err := a.GetById(ctx, id); err != nil {
 		return errorx.NewBizI(ctx, imsg.ErrInhibitionNotFound, "id", id)
 	}
 	if err := a.GetRepo().UpdateById(ctx, &entity.AlertInhibition{
@@ -92,7 +92,7 @@ func (a *alertInhibitionAppImpl) ChangeStatus(ctx context.Context, id uint64, st
 }
 
 func (a *alertInhibitionAppImpl) DeleteInhibition(ctx context.Context, id uint64) error {
-	if _, err := a.GetById(id); err != nil {
+	if _, err := a.GetById(ctx, id); err != nil {
 		return errorx.NewBizI(ctx, imsg.ErrInhibitionNotFound, "id", id)
 	}
 	// 清理源标签绑定记录
@@ -112,8 +112,8 @@ func (a *alertInhibitionAppImpl) DeleteInhibition(ctx context.Context, id uint64
 
 // IsInhibited 检查目标事件是否被源事件抑制
 // 逻辑：遍历所有启用的抑制规则，检查是否满足抑制条件
-func (a *alertInhibitionAppImpl) IsInhibited(sourceEvent *entity.AlertEvent, targetEvent *entity.AlertEvent) bool {
-	inhibitions := a.listEnabledInhibitions()
+func (a *alertInhibitionAppImpl) IsInhibited(ctx context.Context, sourceEvent *entity.AlertEvent, targetEvent *entity.AlertEvent) bool {
+	inhibitions := a.listEnabledInhibitions(ctx)
 	if len(inhibitions) == 0 {
 		return false
 	}
@@ -130,14 +130,14 @@ func (a *alertInhibitionAppImpl) IsInhibited(sourceEvent *entity.AlertEvent, tar
 }
 
 // listEnabledInhibitions 带 TTL 缓存读取启用抑制规则；查询失败时沿用上次缓存（fail-safe 不抑制）
-func (a *alertInhibitionAppImpl) listEnabledInhibitions() []*entity.AlertInhibition {
+func (a *alertInhibitionAppImpl) listEnabledInhibitions(ctx context.Context) []*entity.AlertInhibition {
 	a.inhibitionsMu.Lock()
 	defer a.inhibitionsMu.Unlock()
 
 	if !a.inhibitionsCacheAt.IsZero() && time.Since(a.inhibitionsCacheAt) < inhibitionCacheTTL {
 		return a.inhibitionsCache
 	}
-	inhibitions, err := a.GetRepo().ListEnabled()
+	inhibitions, err := a.GetRepo().ListEnabled(ctx)
 	if err != nil {
 		logx.Errorf("[alert] list enabled inhibitions error: %s", err.Error())
 		return a.inhibitionsCache
@@ -227,11 +227,11 @@ func checkInhibition(inh *entity.AlertInhibition, sourceLabels, targetLabels map
 	}
 
 	// 检查源事件是否匹配源匹配器
-	if !matchLabels(sourceMatch, sourceLabels) {
+	if !matchRuleLabelsMap(sourceMatch, sourceLabels) {
 		return false
 	}
 	// 检查目标事件是否匹配目标匹配器
-	if !matchLabels(targetMatch, targetLabels) {
+	if !matchRuleLabelsMap(targetMatch, targetLabels) {
 		return false
 	}
 	// 检查相等标签
@@ -241,18 +241,5 @@ func checkInhibition(inh *entity.AlertInhibition, sourceLabels, targetLabels map
 		}
 	}
 
-	return true
-}
-
-// matchLabels 检查 labels 是否匹配 matchers（所有 matcher 都必须满足）
-func matchLabels(matchers, labels map[string]string) bool {
-	if len(matchers) == 0 {
-		return false
-	}
-	for k, v := range matchers {
-		if labels[k] != v {
-			return false
-		}
-	}
 	return true
 }

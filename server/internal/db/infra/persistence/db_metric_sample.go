@@ -22,8 +22,8 @@ func newDbMetricSampleRepo() repository.DbMetricSample {
 }
 
 // Series 取时间窗内的采样点
-func (r *dbMetricSampleRepoImpl) Series(instanceCode string, metric string, since time.Time) ([]*entity.DbMetricSample, error) {
-	return r.SelectByCond(model.NewCond().
+func (r *dbMetricSampleRepoImpl) Series(ctx context.Context, instanceCode string, metric string, since time.Time) ([]*entity.DbMetricSample, error) {
+	return r.SelectByCond(ctx, model.NewCond().
 		Eq("instance_code", instanceCode).
 		Eq("metric", metric).
 		Ge("sample_time", since).

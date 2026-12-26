@@ -163,11 +163,11 @@ type stubRollbackRecordRepo struct {
 	record *entity.DbSQLExec
 }
 
-func (r *stubRollbackRecordRepo) GetById(_ uint64, _ ...string) (*entity.DbSQLExec, error) {
+func (r *stubRollbackRecordRepo) GetById(ctx context.Context, _ uint64, _ ...string) (*entity.DbSQLExec, error) {
 	return r.record, nil
 }
 
-func (r *stubRollbackRecordRepo) GetPageList(*entity.DbSQLExecQuery, ...string) (*model.PageResult[*entity.DbSQLExec], error) {
+func (r *stubRollbackRecordRepo) GetPageList(context.Context, *entity.DbSQLExecQuery, ...string) (*model.PageResult[*entity.DbSQLExec], error) {
 	return nil, nil
 }
 

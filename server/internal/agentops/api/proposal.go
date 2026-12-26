@@ -1,8 +1,6 @@
 package api
 
 import (
-	"strings"
-
 	"mayfly-go/internal/agentops/api/vo"
 	"mayfly-go/internal/agentops/application"
 	"mayfly-go/internal/agentops/domain/entity"
@@ -48,7 +46,7 @@ func (p *Proposal) GetPageList(rc *req.Ctx) {
 	// 否则任何持列表权限的账号都能读到他人环境的变更参数与执行结论
 	scopeOwnerToCaller(rc, func(accountId uint64) { cond.OwnerAccountId = accountId })
 
-	pageRes, err := p.proposalApp.GetPageList(cond, pageParam, "id desc")
+	pageRes, err := p.proposalApp.GetPageList(rc.MetaCtx, cond, pageParam, "id desc")
 	biz.ErrIsNil(err)
 
 	// 读路径惰性对账：按工单终态校准待审批提案（已取消/终止 → rejected，已完成 → approved）。
@@ -61,7 +59,7 @@ func (p *Proposal) GetPageList(rc *req.Ctx) {
 // GetById 提案详情（含锁定参数、理由、执行结果与校验结论，供详情抽屉展示）
 func (p *Proposal) GetById(rc *req.Ctx) {
 	id := cast.ToUint64(rc.PathParam("id"))
-	proposal, err := p.proposalApp.GetById(id)
+	proposal, err := p.proposalApp.GetById(rc.MetaCtx, id)
 	biz.ErrIsNil(err)
 	biz.ErrIsNil(assertResourceOwned(rc, proposal.OwnerAccountId))
 
@@ -69,23 +67,15 @@ func (p *Proposal) GetById(rc *req.Ctx) {
 	rc.ResData = resVo.List[0]
 }
 
-// Delete 批量删除提案（逗号分隔 id）；仅终态提案可删（网关内校验，在途审批拒绝删除）
+// Delete 批量删除提案（逗号分隔 id）；仅终态提案可删（网关内校验，在途审批拒绝删除）。
+// 先取后断言：提案只有终态可删，但「谁的终态」仍要分人——否则任何持删除权限的账号
+// 都能抹掉他人的变更审计痕迹（提案里带着「谁批准了什么高危变更」的完整证据）
 func (p *Proposal) Delete(rc *req.Ctx) {
-	idsStr := rc.PathParam("ids")
-	rc.ReqParam = idsStr
-	for _, id := range strings.Split(idsStr, ",") {
-		// 跳过空段：批量删除末尾空串会变成 id=0 的无意义查询
-		if id == "" {
-			continue
-		}
-		proposalId := cast.ToUint64(id)
-		// 先取后断言：提案只有终态可删，但「谁的终态」仍要分人——否则任何持删除权限的账号
-		// 都能抹掉他人的变更审计痕迹（提案里带着「谁批准了什么高危变更」的完整证据）
-		proposal, err := p.proposalApp.GetById(proposalId)
-		biz.ErrIsNil(err)
-		biz.ErrIsNil(assertResourceOwned(rc, proposal.OwnerAccountId))
-		biz.ErrIsNil(p.proposalApp.Delete(rc.MetaCtx, proposalId))
-	}
+	deleteOwnedBatch(rc,
+		p.proposalApp.GetById,
+		func(proposal *entity.Proposal) uint64 { return proposal.OwnerAccountId },
+		func(id uint64) error { return p.proposalApp.Delete(rc.MetaCtx, id) },
+	)
 }
 
 var _ req.RouterApi = (*Proposal)(nil)

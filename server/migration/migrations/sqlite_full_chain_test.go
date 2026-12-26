@@ -13,7 +13,7 @@ import (
 )
 
 // 完整迁移链（initdb → 最新版本）必须在全新 SQLite 上一次跑通。
-// 迁移原生 SQL 只能用 MySQL 与 SQLite 的方言交集，任何单方言函数
+// 迁移原生 SQL 只能用 MySQL / PostgreSQL / SQLite 三方言交集，任何单方言函数
 // （NOW/CONCAT 等）都会让 SQLite 用户升级到一半 panic 回滚
 func TestFullMigrationChainOnSqlite(t *testing.T) {
 	db := migtest.OpenSqlite(t)

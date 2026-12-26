@@ -121,7 +121,7 @@ func TestFileAccessListByKeys(t *testing.T) {
 	// 元数据查询不设访问模式门槛：界面由统一文件组件按 key 回显文件名与大小，
 	// 私有产物同样要回显（否则迁移导出文件列表里已生成文件的行会显示成空白）
 	var rows []fileRow
-	require.NoError(t, app.ListByKeys([]string{"p1", "s1", "z1"}, &rows))
+	require.NoError(t, app.ListByKeys(context.Background(), []string{"p1", "s1", "z1"}, &rows))
 	require.Len(t, rows, 3)
 
 	byKey := make(map[string]string, len(rows))
@@ -133,6 +133,6 @@ func TestFileAccessListByKeys(t *testing.T) {
 
 	// 空 key 集合不查库也不报错
 	var none []fileRow
-	require.NoError(t, app.ListByKeys(nil, &none))
+	require.NoError(t, app.ListByKeys(context.Background(), nil, &none))
 	assert.Empty(t, none)
 }

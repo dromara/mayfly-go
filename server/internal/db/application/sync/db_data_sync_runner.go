@@ -26,7 +26,7 @@ func (app *DataSyncAppImpl) Run(ctx context.Context, id uint64) error {
 		return errorx.NewBiz("the task is running")
 	}
 
-	task, err := app.GetById(id)
+	task, err := app.GetById(ctx, id)
 	if err != nil {
 		app.runGuard.ReleaseWithRunId(id, runId)
 		return errorx.NewBiz("task not found")

@@ -23,8 +23,8 @@ func InitIoc() {
 }
 
 // CurrentInfo 获取当前配置对应的存储介质信息
-func (r *Resolver) CurrentInfo() domainstorage.Info {
-	cfg := config.GetFileConfig()
+func (r *Resolver) CurrentInfo(ctx context.Context) domainstorage.Info {
+	cfg := config.GetFileConfig(ctx)
 	if cfg.S3 != nil {
 		return domainstorage.Info{Type: domainstorage.TypeS3, Bucket: cfg.S3.Bucket}
 	}
@@ -33,7 +33,7 @@ func (r *Resolver) CurrentInfo() domainstorage.Info {
 
 // GetStorage 获取当前配置对应的存储实现
 func (r *Resolver) GetStorage(ctx context.Context) (domainstorage.Storage, error) {
-	return r.getStorageByType(ctx, r.CurrentInfo().Type)
+	return r.getStorageByType(ctx, r.CurrentInfo(ctx).Type)
 }
 
 // GetByFileInfo 根据文件记录的存储元信息获取对应的存储实现。
@@ -49,7 +49,7 @@ func (r *Resolver) GetByFileInfo(ctx context.Context, storageType string, extraB
 	}
 
 	if storageType == domainstorage.TypeS3 && extraBucket != "" {
-		if info := r.CurrentInfo(); info.Type == domainstorage.TypeS3 && extraBucket != info.Bucket {
+		if info := r.CurrentInfo(ctx); info.Type == domainstorage.TypeS3 && extraBucket != info.Bucket {
 			return nil, errorx.NewBizI(ctx, imsg.ErrS3BucketMismatch, "bucket", extraBucket, "current", info.Bucket)
 		}
 	}
@@ -70,7 +70,7 @@ var (
 // 开闭原则：新增存储介质只需实现 domainstorage.Storage 接口并在此扩展选择逻辑）。
 // 若指定 s3 但未配置 s3 则返回错误
 func (r *Resolver) getStorageByType(ctx context.Context, storageType string) (domainstorage.Storage, error) {
-	cfg := config.GetFileConfig()
+	cfg := config.GetFileConfig(ctx)
 
 	var fp string
 	var build func() (domainstorage.Storage, error)

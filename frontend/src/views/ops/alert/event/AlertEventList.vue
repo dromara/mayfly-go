@@ -32,7 +32,7 @@
         <div class="table-container">
             <data-table ref="dataTableRef" :page-api="alertEventApi.list" :search-items="searchItems" v-model:query-form="query" :columns="columns">
                 <template #resourceName="{ data }">
-                    {{ data.resourceName || `${getResourceTypeLabel(data.resourceType)}#${data.resourceCode}` }}
+                    {{ data.resourceName || getResourceTypeLabel(data.resourceType) }}
                 </template>
 
                 <template #metric="{ data }">
@@ -108,8 +108,8 @@ const AlertEventStatusClosed = AlertEventStatusEnum.Closed.value;
 
 const searchItems = [
     SearchItem.input('keyword', 'alert.ruleName').withPlaceholder('common.keyword'),
-    SearchItem.select('status', 'alert.status').withOptions(Object.values(AlertEventStatusEnum).map((e) => ({ value: e.value, label: e.label }))),
-    SearchItem.select('priority', 'alert.priority').withOptions(Object.values(AlertPriorityEnum).map((e) => ({ value: e.value, label: e.label }))),
+    SearchItem.select('status', 'alert.status').withEnum(AlertEventStatusEnum),
+    SearchItem.select('priority', 'alert.priority').withEnum(AlertPriorityEnum),
 ];
 
 const columns = [

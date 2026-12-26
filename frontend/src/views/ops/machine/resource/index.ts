@@ -1,7 +1,6 @@
 import { ResourceTypeEnum } from '@/common/commonEnum';
 import { Msg } from '@/hooks/useI18n';
 import router from '@/router';
-import type { ResourceAuthCert } from '@/types/common';
 import { machineApi } from '@/views/ops/machine/api';
 import { MachineProtocolEnum } from '@/views/ops/machine/enums';
 import { defineResourceConfig } from '@/views/ops/resource';
@@ -10,13 +9,17 @@ import type { ResourceAction, ResourceActionContext } from '@/views/ops/resource
 import type { ResourceVO } from '@/views/ops/resource';
 import { listSortedResourcesByTag } from '@/views/ops/resource';
 import { createResourceOpTab, showResourceOpOverlay } from '@/views/ops/resource';
-import { registerCommand, registerContributor, registerMenu, type TreeCommandCtx, type TreeNode, type TreeNodeData } from '@/views/ops/resource';
+import { registerCommand, registerContributor, registerMenu, type TreeCommandCtx, type TreeNode } from '@/views/ops/resource';
 import { registerRefLeaf } from '@/views/ops/resource';
+import type { ResourceAuthCert } from '@/types/common';
+import { loadAuthCertDisplayUsername, resolvePublicAuthCertMap } from '@/views/ops/tag/authCertDisplay';
 import {
-    AuthCertIcon,
+    buildMachineAuthCertNodes,
     FileIcon,
     MachineIcon,
     MachineKind,
+    machineNodeKey,
+    machineNodePath,
     MachineAuthCertKind,
     firstAuthCert,
     isSshVariant,
@@ -59,7 +62,7 @@ const openTerminalTab = async (ctx: TreeCommandCtx) => {
     if (!ac) {
         return;
     }
-    const key = `${m.code}.${ac.name}.${new Date().getTime()}`;
+    const key = `${m.code}.${ac.code}.${new Date().getTime()}`;
     createResourceOpTab({
         key,
         nodeKey: ctx.node.key,
@@ -69,7 +72,7 @@ const openTerminalTab = async (ctx: TreeCommandCtx) => {
         componentProps: {
             tabKey: key,
             machineCode: m.code,
-            authCertName: ac.name,
+            authCertCode: ac.code,
             variant: m.variant,
         },
 
@@ -103,7 +106,7 @@ registerCommand({
     icon: 'Monitor',
     handler: async (ctx: TreeCommandCtx) => {
         const m = machineParams(ctx.node);
-        const ac = m.selectAuthCert?.name || '';
+        const ac = m.selectAuthCert?.code || '';
 
         if (isSshVariant(m.variant)) {
             const { href } = router.resolve({
@@ -139,10 +142,10 @@ registerCommand({
     icon: 'FolderOpened',
     handler: async (ctx: TreeCommandCtx) => {
         const m = machineParams(ctx.node);
-        const acName = m.selectAuthCert?.name || '';
+        const acCode = m.selectAuthCert?.code || '';
 
         // 直接打开文件管理 tab，FileTab 内部会处理配置选择
-        const tabKey = `${m.code}.${acName}`;
+        const tabKey = `${m.code}.${acCode}`;
         createResourceOpTab({
             key: tabKey,
             nodeKey: ctx.node.key,
@@ -154,7 +157,7 @@ registerCommand({
             componentProps: {
                 tabKey: tabKey,
                 machineCode: m.code,
-                authCertName: acName,
+                authCertCode: acCode,
                 variant: m.variant,
             },
         });
@@ -171,7 +174,7 @@ registerCommand({
         // 显示脚本管理弹窗（已存在则更新 props，否则注册）
         showResourceOpOverlay('script_manage', ScriptManage, {
             machineCode: m.code,
-            authCertName: m.selectAuthCert?.name || '',
+            authCertCode: m.selectAuthCert?.code || '',
             title: `${m.name} => ${m.selectAuthCert?.username || ''}@${m.host}`,
         });
     },
@@ -256,7 +259,7 @@ registerCommand({
         showResourceOpOverlay('machine_task', ExecTaskCenter, {
             machineCode: m.code,
             machineName: m.name,
-            authCertName: m.selectAuthCert?.name || '',
+            authCertCode: m.selectAuthCert?.code || '',
         });
     },
 });
@@ -319,27 +322,18 @@ registerContributor({
     locateCode: (node) => (node.params as MachineNodeParams).code,
     loadRoots: async (tagPath) => {
         const list = await listSortedResourcesByTag(ResourceTypeEnum.Machine.value, tagPath ?? '');
+        const publicCerts = await resolvePublicAuthCertMap(list.flatMap((x) => x.authCerts ?? []));
         return list.map((x) => ({
-            key: `${x.code}`,
+            key: machineNodeKey(x.code),
+            path: machineNodePath(x.code),
             kind: MachineKind,
             label: x.name,
             icon: MachineIcon,
             disabled: x.status == -1 && isSshVariant(x.variant),
-            params: toNodeParams(x),
+            params: toNodeParams(x, tagPath ?? '', publicCerts),
         }));
     },
-    loadChildren: async (node) => {
-        const machine = node.params as MachineNodeParams;
-        const authCerts = machine.authCerts || [];
-        return authCerts.map((x: ResourceAuthCert): TreeNodeData => ({
-            key: `${node.key}.${x.name}`,
-            kind: MachineAuthCertKind,
-            label: x.username,
-            icon: AuthCertIcon,
-            disabled: machine.status == -1 && isSshVariant(machine.variant),
-            params: { ...machine, selectAuthCert: x },
-        }));
-    },
+    loadChildren: async (node) => buildMachineAuthCertNodes(node.params as MachineNodeParams, node.path),
 });
 
 // 授权凭证节点（叶子，双击打开终端）：选择/引用场景的终级粒度（选到凭证才是完整授权目标）
@@ -347,28 +341,28 @@ registerContributor({
     kind: MachineAuthCertKind,
     selectable: true,
     renderer: NodeMachineAc,
-    // 凭证节点 params 展开了父机器参数，定位 code 必须取凭证自身 name（后端凭证 Code=rac.Name），不能取 params.code
-    locateCode: (node) => (node.params as MachineNodeParams).selectAuthCert?.name,
+    // 凭证节点显式携带父机器字段，定位 code 必须取凭证自身 name（后端凭证 Code=rac.Name），不能取 params.code
+    locateCode: (node) => (node.params as MachineNodeParams).selectAuthCert?.code,
 });
 
-// 引用叶子：AI `@` 引用等场景选到凭证即完整引用（机器命令的 authCertName 参数不再缺失触发中断补全）
+// 引用叶子：AI `@` 引用等场景选到凭证即完整引用（机器命令的 authCertCode 参数不再缺失触发中断补全）
 registerRefLeaf({
     kind: MachineAuthCertKind,
-    rootResourceType: ResourceTypeEnum.Machine.value,
+    rootResourceTypes: [ResourceTypeEnum.Machine.value],
     build: (m) => {
-        // 凭证叶子 params = {...机器参数, selectAuthCert}
+        // 凭证叶子 params = 父机器字段 + selectAuthCert（显式字段快照）
         const cert = m.selectAuthCert || {};
-        const username = String(cert.username || cert.name || '');
+        const username = String(cert.username || '');
         return {
             resourceType: 'machine',
-            label: `${m.name}(${username})`,
+            label: username ? `${m.name}(${username})` : String(m.name ?? ''),
             // 端点取统一资源模型的 host/port（节点参数里没有 ip 字段）
-            description: `${username}@${m.host}:${m.port}`,
+            description: username ? `${username}@${m.host}:${m.port}` : `${m.host}:${m.port}`,
             extra: {
                 code: String(m.code ?? ''),
                 ip: String(m.host ?? ''),
                 port: String(m.port ?? ''),
-                authCertName: String(cert.name ?? ''),
+                authCertCode: String(cert.code ?? ''),
                 username,
             },
         };
@@ -377,17 +371,18 @@ registerRefLeaf({
 
 // ---------------------------------- 列表声明式扩展 ----------------------------------
 
-const openRowTerminalTab = (row: ResourceVO, certName?: string) => {
-    const ac = certOf(row, certName);
-    const key = `${row.code}.${ac?.name ?? ''}.${Date.now()}`;
+const openRowTerminalTab = async (row: ResourceVO, certCode?: string) => {
+    const ac = certOf(row, certCode);
+    const username = await loadAuthCertDisplayUsername(ac);
+    const key = `${row.code}.${ac?.code ?? ''}.${Date.now()}`;
     createResourceOpTab({
         key,
-        name: `${ac?.username || ''}@${row.name}`,
+        name: `${username}@${row.name}`,
         component: TerminalTab,
         componentProps: {
             tabKey: key,
             machineCode: row.code,
-            authCertName: ac?.name ?? '',
+            authCertCode: ac?.code ?? '',
             variant: row.variant,
         },
         tabComponent: TerminalTabLabel,
@@ -398,36 +393,37 @@ const openRowTerminalTab = (row: ResourceVO, certName?: string) => {
     });
 };
 
-const openRowFileTab = (row: ResourceVO, certName?: string) => {
-    const ac = certOf(row, certName);
-    const tabKey = `${row.code}.${ac?.name ?? ''}`;
+const openRowFileTab = async (row: ResourceVO, certCode?: string) => {
+    const ac = certOf(row, certCode);
+    const username = await loadAuthCertDisplayUsername(ac);
+    const tabKey = `${row.code}.${ac?.code ?? ''}`;
     createResourceOpTab({
         key: tabKey,
-        name: `${ac?.username || ''}@${row.name}`,
+        name: `${username}@${row.name}`,
         component: FileTab,
         tabComponentProps: { icon: FileIcon },
         componentProps: {
             tabKey,
             machineCode: row.code,
-            authCertName: ac?.name ?? '',
+            authCertCode: ac?.code ?? '',
             variant: row.variant,
         },
     });
 };
 
-const openRowRdpNewTab = (row: ResourceVO, certName?: string) => {
-    const ac = certOf(row, certName);
+const openRowRdpNewTab = (row: ResourceVO, certCode?: string) => {
+    const ac = certOf(row, certCode);
     const { href } = router.resolve({
         path: `/machine/terminal-rdp`,
-        query: { machineCode: row.code, ac: ac?.name ?? '', name: row.name },
+        query: { machineCode: row.code, ac: ac?.code ?? '', name: row.name },
     });
     window.open(href, '_blank', 'noopener,noreferrer');
 };
 
-const rowAuthCertName = (row: ResourceVO) => firstAuthCert(row)?.name ?? '';
+const rowAuthCertCode = (row: ResourceVO) => firstAuthCert(row)?.code ?? '';
 
-/** 按选定的凭证名取凭证（未选或失配时回落首个凭证，与页签取数同一口径） */
-const certOf = (row: ResourceVO, name?: string) => (row.authCerts ?? []).find((a) => a.name === name) ?? firstAuthCert(row);
+/** 按选定的凭证编码取凭证（未选或失配时回落首个凭证，与页签取数同一口径） */
+const certOf = (row: ResourceVO, code?: string) => (row.authCerts ?? []).find((a) => a.code === code) ?? firstAuthCert(row);
 
 const machineRowActions: ResourceAction[] = [
     {
@@ -438,7 +434,7 @@ const machineRowActions: ResourceAction[] = [
         disabled: (row) => row?.status == -1 || !firstAuthCert(row ?? {}),
         needs: authCertTargets,
         scope: 'workspace',
-        handler: ({ row, target }) => row && openRowTerminalTab(row, target?.value),
+        handler: ({ row, target }) => (row ? void openRowTerminalTab(row, target?.value) : undefined),
     },
     {
         key: 'rdp',
@@ -457,7 +453,7 @@ const machineRowActions: ResourceAction[] = [
         disabled: (row) => row?.status == -1 || !firstAuthCert(row ?? {}),
         // VNC 无独立页面：terminal-rdp 页不传 variant、恒按 rdp 协议渲染，VNC 机器会被错当 RDP 连接；
         // 这里开工作区终端页签（TerminalTab 按 variant 交给 MachineRdp 走 VNC 分支）
-        handler: ({ row }) => row && openRowTerminalTab(row),
+        handler: ({ row }) => (row ? void openRowTerminalTab(row) : undefined),
     },
     {
         key: 'file',
@@ -467,7 +463,7 @@ const machineRowActions: ResourceAction[] = [
         disabled: (row) => row?.status == -1 || !firstAuthCert(row ?? {}),
         needs: authCertTargets,
         scope: 'workspace',
-        handler: ({ row, target }) => row && openRowFileTab(row, target?.value),
+        handler: ({ row, target }) => (row ? void openRowFileTab(row, target?.value) : undefined),
     },
     {
         key: 'script',
@@ -477,13 +473,14 @@ const machineRowActions: ResourceAction[] = [
         show: (row) => isSshVariant(row?.variant),
         disabled: (row) => row?.status == -1,
         // 浮层动作：不声明 needs，按首个凭证回落（多凭证时也能打开）
-        handler: ({ row }) => {
+        handler: async ({ row }) => {
             if (!row) return;
             const ac = certOf(row);
+            const username = await loadAuthCertDisplayUsername(ac);
             showResourceOpOverlay('script_manage', ScriptManage, {
                 machineCode: row.code,
-                authCertName: ac?.name ?? '',
-                title: `${row.name} => ${ac?.username || ''}@${row.host}`,
+                authCertCode: ac?.code ?? '',
+                title: `${row.name} => ${username}@${row.host}`,
             });
         },
     },
@@ -533,7 +530,7 @@ const machineRowActions: ResourceAction[] = [
             showResourceOpOverlay('machine_task', ExecTaskCenter, {
                 machineCode: row.code,
                 machineName: row.name,
-                authCertName: rowAuthCertName(row),
+                authCertCode: rowAuthCertCode(row),
             });
         },
     },

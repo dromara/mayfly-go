@@ -251,6 +251,7 @@ import { CONSOLE_KEY_PLACEHOLDER } from '../keyview/descriptor';
 import { viewAppearance } from '../keyview/appearance';
 import { PERM_DATA_DEL, PERM_DATA_SAVE } from '../keyview/permission';
 import { RedisInst } from '../redis';
+import { redisNodeKey } from './helpers';
 import type { RedisOpTabApi } from './index';
 import { useKeyScan } from './composables/useKeyScan';
 import { keyTreeFieldNames, useKeyTree, type ContextmenuRef } from './composables/useKeyTree';
@@ -410,14 +411,11 @@ const runScan = async (appendKey = true) => {
     tree.renderKeyTree(appendKey ? 'append' : 'full', newKeys);
 };
 
-/**
- * key 数量变化后失效左侧资源树的实例节点，让 db 角标重新按 keyspace 取值。
- * 角标数据属于实例节点的子层，因此失效的是实例节点 key（= 实例 code），与 db 模块同一事件约定
- */
+/** key 数量变化后失效左侧资源树的实例节点（path 编码 `redis:<code>`），让角标重新按 keyspace 取值 */
 const invalidateTreeCount = () => {
     const code = props.redisInfo.code;
     if (code) {
-        treeEvents.emit('node:invalidate', { key: String(code) });
+        treeEvents.emit('node:invalidate', { key: redisNodeKey(String(code)) });
     }
 };
 

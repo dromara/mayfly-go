@@ -77,7 +77,7 @@ func waitProposalStatus(t *testing.T, gw *proposalGatewayImpl, id uint64, want s
 	deadline := time.Now().Add(5 * time.Second)
 	var got *entity.Proposal
 	for time.Now().Before(deadline) {
-		p, err := gw.GetById(id)
+		p, err := gw.GetById(context.Background(), id)
 		if err == nil && p != nil && p.Status == want {
 			return p
 		}
@@ -122,7 +122,7 @@ type fakeProcdef struct {
 	def *flowentity.Procdef // nil → 返回 not found（模拟未配置审批流）
 }
 
-func (f *fakeProcdef) GetByCond(cond any) error {
+func (f *fakeProcdef) GetByCond(ctx context.Context, cond any) error {
 	if f.def == nil {
 		return errors.New("procdef not found")
 	}
@@ -182,7 +182,7 @@ func (f *fakeProcinst) StartProc(_ context.Context, _ uint64, reqParam *flowdto.
 	return pi, nil
 }
 
-func (f *fakeProcinst) GetById(id uint64, _ ...string) (*flowentity.Procinst, error) {
+func (f *fakeProcinst) GetById(ctx context.Context, id uint64, _ ...string) (*flowentity.Procinst, error) {
 	if pi, ok := f.byId[id]; ok {
 		return pi, nil
 	}
@@ -230,7 +230,7 @@ func TestProposalRecordFailClosed(t *testing.T) {
 
 // TestProposalRecordRejectsMalformedParams 登记时就必须校验参数形状，不能只放在下发受控执行许可时。
 //
-// 端到端实测到模型提交的 params 少了必填 remark（形如 {"authCertName":"…","command":"true"}）
+// 端到端实测到模型提交的 params 少了必填 remark（形如 {"authCertCode":"…","command":"true"}）
 // 却登记成功并进审批流：审批人看不到「执行目的」这个关键判断依据，变更还要等执行那步
 // 才被拒，白走一轮审批。
 // 必须断言失败原因：只断 Error 会被无关校验顺带满足（同类变异存活过一次）
@@ -244,7 +244,7 @@ func TestProposalRecordRejectsMalformedParams(t *testing.T) {
 	// 真实形态：键名都对但缺必填 remark
 	_, err := gw.Record(ctx, &aitools.ProposalDraft{
 		Title: "在 aliyun 执行 true", Action: "MachineCommandExec",
-		Params: `{"authCertName":"c1","command":"true"}`, Risk: "low", Reason: "r",
+		Params: `{"authCertCode":"c1","command":"true"}`, Risk: "low", Reason: "r",
 		OwnerAccountId: 7, OwnerUsername: "ops",
 	})
 	require.Error(t, err, "缺必填项的提案不得入库")
@@ -263,7 +263,7 @@ func TestProposalRecordRejectsMalformedParams(t *testing.T) {
 	// 形状齐备时正常登记：上面两条必须是因为参数形状被拒，而不是测试构造本身有问题
 	rec, err := gw.Record(ctx, &aitools.ProposalDraft{
 		Title: "好提案", Action: "MachineCommandExec",
-		Params: `{"authCertName":"c1","command":"true","remark":"探活"}`, Risk: "low", Reason: "r",
+		Params: `{"authCertCode":"c1","command":"true","remark":"探活"}`, Risk: "low", Reason: "r",
 		OwnerAccountId: 7, OwnerUsername: "ops",
 	})
 	require.NoError(t, err)
@@ -313,7 +313,7 @@ func TestProposalRecordNoProcdef(t *testing.T) {
 	require.Zero(t, rec.ProcInstId, "未发起工单")
 	require.NotEmpty(t, rec.Message)
 
-	saved, gerr := gw.GetById(rec.ProposalId)
+	saved, gerr := gw.GetById(context.Background(), rec.ProposalId)
 	require.NoError(t, gerr)
 	require.Equal(t, entity.ProposalStatusPending, saved.Status)
 	require.Equal(t, "ExecSql", saved.Action)
@@ -328,7 +328,7 @@ func TestProposalRecordStartsApproval(t *testing.T) {
 	t.Cleanup(gw.StopExecutionWorker)
 
 	rec, err := gw.Record(context.Background(), &aitools.ProposalDraft{
-		Title: "重启服务", Action: "MachineCommandExec", Params: `{"authCertName":"c1","command":"systemctl restart x","remark":"重启服务"}`,
+		Title: "重启服务", Action: "MachineCommandExec", Params: `{"authCertCode":"c1","command":"systemctl restart x","remark":"重启服务"}`,
 		Risk: "critical", Reason: "进程假死", OwnerAccountId: 3, OwnerUsername: "ops3",
 	})
 	require.NoError(t, err)
@@ -342,7 +342,7 @@ func TestProposalRecordStartsApproval(t *testing.T) {
 	require.Equal(t, bizKeyPrefix+strconv.FormatUint(rec.ProposalId, 10), sp.BizKey)
 	require.NotEmpty(t, sp.BizForm, "工单须携带提案详情表单")
 
-	saved, gerr := gw.GetById(rec.ProposalId)
+	saved, gerr := gw.GetById(context.Background(), rec.ProposalId)
 	require.NoError(t, gerr)
 	require.Equal(t, uint64(9001), saved.ProcInstId, "回写工单实例 id")
 	require.Equal(t, uint64(555), saved.ProcDefId, "回写工单定义 id")
@@ -364,7 +364,7 @@ func TestProposalRecordStartProcFailSoft(t *testing.T) {
 	require.Zero(t, rec.ProcInstId)
 	require.NotEmpty(t, rec.Message)
 
-	saved, gerr := gw.GetById(rec.ProposalId)
+	saved, gerr := gw.GetById(context.Background(), rec.ProposalId)
 	require.NoError(t, gerr)
 	require.Equal(t, entity.ProposalStatusPending, saved.Status, "提案仍在库、待审批")
 }
@@ -438,16 +438,16 @@ func TestProposalFlowBizHandleExecutes(t *testing.T) {
 	require.Equal(t, "ops", saved.OwnerUsername, "负责人账号名在多次状态流转后仍须读回")
 
 	// 闭环产出 exec + verify 两条 Run，档位正确
-	cnt, cerr := runSvc.CountByCond(&entity.Run{})
+	cnt, cerr := runSvc.CountByCond(context.Background(), &entity.Run{})
 	require.NoError(t, cerr)
 	require.Equal(t, int64(2), cnt)
 
-	execRun, _ := runSvc.GetById(saved.ExecRunId)
+	execRun, _ := runSvc.GetById(context.Background(), saved.ExecRunId)
 	require.Equal(t, headless.ProfileExecutor, execRun.ProfileId)
 	require.Equal(t, entity.RunStatusSucceeded, execRun.Status)
 	// 许可随运行落库（运行自持）：同步/异步两条路径同源
 	require.Equal(t, []string{"ExecSql"}, execRun.AllowedToolNames())
-	verifyRun, _ := runSvc.GetById(saved.VerifyRunId)
+	verifyRun, _ := runSvc.GetById(context.Background(), saved.VerifyRunId)
 	require.Equal(t, headless.ProfileReviewer, verifyRun.ProfileId)
 	require.Equal(t, entity.RunStatusSucceeded, verifyRun.Status)
 }
@@ -475,7 +475,7 @@ func TestProposalFlowBizHandleLocatesByBizKey(t *testing.T) {
 
 	saved := waitProposalStatus(t, gw, p.Id, entity.ProposalStatusExecuted)
 	require.Equal(t, uint64(9100), saved.ProcInstId, "按业务键找到后必须补回关联")
-	cnt, _ := runSvc.CountByCond(&entity.Run{})
+	cnt, _ := runSvc.CountByCond(context.Background(), &entity.Run{})
 	require.Equal(t, int64(2), cnt, "兜底路径同样走完执行+校验")
 }
 
@@ -504,7 +504,7 @@ func TestProposalNonToolActionRefusesExecution(t *testing.T) {
 	require.Contains(t, saved.Err, "restart-service", "失败原因要能直接指出是哪个动作解析不出工具")
 	require.Zero(t, saved.ExecRunId)
 	require.Equal(t, 0, runs, "解析不出许可就不得启动任何执行运行")
-	cnt, _ := runSvc.CountByCond(&entity.Run{})
+	cnt, _ := runSvc.CountByCond(context.Background(), &entity.Run{})
 	require.Equal(t, int64(0), cnt)
 }
 
@@ -526,9 +526,9 @@ func TestProposalFlowBizHandleNonCompleted(t *testing.T) {
 	require.NoError(t, err)
 	require.Nil(t, res, "非完成状态不处理")
 
-	saved, _ := gw.GetById(p.Id)
+	saved, _ := gw.GetById(context.Background(), p.Id)
 	require.Equal(t, entity.ProposalStatusPending, saved.Status, "未流转")
-	cnt, _ := runSvc.CountByCond(&entity.Run{})
+	cnt, _ := runSvc.CountByCond(context.Background(), &entity.Run{})
 	require.Equal(t, int64(0), cnt, "未产运行")
 }
 
@@ -550,7 +550,7 @@ func TestProposalFlowBizHandleIdempotent(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, AckMessageAlreadyProcessed, res.(map[string]any)[AckKeyMessage])
 
-	cnt, _ := runSvc.CountByCond(&entity.Run{})
+	cnt, _ := runSvc.CountByCond(context.Background(), &entity.Run{})
 	require.Equal(t, int64(0), cnt, "终态短路，不重复产运行")
 }
 
@@ -589,7 +589,7 @@ func TestProposalFlowBizHandleCasLose(t *testing.T) {
 	require.Equal(t, AckMessageAlreadyClaimed, res2.(map[string]any)[AckKeyMessage])
 
 	// 情形 A 产出 exec+verify 两条；情形 B 一条也不新增
-	cnt, _ := runSvc.CountByCond(&entity.Run{})
+	cnt, _ := runSvc.CountByCond(context.Background(), &entity.Run{})
 	require.Equal(t, int64(2), cnt, "CAS 落败但已在执行的提案不得重复产运行")
 }
 
@@ -642,7 +642,7 @@ func TestProposalExecToolFailureMarksFailed(t *testing.T) {
 
 	// action 必须是可变工具（只读工具已被能力闸门拦住）：本用例测的是「工具报错→提案 failed」，
 	// 不是测 action 准入，因此用真实可变工具 + 合形参数
-	p := &entity.Proposal{Action: "MachineCommandExec", Params: `{"authCertName":"c1","command":"true","remark":"e2e"}`, Risk: "low", Reason: "r",
+	p := &entity.Proposal{Action: "MachineCommandExec", Params: `{"authCertCode":"c1","command":"true","remark":"e2e"}`, Risk: "low", Reason: "r",
 		Status: entity.ProposalStatusPending, OwnerAccountId: 1, ProcInstId: 9300}
 	require.NoError(t, gw.Save(context.Background(), p))
 
@@ -661,7 +661,7 @@ func TestProposalExecToolFailureMarksFailed(t *testing.T) {
 	require.Equal(t, flowentity.ProcinstBizStatusFail, recs[0].BizStatus)
 	require.Contains(t, recs[0].HandleRes, "Access denied")
 
-	execRun, gerr := runSvc.GetById(saved.ExecRunId)
+	execRun, gerr := runSvc.GetById(context.Background(), saved.ExecRunId)
 	require.NoError(t, gerr)
 	require.Equal(t, entity.RunStatusSucceeded, execRun.Status, "run 自身仍是成功（它确实跑完了）")
 	require.Len(t, execRun.ToolErrors(), 1, "工具级失败必须随运行自持")
@@ -708,14 +708,14 @@ func TestProposalSyncProcStatus(t *testing.T) {
 	// 的永久矛盾（实测到一条提案就这么停了五天，而它的工单回执里写着 execution=queued）
 	require.Equal(t, entity.ProposalStatusApproved, pCompleted.Status, "工单已完成 → approved，交给停滞清扫接手")
 
-	saved, _ := gw.GetById(pCancelled.Id)
+	saved, _ := gw.GetById(context.Background(), pCancelled.Id)
 	require.Equal(t, entity.ProposalStatusRejected, saved.Status, "对账结果落库")
-	savedCompleted, _ := gw.GetById(pCompleted.Id)
+	savedCompleted, _ := gw.GetById(context.Background(), pCompleted.Id)
 	require.Equal(t, entity.ProposalStatusApproved, savedCompleted.Status, "完成对账同样要落库（否则下一次读取又重来一遍）")
 	require.Zero(t, savedCompleted.ExecRunId, "对账不得凭空造出执行运行关联")
 
 	// 对账跑在读路径（提案列表）上，绝不得产生运行：那等于一次 GET 请求就对目标机器下发命令
-	cnt, cerr := runSvc.CountByCond(&entity.Run{})
+	cnt, cerr := runSvc.CountByCond(context.Background(), &entity.Run{})
 	require.NoError(t, cerr)
 	require.Equal(t, int64(0), cnt, "读路径对账只改状态，不得产出任何运行")
 }
@@ -783,7 +783,7 @@ func TestProposalDeleteTerminalOnly(t *testing.T) {
 // 否则用例测不到「重投」而只测到「改状态」
 const (
 	stalledProposalAction = "MachineCommandExec"
-	stalledProposalParams = `{"authCertName":"c1","command":"true","remark":"停滞重投用例"}`
+	stalledProposalParams = `{"authCertCode":"c1","command":"true","remark":"停滞重投用例"}`
 )
 
 // backdateProposal 把提案的 update_time 推到过去，模拟「领取后进程就退出了」。
@@ -799,7 +799,7 @@ func backdateProposal(t *testing.T, repo repository.Proposal, id uint64, age tim
 		model.NewCond().EqStrict("id", id))
 	require.NoError(t, err)
 
-	got, gerr := repo.GetById(id)
+	got, gerr := repo.GetById(context.Background(), id)
 	require.NoError(t, gerr)
 	require.NotNil(t, got.UpdateTime)
 	require.WithinDuration(t, old, *got.UpdateTime, time.Minute, "update_time 必须真的被推到过去，否则停滞判定根本测不到")
@@ -850,7 +850,7 @@ func TestSweepStalledProposalsRequeuesLostExecution(t *testing.T) {
 	waitProposalStatus(t, gw, stalled.Id, entity.ProposalStatusExecuted)
 	require.Equal(t, int32(1), atomic.LoadInt32(&execCalls), "重投必须真的跑一次执行档，而不是只改状态")
 
-	landed, gerr := gw.GetById(stalled.Id)
+	landed, gerr := gw.GetById(context.Background(), stalled.Id)
 	require.NoError(t, gerr)
 	require.NotZero(t, landed.ExecRunId, "重投执行后必须写下执行运行关联，否则下一轮清扫会无限重投")
 
@@ -868,14 +868,14 @@ func TestSweepStalledProposalsRequeuesLostExecution(t *testing.T) {
 		{"已执行的终态提案", done.Id, entity.ProposalStatusExecuted, 4243},
 		{"尚未审批的提案", unapproved.Id, entity.ProposalStatusPending, 0},
 	} {
-		got, err := gw.GetById(untouched.id)
+		got, err := gw.GetById(context.Background(), untouched.id)
 		require.NoError(t, err)
 		require.Equal(t, untouched.wantStatus, got.Status, "%s 不得被停滞清扫改动", untouched.name)
 		require.Equal(t, untouched.wantExecRunId, got.ExecRunId, "%s 的执行运行关联不得被改写", untouched.name)
 	}
 
 	// 只应产出停滞那一条的执行档 + 校验档，其余提案一个运行也不得派生
-	cnt, cerr := runSvc.CountByCond(&entity.Run{})
+	cnt, cerr := runSvc.CountByCond(context.Background(), &entity.Run{})
 	require.NoError(t, cerr)
 	require.Equal(t, int64(2), cnt, "重投一条提案 = 执行档 + 校验档共两个运行，不多不少")
 }
@@ -915,7 +915,7 @@ func TestExecuteApprovedLeavesInFlightExecRunAlone(t *testing.T) {
 
 	gw.processApproved(p.Id)
 
-	saved, err := gw.GetById(p.Id)
+	saved, err := gw.GetById(context.Background(), p.Id)
 	require.NoError(t, err)
 	require.Equal(t, entity.ProposalStatusApproved, saved.Status, "在途执行不是失败：必须把提案留给它的归属者收尾")
 	require.Empty(t, saved.Err, "不得写下失败原因")
@@ -923,7 +923,7 @@ func TestExecuteApprovedLeavesInFlightExecRunAlone(t *testing.T) {
 	require.Equal(t, int32(0), atomic.LoadInt32(&calls), "命中幂等键必须短路，一次 LLM 也不该再烧")
 	require.Empty(t, inst.records(), "未到终态就不得回写工单，否则工单会比提案先宣布结果")
 
-	cnt, cerr := runSvc.CountByCond(&entity.Run{})
+	cnt, cerr := runSvc.CountByCond(context.Background(), &entity.Run{})
 	require.NoError(t, cerr)
 	require.Equal(t, int64(1), cnt, "不得新建第二条执行运行（那才是把变更做两遍）")
 }

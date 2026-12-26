@@ -257,7 +257,25 @@ func (q *QueryCond) Cond(cond, column string, val any, skipBlank bool) *QueryCon
 	if skipBlank && anyx.IsBlank(val) {
 		return q
 	}
-	return q.And(stringx.Camel2Snake(column)+" "+cond+" ?", val)
+	snakeColumn := stringx.Camel2Snake(column)
+	// SQL 里 col = NULL 恒不成立：严格等值遇到 NULL 必须落成 IS NULL，否则条件静默不命中
+	if cond == consts.Eq && isNilValue(val) {
+		return q.And(snakeColumn + " IS NULL")
+	}
+	return q.And(snakeColumn+" "+cond+" ?", val)
+}
+
+// isNilValue 判断值是否为 nil 或 nil 指针/接口（0/""/false 这类零值不算 nil）
+func isNilValue(val any) bool {
+	if val == nil {
+		return true
+	}
+	rv := reflect.ValueOf(val)
+	switch rv.Kind() {
+	case reflect.Pointer, reflect.Interface, reflect.Map, reflect.Slice, reflect.Chan, reflect.Func:
+		return rv.IsNil()
+	}
+	return false
 }
 
 // HasCondOnColumn 判断调用方是否已就该列显式表过态。

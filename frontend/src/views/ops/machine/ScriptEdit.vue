@@ -29,7 +29,7 @@
 
 <script lang="ts" setup>
 import { AutoFormDrawer, AutoFormSchemaEdit, defineFormItems, type AutoFormInstance } from '@/components/auto-form';
-import { isJsonFormSchema, type AutoFormJsonSchema } from '@/components/auto-form/json';
+import { parseJsonFormSchema, type AutoFormJsonSchema } from '@/components/auto-form/json';
 import { useAutoFormModel } from '@/hooks/useAutoFormModel';
 import { computed, ref, watch, useTemplateRef, type PropType } from 'vue';
 import { machineApi } from './api';
@@ -133,17 +133,7 @@ watch(
             return;
         }
         void loadCategories();
-        const raw = props.data?.params;
-        if (raw) {
-            try {
-                const parsed: unknown = JSON.parse(raw);
-                params.value = isJsonFormSchema(parsed) ? parsed : { version: 1, fields: [] };
-            } catch {
-                params.value = { version: 1, fields: [] };
-            }
-        } else {
-            params.value = { version: 1, fields: [] };
-        }
+        params.value = parseJsonFormSchema(props.data?.params);
     },
     { immediate: true }
 );

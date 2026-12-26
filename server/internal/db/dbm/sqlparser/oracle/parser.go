@@ -22,11 +22,7 @@ func newParser(sql string) *Parser {
 
 // Parse 解析单条 SQL 语句
 func (p *Parser) Parse() (sqlstmt.Stmt, error) {
-	p.SkipSemicolons()
-	if p.Current().IsEOF() {
-		return nil, nil
-	}
-	return p.parseStatement(), nil
+	return p.ParseWith(p.parseStatement)
 }
 
 func (p *Parser) parseStatement() sqlstmt.Stmt {

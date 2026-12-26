@@ -42,17 +42,17 @@ type MachineFile interface {
 	base.App[*entity.MachineFile]
 
 	// 分页获取机器文件信息列表
-	GetPageList(condition *entity.MachineFile, pageParam model.PageParam, orderBy ...string) (*model.PageResult[*entity.MachineFile], error)
+	GetPageList(ctx context.Context, condition *entity.MachineFile, pageParam model.PageParam, orderBy ...string) (*model.PageResult[*entity.MachineFile], error)
 
 	// 根据条件获取
-	GetMachineFile(condition *entity.MachineFile, cols ...string) error
+	GetMachineFile(ctx context.Context, condition *entity.MachineFile, cols ...string) error
 
 	Save(ctx context.Context, entity *entity.MachineFile) error
 
 	// 获取机器cli
-	GetMachineCli(ctx context.Context, authCertName string) (*mcm.Cli, error)
+	GetMachineCli(ctx context.Context, authCertCode string) (*mcm.Cli, error)
 
-	GetRdpFilePath(ua *model.LoginAccount, path string) string
+	GetRdpFilePath(ctx context.Context, ua *model.LoginAccount, path string) string
 
 	/**  sftp 相关操作 **/
 
@@ -99,13 +99,13 @@ type machineFileAppImpl struct {
 var _ MachineFile = (*machineFileAppImpl)(nil)
 
 // 分页获取机器文件配置信息列表
-func (m *machineFileAppImpl) GetPageList(condition *entity.MachineFile, pageParam model.PageParam, orderBy ...string) (*model.PageResult[*entity.MachineFile], error) {
-	return m.GetRepo().GetPageList(condition, pageParam, orderBy...)
+func (m *machineFileAppImpl) GetPageList(ctx context.Context, condition *entity.MachineFile, pageParam model.PageParam, orderBy ...string) (*model.PageResult[*entity.MachineFile], error) {
+	return m.GetRepo().GetPageList(ctx, condition, pageParam, orderBy...)
 }
 
 // 根据条件获取
-func (m *machineFileAppImpl) GetMachineFile(condition *entity.MachineFile, cols ...string) error {
-	return m.GetByCond(model.NewModelCond(condition).Columns(cols...))
+func (m *machineFileAppImpl) GetMachineFile(ctx context.Context, condition *entity.MachineFile, cols ...string) error {
+	return m.GetByCond(ctx, model.NewModelCond(condition).Columns(cols...))
 }
 
 // 保存机器文件配置
@@ -129,7 +129,7 @@ func (m *machineFileAppImpl) ReadDir(ctx context.Context, opParam *dto.MachineFi
 
 	// 如果是rdp，则直接读取本地文件
 	if opParam.Variant == entity.MachineVariantRdp {
-		path = m.GetRdpFilePath(contextx.GetLoginAccount(ctx), path)
+		path = m.GetRdpFilePath(ctx, contextx.GetLoginAccount(ctx), path)
 		dirs, err := os.ReadDir(path)
 		if err != nil {
 			return nil, err
@@ -156,7 +156,7 @@ func (m *machineFileAppImpl) GetDirSize(ctx context.Context, opParam *dto.Machin
 	path := opParam.Path
 
 	if opParam.Variant == entity.MachineVariantRdp {
-		dirPath := m.GetRdpFilePath(contextx.GetLoginAccount(ctx), path)
+		dirPath := m.GetRdpFilePath(ctx, contextx.GetLoginAccount(ctx), path)
 
 		// 递归计算目录下文件大小
 		var totalSize int64
@@ -180,7 +180,7 @@ func (m *machineFileAppImpl) GetDirSize(ctx context.Context, opParam *dto.Machin
 		return bytex.FormatSize(totalSize), nil
 	}
 
-	mcli, err := m.GetMachineCli(ctx, opParam.AuthCertName)
+	mcli, err := m.GetMachineCli(ctx, opParam.AuthCertCode)
 	if err != nil {
 		return "", err
 	}
@@ -212,12 +212,12 @@ func (m *machineFileAppImpl) GetDirSize(ctx context.Context, opParam *dto.Machin
 func (m *machineFileAppImpl) FileStat(ctx context.Context, opParam *dto.MachineFileOp) (string, error) {
 	path := opParam.Path
 	if opParam.Variant == entity.MachineVariantRdp {
-		path = m.GetRdpFilePath(contextx.GetLoginAccount(ctx), path)
+		path = m.GetRdpFilePath(ctx, contextx.GetLoginAccount(ctx), path)
 		stat, err := os.Stat(path)
 		return fmt.Sprintf("%v", stat), err
 	}
 
-	mcli, err := m.GetMachineCli(ctx, opParam.AuthCertName)
+	mcli, err := m.GetMachineCli(ctx, opParam.AuthCertCode)
 	if err != nil {
 		return "", err
 	}
@@ -236,11 +236,11 @@ func (m *machineFileAppImpl) MkDir(ctx context.Context, opParam *dto.MachineFile
 	}
 
 	if opParam.Variant == entity.MachineVariantRdp {
-		path = m.GetRdpFilePath(contextx.GetLoginAccount(ctx), path)
+		path = m.GetRdpFilePath(ctx, contextx.GetLoginAccount(ctx), path)
 		if err := os.MkdirAll(path, os.ModePerm); err != nil {
 			return nil, fmt.Errorf("create directory failed: %w", err)
 		}
-		return &mcm.MachineInfo{Name: opParam.AuthCertName, Ip: opParam.AuthCertName}, nil
+		return &mcm.MachineInfo{Name: opParam.AuthCertCode, Ip: opParam.AuthCertCode}, nil
 	}
 
 	mi, sftpCli, err := m.GetMachineSftpCli(ctx, opParam)
@@ -254,13 +254,13 @@ func (m *machineFileAppImpl) MkDir(ctx context.Context, opParam *dto.MachineFile
 func (m *machineFileAppImpl) CreateFile(ctx context.Context, opParam *dto.MachineFileOp) (*mcm.MachineInfo, error) {
 	path := opParam.Path
 	if opParam.Variant == entity.MachineVariantRdp {
-		path = m.GetRdpFilePath(contextx.GetLoginAccount(ctx), path)
+		path = m.GetRdpFilePath(ctx, contextx.GetLoginAccount(ctx), path)
 		file, err := os.Create(path)
 		if err != nil {
 			return nil, err
 		}
 		defer file.Close()
-		return &mcm.MachineInfo{Name: opParam.AuthCertName, Ip: opParam.AuthCertName}, err
+		return &mcm.MachineInfo{Name: opParam.AuthCertCode, Ip: opParam.AuthCertCode}, err
 	}
 
 	mi, sftpCli, err := m.GetMachineSftpCli(ctx, opParam)
@@ -290,7 +290,7 @@ func (m *machineFileAppImpl) ReadFile(ctx context.Context, opParam *dto.MachineF
 func (m *machineFileAppImpl) WriteFileContent(ctx context.Context, opParam *dto.MachineFileOp, content []byte) (*mcm.MachineInfo, error) {
 	path := opParam.Path
 	if opParam.Variant == entity.MachineVariantRdp {
-		path = m.GetRdpFilePath(contextx.GetLoginAccount(ctx), path)
+		path = m.GetRdpFilePath(ctx, contextx.GetLoginAccount(ctx), path)
 		file, err := os.Create(path)
 		if err != nil {
 			return nil, err
@@ -299,7 +299,7 @@ func (m *machineFileAppImpl) WriteFileContent(ctx context.Context, opParam *dto.
 		if _, err := file.Write(content); err != nil {
 			return nil, fmt.Errorf("write file failed: %w", err)
 		}
-		return &mcm.MachineInfo{Name: opParam.AuthCertName, Ip: opParam.AuthCertName}, nil
+		return &mcm.MachineInfo{Name: opParam.AuthCertCode, Ip: opParam.AuthCertCode}, nil
 	}
 
 	mi, sftpCli, err := m.GetMachineSftpCli(ctx, opParam)
@@ -360,11 +360,11 @@ func (m *machineFileAppImpl) UploadFile(ctx context.Context, opParam *dto.Machin
 	}
 
 	if opParam.Variant == entity.MachineVariantRdp {
-		written, err := uploadLocalFile(m.GetRdpFilePath(contextx.GetLoginAccount(ctx), path), filename, reader)
+		written, err := uploadLocalFile(m.GetRdpFilePath(ctx, contextx.GetLoginAccount(ctx), path), filename, reader)
 		if err != nil {
 			return written, nil, err
 		}
-		return written, &mcm.MachineInfo{Name: opParam.AuthCertName, Ip: opParam.AuthCertName}, nil
+		return written, &mcm.MachineInfo{Name: opParam.AuthCertCode, Ip: opParam.AuthCertCode}, nil
 	}
 
 	mi, sftpCli, err := m.GetMachineSftpCli(ctx, opParam)
@@ -394,7 +394,7 @@ func (m *machineFileAppImpl) UploadFile(ctx context.Context, opParam *dto.Machin
 func (m *machineFileAppImpl) RemoveFile(ctx context.Context, opParam *dto.MachineFileOp, path ...string) (*mcm.MachineInfo, error) {
 	if opParam.Variant == entity.MachineVariantRdp {
 		for _, pt := range path {
-			pt = m.GetRdpFilePath(contextx.GetLoginAccount(ctx), pt)
+			pt = m.GetRdpFilePath(ctx, contextx.GetLoginAccount(ctx), pt)
 			if err := os.RemoveAll(pt); err != nil {
 				return nil, fmt.Errorf("remove file failed: %w", err)
 			}
@@ -402,7 +402,7 @@ func (m *machineFileAppImpl) RemoveFile(ctx context.Context, opParam *dto.Machin
 		return nil, nil
 	}
 
-	mcli, err := m.GetMachineCli(ctx, opParam.AuthCertName)
+	mcli, err := m.GetMachineCli(ctx, opParam.AuthCertCode)
 	if err != nil {
 		return nil, err
 	}
@@ -454,8 +454,8 @@ func runCheckedFileCmd(ctx context.Context, mcli *mcm.Cli, cmd string) (string, 
 func (m *machineFileAppImpl) Copy(ctx context.Context, opParam *dto.MachineFileOp, toPath string, path ...string) (*mcm.MachineInfo, error) {
 	if opParam.Variant == entity.MachineVariantRdp {
 		for _, pt := range path {
-			srcPath := m.GetRdpFilePath(contextx.GetLoginAccount(ctx), pt)
-			targetPath := m.GetRdpFilePath(contextx.GetLoginAccount(ctx), toPath+pt)
+			srcPath := m.GetRdpFilePath(ctx, contextx.GetLoginAccount(ctx), pt)
+			targetPath := m.GetRdpFilePath(ctx, contextx.GetLoginAccount(ctx), toPath+pt)
 
 			// 打开源文件
 			srcFile, err := os.Open(srcPath)
@@ -486,7 +486,7 @@ func (m *machineFileAppImpl) Copy(ctx context.Context, opParam *dto.MachineFileO
 		return nil, nil
 	}
 
-	mcli, err := m.GetMachineCli(ctx, opParam.AuthCertName)
+	mcli, err := m.GetMachineCli(ctx, opParam.AuthCertCode)
 	if err != nil {
 		return nil, err
 	}
@@ -509,8 +509,8 @@ func (m *machineFileAppImpl) Mv(ctx context.Context, opParam *dto.MachineFileOp,
 				toPath += "/"
 			}
 
-			srcPath := m.GetRdpFilePath(contextx.GetLoginAccount(ctx), pt)
-			targetPath := m.GetRdpFilePath(contextx.GetLoginAccount(ctx), toPath+filename)
+			srcPath := m.GetRdpFilePath(ctx, contextx.GetLoginAccount(ctx), pt)
+			targetPath := m.GetRdpFilePath(ctx, contextx.GetLoginAccount(ctx), toPath+filename)
 			if err := os.Rename(srcPath, targetPath); err != nil {
 				return nil, fmt.Errorf("rename file failed: %w", err)
 			}
@@ -518,7 +518,7 @@ func (m *machineFileAppImpl) Mv(ctx context.Context, opParam *dto.MachineFileOp,
 		return nil, nil
 	}
 
-	mcli, err := m.GetMachineCli(ctx, opParam.AuthCertName)
+	mcli, err := m.GetMachineCli(ctx, opParam.AuthCertCode)
 	if err != nil {
 		return nil, err
 	}
@@ -535,8 +535,8 @@ func (m *machineFileAppImpl) Mv(ctx context.Context, opParam *dto.MachineFileOp,
 func (m *machineFileAppImpl) Rename(ctx context.Context, opParam *dto.MachineFileOp, newname string) (*mcm.MachineInfo, error) {
 	oldname := opParam.Path
 	if opParam.Variant == entity.MachineVariantRdp {
-		oldname = m.GetRdpFilePath(contextx.GetLoginAccount(ctx), oldname)
-		newname = m.GetRdpFilePath(contextx.GetLoginAccount(ctx), newname)
+		oldname = m.GetRdpFilePath(ctx, contextx.GetLoginAccount(ctx), oldname)
+		newname = m.GetRdpFilePath(ctx, contextx.GetLoginAccount(ctx), newname)
 		return nil, os.Rename(oldname, newname)
 	}
 
@@ -548,13 +548,13 @@ func (m *machineFileAppImpl) Rename(ctx context.Context, opParam *dto.MachineFil
 }
 
 // 获取文件机器cli
-func (m *machineFileAppImpl) GetMachineCli(ctx context.Context, authCertName string) (*mcm.Cli, error) {
-	return m.machineApp.GetCliByAc(ctx, authCertName)
+func (m *machineFileAppImpl) GetMachineCli(ctx context.Context, authCertCode string) (*mcm.Cli, error) {
+	return m.machineApp.GetCliByAc(ctx, authCertCode)
 }
 
 // 获取文件机器 sftp cli
 func (m *machineFileAppImpl) GetMachineSftpCli(ctx context.Context, opParam *dto.MachineFileOp) (*mcm.MachineInfo, *sftp.Client, error) {
-	mcli, err := m.GetMachineCli(ctx, opParam.AuthCertName)
+	mcli, err := m.GetMachineCli(ctx, opParam.AuthCertCode)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -567,8 +567,8 @@ func (m *machineFileAppImpl) GetMachineSftpCli(ctx context.Context, opParam *dto
 	return mcli.Info, sftpCli, nil
 }
 
-func (m *machineFileAppImpl) GetRdpFilePath(ua *model.LoginAccount, path string) string {
-	basePath := fmt.Sprintf("%s/%s", config.GetMachine().GuacdFilePath, ua.Username)
+func (m *machineFileAppImpl) GetRdpFilePath(ctx context.Context, ua *model.LoginAccount, path string) string {
+	basePath := fmt.Sprintf("%s/%s", config.GetMachine(ctx).GuacdFilePath, ua.Username)
 	result, err := validateRdpFilePath(basePath, path)
 	if err != nil {
 		// 路径穿越时返回安全的默认路径（用户目录）

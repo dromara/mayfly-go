@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"fmt"
 	"mayfly-go/internal/tag/api/form"
 	"mayfly-go/internal/tag/api/vo"
@@ -40,30 +41,30 @@ func (p *TagTree) GetTagTree(rc *req.Ctx) {
 	tagTypesStr := rc.Query("type")
 
 	var typePaths []entity.TypePath
-	if tagTypesStr != "" {
-		typePaths = collx.ArrayMap(strings.Split(tagTypesStr, ","), func(val string) entity.TypePath {
+	if tagTypes := splitQueryList(tagTypesStr); len(tagTypes) > 0 {
+		typePaths = collx.ArrayMap(tagTypes, func(val string) entity.TypePath {
 			return entity.TypePath(val)
 		})
 	}
 
-	accountTags := p.tagTreeApp.GetAccountTags(rc.GetLoginAccount().Id, &entity.TagTreeQuery{TypePaths: typePaths})
+	accountTags := p.tagTreeApp.GetAccountTags(rc.MetaCtx, rc.GetLoginAccount().Id, &entity.TagTreeQuery{TypePaths: typePaths})
 	if len(accountTags) == 0 {
 		rc.ResData = []any{}
 		return
 	}
 
-	allTags, err := p.complteTags(accountTags)
+	allTags, err := p.completeTags(rc.MetaCtx, accountTags)
 	biz.ErrIsNil(err)
 	tagTrees := make(vo.TagTreeVOS, 0)
 	for _, tag := range allTags {
 		tagTrees = append(tagTrees, tag)
 	}
 
-	rc.ResData = tagTrees.ToTrees(0)
+	rc.ResData = tagTrees.ToTrees()
 }
 
-// complteTags 补全标签信息，使其能构造为树结构
-func (p *TagTree) complteTags(resourceTags []*dto.SimpleTagTree) ([]*dto.SimpleTagTree, error) {
+// completeTags 补全标签信息，使其能构造为树结构
+func (p *TagTree) completeTags(ctx context.Context, resourceTags []*dto.SimpleTagTree) ([]*dto.SimpleTagTree, error) {
 	codePath2Tag := collx.ArrayToMap(resourceTags, func(tag *dto.SimpleTagTree) string {
 		return tag.CodePath
 	})
@@ -87,7 +88,7 @@ func (p *TagTree) complteTags(resourceTags []*dto.SimpleTagTree) ([]*dto.SimpleT
 	}
 
 	var tags []*dto.SimpleTagTree
-	if err := p.tagTreeApp.ListByQuery(&entity.TagTreeQuery{CodePaths: notExistCodePaths}, &tags); err != nil {
+	if err := p.tagTreeApp.ListByQuery(ctx, &entity.TagTreeQuery{CodePaths: notExistCodePaths}, &tags); err != nil {
 		return nil, err
 	}
 	// 完善需要补充的标签信息
@@ -99,29 +100,42 @@ func (p *TagTree) ListByQuery(rc *req.Ctx) {
 
 	cond.Id = cast.ToUint64(rc.Query("id"))
 
-	if tagPaths := rc.Query("tagPaths"); tagPaths != "" {
-		cond.CodePaths = strings.Split(tagPaths, ",")
-	}
+	cond.CodePaths = splitQueryList(rc.Query("tagPaths"))
 	if tagType := rc.QueryInt("type"); tagType > 0 {
 		cond.Types = collx.AsArray(entity.TagType(tagType))
 	}
-	if codes := rc.Query("codes"); codes != "" {
-		cond.Codes = strings.Split(codes, ",")
-	}
+	cond.Codes = splitQueryList(rc.Query("codes"))
 
-	var tagTrees []entity.TagTree
-	biz.ErrIsNil(p.tagTreeApp.ListByQuery(cond, &tagTrees))
+	tagTrees, err := p.tagTreeApp.ListVisibleByQuery(rc.MetaCtx, cond)
+	biz.ErrIsNil(err)
 	rc.ResData = tagTrees
 }
 
 func (p *TagTree) SaveTagTree(rc *req.Ctx) {
-	tagForm, tagTree := rc.BindJsonAndCopyTo[form.TagTree, entity.TagTree]()
+	tagForm := rc.BindJson[form.TagTree]()
+	tagTree := &entity.TagTree{Name: tagForm.Name, Remark: tagForm.Remark}
+	tagTree.Id = tagForm.Id
 
-	rc.ReqParam = fmt.Sprintf("tagTreeId: %d, tagName: %s, code: %s", tagTree.Id, tagTree.Name, tagTree.Code)
+	rc.ReqParam = fmt.Sprintf("tagTreeId: %d, tagName: %s", tagTree.Id, tagTree.Name)
 
-	biz.ErrIsNil(p.tagTreeApp.SaveTag(rc.MetaCtx, tagForm.Pid, tagTree))
+	biz.ErrIsNil(p.tagTreeApp.SaveTag(rc.MetaCtx, tagForm.ParentCodePath, tagTree))
 }
 
 func (p *TagTree) DelTagTree(rc *req.Ctx) {
 	biz.ErrIsNil(p.tagTreeApp.Delete(rc.MetaCtx, cast.ToUint64(rc.PathParam("id"))))
+}
+
+// splitQueryList 解析逗号分隔的查询参数：逐项去空白并跳过空项，避免逗号尾随/重复产生空条件
+func splitQueryList(raw string) []string {
+	if strings.TrimSpace(raw) == "" {
+		return nil
+	}
+	parts := strings.Split(raw, ",")
+	out := make([]string, 0, len(parts))
+	for _, part := range parts {
+		if part = strings.TrimSpace(part); part != "" {
+			out = append(out, part)
+		}
+	}
+	return out
 }

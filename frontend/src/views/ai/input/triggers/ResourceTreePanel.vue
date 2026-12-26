@@ -44,6 +44,7 @@ import { computed, onMounted, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { getRefLeaf, isNodeSelectable, loadResourceTags, refLeafRootTypes, transformRefNode } from '@/views/ops/resource';
 import type { ResourceRefLeaf, TreeNode } from '@/views/ops/resource';
+import { ensureResourceModulesBootstrapped } from '@/views/ops/resource/resourceBootstrap';
 import { TreeContainer } from '@/views/ops/resource/ui';
 import { TRIGGER_LAYER_ID } from './types';
 import './menuBase.css';
@@ -115,25 +116,12 @@ onMounted(() => {
 /**
  * 资源模块入口按需加载（非 eager glob）：AI 助手页可能是全新会话的首个页面，
  * 不先加载资源模块则引用叶子注册表为空（refLeafRootTypes 返回 []），
- * 标签能列出但展开后没有任何资源可水合。与 ResourceAuthCertEdit 同一做法：
- * 动态 import 引导层，避免把引导层静态拖进外部页面依赖图。
+ * 标签能列出但展开后没有任何资源可水合。引导实现见 resourceBootstrap。
  */
-let resourceModulesTask: Promise<unknown> | null = null;
-const ensureResourceModules = () => {
-    if (!resourceModulesTask) {
-        resourceModulesTask = import('@/views/ops/resource/resource')
-            .then((m) => m.ensureAllResourceModules())
-            .catch((e) => {
-                resourceModulesTask = null;
-                console.error('[resource] failed to load resource modules:', e);
-            });
-    }
-    return resourceModulesTask;
-};
 
 // 加载哪些资源类型由引用叶子注册表决定（模块登记即生效，面板不写类型清单）
 const loadRoot = async () => {
-    await ensureResourceModules();
+    await ensureResourceModulesBootstrapped();
     return loadResourceTags(refLeafRootTypes());
 };
 

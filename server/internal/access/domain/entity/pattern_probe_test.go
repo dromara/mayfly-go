@@ -112,7 +112,7 @@ func TestProbePatternsReportsInvalidRegexPerPattern(t *testing.T) {
 
 	require.NotEmpty(t, res.Patterns[1].Error, "无法编译的正则必须报出来，而不是当成不命中")
 	require.Zero(t, res.Patterns[1].Count)
-	require.Len(t, res.Patterns[1].Hits, 0)
+	require.Equal(t, []bool{false, false, false}, res.Patterns[1].Hits, "报错模式的命中位仍与 Names 等长且全为不命中")
 
 	require.Equal(t, []bool{false, false, true}, res.Patterns[2].Hits)
 }
@@ -131,8 +131,21 @@ func TestProbePatternsUnknownMatcherFailsClosed(t *testing.T) {
 		require.Equal(t, fields, res.Patterns[i].Fields)
 		require.NotEmpty(t, res.Patterns[i].Error)
 		require.Zero(t, res.Patterns[i].Count)
-		require.Empty(t, res.Patterns[i].Hits)
+		require.Equal(t, []bool{false, false}, res.Patterns[i].Hits, "匹配器不可用时命中位仍与 Names 等长且全为不命中")
 	}
+}
+
+// TestProbePatternsQualifiedNameUsesTailMatching 带限定符的种类（如 db.column）：
+// 不带限定符的模式是父对象无关规则，与 Policy.PatternMatches 同口径按尾段命中限定名。
+func TestProbePatternsQualifiedNameUsesTailMatching(t *testing.T) {
+	kind := probeKind(t, "mf.probe.column", MatchGlob, true, ".")
+
+	res := ProbePatterns(kind, "", []PatternFields{{PatternValueKey: "phone"}}, []string{"T_ORDER.PHONE", "t_order.email"})
+	require.Len(t, res.Patterns, 1)
+	require.Empty(t, res.Patterns[0].Error)
+	require.Equal(t, []bool{true, false}, res.Patterns[0].Hits)
+	require.Equal(t, 1, res.Patterns[0].Count)
+	probeWithPolicy(t, kind, res)
 }
 
 // TestProbePatternsEmptyNames 空对象名清单是合法输入（只想知道正则能否编译）：

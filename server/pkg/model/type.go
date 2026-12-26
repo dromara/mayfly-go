@@ -43,8 +43,16 @@ var _ sql.Scanner = &Map[string, any]{}
 type Slice[T int | uint64 | string | Map[string, any]] []T
 
 func (s *Slice[T]) Scan(value any) error {
-	if v, ok := value.([]byte); ok && len(v) > 0 {
-		return json.Unmarshal(v, s)
+	// 与 Map.Scan 同口径：兼容驱动以 []byte（MySQL 等）或 string（SQLite 等 TEXT 列）返回的 JSON
+	switch v := value.(type) {
+	case []byte:
+		if len(v) > 0 {
+			return json.Unmarshal(v, s)
+		}
+	case string:
+		if v != "" {
+			return json.Unmarshal([]byte(v), s)
+		}
 	}
 	return nil
 }
@@ -75,7 +83,7 @@ type ExtraData struct {
 // 「键值为零」对外等价。容器为 nil 且值为零时直接返回，不会为空删除而凭空建出一个 `{}` 落库。
 //
 // 需要「没传就保留旧值」的调用方（如不回显的密文/口令）必须自己先判空再显式传旧值，
-// 不能依赖这里的跳过语义——参考 tag/application/resouce_auth_cert.go 里 passphrase 的合并写法。
+// 不能依赖这里的跳过语义——参考 tag/application/resource_auth_cert.go 里 passphrase 的合并写法。
 func (m *ExtraData) SetExtraValue(key string, val any) *ExtraData {
 	if anyx.IsBlank(val) {
 		if m.Extra != nil {

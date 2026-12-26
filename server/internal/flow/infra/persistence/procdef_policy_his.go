@@ -1,6 +1,7 @@
 package persistence
 
 import (
+	"context"
 	"mayfly-go/internal/flow/domain/entity"
 	"mayfly-go/internal/flow/domain/repository"
 	"mayfly-go/pkg/base"
@@ -19,11 +20,11 @@ func newProcdefPolicyHisRepo() repository.ProcdefPolicyHis {
 //
 // 用 id 而不是 create_time 排序：同一秒内的多次保存按时间排会并列，
 // 而时间线必须能确定「哪一条在前」，自增主键就是写入顺序
-func (r *procdefPolicyHisRepoImpl) ListByProcdef(procdefId uint64, limit int) ([]*entity.ProcdefPolicyHis, error) {
+func (r *procdefPolicyHisRepoImpl) ListByProcdef(ctx context.Context, procdefId uint64, limit int) ([]*entity.ProcdefPolicyHis, error) {
 	if limit <= 0 {
 		limit = defaultPolicyHistoryLimit
 	}
-	page, err := r.PageByCond(model.NewCond().Eq("procdef_id", procdefId).OrderBy("id DESC"), model.PageParam{PageNum: 1, PageSize: limit})
+	page, err := r.PageByCond(ctx, model.NewCond().Eq("procdef_id", procdefId).OrderBy("id DESC"), model.PageParam{PageNum: 1, PageSize: limit})
 	if err != nil {
 		return nil, err
 	}

@@ -25,28 +25,6 @@ export async function AesEncrypt(word: string, key?: string): Promise<string> {
     return forge.util.encode64(cipher.output.getBytes());
 }
 
-/**
- * AES 解密数据
- * 与后端 cryptox.AesDecrypt 协议一致：iv 为 key 前16字节
- * @param word Base64 编码的密文
- * @param key
- */
-export async function AesDecrypt(word: string, key?: string): Promise<string> {
-    if (!key) {
-        key = getToken().substring(0, 16);
-    }
-    if (!key) {
-        throw new Error('AES key is empty');
-    }
-
-    const iv = key.substring(0, 16);
-    const decipher = forge.cipher.createDecipher('AES-CBC', forge.util.encodeUtf8(key));
-    decipher.start({ iv: forge.util.encodeUtf8(iv) });
-    decipher.update(forge.util.createBuffer(forge.util.decode64(word)));
-    decipher.finish();
-    return forge.util.decodeUtf8(decipher.output.getBytes());
-}
-
 let cachedRsaPublicKey: forge.pki.rsa.PublicKey | null = null;
 
 /** 重置 RSA 加密缓存，使下次加密重新获取公钥 */

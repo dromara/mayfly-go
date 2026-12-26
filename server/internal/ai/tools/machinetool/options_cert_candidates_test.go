@@ -40,7 +40,7 @@ func withMachineCerts(t *testing.T, certs ...string) context.Context {
 			Name:        "aliyun",
 			Description: "59.110.115.25:22",
 			Detail:      map[string]string{resource.ExtraKeyIp: "59.110.115.25"},
-			Extra:       map[string]any{resource.ExtraKeyAuthCertName: cert},
+			Extra:       map[string]any{resource.ExtraKeyAuthCertCode: cert},
 		})
 	}
 	restore := resource.GetApp()
@@ -62,7 +62,7 @@ func TestListMachineOptionsOneOptionPerCert(t *testing.T) {
 	for _, opt := range options {
 		var payload map[string]any
 		require.NoError(t, json.Unmarshal([]byte(opt.Value), &payload))
-		cert, _ := payload["authCertName"].(string)
+		cert, _ := payload["authCertCode"].(string)
 		require.NotEmpty(t, cert, "候选 payload 必须给出真实凭证名")
 		require.NotEqual(t, "aliyun-code", cert, "机器 code 不是授权凭证名，选中之后的执行必然失败")
 		require.Contains(t, opt.Label, cert, "同机器多凭证时 label 必须带凭证名，否则用户无从区分")

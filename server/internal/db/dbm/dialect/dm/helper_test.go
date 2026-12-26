@@ -12,7 +12,7 @@ import (
 // 仅含自增列的表才输出set identity_insert，否则达梦报错；
 // 表名用双引号quote避免保留字冲突
 func TestDumpTxnWrapper_BeforeInsertSQL(t *testing.T) {
-	helper := &DumpTxnWrapper{}
+	helper := (&DMDialect{}).GetDumpTxnWrapper()
 
 	// 无自增列不输出
 	assert.Equal(t, "", helper.BeforeInsertSQL("t1", []dbi.Column{
@@ -27,7 +27,7 @@ func TestDumpTxnWrapper_BeforeInsertSQL(t *testing.T) {
 // AfterInsert与BeforeInsertSQL必须成对输出on/off，否则会话保持on状态，
 // 后续其他含自增表的on语句会报错
 func TestDumpTxnWrapper_AfterInsert(t *testing.T) {
-	helper := &DumpTxnWrapper{}
+	helper := (&DMDialect{}).GetDumpTxnWrapper()
 
 	buf := &bytes.Buffer{}
 	assert.NoError(t, helper.AfterInsert(buf, "t1", []dbi.Column{{ColumnName: "name"}}))

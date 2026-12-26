@@ -2,6 +2,7 @@ import { defineStore } from 'pinia';
 import { getUser } from '@/common/utils/storage';
 
 export interface UserInfo {
+    accountId?: number; // 当前登录账号 id（用于与后端一致的超管判定）
     username: string;
     name: string;
     lastLoginIp?: string;

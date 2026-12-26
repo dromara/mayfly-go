@@ -232,12 +232,11 @@ func newMysqlConnector(dsn string, dialer mysqlDialerFactory) (driver.Connector,
 // buildMysqlConnConfig 组装连接配置，返回驱动配置与需要额外拼接的用户参数。
 // 除 TLS 注册外均为纯计算，便于单测直接校验超时/拨号器约定
 func buildMysqlConnConfig(d *dbi.DbInfo) (*mysql.Config, string, error) {
-	d.Network = "tcp"
 	// 使用go-sql-driver的标准DSN构建，自动对用户名、密码等特殊字符进行转义，避免注入或连接串错误
 	cfg := mysql.NewConfig()
 	cfg.User = d.Username
 	cfg.Passwd = d.Password
-	cfg.Net = d.Network
+	cfg.Net = "tcp"
 	cfg.Addr = fmt.Sprintf("%s:%d", d.Host, d.Port)
 	cfg.DBName = d.Database
 	cfg.Params = map[string]string{"parseTime": "true"}

@@ -30,16 +30,28 @@
         <el-dialog v-model="editVisible" :title="$t(editTitle)" width="500px" destroy-on-close>
             <el-form :model="editForm" label-width="100px">
                 <el-form-item :label="$t('label.labelKey')" required>
-                    <el-input v-model="editForm.labelKey" :placeholder="$t('label.labelKeyPlaceholder')" :disabled="isEditMode" />
+                    <el-input
+                        v-model="editForm.labelKey"
+                        :placeholder="$t('label.labelKeyPlaceholder')"
+                        maxlength="100"
+                        show-word-limit
+                        :disabled="isEditMode"
+                    />
                 </el-form-item>
                 <el-form-item :label="$t('label.labelValue')" required>
-                    <el-input v-model="editForm.labelValue" :placeholder="$t('label.labelValuePlaceholder')" :disabled="isEditMode" />
+                    <el-input
+                        v-model="editForm.labelValue"
+                        :placeholder="$t('label.labelValuePlaceholder')"
+                        maxlength="200"
+                        show-word-limit
+                        :disabled="isEditMode"
+                    />
                 </el-form-item>
                 <el-form-item :label="$t('label.color')">
-                    <el-color-picker v-model="editForm.extra!.color" />
+                    <el-color-picker v-model="editForm.extra.color" />
                 </el-form-item>
                 <el-form-item :label="$t('label.description')">
-                    <el-input v-model="editForm.extra!.description" type="textarea" :rows="3" :placeholder="$t('label.descriptionPlaceholder')" />
+                    <el-input v-model="editForm.extra.description" type="textarea" :rows="3" :placeholder="$t('label.descriptionPlaceholder')" />
                 </el-form-item>
             </el-form>
             <template #footer>

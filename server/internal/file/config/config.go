@@ -2,6 +2,7 @@ package config
 
 import (
 	"cmp"
+	"context"
 	sysapp "mayfly-go/internal/sys/application"
 	"mayfly-go/pkg/utils/collx"
 
@@ -27,8 +28,8 @@ type S3Config struct {
 	UsePathStyle bool // 是否使用path-style访问（minio等自建存储一般为true）
 }
 
-func GetFileConfig() *FileConfig {
-	c := sysapp.GetConfigApp().GetConfig(ConfigKeyFile)
+func GetFileConfig(ctx context.Context) *FileConfig {
+	c := sysapp.GetConfigApp().GetConfig(ctx, ConfigKeyFile)
 	jm := c.GetJsonM()
 
 	fc := new(FileConfig)

@@ -5,13 +5,16 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"mayfly-go/internal/pkg/consts"
 	"mayfly-go/internal/resource/application/dto"
 	"mayfly-go/internal/resource/domain/entity"
 	"mayfly-go/internal/resource/domain/repository"
 	"mayfly-go/internal/resource/imsg"
 	tagdto "mayfly-go/internal/tag/application/dto"
 	tagentity "mayfly-go/internal/tag/domain/entity"
+	"mayfly-go/pkg/contextx"
 	"mayfly-go/pkg/model"
+	"mayfly-go/pkg/req"
 	"strings"
 	"testing"
 )
@@ -20,6 +23,7 @@ func createReq(typ int8, name, host string, port int) *dto.SaveReq {
 	return &dto.SaveReq{
 		Type: typ, Name: name, Host: host, Port: port, Variant: "standalone",
 		Extra: map[string]any{"db": "0"},
+		Tags:  []string{"tag/"},
 	}
 }
 
@@ -118,6 +122,51 @@ func TestSaveCreateUpdateAndSoftDelete(t *testing.T) {
 	// 软删后同身份可重新创建
 	if _, err := env.app.Save(ctx, createReq(7, "c1-again", "10.0.0.1", 6379)); err != nil {
 		t.Fatalf("recreate after soft delete: %v", err)
+	}
+}
+
+func TestDeleteNotFoundAndChangeStatusIdempotent(t *testing.T) {
+	env := newTestEnv(t)
+	ctx := context.Background()
+
+	vo, err := env.app.Save(ctx, createReq(7, "idem", "10.0.0.1", 6379))
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	before, err := env.app.Changes(ctx, vo.Code, 1, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 同状态重复启停幂等：不产生变更记录
+	if err := env.app.ChangeStatus(ctx, vo.Code, entity.StatusEnable); err != nil {
+		t.Fatalf("same status change: %v", err)
+	}
+	after, err := env.app.Changes(ctx, vo.Code, 1, 10)
+	if err != nil || after.Total != before.Total {
+		t.Fatalf("same status change must not add change record: before=%d after=%d err=%v", before.Total, after.Total, err)
+	}
+	if err := env.app.ChangeStatus(ctx, vo.Code, entity.StatusDisable); err != nil {
+		t.Fatalf("disable: %v", err)
+	}
+	if err := env.app.ChangeStatus(ctx, vo.Code, entity.StatusDisable); err != nil {
+		t.Fatalf("repeat disable: %v", err)
+	}
+	detail, err := env.app.GetByCode(ctx, vo.Code)
+	if err != nil || detail.Status != entity.StatusDisable {
+		t.Fatalf("after idempotent status: %+v err=%v", detail, err)
+	}
+	if err := env.app.Delete(ctx, vo.Code); err != nil {
+		t.Fatalf("delete: %v", err)
+	}
+	// 已删除/不存在的资源：删除与启停都返回 ErrResourceNotFound
+	if err := env.app.Delete(ctx, vo.Code); !errors.Is(err, ErrResourceNotFound) {
+		t.Fatalf("delete deleted resource err = %v", err)
+	}
+	if err := env.app.Delete(ctx, "missing_code"); !errors.Is(err, ErrResourceNotFound) {
+		t.Fatalf("delete missing resource err = %v", err)
+	}
+	if err := env.app.ChangeStatus(ctx, vo.Code, entity.StatusEnable); !errors.Is(err, ErrResourceNotFound) {
+		t.Fatalf("change status deleted resource err = %v", err)
 	}
 }
 
@@ -243,7 +292,7 @@ func TestValidationMergePatchAndConditionalAttrs(t *testing.T) {
 		Perm:          Perm{Save: "resource:machine:save", Delete: "resource:machine:del"},
 		Capabilities:  Capabilities{TunnelProvider: true},
 	})
-	machine, err := env.app.Save(ctx, &dto.SaveReq{Type: 1, Name: "m1", Host: "10.0.0.9", Port: 22})
+	machine, err := env.app.Save(ctx, &dto.SaveReq{Type: 1, Name: "m1", Host: "10.0.0.9", Port: 22, Tags: []string{"tag/"}})
 	if err != nil {
 		t.Fatalf("create machine: %v", err)
 	}
@@ -253,7 +302,7 @@ func TestValidationMergePatchAndConditionalAttrs(t *testing.T) {
 		t.Fatalf("create with tunnel: %v", err)
 	}
 
-	standalone := &dto.SaveReq{Type: 3, Name: "r1", Host: "10.0.0.3", Variant: "standalone", Extra: map[string]any{"sid": "x"}}
+	standalone := &dto.SaveReq{Type: 3, Name: "r1", Host: "10.0.0.3", Variant: "standalone", Extra: map[string]any{"sid": "x"}, Tags: []string{"tag/"}}
 	vo, err := env.app.Save(ctx, standalone)
 	if err != nil {
 		t.Fatalf("create standalone: %v", err)
@@ -261,7 +310,7 @@ func TestValidationMergePatchAndConditionalAttrs(t *testing.T) {
 	if _, ok := vo.Extra["sid"]; ok {
 		t.Fatalf("conditional attr of other variant must be cleaned: %v", vo.Extra)
 	}
-	cluster := &dto.SaveReq{Type: 3, Name: "r2", Host: "10.0.0.4", Variant: "cluster", Extra: map[string]any{"sid": "s1"}}
+	cluster := &dto.SaveReq{Type: 3, Name: "r2", Host: "10.0.0.4", Variant: "cluster", Extra: map[string]any{"sid": "s1"}, Tags: []string{"tag/"}}
 	vo2, err := env.app.Save(ctx, cluster)
 	if err != nil {
 		t.Fatalf("create cluster: %v", err)
@@ -289,7 +338,7 @@ func TestAuthCertsTagSubtreeAndNameSync(t *testing.T) {
 	if _, err := env.app.Save(ctx, req); err == nil {
 		t.Fatal("require auth cert must fail when none provided")
 	}
-	req.AuthCerts = []*tagentity.ResourceAuthCert{{Name: "cert1", Username: "u1", Ciphertext: "p", CiphertextType: tagentity.AuthCertCiphertextTypePassword}}
+	req.AuthCerts = []*tagentity.ResourceAuthCert{{Code: "cert1", Username: "u1", Ciphertext: "p", CiphertextType: tagentity.AuthCertCiphertextTypePassword}}
 	vo, err := env.app.Save(ctx, req)
 	if err != nil {
 		t.Fatalf("create kafka: %v", err)
@@ -308,7 +357,8 @@ func TestAuthCertsTagSubtreeAndNameSync(t *testing.T) {
 		t.Fatalf("VO auth certs must be sanitized: %+v", vo.AuthCerts)
 	}
 
-	// 更新：authCerts/tags 缺省 → 保留（不调用 RelateAuthCert），改名校验 UpdateTagName
+	// 更新：authCerts/tags 缺省 → 保留（不调用 RelateAuthCert），改名为整树对账的一部分
+	// （根节点新名称随投影写者下发，无独立改名入口）
 	env.tag.paths[vo.Code] = []string{"tag/"}
 	upd := &dto.SaveReq{Type: 8, Code: vo.Code, Name: "k1-renamed", Host: "10.0.0.1:9092"}
 	if _, err := env.app.Save(ctx, upd); err != nil {
@@ -317,52 +367,72 @@ func TestAuthCertsTagSubtreeAndNameSync(t *testing.T) {
 	if env.certs.relateCall != 1 {
 		t.Fatalf("nil authCerts must skip RelateAuthCert, calls=%d", env.certs.relateCall)
 	}
-	if len(env.tag.updatedNames) != 1 || env.tag.updatedNames[0] != "k1-renamed" {
-		t.Fatalf("UpdateTagName = %v", env.tag.updatedNames)
-	}
 	lastSave := env.tag.saved[len(env.tag.saved)-1]
+	if lastSave.ResourceTag.Name != "k1-renamed" {
+		t.Fatalf("projected root name = %q, want k1-renamed", lastSave.ResourceTag.Name)
+	}
 	if len(lastSave.ParentTagCodePaths) != 1 || lastSave.ParentTagCodePaths[0] != "tag/" {
 		t.Fatalf("nil tags should keep existing paths, got %v", lastSave.ParentTagCodePaths)
 	}
 
-	// 自定义标签子树构建能力：不修改资源核心（type 9 允许无凭证，便于验证空数组清空语义）
+	// 仅改 remark（名称/标签/凭证均未变）：跳过标签重投影，不产生多余探测与对账查询
+	savedBeforeRemark := len(env.tag.saved)
+	if _, err := env.app.Save(ctx, &dto.SaveReq{Type: 8, Code: vo.Code, Name: "k1-renamed", Host: "10.0.0.1:9092", Remark: "note"}); err != nil {
+		t.Fatalf("update remark: %v", err)
+	}
+	if len(env.tag.saved) != savedBeforeRemark {
+		t.Fatalf("remark-only update must skip tag projection: %d -> %d", savedBeforeRemark, len(env.tag.saved))
+	}
+
+	// 自定义标签节点提供者：不修改资源核心（type 9 允许无凭证，便于验证空数组清空语义）
 	RegisterType(TypeDef{
 		Type: 9, ModelVersion: 1, Label: "tag.milvus", CodePrefix: "milvus_",
 		AttrSets: []string{AttrSetHost}, IdentityAttrs: []string{AttrHost},
 		Perm:         Perm{Save: "resource:milvus:save", Delete: "resource:milvus:del"},
 		Capabilities: Capabilities{UsesAuthCert: true},
-	}, WithTagSubtreeBuilder(func() TagSubtreeBuilder {
-		return &fakeSubtreeBuilder{}
+	}, WithTagNodeProvider("fake.db", 10, func() TagNodeProvider {
+		return &fakeTagNodeProvider{}
 	}))
 	m1, err := env.app.Save(ctx, &dto.SaveReq{
 		Type: 9, Name: "m1", Host: "10.0.0.5", Tags: []string{"tag/"},
-		AuthCerts: []*tagentity.ResourceAuthCert{{Name: "cert2", Username: "u2", Ciphertext: "p", CiphertextType: tagentity.AuthCertCiphertextTypePassword}},
+		AuthCerts: []*tagentity.ResourceAuthCert{{Code: "cert2", Username: "u2", Ciphertext: "p", CiphertextType: tagentity.AuthCertCiphertextTypePassword}},
 	})
 	if err != nil {
-		t.Fatalf("create with subtree builder: %v", err)
+		t.Fatalf("create with tag node provider: %v", err)
 	}
 	built := env.tag.saved[len(env.tag.saved)-1].ResourceTag
-	if len(built.Children) != 1 || built.Children[0].Code != "db1" || built.Children[0].Type != tagentity.TagTypeDb {
-		t.Fatalf("subtree builder children = %+v", built.Children)
+	if len(built.Children) != 2 ||
+		built.Children[0].Type != tagentity.TagTypeAuthCert || built.Children[0].Code != "cert2" || built.Children[0].Name != "u2" ||
+		built.Children[1].Type != tagentity.TagTypeDb || built.Children[1].Code != "db1" || built.Children[1].Name != "db1" {
+		t.Fatalf("tag node provider children = %+v", built.Children)
 	}
-	// 空数组 = 清空
+	// 空数组 = 清空凭证；清空全部标签（资源不再归属任何分组）必须被业务规则拒绝
 	env.tag.paths[m1.Code] = []string{"tag/"}
-	clear := &dto.SaveReq{Type: 9, Code: m1.Code, Name: "m1", Host: "10.0.0.5", AuthCerts: []*tagentity.ResourceAuthCert{}, Tags: []string{}}
-	if _, err := env.app.Save(ctx, clear); err != nil {
-		t.Fatalf("clear bindings: %v", err)
+	clearCerts := &dto.SaveReq{Type: 9, Code: m1.Code, Name: "m1", Host: "10.0.0.5", AuthCerts: []*tagentity.ResourceAuthCert{}, Tags: []string{"tag/"}}
+	if _, err := env.app.Save(ctx, clearCerts); err != nil {
+		t.Fatalf("clear auth certs: %v", err)
 	}
 	if len(env.certs.lastRelate) != 0 {
 		t.Fatalf("empty authCerts must clear certs, calls=%d", env.certs.relateCall)
 	}
-	if len(env.tag.saved[len(env.tag.saved)-1].ParentTagCodePaths) != 0 {
-		t.Fatal("empty tags must clear paths")
+	clearTags := &dto.SaveReq{Type: 9, Code: m1.Code, Name: "m1", Host: "10.0.0.5", Tags: []string{}}
+	if _, err := env.app.Save(ctx, clearTags); err == nil || !errors.Is(err, ErrInvalidAttr) {
+		t.Fatalf("clearing all tags err = %v, want resource group required", err)
+	} else if localized := LocalizeAttrErr(ctx, err).Error(); !strings.Contains(localized, "资源分组") {
+		t.Fatalf("clearing all tags localized err = %q, want resource group required", localized)
+	}
+	if len(env.tag.saved[len(env.tag.saved)-1].ParentTagCodePaths) != 1 {
+		t.Fatal("rejected clear tags must keep existing paths")
 	}
 }
 
-type fakeSubtreeBuilder struct{}
+type fakeTagNodeProvider struct{}
 
-func (f *fakeSubtreeBuilder) BuildChildren(ctx context.Context, r *entity.Resource, certs []*tagentity.ResourceAuthCert) ([]*tagdto.ResourceTag, error) {
-	return []*tagdto.ResourceTag{{Code: "db1", Name: "db1", Type: tagentity.TagTypeDb}}, nil
+func (f *fakeTagNodeProvider) BuildNodes(_ context.Context, _ *entity.Resource, host *TagNodeHost) error {
+	host.Root.Children = append(host.Root.Children, &TreeNodeDescriptor{
+		Code: "db1", Name: "db1", Type: int8(tagentity.TagTypeDb),
+	})
+	return nil
 }
 
 func TestAttrDefMaintainIndexAndCleanup(t *testing.T) {
@@ -392,7 +462,7 @@ func TestAttrDefMaintainIndexAndCleanup(t *testing.T) {
 	}
 
 	createWithEnv := func(host, envVal string) (*dto.ResourceVO, error) {
-		return env.app.Save(ctx, &dto.SaveReq{Type: 7, Name: "a-" + host, Host: host, Port: 1, Variant: "standalone", Extra: map[string]any{"custom": map[string]any{"env": envVal}}})
+		return env.app.Save(ctx, &dto.SaveReq{Type: 7, Name: "a-" + host, Host: host, Port: 1, Variant: "standalone", Tags: []string{"tag/"}, Extra: map[string]any{"custom": map[string]any{"env": envVal}}})
 	}
 	vo1, err := createWithEnv("10.0.0.1", "prod")
 	if err != nil {
@@ -476,7 +546,7 @@ func TestPaginationFilterOrderAndCounts(t *testing.T) {
 		if i == 2 {
 			name = "special-" + host
 		}
-		vo, err := env.app.Save(ctx, &dto.SaveReq{Type: 7, Name: name, Host: host, Port: 1, Variant: "standalone"})
+		vo, err := env.app.Save(ctx, &dto.SaveReq{Type: 7, Name: name, Host: host, Port: 1, Variant: "standalone", Tags: []string{"tag/"}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -544,8 +614,8 @@ func TestUnifiedPageListAcrossTypes(t *testing.T) {
 		t.Fatal(err)
 	}
 	c2, err := env.app.Save(ctx, &dto.SaveReq{
-		Type: 8, Name: "k1", Host: "10.1.0.2",
-		AuthCerts: []*tagentity.ResourceAuthCert{{Name: "cert1", Username: "u1", Ciphertext: "p", CiphertextType: tagentity.AuthCertCiphertextTypePassword}},
+		Type: 8, Name: "k1", Host: "10.1.0.2", Tags: []string{"tag/"},
+		AuthCerts: []*tagentity.ResourceAuthCert{{Code: "cert1", Username: "u1", Ciphertext: "p", CiphertextType: tagentity.AuthCertCiphertextTypePassword}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -597,10 +667,12 @@ func TestUnifiedPageListAcrossTypes(t *testing.T) {
 
 type fakeTester struct {
 	gotHost string
+	gotCert *tagentity.ResourceAuthCert
 }
 
 func (f *fakeTester) TestConn(ctx context.Context, r *entity.Resource, ac *tagentity.ResourceAuthCert) (*ConnTestResult, error) {
 	f.gotHost = r.Host
+	f.gotCert = ac
 	return &ConnTestResult{
 		DurationMs: 1, Message: "ok",
 		Details: []DiagnosticItem{{Key: "tls", Label: "TLS", Value: "on", Status: "ok"}},
@@ -617,7 +689,7 @@ func TestTestConnDryRunKeepsResultDetails(t *testing.T) {
 		Perm: Perm{Save: "resource:es:save", Delete: "resource:es:del"},
 	}, WithConnTester(func() ConnTester { return tester }))
 
-	res, err := env.app.TestConn(ctx, &dto.TestConnReq{Type: 6, Name: "es1", Host: "10.0.0.1", Port: 9200})
+	res, err := env.app.TestConn(ctx, &dto.TestConnReq{Type: 6, Name: "es1", Host: ptr("10.0.0.1"), Port: ptr(9200)})
 	if err != nil {
 		t.Fatalf("test conn: %v", err)
 	}
@@ -630,11 +702,11 @@ func TestTestConnDryRunKeepsResultDetails(t *testing.T) {
 		t.Fatalf("test-conn must not persist, rows=%d", count)
 	}
 	// 已有资源覆盖层 dry-run
-	vo, err := env.app.Save(ctx, &dto.SaveReq{Type: 6, Name: "es1", Host: "10.0.0.1", Port: 9200})
+	vo, err := env.app.Save(ctx, &dto.SaveReq{Type: 6, Name: "es1", Host: "10.0.0.1", Port: 9200, Tags: []string{"tag/"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	res2, err := env.app.TestConn(ctx, &dto.TestConnReq{Type: 6, Code: vo.Code, Host: "10.0.0.9"})
+	res2, err := env.app.TestConn(ctx, &dto.TestConnReq{Type: 6, Code: vo.Code, Host: ptr("10.0.0.9")})
 	if err != nil || res2.Message != "ok" || tester.gotHost != "10.0.0.9" {
 		t.Fatalf("overlay test-conn: %+v host=%s err=%v", res2, tester.gotHost, err)
 	}
@@ -676,6 +748,17 @@ func TestRegistrySelfCheck(t *testing.T) {
 	})
 	expectPanic("missing identity attrs", "IdentityAttrs cannot be empty", func() {
 		RegisterType(TypeDef{Type: 8, ModelVersion: 1, Label: "x", CodePrefix: "test8_", Perm: Perm{Save: "a", Delete: "b"}})
+	})
+	expectPanic("bad attr key", "attr key \"BadKey\" invalid", func() {
+		RegisterType(TypeDef{Type: 7, ModelVersion: 1, Label: "x", CodePrefix: "badkey_", Attrs: []AttrDef{
+			{Key: "host", Label: "resource.host", DataType: entity.AttrTypeString, Searchable: true},
+			{Key: "BadKey", Label: "bad", DataType: entity.AttrTypeString},
+		}, IdentityAttrs: []string{"host"}, Perm: Perm{Save: "a", Delete: "b"}})
+	})
+	expectPanic("invalid attr rules", "invalid rules", func() {
+		RegisterType(TypeDef{Type: 7, ModelVersion: 1, Label: "x", CodePrefix: "badrules_", Attrs: []AttrDef{
+			{Key: "host", Label: "resource.host", DataType: entity.AttrTypeString, Searchable: true, Rules: &AttrRules{MinLength: 5, MaxLength: 2}},
+		}, IdentityAttrs: []string{"host"}, Perm: Perm{Save: "a", Delete: "b"}})
 	})
 	RegisterType(TypeDef{Type: 7, ModelVersion: 1, Label: "x", CodePrefix: "test_", Attrs: []AttrDef{{Key: "host", Label: "resource.host", DataType: entity.AttrTypeString, Searchable: true}}, IdentityAttrs: []string{"host"}, Perm: Perm{Save: "a", Delete: "b"}})
 	expectPanic("duplicate register", "already registered", func() {
@@ -728,7 +811,7 @@ func TestPublicProjectionReadAndSchemaVersionRefresh(t *testing.T) {
 		t.Fatalf("page list projection = %+v", list[0])
 	}
 	// 批量快照：不含 custom 与密文，且按类型过滤、忽略不存在的 code
-	if _, err := env.app.Save(ctx, &dto.SaveReq{Type: 7, Name: "s2", Host: "10.0.0.2", Port: 6379, Variant: "standalone"}); err != nil {
+	if _, err := env.app.Save(ctx, &dto.SaveReq{Type: 7, Name: "s2", Host: "10.0.0.2", Port: 6379, Variant: "standalone", Tags: []string{"tag/"}}); err != nil {
 		t.Fatal(err)
 	}
 	snaps, err := env.app.ListSnapshotsByCodes(ctx, 7, []string{vo.Code, "missing_code"})
@@ -835,12 +918,12 @@ func TestPageListAttrFilterValidationAndNormalization(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("save attr def: %v", err)
 	}
-	v1, err := env.app.Save(ctx, &dto.SaveReq{Type: 7, Name: "a", Host: "10.0.0.1", Port: 1, Variant: "standalone",
+	v1, err := env.app.Save(ctx, &dto.SaveReq{Type: 7, Name: "a", Host: "10.0.0.1", Port: 1, Variant: "standalone", Tags: []string{"tag/"},
 		Extra: map[string]any{"custom": map[string]any{"level": 1}}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	v2, err := env.app.Save(ctx, &dto.SaveReq{Type: 7, Name: "b", Host: "10.0.0.2", Port: 1, Variant: "standalone",
+	v2, err := env.app.Save(ctx, &dto.SaveReq{Type: 7, Name: "b", Host: "10.0.0.2", Port: 1, Variant: "standalone", Tags: []string{"tag/"},
 		Extra: map[string]any{"custom": map[string]any{"level": 2}}})
 	if err != nil {
 		t.Fatal(err)
@@ -949,6 +1032,9 @@ func TestAttrFailedStateRetryOnResave(t *testing.T) {
 	}); !errors.Is(err, ErrTypeStateNotReady) {
 		t.Fatalf("save def during rebuilding err = %v", err)
 	}
+	if err := env.attrApp.Delete(ctx, def.Id); !errors.Is(err, ErrTypeStateNotReady) {
+		t.Fatalf("delete def during rebuilding err = %v", err)
+	}
 	// failed 时允许保存并触发重建，恢复 ready
 	if err := env.app.stateRepo.Save(ctx, &entity.ResourceTypeState{
 		ResourceType: 7, State: entity.TypeStateFailed, SchemaVersion: 1, LastError: "dup",
@@ -967,6 +1053,41 @@ func TestAttrFailedStateRetryOnResave(t *testing.T) {
 	}
 	if st.State != entity.TypeStateReady || st.LastError != "" {
 		t.Fatalf("state after retry = %+v", st)
+	}
+}
+
+func TestStartRebuildClaim(t *testing.T) {
+	env := newTestEnv(t)
+	ctx := context.Background()
+	// 无状态行：插入抢占成功
+	st := &entity.ResourceTypeState{ResourceType: 7, State: entity.TypeStateRebuilding, TaskKey: "t1"}
+	claimed, err := env.app.stateRepo.StartRebuild(ctx, st)
+	if err != nil || !claimed {
+		t.Fatalf("claim on missing row = (%v, %v), want (true, nil)", claimed, err)
+	}
+	// 已处于 rebuilding：抢占失败且不覆盖原状态
+	other := &entity.ResourceTypeState{ResourceType: 7, State: entity.TypeStateRebuilding, TaskKey: "t2"}
+	claimed, err = env.app.stateRepo.StartRebuild(ctx, other)
+	if err != nil || claimed {
+		t.Fatalf("claim on rebuilding row = (%v, %v), want (false, nil)", claimed, err)
+	}
+	got, err := env.app.stateRepo.Get(ctx, 7)
+	if err != nil || got.TaskKey != "t1" {
+		t.Fatalf("claimed state = %+v err=%v, want taskKey t1", got, err)
+	}
+	// 非 rebuilding（failed）：可再次抢占
+	got.State = entity.TypeStateFailed
+	if err := env.app.stateRepo.Save(ctx, got); err != nil {
+		t.Fatal(err)
+	}
+	again := &entity.ResourceTypeState{ResourceType: 7, State: entity.TypeStateRebuilding, TaskKey: "t3"}
+	claimed, err = env.app.stateRepo.StartRebuild(ctx, again)
+	if err != nil || !claimed {
+		t.Fatalf("claim on failed row = (%v, %v), want (true, nil)", claimed, err)
+	}
+	got, err = env.app.stateRepo.Get(ctx, 7)
+	if err != nil || got.State != entity.TypeStateRebuilding || got.TaskKey != "t3" {
+		t.Fatalf("reclaimed state = %+v err=%v", got, err)
 	}
 }
 
@@ -1189,20 +1310,20 @@ func TestTestConnNewResourceCarriesResolvedAuthCertToNormalizer(t *testing.T) {
 		WithConnTester(func() ConnTester { return tester }))
 
 	env.certs.certs["existing"] = []*tagentity.ResourceAuthCert{{
-		Name: "shared", Username: "u", Ciphertext: "secret", CiphertextType: tagentity.AuthCertCiphertextTypePassword,
+		Code: "shared", Username: "u", Ciphertext: "secret", CiphertextType: tagentity.AuthCertCiphertextTypePassword,
 	}}
-	if _, err := env.app.TestConn(ctx, &dto.TestConnReq{Type: 4, Name: "m1", Host: "10.0.0.1", AuthCertName: "shared"}); err != nil {
+	if _, err := env.app.TestConn(ctx, &dto.TestConnReq{Type: 4, Name: "m1", Host: ptr("10.0.0.1"), AuthCertCode: "shared"}); err != nil {
 		t.Fatalf("test conn by cert name: %v", err)
 	}
-	if len(normalizer.got) != 1 || len(normalizer.got[0].AuthCerts) != 1 || normalizer.got[0].AuthCerts[0].Name != "shared" {
+	if len(normalizer.got) != 1 || len(normalizer.got[0].AuthCerts) != 1 || normalizer.got[0].AuthCerts[0].Code != "shared" {
 		t.Fatalf("normalizer SaveContext.AuthCerts = %+v, want resolved cert", normalizer.got)
 	}
 
-	inline := &tagentity.ResourceAuthCert{Name: "inline", Username: "u2", Ciphertext: "p2", CiphertextType: tagentity.AuthCertCiphertextTypePassword}
-	if _, err := env.app.TestConn(ctx, &dto.TestConnReq{Type: 4, Name: "m2", Host: "10.0.0.2", AuthCerts: []*tagentity.ResourceAuthCert{inline}}); err != nil {
+	inline := &tagentity.ResourceAuthCert{Code: "inline", Username: "u2", Ciphertext: "p2", CiphertextType: tagentity.AuthCertCiphertextTypePassword}
+	if _, err := env.app.TestConn(ctx, &dto.TestConnReq{Type: 4, Name: "m2", Host: ptr("10.0.0.2"), AuthCerts: []*tagentity.ResourceAuthCert{inline}}); err != nil {
 		t.Fatalf("test conn with inline cert: %v", err)
 	}
-	if len(normalizer.got) != 2 || len(normalizer.got[1].AuthCerts) != 1 || normalizer.got[1].AuthCerts[0].Name != "inline" {
+	if len(normalizer.got) != 2 || len(normalizer.got[1].AuthCerts) != 1 || normalizer.got[1].AuthCerts[0].Code != "inline" {
 		t.Fatalf("normalizer SaveContext.AuthCerts = %+v, want inline cert", normalizer.got)
 	}
 }
@@ -1244,6 +1365,135 @@ func TestChangesPaginationEchoNormalized(t *testing.T) {
 	}
 }
 
+// 资源 code 统一小写存储：详情/变更史/启停/删除/测试连接接收大写 code 时必须归一命中，
+// 不能因 UPDATE 条件大小写不匹配出现 0 行更新却照常清理子数据/记录变更的割裂。
+func TestResourceCodeCaseInsensitiveLifecycle(t *testing.T) {
+	env := newTestEnv(t)
+	ctx := context.Background()
+	vo, err := env.app.Save(ctx, createReq(7, "c1", "10.1.0.1", 6379))
+	if err != nil {
+		t.Fatal(err)
+	}
+	upperCode := strings.ToUpper(vo.Code)
+
+	if typ, err := env.app.GetTypeByCode(ctx, upperCode); err != nil || typ != 7 {
+		t.Fatalf("GetTypeByCode(upper) = (%d, %v), want (7, nil)", typ, err)
+	}
+	if got, err := env.app.GetByCode(ctx, upperCode); err != nil || got.Code != vo.Code {
+		t.Fatalf("GetByCode(upper) = (%+v, %v)", got, err)
+	}
+	if err := env.app.ChangeStatus(ctx, upperCode, entity.StatusDisable); err != nil {
+		t.Fatalf("ChangeStatus(upper): %v", err)
+	}
+	got, err := env.app.GetByCode(ctx, vo.Code)
+	if err != nil || got.Status != entity.StatusDisable {
+		t.Fatalf("status after upper ChangeStatus = (%+v, %v), want disabled", got, err)
+	}
+	upd := createReq(7, "c1-renamed", "10.1.0.1", 6379)
+	upd.Code = upperCode
+	if _, err := env.app.Save(ctx, upd); err != nil {
+		t.Fatalf("save with upper code: %v", err)
+	}
+	page, err := env.app.Changes(ctx, upperCode, 1, 10)
+	if err != nil || page.Total < 2 {
+		t.Fatalf("Changes(upper) = (%+v, %v), want >=2 records", page, err)
+	}
+	if err := env.app.Delete(ctx, upperCode); err != nil {
+		t.Fatalf("Delete(upper): %v", err)
+	}
+	if _, err := env.app.GetByCode(ctx, vo.Code); !errors.Is(err, ErrResourceNotFound) {
+		t.Fatalf("resource after upper Delete err = %v, want ErrResourceNotFound", err)
+	}
+}
+
+// test-conn 凭证解析必须 fail-loud 且走带可见性校验的 GetCompleteAuthCert：
+// 显式指定的凭证不存在/无权限、公共引用编码为空、同码凭证查询失败都不能静默回落。
+func TestTestConnAuthCertFailLoud(t *testing.T) {
+	env := newTestEnv(t)
+	ctx := context.Background()
+	tester := &fakeTester{}
+	RegisterType(TypeDef{
+		Type: 9, ModelVersion: 1, Label: "tag.tc.cert", CodePrefix: "tc_",
+		AttrSets: []string{AttrSetHost}, IdentityAttrs: []string{AttrHost},
+		Perm:         Perm{Save: "resource:tc:save", Delete: "resource:tc:del"},
+		Capabilities: Capabilities{UsesAuthCert: true, RequireAuthCert: true},
+	}, WithConnTester(func() ConnTester { return tester }))
+
+	vo, err := env.app.Save(ctx, &dto.SaveReq{
+		Type: 9, Name: "tc1", Host: "10.0.0.1", Tags: []string{"tag/"},
+		AuthCerts: []*tagentity.ResourceAuthCert{{Code: "old", Username: "u", Ciphertext: "p", CiphertextType: tagentity.AuthCertCiphertextTypePassword}},
+	})
+	if err != nil {
+		t.Fatalf("save resource: %v", err)
+	}
+
+	// 显式指定的凭证不存在必须报错，不能静默回落库中默认凭证
+	if _, err := env.app.TestConn(ctx, &dto.TestConnReq{Type: 9, Code: vo.Code, AuthCertCode: "missing"}); err == nil {
+		t.Fatal("explicit missing AuthCertCode must fail instead of falling back to resource default cert")
+	}
+
+	// 旧资源默认凭证查询失败必须上抛，不能当作无凭证返回 missing
+	findErr := errors.New("find cert failed")
+	env.certs.findErr = findErr
+	if _, err := env.app.TestConn(ctx, &dto.TestConnReq{Type: 9, Code: vo.Code}); !errors.Is(err, findErr) {
+		t.Fatalf("default cert query error = %v, want %v", err, findErr)
+	}
+	env.certs.findErr = nil
+	if _, err := env.app.TestConn(ctx, &dto.TestConnReq{Type: 9, Code: vo.Code}); err != nil {
+		t.Fatalf("test conn with default cert: %v", err)
+	}
+
+	// 公共引用编码为空直接拒绝
+	if _, err := env.app.TestConn(ctx, &dto.TestConnReq{
+		Type: 9, Name: "tc2", Host: ptr("10.0.0.2"),
+		AuthCerts: []*tagentity.ResourceAuthCert{{CiphertextType: tagentity.AuthCertCiphertextTypePublic}},
+	}); !errors.Is(err, ErrInvalidAttr) {
+		t.Fatalf("empty public ref code err = %v, want ErrInvalidAttr", err)
+	}
+
+	// 同编码留空密文：必须走可见性校验读取，查无凭证时失败而非当作已提供
+	if _, err := env.app.TestConn(ctx, &dto.TestConnReq{
+		Type: 9, Name: "tc3", Host: ptr("10.0.0.3"),
+		AuthCerts: []*tagentity.ResourceAuthCert{{Code: "ghost", CiphertextType: tagentity.AuthCertCiphertextTypePassword}},
+	}); err == nil {
+		t.Fatal("same-code cert without ciphertext must fail when cert not found")
+	}
+
+	// 公共引用按归一编码走 GetCompleteAuthCert 解析
+	env.certs.certs["pubhost"] = []*tagentity.ResourceAuthCert{{
+		Code: "pub1", Username: "pubu", Ciphertext: "pubp", CiphertextType: tagentity.AuthCertCiphertextTypePassword,
+	}}
+	before := env.certs.completeCall
+	if _, err := env.app.TestConn(ctx, &dto.TestConnReq{
+		Type: 9, Name: "tc4", Host: ptr("10.0.0.4"),
+		AuthCerts: []*tagentity.ResourceAuthCert{{CiphertextType: tagentity.AuthCertCiphertextTypePublic, Ciphertext: " PUB1 "}},
+	}); err != nil {
+		t.Fatalf("public ref test conn: %v", err)
+	}
+	if env.certs.completeCall != before+1 || tester.gotCert == nil || tester.gotCert.Code != "pub1" {
+		t.Fatalf("public ref must resolve via GetCompleteAuthCert: calls=%d cert=%+v", env.certs.completeCall-before, tester.gotCert)
+	}
+}
+
+// 列表整页批量取凭证失败必须上抛，不能静默返回空凭证集（与详情读取口径一致）
+func TestPageListBatchAuthCertsErrorPropagates(t *testing.T) {
+	env := newTestEnv(t)
+	ctx := context.Background()
+	vo, err := env.app.Save(ctx, &dto.SaveReq{
+		Type: 8, Name: "k1", Host: "10.0.0.1", Tags: []string{"tag/"},
+		AuthCerts: []*tagentity.ResourceAuthCert{{Code: "c1", Username: "u", Ciphertext: "p", CiphertextType: tagentity.AuthCertCiphertextTypePassword}},
+	})
+	if err != nil {
+		t.Fatalf("save type 8: %v", err)
+	}
+	batchErr := errors.New("batch cert query failed")
+	env.certs.listByResourcesErr = batchErr
+	_, err = env.app.PageList(ctx, 1, &dto.QueryReq{Type: 8, Codes: []string{vo.Code}, PageNum: 1, PageSize: 10})
+	if !errors.Is(err, batchErr) {
+		t.Fatalf("PageList batch cert error = %v, want %v", err, batchErr)
+	}
+}
+
 // 编辑保存未提交 tags（nil=保留）时，listTagPaths 回填的是含资源自身段的完整路径；
 // syncTags 必须把它收敛为父标签路径，否则资源节点会被再挂一次（default/1|code/1|code/ 事故）
 func TestSyncTagsStripsResourceSegment(t *testing.T) {
@@ -1261,6 +1511,7 @@ func TestSyncTagsStripsResourceSegment(t *testing.T) {
 	env.tag.paths[vo.Code] = []string{"default/1|" + vo.Code + "/1|" + vo.Code + "/"}
 	upd := createReq(7, "tg1-renamed", "10.6.6.6", 6391)
 	upd.Code = vo.Code
+	upd.Tags = nil
 	if _, err := env.app.Save(ctx, upd); err != nil {
 		t.Fatalf("update: %v", err)
 	}
@@ -1268,5 +1519,135 @@ func TestSyncTagsStripsResourceSegment(t *testing.T) {
 	last := env.tag.saved[len(env.tag.saved)-1]
 	if len(last.ParentTagCodePaths) != 1 || last.ParentTagCodePaths[0] != "default/" {
 		t.Fatalf("parent tag paths = %v, want [default/]", last.ParentTagCodePaths)
+	}
+}
+
+// TestConnReq 显式覆盖语义：nil=沿用旧值，非 nil=显式覆盖；显式空 authCerts 不回落旧默认凭证
+func TestTestConnExplicitOverridesAndEmptyAuthCerts(t *testing.T) {
+	env := newTestEnv(t)
+	ctx := context.Background()
+	tester := &fakeTester{}
+	RegisterType(TypeDef{
+		Type: 9, ModelVersion: 1, Label: "tag.tc.override", CodePrefix: "tc_",
+		AttrSets: []string{AttrSetHost}, IdentityAttrs: []string{AttrHost},
+		Perm:         Perm{Save: "resource:tc:save", Delete: "resource:tc:del"},
+		Capabilities: Capabilities{UsesAuthCert: true, RequireAuthCert: true},
+	}, WithConnTester(func() ConnTester { return tester }))
+
+	vo, err := env.app.Save(ctx, &dto.SaveReq{
+		Type: 9, Name: "tc1", Host: "10.0.0.1", Tags: []string{"tag/"},
+		AuthCerts: []*tagentity.ResourceAuthCert{{Code: "old", Username: "u", Ciphertext: "p", CiphertextType: tagentity.AuthCertCiphertextTypePassword}},
+	})
+	if err != nil {
+		t.Fatalf("save resource: %v", err)
+	}
+	// nil host/port 沿用旧值
+	if _, err := env.app.TestConn(ctx, &dto.TestConnReq{Type: 9, Code: vo.Code}); err != nil {
+		t.Fatalf("test conn with old address: %v", err)
+	}
+	if tester.gotHost != "10.0.0.1" {
+		t.Fatalf("nil host must keep old host, got %q", tester.gotHost)
+	}
+	// 非 nil host 显式覆盖（含清空交由校验报错）
+	if _, err := env.app.TestConn(ctx, &dto.TestConnReq{Type: 9, Code: vo.Code, Host: ptr("10.0.0.9")}); err != nil {
+		t.Fatalf("test conn override host: %v", err)
+	}
+	if tester.gotHost != "10.0.0.9" {
+		t.Fatalf("explicit host override = %q", tester.gotHost)
+	}
+	if _, err := env.app.TestConn(ctx, &dto.TestConnReq{Type: 9, Code: vo.Code, Host: ptr("")}); err == nil {
+		t.Fatal("explicit empty host must be validated, not ignored")
+	}
+	// 显式空 authCerts 表示本次不用凭证，不能回落旧默认凭证
+	res, err := env.app.TestConn(ctx, &dto.TestConnReq{Type: 9, Code: vo.Code, AuthCerts: []*tagentity.ResourceAuthCert{}})
+	if err != nil {
+		t.Fatalf("test conn empty certs: %v", err)
+	}
+	if res.Message != "auth cert is required" {
+		t.Fatalf("explicit empty authCerts must report missing cert, got %+v", res)
+	}
+}
+
+// fakePermRegistry 权限码注册表测试桩：仅特定账号+权限码放行
+type fakePermRegistry struct {
+	accountId uint64
+	code      string
+}
+
+func (f fakePermRegistry) SaveCodes(uint64, []string) {}
+
+func (f fakePermRegistry) HasCode(userId uint64, code string) bool {
+	return f.accountId == userId && f.code == code
+}
+
+func (f fakePermRegistry) Remove(uint64) {}
+
+// TestTestConnStoredSecretRelayGuard 库中凭证的中继防护：无明文查看权限的账号只能把凭证用于归属宿主原地址
+func TestTestConnStoredSecretRelayGuard(t *testing.T) {
+	env := newTestEnv(t)
+	baseCtx := context.Background()
+	tester := &fakeTester{}
+	RegisterType(TypeDef{
+		Type: 9, ModelVersion: 1, Label: "tag.tc.relay", CodePrefix: "tc_",
+		AttrSets: []string{AttrSetHost}, IdentityAttrs: []string{AttrHost},
+		Perm:         Perm{Save: "resource:tc:save", Delete: "resource:tc:del"},
+		Capabilities: Capabilities{UsesAuthCert: true, RequireAuthCert: true},
+	}, WithConnTester(func() ConnTester { return tester }))
+
+	hostRes, err := env.app.Save(baseCtx, &dto.SaveReq{
+		Type: 9, Name: "hostA", Host: "10.0.0.1", Tags: []string{"tag/"},
+		AuthCerts: []*tagentity.ResourceAuthCert{{Code: "certA", Username: "u", Ciphertext: "p", CiphertextType: tagentity.AuthCertCiphertextTypePassword}},
+	})
+	if err != nil {
+		t.Fatalf("save host resource: %v", err)
+	}
+	env.certs.certs["public"] = []*tagentity.ResourceAuthCert{{
+		Code: "pub1", Username: "pubu", Ciphertext: "pubp", CiphertextType: tagentity.AuthCertCiphertextTypePassword,
+		Type: tagentity.AuthCertTypePublic, ResourceCode: "-",
+	}}
+
+	userCtx := contextx.WithLoginAccount(baseCtx, &model.LoginAccount{Id: 9101, Username: "u9101"})
+	adminCtx := contextx.WithLoginAccount(baseCtx, &model.LoginAccount{Id: consts.AdminId, Username: "admin"})
+
+	// 私有凭证：原宿主地址放行，改用其它目标地址中继拒绝
+	if _, err := env.app.TestConn(userCtx, &dto.TestConnReq{Type: 9, Code: hostRes.Code}); err != nil {
+		t.Fatalf("original host test-conn: %v", err)
+	}
+	if _, err := env.app.TestConn(userCtx, &dto.TestConnReq{Type: 9, Code: hostRes.Code, Host: ptr("10.0.0.2")}); err == nil {
+		t.Fatal("relay private cert to another host must be denied")
+	}
+	if _, err := env.app.TestConn(userCtx, &dto.TestConnReq{Type: 9, Name: "new", Host: ptr("10.0.0.2"), AuthCertCode: "certA"}); err == nil {
+		t.Fatal("new resource using private cert of another host must be denied")
+	}
+
+	// 公共凭证：只允许测试既有资源原地址（新建/改地址均拒绝）
+	if _, err := env.app.TestConn(userCtx, &dto.TestConnReq{
+		Type: 9, Name: "newpub", Host: ptr("10.0.0.2"),
+		AuthCerts: []*tagentity.ResourceAuthCert{{CiphertextType: tagentity.AuthCertCiphertextTypePublic, Ciphertext: "pub1"}},
+	}); err == nil {
+		t.Fatal("public cert secret must not be relayed to a new target")
+	}
+	if _, err := env.app.TestConn(userCtx, &dto.TestConnReq{
+		Type: 9, Code: hostRes.Code, Host: ptr("10.0.0.2"),
+		AuthCerts: []*tagentity.ResourceAuthCert{{CiphertextType: tagentity.AuthCertCiphertextTypePublic, Ciphertext: "pub1"}},
+	}); err == nil {
+		t.Fatal("public cert secret must not be relayed to an overridden host")
+	}
+	if _, err := env.app.TestConn(userCtx, &dto.TestConnReq{
+		Type: 9, Code: hostRes.Code,
+		AuthCerts: []*tagentity.ResourceAuthCert{{CiphertextType: tagentity.AuthCertCiphertextTypePublic, Ciphertext: "pub1"}},
+	}); err != nil {
+		t.Fatalf("public cert on existing original address should pass: %v", err)
+	}
+
+	// 管理员或拥有 authcert:showciphertext 的账号不做中继限制
+	if _, err := env.app.TestConn(adminCtx, &dto.TestConnReq{Type: 9, Code: hostRes.Code, Host: ptr("10.0.0.2")}); err != nil {
+		t.Fatalf("admin test-conn should bypass relay guard: %v", err)
+	}
+	prev := req.GetPermissionCodeRegistery()
+	req.SetPermissionCodeRegistery(fakePermRegistry{accountId: 9101, code: "authcert:showciphertext"})
+	t.Cleanup(func() { req.SetPermissionCodeRegistery(prev) })
+	if _, err := env.app.TestConn(userCtx, &dto.TestConnReq{Type: 9, Code: hostRes.Code, Host: ptr("10.0.0.2")}); err != nil {
+		t.Fatalf("showciphertext account should bypass relay guard: %v", err)
 	}
 }

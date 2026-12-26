@@ -16,7 +16,6 @@ import (
 	resourceapp "mayfly-go/internal/resource/application"
 	resentity "mayfly-go/internal/resource/domain/entity"
 	tagapp "mayfly-go/internal/tag/application"
-	tagdto "mayfly-go/internal/tag/application/dto"
 	tagentity "mayfly-go/internal/tag/domain/entity"
 	"mayfly-go/pkg/errorx"
 	"mayfly-go/pkg/ioc"
@@ -96,7 +95,6 @@ func init() {
 		resourceapp.WithDeleteCleaner(func() resourceapp.DeleteCleaner { return machineDeleteCleaner{} }),
 		resourceapp.WithConnTester(func() resourceapp.ConnTester { return machineConnTester{} }),
 		resourceapp.WithPoolEvictListener(mcm.DeleteCli),
-		resourceapp.WithTagSubtreeBuilder(func() resourceapp.TagSubtreeBuilder { return machineTagSubtreeBuilder{} }),
 		resourceapp.WithResourceDescriber(func() resourceapp.ResourceDescriber { return machineDescriber{} }),
 		resourceapp.WithOperationTargetProvider(func() resourceapp.OperationTargetProvider { return machineTargetProvider{} }),
 		resourceapp.WithMetricProvider(func() resourceapp.MetricProvider { return machineMetricProvider{} }),
@@ -281,7 +279,7 @@ func (machineDeleteGuard) GuardDeleteWithRelease(ctx context.Context, r *resenti
 			"the machine is used as an ssh tunnel by other resources")
 	}
 	tasks, err := ioc.Get[repository.MachineExecTask]().SelectByCond(
-		model.NewCond().Eq("machine_code", r.Code).In("status", []int8{entity.MachineExecTaskPending, entity.MachineExecTaskRunning}),
+		ctx, model.NewCond().Eq("machine_code", r.Code).In("status", []int8{entity.MachineExecTaskPending, entity.MachineExecTaskRunning}),
 	)
 	if err != nil {
 		releaseAll()
@@ -292,7 +290,7 @@ func (machineDeleteGuard) GuardDeleteWithRelease(ctx context.Context, r *resenti
 		return nil, resourceapp.NewAttrErr(resourceapp.ErrInvalidAttr, imsg.ErrMachineHasExecTasks,
 			"machine has pending or running execution tasks")
 	}
-	probes, err := ioc.Get[repository.MachineProbe]().SelectByCond(&entity.MachineProbe{MachineCode: r.Code})
+	probes, err := ioc.Get[repository.MachineProbe]().SelectByCond(ctx, &entity.MachineProbe{MachineCode: r.Code})
 	if err != nil {
 		releaseAll()
 		return nil, err
@@ -326,7 +324,7 @@ func (machineDeleteCleaner) CleanupDelete(ctx context.Context, r *resentity.Reso
 		return err
 	}
 	probeRepo := ioc.Get[repository.MachineProbe]()
-	probes, err := probeRepo.SelectByCond(&entity.MachineProbe{MachineCode: machineCode})
+	probes, err := probeRepo.SelectByCond(ctx, &entity.MachineProbe{MachineCode: machineCode})
 	if err != nil {
 		return err
 	}
@@ -357,7 +355,7 @@ func (machineConnTester) TestConn(ctx context.Context, r *resentity.Resource, ac
 	}
 	mi, err := buildMachineInfo(ctx, me, ac, secrets, machineInfoDeps{
 		hostKey: ioc.Get[MachineHostKey](),
-		tagApp:  ioc.Get[tagapp.TagTreeService](),
+		tagApp:  ioc.Get[tagapp.TagTreeReader](),
 		tunnel: func(ctx context.Context, code string) (*mcm.MachineInfo, error) {
 			return GetMachineApp().ToMachineInfoByCode(ctx, code)
 		},
@@ -387,15 +385,6 @@ func machineConnFail(start time.Time, r *resentity.Resource, err error) *resourc
 	)
 }
 
-// ---------- TagSubtreeBuilder ----------
-
-type machineTagSubtreeBuilder struct{}
-
-// BuildChildren 构建机器标签子树：机器 → 授权凭证
-func (machineTagSubtreeBuilder) BuildChildren(_ context.Context, _ *resentity.Resource, certs []*tagentity.ResourceAuthCert) ([]*tagdto.ResourceTag, error) {
-	return resourceapp.BuildCertTags(certs), nil
-}
-
 // ---------- ResourceDescriber ----------
 
 type machineDescriber struct{}
@@ -415,7 +404,7 @@ func (machineDescriber) Describe(r *resentity.Resource) (string, map[string]any)
 // ---------- OperationTargetProvider ----------
 
 // catalogTagTreeApp 目录展开依赖的标签树服务（测试可替换注入）
-var catalogTagTreeApp = tagapp.GetTagTreeApp
+var catalogTagTreeApp = tagapp.GetTagTreeReader
 
 type machineTargetProvider struct{}
 
@@ -425,7 +414,7 @@ type machineTargetProvider struct{}
 //   - 只输出启用状态的 SSH 机器（rdp/vnc 不可命令执行，停用不可操作）；
 //   - 凭证集合必须来自账号在「机器 → 授权凭证」标签树上的可达路径，
 //     不能直接罗列机器绑定的全部凭证（否则只被授权某凭证的账号会看到未授权凭证）。
-func (machineTargetProvider) ListTargets(_ context.Context, r *resentity.Resource, accountId uint64) ([]*resourceapp.OperationTarget, error) {
+func (machineTargetProvider) ListTargets(ctx context.Context, r *resentity.Resource, accountId uint64) ([]*resourceapp.OperationTarget, error) {
 	if r == nil || r.Code == "" {
 		return nil, nil
 	}
@@ -436,7 +425,7 @@ func (machineTargetProvider) ListTargets(_ context.Context, r *resentity.Resourc
 	if tagTreeApp == nil {
 		return nil, nil
 	}
-	tags := tagTreeApp.GetAccountTags(accountId, &tagentity.TagTreeQuery{
+	tags := tagTreeApp.GetAccountTags(ctx, accountId, &tagentity.TagTreeQuery{
 		TypePaths: collx.AsArray(tagentity.NewTypePaths(tagentity.TagTypeMachine, tagentity.TagTypeAuthCert)),
 	})
 	if len(tags) == 0 {
@@ -453,11 +442,11 @@ func (machineTargetProvider) ListTargets(_ context.Context, r *resentity.Resourc
 			Code:        r.Code,
 			Name:        r.Name,
 			Description: resourceapp.EndpointText(r.Host, r.Port),
-			Extra:       map[string]string{"authCertName": certName},
+			Extra:       map[string]string{"authCertCode": certName},
 			Detail: map[string]string{
 				"ip":           r.Host,
 				"port":         strconv.Itoa(r.Port),
-				"authCertName": certName,
+				"authCertCode": certName,
 			},
 		})
 	}

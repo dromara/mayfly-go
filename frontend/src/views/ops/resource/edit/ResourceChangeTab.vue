@@ -44,7 +44,7 @@ const props = defineProps<{ code: string }>();
 const { t } = useI18n();
 
 const dataTableRef = ref<InstanceType<typeof DataTable>>();
-const query = reactive<Record<string, any>>({ code: props.code });
+const query = reactive({ code: props.code, pageNum: 1 });
 
 const ACTION_LABEL_KEYS: Record<string, string> = {
     create: 'resource.actionCreate',

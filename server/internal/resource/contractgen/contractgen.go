@@ -526,9 +526,13 @@ func openAPIPaths() map[string]any {
 		},
 		"/api/resources/{code}/changes": map[string]any{
 			"get": map[string]any{
-				"summary":    "资源变更记录",
-				"parameters": []any{pathParam},
-				"responses":  map[string]any{"200": openAPIJSONResp("ResourceChangePage")},
+				"summary": "资源变更记录",
+				"parameters": []any{
+					pathParam,
+					map[string]any{"name": "pageNum", "in": "query", "schema": map[string]any{"type": "integer"}},
+					map[string]any{"name": "pageSize", "in": "query", "schema": map[string]any{"type": "integer"}},
+				},
+				"responses": map[string]any{"200": openAPIJSONResp("ResourceChangePage")},
 			},
 		},
 		"/api/resource-attrs": map[string]any{

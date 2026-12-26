@@ -58,6 +58,7 @@ import SvgIcon from '@/components/svg-icon/index.vue';
 import MonacoEditorBox from '@/components/monaco/MonacoEditorBox';
 import type { KafkaGroup, KafkaMessage } from '../../types';
 import { randomUuid } from '@/common/utils/string';
+import { KAFKA_CODEC_OPTIONS } from './kafkaCodecOptions';
 
 const { t } = useI18n();
 
@@ -114,13 +115,7 @@ const consumeItems = computed<AutoFormItem[]>(() => [
         span: 5,
         placeholder: 'mq.kafka.decompressionPlaceholder',
         props: { clearable: true, teleported: false },
-        options: [
-            { label: 'none', value: '', raw: true },
-            { label: 'gzip', value: 'gzip', raw: true },
-            { label: 'lz4', value: 'lz4', raw: true },
-            { label: 'zstd', value: 'zstd', raw: true },
-            { label: 'snappy', value: 'snappy', raw: true },
-        ],
+        options: KAFKA_CODEC_OPTIONS,
     },
     {
         prop: 'decode',

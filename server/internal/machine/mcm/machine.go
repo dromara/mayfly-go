@@ -142,7 +142,7 @@ type MachineInfo struct {
 	Ip   string `json:"ip"` // IP地址
 	Port int    `json:"-"`  // 端口号
 
-	AuthCertName string `json:"authCertName"`
+	AuthCertCode string `json:"authCertCode"`
 	AuthMethod   int8   `json:"-"` // 授权认证方式
 	Username     string `json:"-"` // 用户名
 	Password     string `json:"-"`
@@ -425,7 +425,7 @@ func (mi *MachineInfo) IfUseSshTunnelChangeIpPort(ctx context.Context, out bool)
 	mi.RemoteAddr = mi.GetRemoteAddr()
 
 	stm := mi.SshTunnelMachine
-	sshTunnelMachine, err := GetSshTunnelMachineByCode(ctx, stm.Code, stm.Fingerprint, func() (*MachineInfo, error) {
+	sshTunnelMachine, err := GetSshTunnelMachineByCode(ctx, stm.Code, stm.Fingerprint, func(context.Context) (*MachineInfo, error) {
 		return stm, nil
 	})
 	if err != nil {

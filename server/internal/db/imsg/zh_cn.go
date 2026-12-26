@@ -228,11 +228,14 @@ var Zh_CN = map[i18n.MsgId]string{
 	ErrDbTlsModeUnsupported:           "不支持的 TLS 档位[{{.mode}}]",
 	ErrDbTypeUnsupported:              "不支持的数据库类型[{{.variant}}]",
 	ErrDbTlsModeNotSupportedByDialect: "数据库类型[{{.variant}}]不支持 TLS 档位[{{.mode}}]",
-	ErrDbInstanceHasDatabases:         "该实例下仍配置有数据库，请先删除这些库记录再删除实例",
+	// 已废弃：删实例改为级联删除名下库配置，保留占位供历史消息 id 冻结（见 imsg.go 占位说明）
+	ErrDbInstanceHasDatabases: "该实例下仍配置有数据库，请先删除这些库记录再删除实例",
 
 	ErrSessionsUnsupported: "当前数据库类型不支持查看活动会话",
 	ErrSessionsListFailed:  "查询活动会话失败：%s",
 
 	ErrSyncFullRefreshBidirConflict: "全量刷新会替换目标表全部数据，不能同时启用双向同步冲突策略；请关闭双向同步或改用增量合并模式",
 	ErrSyncReconcileWithFilter:      "删除对账模式要求源集合完整，不能同时配置过滤条件：被过滤掉的行会被当作目标侧多余数据而删除",
+
+	ErrDbAuthCertMismatch: "授权凭证[{{.acCode}}]不属于所选数据库实例，请选择该实例下的凭证",
 }

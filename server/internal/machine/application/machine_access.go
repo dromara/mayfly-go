@@ -14,7 +14,7 @@ import (
 type MachineAccess interface {
 	CheckByCode(ctx context.Context, machineCode string) error
 	CheckDefaultByCode(ctx context.Context, machineCode string) error
-	CheckByAc(ctx context.Context, authCertName string) error
+	CheckByAc(ctx context.Context, authCertCode string) error
 }
 
 type machineAccessAppImpl struct {
@@ -32,12 +32,12 @@ func (m *machineAccessAppImpl) CheckByCode(ctx context.Context, machineCode stri
 	return m.accessApp.CheckByCode(ctx, int8(tagentity.TagTypeMachine), machineCode)
 }
 
-func (m *machineAccessAppImpl) CheckByAc(ctx context.Context, authCertName string) error {
-	machine, err := m.machineApp.ToMachineInfoByAc(ctx, authCertName)
+func (m *machineAccessAppImpl) CheckByAc(ctx context.Context, authCertCode string) error {
+	machine, err := m.machineApp.ToMachineInfoByAc(ctx, authCertCode)
 	if err != nil {
 		return err
 	}
-	return m.accessApp.CheckByCode(ctx, int8(tagentity.TagTypeAuthCert), machine.AuthCertName)
+	return m.accessApp.CheckByCode(ctx, int8(tagentity.TagTypeAuthCert), machine.AuthCertCode)
 }
 
 func (m *machineAccessAppImpl) CheckDefaultByCode(ctx context.Context, machineCode string) error {
@@ -45,5 +45,5 @@ func (m *machineAccessAppImpl) CheckDefaultByCode(ctx context.Context, machineCo
 	if err != nil {
 		return err
 	}
-	return m.accessApp.CheckByCode(ctx, int8(tagentity.TagTypeAuthCert), machine.AuthCertName)
+	return m.accessApp.CheckByCode(ctx, int8(tagentity.TagTypeAuthCert), machine.AuthCertCode)
 }

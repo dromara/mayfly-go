@@ -19,7 +19,7 @@ type Mongo interface {
 
 type mongoAppImpl struct {
 	resourceApp         resourceapp.Resource    `inject:"T"`
-	tagTreeApp          tagapp.TagTreeService   `inject:"T"`
+	tagTreeApp          tagapp.TagTreeReader    `inject:"T"`
 	accessApp           accessapp.Access        `inject:"T"`
 	resourceAuthCertApp tagapp.ResourceAuthCert `inject:"T"`
 }
@@ -43,12 +43,16 @@ func (d *mongoAppImpl) GetMongoConn(ctx context.Context, code string) (*mgm.Mong
 	if err != nil {
 		return nil, err
 	}
-	ac, err := d.resourceAuthCertApp.FindResourceAuthCert(tagentity.TagTypeMongo, code)
+	ac, err := d.resourceAuthCertApp.FindResourceAuthCert(ctx, tagentity.TagTypeMongo, code)
 	if err != nil {
 		return nil, err
 	}
 	fp := resourceapp.Fingerprint(snap, ac)
+	codePaths, err := d.tagTreeApp.ListTagPathByTypeAndCode(ctx, consts.ResourceTypeMongo, code)
+	if err != nil {
+		return nil, err
+	}
 	return mgm.GetMongoConn(ctx, code, fp, func() (*mgm.MongoInfo, error) {
-		return me.ToMongoInfo(ac, fp, d.tagTreeApp.ListTagPathByTypeAndCode(consts.ResourceTypeMongo, code)...), nil
+		return me.ToMongoInfo(ac, fp, codePaths...), nil
 	})
 }

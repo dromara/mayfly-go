@@ -40,7 +40,6 @@ var frozen = map[string]int{
 	"pkg/utils/structx/copier.go":                        766,
 	"internal/db/application/sqlexec/db_sql_rollback.go": 748,
 	"internal/db/application/sqldraft/draft.go":          735,
-	"internal/tag/application/tag_tree.go":               718,
 	"internal/es/api/es_instance.go":                     685,
 	"internal/alert/application/alert_engine.go":         678,
 	"internal/machine/mcm/terminal_handler.go":           658,

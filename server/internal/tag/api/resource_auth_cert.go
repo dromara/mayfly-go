@@ -2,11 +2,11 @@ package api
 
 import (
 	"mayfly-go/internal/tag/api/form"
-	"mayfly-go/internal/tag/api/vo"
 	"mayfly-go/internal/tag/application"
 	"mayfly-go/internal/tag/domain/entity"
 	"mayfly-go/internal/tag/imsg"
 	"mayfly-go/pkg/biz"
+	"mayfly-go/pkg/errorx"
 	"mayfly-go/pkg/model"
 	"mayfly-go/pkg/req"
 	"strings"
@@ -21,8 +21,6 @@ type ResourceAuthCert struct {
 func (r *ResourceAuthCert) ReqConfs() *req.Confs {
 	reqs := [...]*req.Conf{
 		req.NewGet("", r.ListByQuery),
-
-		req.NewGet("/simple", r.SimpleAc),
 
 		req.NewGet("/detail", r.GetCompleteAuthCert).Log(req.NewLogSaveI(imsg.LogAcShowPwd)).RequiredPermissionCode("authcert:showciphertext"),
 
@@ -40,9 +38,9 @@ func (r *ResourceAuthCert) ListByQuery(rc *req.Ctx) {
 	cond.ResourceType = int8(rc.QueryInt("resourceType"))
 	cond.Type = entity.AuthCertType(rc.QueryInt("type"))
 	cond.CiphertextType = entity.AuthCertCiphertextType(rc.QueryInt("ciphertextType"))
-	cond.Name = rc.Query("name")
+	cond.Code = rc.Query("code")
 
-	res, err := r.resourceAuthCertApp.PageByCond(cond, rc.GetPageParam())
+	res, err := r.resourceAuthCertApp.ListVisibleByQuery(rc.MetaCtx, cond, rc.GetPageParam())
 	biz.ErrIsNil(err)
 	for _, rac := range res.List {
 		rac.CiphertextClear()
@@ -50,33 +48,33 @@ func (r *ResourceAuthCert) ListByQuery(rc *req.Ctx) {
 	rc.ResData = res
 }
 
-func (m *ResourceAuthCert) SimpleAc(rc *req.Ctx) {
-	acCodesStr := rc.Query("codes")
-	biz.NotEmpty(acCodesStr, "codes不能为空")
-
-	var vos []vo.SimpleResourceAuthCert
-	biz.ErrIsNil(m.resourceAuthCertApp.ListByCondToAny(model.NewCond().In("name", strings.Split(acCodesStr, ",")), &vos))
-	rc.ResData = vos
-}
-
 func (r *ResourceAuthCert) GetCompleteAuthCert(rc *req.Ctx) {
-	acName := rc.Query("name")
-	biz.NotEmpty(acName, "授权凭证名不能为空")
-	rc.ReqParam = acName
+	acCode := strings.TrimSpace(rc.Query("code"))
+	if acCode == "" {
+		panic(errorx.NewBizI(rc.MetaCtx, imsg.ErrAuthCertCodeEmpty))
+	}
+	rc.ReqParam = acCode
 
-	res := &entity.ResourceAuthCert{Name: acName}
-	err := r.resourceAuthCertApp.GetByCond(res)
+	res, err := r.resourceAuthCertApp.GetCompleteAuthCert(rc.MetaCtx, acCode)
 	biz.ErrIsNil(err)
-	biz.ErrIsNil(res.CiphertextDecrypt())
 	rc.ResData = res
 }
 
 func (c *ResourceAuthCert) SaveAuthCert(rc *req.Ctx) {
 	acForm, ac := rc.BindJsonAndCopyTo[form.AuthCertForm, entity.ResourceAuthCert]()
 
-	// 脱敏记录日志
-	acForm.Ciphertext = "***"
-	rc.ReqParam = acForm
+	// 脱敏记录日志：密文与扩展字段（私钥口令、哨兵节点口令等）都要抹除；
+	// 构造独立副本再脱敏，不改动待保存实体持有的 map
+	logParam := *acForm
+	logParam.Ciphertext = "***"
+	if len(acForm.Extra) > 0 {
+		extra := make(model.Map[string, any], len(acForm.Extra))
+		for k := range acForm.Extra {
+			extra[k] = "***"
+		}
+		logParam.Extra = extra
+	}
+	rc.ReqParam = logParam
 
 	biz.ErrIsNil(c.resourceAuthCertApp.SaveAuthCert(rc.MetaCtx, ac))
 }
@@ -84,5 +82,5 @@ func (c *ResourceAuthCert) SaveAuthCert(rc *req.Ctx) {
 func (c *ResourceAuthCert) Delete(rc *req.Ctx) {
 	id := cast.ToUint64(rc.PathParam("id"))
 	rc.ReqParam = id
-	biz.ErrIsNil(c.resourceAuthCertApp.DeleteAuthCert(rc.MetaCtx, cast.ToUint64(id)))
+	biz.ErrIsNil(c.resourceAuthCertApp.DeleteAuthCert(rc.MetaCtx, id))
 }

@@ -46,12 +46,12 @@ func (r *Resource) ReqConfs() *req.Confs {
 
 func (r *Resource) GetAllResourceTree(rc *req.Ctx) {
 	var resources vo.ResourceManageVOList
-	biz.ErrIsNil(r.resourceApp.ListByCondToAny(model.NewCond().OrderByAsc("weight"), &resources))
+	biz.ErrIsNil(r.resourceApp.ListByCondToAny(rc.MetaCtx, model.NewCond().OrderByAsc("weight"), &resources))
 	rc.ResData = resources.ToTrees(0)
 }
 
 func (r *Resource) GetById(rc *req.Ctx) {
-	res, err := r.resourceApp.GetById(cast.ToUint64(rc.PathParam("id")))
+	res, err := r.resourceApp.GetById(rc.MetaCtx, cast.ToUint64(rc.PathParam("id")))
 	biz.ErrIsNil(err, "The resource does not exist")
 	rc.ResData = res
 }
@@ -95,11 +95,10 @@ func (r *Resource) ChangeStatus(rc *req.Ctx) {
 }
 
 func (r *Resource) Sort(rc *req.Ctx) {
-	var rs []form.ResourceForm
-	biz.ErrIsNil(rc.BindJSON(&rs))
+	rs := rc.BindJson[[]form.ResourceForm]()
 	rc.ReqParam = rs
 
-	for _, v := range rs {
+	for _, v := range *rs {
 		sortE := &entity.Resource{Pid: v.Pid, Weight: v.Weight}
 		sortE.Id = uint64(v.Id)
 		biz.ErrIsNil(r.resourceApp.Sort(rc.MetaCtx, sortE))
@@ -115,7 +114,7 @@ func marshalResourceMeta(meta any) string {
 
 // GetResourceRoles
 func (r *Resource) GetResourceRoles(rc *req.Ctx) {
-	rrs, err := r.resourceApp.GetResourceRoles(cast.ToUint64(rc.PathParam("id")))
+	rrs, err := r.resourceApp.GetResourceRoles(rc.MetaCtx, cast.ToUint64(rc.PathParam("id")))
 	biz.ErrIsNil(err)
 	rc.ResData = rrs
 }

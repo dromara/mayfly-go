@@ -25,14 +25,16 @@ import (
 // 路由上不声明静态权限码 —— 声明了就无法区分这两种情形，只能一律按最严的来。
 func (m *Mongo) Aggregate(rc *req.Ctx) {
 	aggForm := rc.BindJson[form.AggregateForm]()
-	conn := m.getConn(rc)
 
 	pipeline := decodePipeline(rc, aggForm.Pipeline)
 	_, level, err := mongodoc.Classify(mongodoc.PipelineCommand(aggForm.Collection, pipeline))
 	biz.ErrIsNil(mongoError(rc.MetaCtx, err))
+	// 管道语义分类与权限判定不依赖实例连接：先鉴权再取连接，
+	// 未授权请求不会触发对目标实例的连接，连接失败也不会掩盖权限拒绝。
 	if !aggForm.Explain {
 		m.requireCmdPerm(rc, "aggregate", level)
 	}
+	conn := m.getConn(rc)
 
 	rc.ReqParam = collx.Kvs(
 		"mongo", conn.Info,

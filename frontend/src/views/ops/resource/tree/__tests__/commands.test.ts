@@ -31,6 +31,7 @@ const makeNode = (kind: string, key = kind, params?: Record<string, unknown>): T
     kind,
     label: key,
     hasChildren: false,
+    path: [],
     params: params ?? {},
 });
 const makeCtx = (node: TreeNode): TreeCommandCtx => ({

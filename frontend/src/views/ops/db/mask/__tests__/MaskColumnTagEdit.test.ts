@@ -4,6 +4,7 @@ import { flushPromises, mount } from '@vue/test-utils';
 import ElementPlus from 'element-plus';
 import { createI18n } from 'vue-i18n';
 import MaskColumnTagEdit from '../MaskColumnTagEdit.vue';
+import { buildDbNodeKey } from '../../resource/helpers';
 import AutoFormDrawer from '@/components/auto-form/AutoFormDrawer.vue';
 import type { DbMaskColumn, DbMaskColumnSaveForm } from '@/views/ops/db/types';
 import zhDb from '@/i18n/zh-cn/db';
@@ -68,9 +69,9 @@ const ResourceSelectStub = defineComponent({
                 h('button', {
                     class: 'select-db',
                     onClick: () => {
-                        emit('update:modelValue', 'inst-code.right.app');
+                        emit('update:modelValue', buildDbNodeKey('inst-code', 'right', 'app'));
                         emit('change', {
-                            key: 'inst-code.right.app',
+                            key: buildDbNodeKey('inst-code', 'right', 'app'),
                             label: 'app',
                             params: { instCode: 'inst-code', dbCode: 'right', db: 'app', name: 'app', type: 'mysql', tagPath: 'default/' },
                         });
@@ -165,14 +166,14 @@ describe('MaskColumnTagEdit 列标签编辑', () => {
     });
 
     it('列表预填的实例和库会进入表单，并自动加载表选项', async () => {
-        const wrapper = mountEditor({ instanceCode: 'inst-code', dbName: 'app' }, { dbCode: 'right', nodeKey: 'inst-code.right.app', instName: 'pg-main' });
+        const wrapper = mountEditor({ instanceCode: 'inst-code', dbName: 'app' }, { dbCode: 'right', nodeKey: buildDbNodeKey('inst-code', 'right', 'app'), instName: 'pg-main' });
         await flushPromises();
 
         const { form } = openedForm(wrapper);
         expect(form).toMatchObject({ instanceCode: 'inst-code', dbCode: 'right', dbName: 'app', action: 1 });
         expect(apiMocks.tableInfos).toHaveBeenCalledWith({ dbCode: 'right', db: 'app' });
         expect(wrapper.findComponent(DbSelectTreeStub).props('dbCode')).toBe('right');
-        expect(wrapper.findComponent(DbSelectTreeStub).props('nodeKey')).toBe('inst-code.right.app');
+        expect(wrapper.findComponent(DbSelectTreeStub).props('nodeKey')).toBe(buildDbNodeKey('inst-code', 'right', 'app'));
         wrapper.unmount();
     });
 
@@ -200,7 +201,7 @@ describe('MaskColumnTagEdit 列标签编辑', () => {
 
         expect(form).toMatchObject({ instanceCode: 'inst-code', dbCode: 'right', dbName: 'app' });
         expect(tree.props('dbCode')).toBe('right');
-        expect(tree.props('nodeKey')).toBe('inst-code.right.app');
+        expect(tree.props('nodeKey')).toBe(buildDbNodeKey('inst-code', 'right', 'app'));
         expect(tree.props('nodeLabel')).toBe('app');
         expect(tree.props('databaseOnly')).toBe(true);
         expect(apiMocks.dbs).toHaveBeenCalledTimes(1);
@@ -244,12 +245,12 @@ describe('MaskColumnTagEdit 列标签编辑', () => {
         await flushPromises();
         const tree = wrapper.findComponent(DbSelectTreeStub);
         expect(tree.props('dbCode')).toBe('second');
-        expect(tree.props('nodeKey')).toBe('inst-second.second.analytics');
+        expect(tree.props('nodeKey')).toBe(buildDbNodeKey('inst-second', 'second', 'analytics'));
 
         pending.get('right')!({ list: [{ name: 'first-resource', code: 'right', instanceCode: 'inst-first' }] });
         await flushPromises();
         expect(tree.props('dbCode')).toBe('second');
-        expect(tree.props('nodeKey')).toBe('inst-second.second.analytics');
+        expect(tree.props('nodeKey')).toBe(buildDbNodeKey('inst-second', 'second', 'analytics'));
         wrapper.unmount();
     });
 

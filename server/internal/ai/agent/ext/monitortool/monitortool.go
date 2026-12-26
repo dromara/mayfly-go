@@ -15,23 +15,9 @@ import (
 	"github.com/cloudwego/eino/components/tool"
 )
 
-// MonitorToolsExtension 可观测数据工具扩展
-type MonitorToolsExtension struct{}
-
-// NewExtension 创建可观测数据工具扩展
-func NewExtension() *MonitorToolsExtension {
-	return &MonitorToolsExtension{}
-}
-
-var _ contributor.ToolContributor = (*MonitorToolsExtension)(nil)
-
-func (e *MonitorToolsExtension) Id() string { return "monitor_tools" }
-
-func (e *MonitorToolsExtension) Tools(ctx context.Context, tc *contributor.ToolContributionContext) ([]tool.BaseTool, error) {
-	return monitor.Tools()
-}
-
-// Install 注册扩展到 Builder
+// Install 注册可观测数据工具扩展到 Builder
 func Install(b *contributor.Builder) {
-	b.RegisterTool(NewExtension())
+	b.RegisterTool(contributor.NewStaticToolContributor("monitor_tools", func(context.Context, *contributor.ToolContributionContext) ([]tool.BaseTool, error) {
+		return monitor.Tools()
+	}))
 }

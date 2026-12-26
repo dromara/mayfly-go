@@ -9,7 +9,7 @@
                 @status-change="onStatusChange"
                 :socket-url="socketUrl"
                 :machine-code="machineCode"
-                :auth-cert-name="authCertName"
+                :auth-cert-code="authCertCode"
                 :file-id="0"
                 :variant="variant"
             >
@@ -17,7 +17,7 @@
                     <MachineRdp
                         :ref="register"
                         :machine-code="machineCode"
-                        :auth-cert="authCertName"
+                        :auth-cert="authCertCode"
                         :variant="variant"
                         class="h-full w-full"
                         @status-change="(status: TerminalStatus) => setStatus(status)"
@@ -40,7 +40,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 const props = defineProps<{
     tabKey?: string;
     machineCode: string;
-    authCertName: string;
+    authCertCode: string;
     variant: string; // Machine variant
 }>();
 
@@ -74,7 +74,7 @@ watch(status, (newStatus: number) => {
 
 // Compute socket URL
 const socketUrl = computed(() => {
-    return getMachineTerminalSocketUrl(props.authCertName);
+    return getMachineTerminalSocketUrl(props.authCertCode);
 });
 
 onMounted(() => {

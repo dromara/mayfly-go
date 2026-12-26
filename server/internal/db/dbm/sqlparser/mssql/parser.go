@@ -8,8 +8,7 @@ import (
 // Parser SQL Server（T-SQL）方言解析器。
 //
 // 语法骨架与各方言共用 base，本方言的差异全在词法能力表：MssqlConfig 打开方括号标识符
-// （[dbo].[users]）与 BEGIN..END 块感知。曾直接复用 pgsql 解析器，使 SQL Server 的
-// `[x]` 引用符在解析阶段从未被当作标识符 —— 表名/列名提取因此失真
+// （[dbo].[users]）与 BEGIN..END 块感知。
 type Parser struct {
 	*base.Lexer
 }
@@ -21,11 +20,7 @@ func newParser(sql string) *Parser {
 
 // Parse 解析单条 SQL 语句
 func (p *Parser) Parse() (sqlstmt.Stmt, error) {
-	p.SkipSemicolons()
-	if p.Current().IsEOF() {
-		return nil, nil
-	}
-	return p.parseStatement(), nil
+	return p.ParseWith(p.parseStatement)
 }
 
 func (p *Parser) parseStatement() sqlstmt.Stmt {

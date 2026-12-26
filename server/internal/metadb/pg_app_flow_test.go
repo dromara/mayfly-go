@@ -28,6 +28,12 @@ var (
 	appIOCErr  error
 )
 
+// tagProjectorStub 装配替身：跨模块的资源标签投影端口由 resource 模块实现，
+// metadata 业务测试只注册 sys/tag/label，需要空实现满足注入契约。
+type tagProjectorStub struct{}
+
+func (tagProjectorStub) ReconcileResource(context.Context, int8, string) error { return nil }
+
 // initAppIOC 在持久层注册之后补齐应用层 IOC，并执行依赖注入，使测试走真实业务服务
 func initAppIOC(t *testing.T) {
 	t.Helper()
@@ -35,6 +41,7 @@ func initAppIOC(t *testing.T) {
 		sysapplication.InitIoc()
 		tagapplication.InitIoc()
 		labelapplication.InitIoc()
+		ioc.Register(tagProjectorStub{})
 		appIOCErr = ioc.InjectComponents()
 	})
 	require.NoError(t, appIOCErr)
@@ -52,7 +59,7 @@ func TestPostgresApplicationBusinessScenarios(t *testing.T) {
 
 		// 未填有效期保存：不能因 nil 指针 panic，落库为 NULL
 		require.NoError(t, teamApp.SaveTeam(ctx, &tagdto.SaveTeam{Name: "PG App Team", Remark: "nil validity"}))
-		page, err := teamApp.GetPageList(&tagentity.TeamQuery{Name: "PG App Team"})
+		page, err := teamApp.GetPageList(ctx, &tagentity.TeamQuery{Name: "PG App Team"})
 		require.NoError(t, err)
 		require.Len(t, page.List, 1)
 		created := page.List[0]
@@ -74,7 +81,7 @@ func TestPostgresApplicationBusinessScenarios(t *testing.T) {
 			ValidityEndDate:   &end,
 			Remark:            "dated",
 		}))
-		datedPage, err := teamApp.GetPageList(&tagentity.TeamQuery{Name: "PG App Team Dated"})
+		datedPage, err := teamApp.GetPageList(ctx, &tagentity.TeamQuery{Name: "PG App Team Dated"})
 		require.NoError(t, err)
 		require.Len(t, datedPage.List, 1)
 		dated := datedPage.List[0]
@@ -89,7 +96,7 @@ func TestPostgresApplicationBusinessScenarios(t *testing.T) {
 
 		require.NoError(t, teamApp.Delete(ctx, created.Id))
 		require.NoError(t, teamApp.Delete(ctx, dated.Id))
-		after, err := teamApp.GetPageList(&tagentity.TeamQuery{Name: "PG App Team"})
+		after, err := teamApp.GetPageList(ctx, &tagentity.TeamQuery{Name: "PG App Team"})
 		require.NoError(t, err)
 		require.Empty(t, after.List)
 	})
@@ -104,7 +111,7 @@ func TestPostgresApplicationBusinessScenarios(t *testing.T) {
 		// 扩展字段可更新并读回
 		label.Extra = collx.M{"color": "#123456", "description": "pg flow"}
 		require.NoError(t, labelApp.SaveLabel(ctx, label))
-		got, err := labelApp.GetById(label.Id)
+		got, err := labelApp.GetById(ctx, label.Id)
 		require.NoError(t, err)
 		require.Equal(t, "#123456", got.GetExtraString("color"))
 		require.Equal(t, "pg flow", got.GetExtraString("description"))
@@ -120,7 +127,7 @@ func TestPostgresApplicationBusinessScenarios(t *testing.T) {
 		require.NoError(t, labelApp.SaveLabel(ctx, revived))
 		require.Equal(t, label.Id, revived.Id)
 
-		list, err := labelApp.GetLabelList(&labelentity.LabelQuery{
+		list, err := labelApp.GetLabelList(ctx, &labelentity.LabelQuery{
 			PageParam: model.PageParam{PageNum: 1, PageSize: 10},
 			LabelKey:  "pg_app_label",
 		})
@@ -152,28 +159,28 @@ func TestPostgresApplicationBusinessScenarios(t *testing.T) {
 		require.NotZero(t, account.Id)
 
 		require.NoError(t, roleApp.RelateAccountRole(ctx, account.Id, role.Id, sysconsts.AccountRoleBind))
-		roleIds, err := roleApp.GetAccountRoleIds(account.Id)
+		roleIds, err := roleApp.GetAccountRoleIds(ctx, account.Id)
 		require.NoError(t, err)
 		require.Contains(t, roleIds, role.Id)
 
-		roles, err := roleApp.GetAccountRoles(account.Id)
+		roles, err := roleApp.GetAccountRoles(ctx, account.Id)
 		require.NoError(t, err)
 		require.Len(t, roles, 1)
 		require.Equal(t, role.Id, roles[0].RoleId)
 
 		require.NoError(t, roleApp.SaveRoleResource(ctx, role.Id, []uint64{1740000001, 1740000010}))
-		roleResourceIds, err := roleApp.GetRoleResourceIds(role.Id)
+		roleResourceIds, err := roleApp.GetRoleResourceIds(ctx, role.Id)
 		require.NoError(t, err)
 		require.ElementsMatch(t, []uint64{1740000001, 1740000010}, roleResourceIds)
 
 		// 删除账号级联清理账号角色关联（PG 事务内软删）
 		require.NoError(t, accountApp.Delete(ctx, account.Id))
-		left, err := roleApp.GetAccountRoles(account.Id)
+		left, err := roleApp.GetAccountRoles(ctx, account.Id)
 		require.NoError(t, err)
 		require.Empty(t, left)
 
 		require.NoError(t, roleApp.DeleteRole(ctx, role.Id))
-		leftResourceIds, err := roleApp.GetRoleResourceIds(role.Id)
+		leftResourceIds, err := roleApp.GetRoleResourceIds(ctx, role.Id)
 		require.NoError(t, err)
 		require.Empty(t, leftResourceIds)
 	})

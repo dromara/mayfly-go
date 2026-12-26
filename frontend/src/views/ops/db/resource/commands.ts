@@ -4,8 +4,8 @@
 import { registerCommand, registerMenu, registerNodeAction, type TreeCommandCtx } from '@/views/ops/resource';
 import { Msg, useI18nDeleteConfirm } from '@/hooks/useI18n';
 import { dbApi } from '../api';
-import type { Db, DbNodeParams, DbTableNodeParams } from '../types';
-import { buildTablePage } from './contributors';
+import type { DbDbsNodeParams, DbNodeParams, DbTableNodeParams } from '../types';
+import { dbTableKit } from './contributors';
 import { openDbManage, openDbRecordEdit, openSchemaDiff, openSqlExecLog, type DbRecordOpParams } from './dbManage';
 import {
     DbInstKind,
@@ -35,8 +35,8 @@ const CmdRefresh = 'db.node.refresh';
  * 在此显式声明，避免调用点出现 `!` 或 `?? ''` 之类的兜底掩盖问题。
  */
 type TableLeafParams = DbTableNodeParams & { tableName: string };
-/** 库记录节点（DbDbsKind）的 params：contributors.ts 把 Db 记录字段整体摊进节点 params */
-type DbRecordParams = DbNodeParams & Pick<Db, 'authCertName' | 'getDatabaseMode' | 'database' | 'remark'>;
+/** 库记录节点（DbDbsKind）的 params：由 db.dbs ChildProvider 显式字段构造 */
+type DbRecordParams = DbDbsNodeParams;
 type SqlLeafParams = DbNodeParams & { sqlName: string };
 
 // ---------------------------------- 命令注册 ----------------------------------
@@ -182,40 +182,11 @@ registerCommand({
 });
 
 // 表名搜索结果「加载更多」：取下一页并增量追加到结果容器尾部，同时替换掉自身占位行（不重建已有子级）
-// in-flight 锁防同一页并发双击重复追加（锁粒度含 loaded：不同页互不阻塞，刷新后新页续载不被旧页飞行请求误挡）；
-// 发起前记录结果节点 loadSeq，回来后若已变（期间被刷新/折叠释放）则丢弃，避免把旧过滤词/旧页的数据追加进已重置的结果集
-const loadingResults = new Set<string>();
+// in-flight 锁 / loadSeq 校验 / 尾部追加均收口在 pagedChildren 工厂的 loadMore 中
 registerCommand({
     id: 'db.table.loadMore',
     txt: 'db.loadMoreTables',
-    handler: async (ctx: TreeCommandCtx) => {
-        const resultsKey = ctx.node.params.resultsKey as string;
-        if (!resultsKey) {
-            return;
-        }
-        const resultsNode = ctx.tree.getNode(resultsKey);
-        if (!resultsNode) {
-            return;
-        }
-        const like = (ctx.node.params.like as string | undefined) ?? '';
-        const loaded = (ctx.node.params.loaded as number | undefined) ?? 0;
-        // 锁键含 loaded：同页(快速连点)互斥去重，异页(刷新后新续载)互不阻塞；数据正确性仍由下方 loadSeq 比对兑底
-        const lockKey = `${resultsKey}:${loaded}`;
-        if (loadingResults.has(lockKey)) {
-            return;
-        }
-        const seq = resultsNode.loadSeq ?? 0;
-        loadingResults.add(lockKey);
-        try {
-            const nodes = await buildTablePage(resultsNode, like, loaded);
-            if ((ctx.tree.getNode(resultsKey)?.loadSeq ?? 0) !== seq) {
-                return;
-            }
-            ctx.tree.appendChildren(resultsKey, nodes, { replaceKey: ctx.node.key });
-        } finally {
-            loadingResults.delete(lockKey);
-        }
-    },
+    handler: (ctx: TreeCommandCtx) => dbTableKit.loadMore(ctx),
 });
 
 // 序列：无行数据可浏览，单击查看其定义属性面板（数据类型/起始/步长/范围/缓存/当前值/循环），DDL 走右键
@@ -273,7 +244,7 @@ registerCommand({
         openDbRecordEdit(params.instCode, {
             code: params.dbCode,
             name: params.name ?? params.dbCode,
-            authCertName: params.authCertName,
+            authCertCode: params.authCertCode,
             getDatabaseMode: params.getDatabaseMode,
             database: params.database,
             remark: params.remark,
@@ -292,14 +263,17 @@ registerCommand({
         }
         await dbApi.deleteDb.request({ dbCode: params.dbCode });
         Msg.deleteSuccess();
-        // 库记录是实例节点的直接子级：不刷新就会在树上留着一条已删的库（点进去才报错）
-        ctx.tree.refresh(params.instCode);
+        // 库记录是实例节点的直接子级：刷新其父节点（实例节点）即可摘掉已删库；
+        // 不刷新会在树上留着一条已删的库（点进去才报错）
+        if (ctx.node.parentKey) {
+            ctx.tree.refresh(ctx.node.parentKey);
+        }
     },
 });
 
 /**
  * 库记录节点 → 浮层入参：树侧与列表行内共用 dbManage 的同一实现，
- * 字段从节点 params 取（contributors.ts 把 Db 记录字段整体摊进了 params）。
+ * 字段从节点 params 取（db.dbs ChildProvider 显式字段构造）。
  */
 const dbRecordParams = (node: TreeCommandCtx['node']): DbRecordOpParams => {
     const p = dbNodeParams<DbRecordParams>(node);
@@ -308,7 +282,7 @@ const dbRecordParams = (node: TreeCommandCtx['node']): DbRecordOpParams => {
         name: p.name ?? p.dbCode,
         getDatabaseMode: p.getDatabaseMode,
         database: p.database,
-        authCertName: p.authCertName,
+        authCertCode: p.authCertCode,
     };
 };
 

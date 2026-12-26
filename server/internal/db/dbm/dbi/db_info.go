@@ -71,7 +71,6 @@ type DbInfo struct {
 	Type     DbType // 类型，mysql postgres等
 	Host     string
 	Port     int
-	Network  string
 	Username string
 	Password string
 	Params   string
@@ -424,14 +423,24 @@ func (di *DbInfo) dialTunnel(ctx context.Context) (*Tunnel, error) {
 	return tunnel, nil
 }
 
+// DbConnIdPrefix 某库资源（t_db.code）名下全部连接池键的公共前缀（含结尾分隔符，
+// 避免 `db:c2:` 误命中 `db:c26:...`），供按库配置回收连接池时前缀匹配使用。
+func DbConnIdPrefix(dbCode string) string {
+	if dbCode == "" {
+		return ""
+	}
+	return fmt.Sprintf("db:%s:", dbCode)
+}
+
 // GetDbConnId 获取连接id：db:<dbCode>:<fingerprint>:<locator>。
 // db 为库位 locator（无 schema 层时即纯库名，有则 `库/schema`），
 // locator 本身即 (库, schema) 唯一身份，故签名不因 schema 拆段而变化。
 // 空 dbCode 表示未落库的临时连接，不进入连接池（返回空 id）。
 func GetDbConnId(dbCode, fingerprint, db string) string {
-	if dbCode == "" {
+	prefix := DbConnIdPrefix(dbCode)
+	if prefix == "" {
 		return ""
 	}
 
-	return fmt.Sprintf("db:%s:%s:%s", dbCode, fingerprint, db)
+	return fmt.Sprintf("%s%s:%s", prefix, fingerprint, db)
 }

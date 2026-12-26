@@ -45,7 +45,7 @@ type SchemaBaseline interface {
 	// Check 比对当前结构与基线，写回漂移状态；notify 为真时把新发生的漂移推给基线创建者
 	Check(ctx context.Context, dbCode string, dbName string, notify bool) (*DriftResult, error)
 	// ListByDb 读取某库的基线行（告警评估器统计漂移表数用）
-	ListByDb(dbCode string, dbName string) ([]*entity.DbSchemaBaseline, error)
+	ListByDb(ctx context.Context, dbCode string, dbName string) ([]*entity.DbSchemaBaseline, error)
 	// CheckAll 巡检所有已建立基线的库（定时任务入口）
 	CheckAll(ctx context.Context)
 }
@@ -78,7 +78,7 @@ type DriftResult struct {
 //
 // 由消费者定义（Go 惯例），主包的 dbAppImpl 天然满足，避免子包反向 import 主包造成循环。
 type DbGetter interface {
-	GetByCode(code string) (*entity.Db, error)
+	GetByCode(ctx context.Context, code string) (*entity.Db, error)
 }
 
 type SchemaBaselineAppImpl struct {
@@ -108,12 +108,12 @@ func InitDriftCron() {
 }
 
 // ListByDb 供告警评估器读取某库的基线行
-func (s *SchemaBaselineAppImpl) ListByDb(dbCode string, dbName string) ([]*entity.DbSchemaBaseline, error) {
-	return s.baselineRepo.ListByDb(dbCode, dbName)
+func (s *SchemaBaselineAppImpl) ListByDb(ctx context.Context, dbCode string, dbName string) ([]*entity.DbSchemaBaseline, error) {
+	return s.baselineRepo.ListByDb(ctx, dbCode, dbName)
 }
 
 func (s *SchemaBaselineAppImpl) List(ctx context.Context, dbCode string, dbName string) ([]*entity.DbSchemaBaseline, error) {
-	return s.baselineRepo.ListByDb(dbCode, strings.TrimSpace(dbName))
+	return s.baselineRepo.ListByDb(ctx, dbCode, strings.TrimSpace(dbName))
 }
 
 func (s *SchemaBaselineAppImpl) Save(ctx context.Context, dbCode string, dbName string, tables []string) (*BaselineSaveResult, error) {
@@ -126,7 +126,7 @@ func (s *SchemaBaselineAppImpl) Save(ctx context.Context, dbCode string, dbName 
 		return nil, errorx.NewBizI(ctx, imsg.ErrSchemaBaselineEmpty)
 	}
 
-	db, err := s.dbApp.GetByCode(dbCode)
+	db, err := s.dbApp.GetByCode(ctx, dbCode)
 	if err != nil {
 		return nil, err
 	}
@@ -197,7 +197,7 @@ func (s *SchemaBaselineAppImpl) Delete(ctx context.Context, dbCode string, dbNam
 
 func (s *SchemaBaselineAppImpl) Check(ctx context.Context, dbCode string, dbName string, notify bool) (*DriftResult, error) {
 	dbName = strings.TrimSpace(dbName)
-	baselines, err := s.baselineRepo.ListByDb(dbCode, dbName)
+	baselines, err := s.baselineRepo.ListByDb(ctx, dbCode, dbName)
 	if err != nil {
 		return nil, err
 	}
@@ -305,7 +305,7 @@ func (s *SchemaBaselineAppImpl) evaluateDrift(ctx context.Context, baseline *ent
 }
 
 func (s *SchemaBaselineAppImpl) CheckAll(ctx context.Context) {
-	keys, err := s.baselineRepo.ListDbKeys()
+	keys, err := s.baselineRepo.ListDbKeys(ctx)
 	if err != nil {
 		logx.ErrorfContext(ctx, "schema drift cron: failed to list baselines: %s", err.Error())
 		return
@@ -343,7 +343,7 @@ func (s *SchemaBaselineAppImpl) notifyDrift(ctx context.Context, dbCode string, 
 
 // existingByTable 取该库现有基线行，按表名索引；读取失败时返回空表（当作全新建立）
 func (s *SchemaBaselineAppImpl) existingByTable(ctx context.Context, dbCode string, dbName string) (map[string]*entity.DbSchemaBaseline, error) {
-	rows, err := s.baselineRepo.ListByDb(dbCode, dbName)
+	rows, err := s.baselineRepo.ListByDb(ctx, dbCode, dbName)
 	if err != nil {
 		return nil, err
 	}

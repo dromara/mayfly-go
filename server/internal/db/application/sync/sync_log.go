@@ -106,7 +106,7 @@ func (app *DataSyncAppImpl) saveLog(log *entity.DataSyncLog) {
 // 日志行自带的 runId 精确到“哪一次执行”：当前锁持有的 runId 与新写入一致时跳过（真活跃），
 // 不一致或无锁即确认失活。旧行 run_id 列为空（升级前数据）无法匹配任何锁，一律收尾。
 func (app *DataSyncAppImpl) ResetStaleRunningSyncLogs(ctx context.Context) error {
-	runningLogs, err := app.dbDataSyncLogRepo.SelectByCond(&entity.DataSyncLog{Status: entity.DataSyncTaskStateRunning}, "id", "task_id", "run_id")
+	runningLogs, err := app.dbDataSyncLogRepo.SelectByCond(ctx, &entity.DataSyncLog{Status: entity.DataSyncTaskStateRunning}, "id", "task_id", "run_id")
 	if err != nil {
 		return fmt.Errorf("list running sync logs: %w", err)
 	}
@@ -173,17 +173,17 @@ func (app *DataSyncAppImpl) notifyTaskRunFail(taskEntity *entity.DataSyncTask, l
 }
 
 // GetLogPageList 获取任务执行日志列表（不含运行日志内容，列表页只需状态与指标）
-func (app *DataSyncAppImpl) GetLogPageList(condition *entity.DataSyncLogQuery, orderBy ...string) (*model.PageResult[*entity.DataSyncLog], error) {
-	return app.dbDataSyncLogRepo.GetPageList(condition, orderBy...)
+func (app *DataSyncAppImpl) GetLogPageList(ctx context.Context, condition *entity.DataSyncLogQuery, orderBy ...string) (*model.PageResult[*entity.DataSyncLog], error) {
+	return app.dbDataSyncLogRepo.GetPageList(ctx, condition, orderBy...)
 }
 
 // GetLogWithRunLog 按日志 id 获取单条执行日志的运行日志与状态。
 // 运行日志内容不在列表中返回，由该入口按需获取：执行中的日志只存于实时缓存，故优先读缓存
-func (app *DataSyncAppImpl) GetLogWithRunLog(logId uint64) (*entity.DataSyncLog, error) {
+func (app *DataSyncAppImpl) GetLogWithRunLog(ctx context.Context, logId uint64) (*entity.DataSyncLog, error) {
 	if log := app.getRunningSyncLog(logId); log != nil {
 		return log, nil
 	}
-	log, err := app.dbDataSyncLogRepo.GetById(logId)
+	log, err := app.dbDataSyncLogRepo.GetById(ctx, logId)
 	if err != nil {
 		return nil, err
 	}

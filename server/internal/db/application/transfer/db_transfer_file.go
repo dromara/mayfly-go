@@ -14,7 +14,7 @@ type DbTransferFile interface {
 	base.App[*entity.DbTransferFile]
 
 	// GetPageList 分页获取数据库实例
-	GetPageList(condition *entity.DbTransferFileQuery, orderBy ...string) (*model.PageResult[*entity.DbTransferFile], error)
+	GetPageList(ctx context.Context, condition *entity.DbTransferFileQuery, orderBy ...string) (*model.PageResult[*entity.DbTransferFile], error)
 
 	Save(ctx context.Context, instanceEntity *entity.DbTransferFile) error
 
@@ -29,8 +29,8 @@ type DbTransferFileAppImpl struct {
 	fileApp fileapp.File `inject:"T"`
 }
 
-func (app *DbTransferFileAppImpl) GetPageList(condition *entity.DbTransferFileQuery, orderBy ...string) (*model.PageResult[*entity.DbTransferFile], error) {
-	return app.GetRepo().GetPageList(condition, orderBy...)
+func (app *DbTransferFileAppImpl) GetPageList(ctx context.Context, condition *entity.DbTransferFileQuery, orderBy ...string) (*model.PageResult[*entity.DbTransferFile], error) {
+	return app.GetRepo().GetPageList(ctx, condition, orderBy...)
 }
 
 func (app *DbTransferFileAppImpl) Save(ctx context.Context, taskEntity *entity.DbTransferFile) error {
@@ -44,7 +44,7 @@ func (app *DbTransferFileAppImpl) Save(ctx context.Context, taskEntity *entity.D
 }
 
 func (app *DbTransferFileAppImpl) Delete(ctx context.Context, id ...uint64) error {
-	arr, err := app.GetByIds(id, "task_id", "file_key")
+	arr, err := app.GetByIds(ctx, id, "task_id", "file_key")
 	if err != nil {
 		return err
 	}

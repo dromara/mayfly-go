@@ -1,4 +1,4 @@
-import PropSetting from './PropSetting.vue';
+import PropSetting from '../shared/EmptyPropSetting.vue';
 import { NodeTypeEnum } from '../enums';
 
 const nodeType = NodeTypeEnum.Serial;

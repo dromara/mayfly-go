@@ -56,39 +56,39 @@ type App[T model.ModelI] interface {
 	// Save 保存实体，实体IsCreate返回true则新增，否则更新
 	Save(ctx context.Context, e T) error
 
-	// GetById 根据实体id查询
-	GetById(id uint64, cols ...string) (T, error)
+	// GetById 根据实体id查询（读取走 ctx 绑定连接：事务内能读到本事务尚未提交的写入）
+	GetById(ctx context.Context, id uint64, cols ...string) (T, error)
 
 	// GetByIds 根据实体id数组查询
-	GetByIds(ids []uint64, cols ...string) ([]T, error)
+	GetByIds(ctx context.Context, ids []uint64, cols ...string) ([]T, error)
 
 	// GetByCond 根据实体条件查询实体信息(获取单个实体)
 	//  - cond 可为*model.QueryCond也可以为普通查询model
-	GetByCond(cond any) error
+	GetByCond(ctx context.Context, cond any) error
 
 	// ListByCondToAny 根据条件查询数据映射至res
 	//  - cond 可为*model.QueryCond也可以为普通查询model
-	ListByCondToAny(cond any, res any) error
+	ListByCondToAny(ctx context.Context, cond any, res any) error
 
 	// ListByCond 根据条件查询
 	//  - cond 可为*model.QueryCond也可以为普通查询model
-	ListByCond(cond any, cols ...string) ([]T, error)
+	ListByCond(ctx context.Context, cond any, cols ...string) ([]T, error)
 
 	// PageByCond 根据指定条件分页查询
 	//  - cond 可为*model.QueryCond也可以为普通查询model
-	PageByCond(cond any, pageParam model.PageParam, cols ...string) (*model.PageResult[T], error)
+	PageByCond(ctx context.Context, cond any, pageParam model.PageParam, cols ...string) (*model.PageResult[T], error)
 
 	// CountByCond 根据指定条件统计model表的数量。SQL 出错时返回 error，不与「统计为 0」混淆
-	CountByCond(cond any) (int64, error)
+	CountByCond(ctx context.Context, cond any) (int64, error)
 
 	// Exists 根据指定条件判断是否存在数据。
 	//
-	// 带 ctx 以便在事务内看到本事务尚未提交的写入，「先查重再写入」必须用它而不是
-	// CountByCond(...) > 0
+	// 「先查重再写入」优先用它（LIMIT 1 比 count(*) 便宜）；它与其他读入口一样走 ctx 绑定连接，
+	// 事务内传事务 ctx 能看见本事务尚未提交的写入
 	Exists(ctx context.Context, cond any) (bool, error)
 
-	//  CursorByCond 根据指定条件遍历model表数据
-	CursorByCond(cond any, handler func(T) error) error
+	// CursorByCond 根据指定条件遍历model表数据
+	CursorByCond(ctx context.Context, cond any, handler func(T) error) error
 
 	// Tx 执行事务操作
 	Tx(ctx context.Context, funcs ...func(context.Context) error) (err error)
@@ -165,34 +165,34 @@ func (ai *AppImpl[T, R]) DeleteByCond(ctx context.Context, cond any) error {
 }
 
 // 根据实体id查询
-func (ai *AppImpl[T, R]) GetById(id uint64, cols ...string) (T, error) {
-	return ai.GetRepo().GetById(id, cols...)
+func (ai *AppImpl[T, R]) GetById(ctx context.Context, id uint64, cols ...string) (T, error) {
+	return ai.GetRepo().GetById(ctx, id, cols...)
 }
 
-func (ai *AppImpl[T, R]) GetByIds(ids []uint64, cols ...string) ([]T, error) {
-	return ai.GetRepo().GetByIds(ids, cols...)
+func (ai *AppImpl[T, R]) GetByIds(ctx context.Context, ids []uint64, cols ...string) ([]T, error) {
+	return ai.GetRepo().GetByIds(ctx, ids, cols...)
 }
 
 // 根据实体条件查询实体信息
-func (ai *AppImpl[T, R]) GetByCond(cond any) error {
-	return ai.GetRepo().GetByCond(cond)
+func (ai *AppImpl[T, R]) GetByCond(ctx context.Context, cond any) error {
+	return ai.GetRepo().GetByCond(ctx, cond)
 }
 
-func (ai *AppImpl[T, R]) ListByCondToAny(cond any, res any) error {
-	return ai.GetRepo().SelectByCondToAny(cond, res)
+func (ai *AppImpl[T, R]) ListByCondToAny(ctx context.Context, cond any, res any) error {
+	return ai.GetRepo().SelectByCondToAny(ctx, cond, res)
 }
 
-func (ai *AppImpl[T, R]) ListByCond(cond any, cols ...string) ([]T, error) {
-	return ai.GetRepo().SelectByCond(cond, cols...)
+func (ai *AppImpl[T, R]) ListByCond(ctx context.Context, cond any, cols ...string) ([]T, error) {
+	return ai.GetRepo().SelectByCond(ctx, cond, cols...)
 }
 
-func (ai *AppImpl[T, R]) PageByCond(cond any, pageParam model.PageParam, cols ...string) (*model.PageResult[T], error) {
-	return ai.GetRepo().PageByCond(cond, pageParam, cols...)
+func (ai *AppImpl[T, R]) PageByCond(ctx context.Context, cond any, pageParam model.PageParam, cols ...string) (*model.PageResult[T], error) {
+	return ai.GetRepo().PageByCond(ctx, cond, pageParam, cols...)
 }
 
 // 根据指定条件统计model表的数量, cond为条件可以为map等
-func (ai *AppImpl[T, R]) CountByCond(cond any) (int64, error) {
-	return ai.GetRepo().CountByCond(cond)
+func (ai *AppImpl[T, R]) CountByCond(ctx context.Context, cond any) (int64, error) {
+	return ai.GetRepo().CountByCond(ctx, cond)
 }
 
 func (ai *AppImpl[T, R]) Exists(ctx context.Context, cond any) (bool, error) {
@@ -203,8 +203,8 @@ func (ai *AppImpl[T, R]) Exists(ctx context.Context, cond any) (bool, error) {
 //
 // 用游标而非 offset 翻页：遍历期间有数据被删除或插入时，offset 会跳过或重复处理部分行，
 // 而按主键游标推进只依赖「已处理过的主键」这一事实，与并发写入无关；深翻页也不再随偏移量线性变慢
-func (ai *AppImpl[T, R]) CursorByCond(cond any, handler func(T) error) error {
-	return CursorByCond(ai.GetRepo(), cond, DefaultCursorBatchSize, handler)
+func (ai *AppImpl[T, R]) CursorByCond(ctx context.Context, cond any, handler func(T) error) error {
+	return CursorByCond(ctx, ai.GetRepo(), cond, DefaultCursorBatchSize, handler)
 }
 
 // DefaultCursorBatchSize 游标遍历的单批条数
@@ -217,7 +217,13 @@ const DefaultCursorBatchSize = 200
 var ErrCursorOrder = errors.New("cursor iteration does not support custom order by")
 
 // CursorByCond 按主键游标分批遍历仓储数据，batch 为单批条数
-func CursorByCond[T model.ModelI](repo Repo[T], cond any, batch int, handler func(T) error) error {
+func CursorByCond[T model.ModelI](ctx context.Context, repo Repo[T], cond any, batch int, handler func(T) error) error {
+	return cursorByCond(cond, batch, handler, func(batchCond *model.QueryCond, limit int) ([]T, error) {
+		return repo.SelectByCondWithOffset(ctx, batchCond, limit, 0)
+	})
+}
+
+func cursorByCond[T model.ModelI](cond any, batch int, handler func(T) error, fetch func(*model.QueryCond, int) ([]T, error)) error {
 	if batch <= 0 {
 		batch = DefaultCursorBatchSize
 	}
@@ -238,7 +244,7 @@ func CursorByCond[T model.ModelI](repo Repo[T], cond any, batch int, handler fun
 		if lastId > 0 {
 			batchCond = batchCond.Lt(model.IdColumn, lastId)
 		}
-		list, err := repo.SelectByCondWithOffset(batchCond, batch, 0)
+		list, err := fetch(batchCond, batch)
 		if err != nil {
 			return err
 		}
@@ -283,7 +289,9 @@ func Tx(ctx context.Context, funcs ...func(context.Context) error) (err error) {
 // 只能按该动作自身的语义去补偿
 var ErrAfterCommit = errors.New("transaction committed but a post-commit action failed")
 
-// TxWith 开启事务并可选指定隔离级别/只读等选项
+// TxWith 开启事务并可选指定隔离级别/只读等选项。
+//
+// ctx 已绑定事务时直接加入外层事务（忽略 opts）：不新开事务，也不负责提交回滚
 func TxWith(ctx context.Context, opts *sql.TxOptions, funcs ...func(context.Context) error) (err error) {
 	if gormx.InTx(ctx) {
 		// 加入外层事务：不注册 recover、也不负责提交回滚，结束权只属于创建者

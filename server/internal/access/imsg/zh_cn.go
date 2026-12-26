@@ -42,4 +42,5 @@ var Zh_CN = map[i18n.MsgId]string{
 	ErrPolicyPatternUnknownField:    "对象名模式包含对象种类不支持的字段 {{.field}}",
 	ErrPolicyPatternFieldRequired:   "对象名模式缺少必填字段 {{.field}}",
 	ErrPolicyGroupSharedRecord:      "该策略属于挂载多个作用域的规则，请到访问策略页整体编辑",
+	ErrPolicyRuleTooLarge:           "规则的作用域与模式展开后最多 {{.max}} 条记录（当前 {{.actual}} 条），请减少勾选的作用域或模式数量",
 }

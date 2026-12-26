@@ -182,7 +182,7 @@ func dbGetDatabaseMode(r *resource.Resource) entity.DbGetDatabaseMode {
 // - 自动获取模式：实时查询实例下的所有库名（否则空 dbName 连接后无默认库，查表结果为空）
 func listDbNamesOfAsset(ctx context.Context, r *resource.Resource) []dbOptionItem {
 	assetName := r.Name
-	authCertName, _ := r.Extra[resource.ExtraKeyAuthCertName].(string)
+	authCertCode, _ := r.Extra[resource.ExtraKeyAuthCertCode].(string)
 	database, _ := r.Extra[resource.ExtraKeyDatabase].(string)
 	mode := dbGetDatabaseMode(r)
 
@@ -199,9 +199,9 @@ func listDbNamesOfAsset(ctx context.Context, r *resource.Resource) []dbOptionIte
 	}
 
 	// 自动获取模式：实时列库
-	if authCertName != "" {
+	if authCertCode != "" {
 		if instApp := application.GetDbInstanceApp(); instApp != nil {
-			dbNames, err := instApp.GetDatabasesByAc(ctx, authCertName)
+			dbNames, err := instApp.GetDatabasesByAc(ctx, authCertCode)
 			if err != nil {
 				logx.WarnfContext(ctx, "[queryDbOptions] failed to list databases of asset %s: %v", assetName, err)
 			} else {

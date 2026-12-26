@@ -4,6 +4,7 @@ package persistence
 // 这条用例锁定「文件迁移任务不能被 target_db_id=0 静默过滤」以及「跨库任务不能只见一侧」。
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -39,7 +40,7 @@ func TestDbTransferTaskListScopeIncludesFileMode(t *testing.T) {
 		require.NoError(t, db.Create(row).Error)
 	}
 
-	page, err := newDbTransferTaskRepo().GetPageList(&entity.DbTransferTaskQuery{
+	page, err := newDbTransferTaskRepo().GetPageList(context.Background(), &entity.DbTransferTaskQuery{
 		PageParam:         model.PageParam{PageNum: 1, PageSize: 10},
 		AccessibleDbCodes: []string{"db_1"},
 	})

@@ -2,6 +2,7 @@ package config
 
 import (
 	"cmp"
+	"context"
 	sysapp "mayfly-go/internal/sys/application"
 )
 
@@ -29,8 +30,8 @@ type Mongo struct {
 	PoolSize     int // 单实例连接池大小
 }
 
-func GetMongo() *Mongo {
-	c := sysapp.GetConfigApp().GetConfig(ConfigKeyMongo)
+func GetMongo(ctx context.Context) *Mongo {
+	c := sysapp.GetConfigApp().GetConfig(ctx, ConfigKeyMongo)
 	jm := c.GetJsonM()
 
 	mongoConf := new(Mongo)

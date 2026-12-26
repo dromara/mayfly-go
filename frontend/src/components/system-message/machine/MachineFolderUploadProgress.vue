@@ -2,7 +2,7 @@
     <div class="w-full py-2 max-w-125">
         <!-- 机器和路径信息 -->
         <!-- 路径行：统一走 NotificationPathRow（auto-fold + 裁切兜底），长路径不得把通知面板撑出横向滚动条 -->
-        <NotificationPathRow :code="progress.authCertName" />
+        <NotificationPathRow :code="progress.authCertCode" />
 
         <div v-if="progress.path" class="mb-3 px-1">
             <span class="text-xs text-muted-foreground truncate block" :title="progress.path">

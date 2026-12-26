@@ -22,7 +22,7 @@ export interface ResourceOpLog {
     id: number;
     codePath: string;
     resourceCode: string;
-    relateType: number;
+    resourceType: number;
     createTime: string;
     creator: string;
 }
@@ -35,17 +35,20 @@ export interface ResourceTag {
 
 /** 授权凭证查询参数 */
 export interface AuthCertQueryParam extends PageParam {
+    code?: string;
     resourceCode?: string;
     resourceType?: number;
     type?: number;
+    ciphertextType?: number;
 }
 
 /** 团队实体 (对应 entity.Team) */
 export interface Team extends RelateTags, BaseModel {
     id: number;
     name: string;
-    validityStartDate?: string;
-    validityEndDate?: string;
+    /** 为空表示长期有效（后端 NULL 有效期） */
+    validityStartDate?: string | null;
+    validityEndDate?: string | null;
     remark: string;
 }
 
@@ -55,6 +58,8 @@ export interface TeamMember {
     teamId: number;
     accountId: number;
     username: string;
+    /** 账号姓名（成员列表联表返回） */
+    name?: string;
     createTime: string;
     creator: string;
 }
@@ -74,6 +79,7 @@ export interface TagTreeNode {
     namePath?: string;
     remark: string;
     children?: TagTreeNode[];
+    disabled?: boolean;
     creator?: string;
     createTime?: string;
     modifier?: string;

@@ -120,13 +120,14 @@ import {
     actionLabelKey,
     dbNameResourceType,
     emptyExplainForm,
+    ensureKindsLoaded,
     fetchSubjectOptions,
     kindLabelKey,
     matcherLabelKey,
     scopeTypeOptionsFromKinds,
     subjectTypeLabelKey,
 } from './shared';
-import type { AccessExplainForm, AccessExplainHit, AccessExplainResult, AccessExplainSeed, AccessKind } from './types';
+import type { AccessExplainForm, AccessExplainHit, AccessExplainResult, AccessExplainSeed, AccessExplainSubject, AccessKind } from './types';
 
 const { t, te } = useI18n();
 
@@ -153,14 +154,19 @@ const visible = defineModel<boolean>('visible', { default: false });
 const explaining = ref(false);
 const explainResult = ref<AccessExplainResult | null>(null);
 const accountOptions = ref<{ id: number; label: string }[]>([]);
+const subjectOptionMap = ref<Record<string, { id: number; label: string }[]>>({});
+const loadedKinds = ref<AccessKind[]>([]);
+const effectiveKinds = computed(() => (props.kinds.length ? props.kinds : loadedKinds.value));
 const explainForm = ref<AccessExplainForm>(emptyExplainForm());
+/** 诊断请求代次：弹窗重开/重复点击时只采纳最新一次响应，旧响应不得覆盖当前结果或卡住 loading */
+let explainSeq = 0;
 
-const explainKinds = computed(() => props.kinds.filter((item) => item.parent.includes(explainForm.value.scopeType)));
+const explainKinds = computed(() => effectiveKinds.value.filter((item) => item.parent.includes(explainForm.value.scopeType)));
 // 可选资源类型由 kinds 的 parent 并集推导：没有对象种类的类型候选策略恒为空，诊断无意义
-const scopeTypeOptions = computed(() => scopeTypeOptionsFromKinds(props.kinds));
+const scopeTypeOptions = computed(() => scopeTypeOptionsFromKinds(effectiveKinds.value));
 // 种类为空（解释资源本体）时只能给内核注册的回落动作；种类声明了动作就按声明给
 const explainActionOptions = computed(() => {
-    const kind = props.kinds.find((item) => item.key === explainForm.value.objectKind);
+    const kind = effectiveKinds.value.find((item) => item.key === explainForm.value.objectKind);
     return kind?.actions?.length ? kind.actions : ['access', 'browse'];
 });
 
@@ -192,8 +198,38 @@ const explainSubjectsLabel = computed(() => {
     if (!subjects.length) {
         return '-';
     }
-    return subjects.map((item) => (item.type === 'all' ? t(subjectTypeLabelKey('all')) : `${t(subjectTypeLabelKey(item.type))}:${item.id}`)).join(', ');
+    return subjects.map(subjectLabel).join(', ');
 });
+
+/** 主体展示名：优先账号/角色/团队可读名，未命中或空类型时退回 id，避免空 subjectType 崩溃 */
+function subjectLabel(item: AccessExplainSubject) {
+    const type = String(item.type || '').trim();
+    if (!type) {
+        return String(item.id ?? '') || '-';
+    }
+    const key = subjectTypeLabelKey(type);
+    if (type === 'all') {
+        return key && te(key) ? t(key) : type;
+    }
+    const typeLabel = key && te(key) ? t(key) : type;
+    const options = type === 'account' ? accountOptions.value : subjectOptionMap.value[type];
+    const label = options?.find((option) => option.id === item.id)?.label;
+    return label ? `${typeLabel}:${label}` : `${typeLabel}:${item.id}`;
+}
+
+/** 按结果里的主体类型补齐可读名映射（失败退化为展示 id，不阻塞诊断结果展示） */
+async function loadSubjectLabels(subjects: AccessExplainSubject[]) {
+    const types = [...new Set(subjects.map((item) => String(item.type || '').trim()).filter((type) => type && type !== 'all' && type !== 'account'))];
+    await Promise.all(
+        types.map(async (type) => {
+            try {
+                subjectOptionMap.value[type] = await fetchSubjectOptions(type);
+            } catch {
+                // 名称映射只是展示增强，失败保持 id 展示
+            }
+        })
+    );
+}
 
 // 判定原因是后端稳定标识（日志与判定共用），界面上按语言翻译；未登记的值原样展示
 function reasonLabel(reason: string) {
@@ -237,7 +273,7 @@ function onExplainScopeTypeChange() {
 // 种类声明了动作就取首个声明动作（如 machine.command 只有 exec），未声明时回落内核默认动作；
 // 种子条件带来种类时若不跟着落动作，默认 access 与声明动作不匹配，诊断会被误判为未命中
 function defaultActionForKind(kindKey?: string): string {
-    const kind = kindKey ? props.kinds.find((item) => item.key === kindKey) : undefined;
+    const kind = kindKey ? effectiveKinds.value.find((item) => item.key === kindKey) : undefined;
     return kind?.actions?.length ? kind.actions[0] : 'access';
 }
 
@@ -267,10 +303,14 @@ async function loadAccountOptions() {
 }
 
 watch(visible, (open) => {
+    // 关闭/重开都作废旧请求代次，避免在途响应回写当前弹窗或把 loading 锁死
+    explainSeq++;
+    explaining.value = false;
     if (!open) {
         return;
     }
     explainResult.value = null;
+    subjectOptionMap.value = {};
     const seededKind = props.seed.objectKind || '';
     explainForm.value = {
         ...emptyExplainForm(),
@@ -279,6 +319,18 @@ watch(visible, (open) => {
         objectKind: seededKind,
         action: defaultActionForKind(seededKind),
     };
+    if (!effectiveKinds.value.length) {
+        void ensureKindsLoaded()
+            .then((list) => {
+                loadedKinds.value = list;
+                // 种类到货后仍停在默认回落动作时，按种子种类的声明动作纠正一次
+                const kind = effectiveKinds.value.find((item) => item.key === seededKind);
+                if (kind?.actions?.length && explainForm.value.action === 'access' && !kind.actions.includes('access')) {
+                    explainForm.value.action = kind.actions[0];
+                }
+            })
+            .catch(() => undefined);
+    }
     void loadAccountOptions();
 });
 
@@ -292,13 +344,20 @@ async function runExplain() {
         Msg.warning('tag.accessPolicy.explainRequired');
         return;
     }
+    const seq = ++explainSeq;
     explaining.value = true;
     try {
-        explainResult.value = await accessPolicyApi.explain.request(value);
+        const result = await accessPolicyApi.explain.request(value);
+        if (seq === explainSeq) {
+            explainResult.value = result;
+            void loadSubjectLabels(result.subjects || []);
+        }
     } catch {
         // 请求层已提示失败，保留当前结果
     } finally {
-        explaining.value = false;
+        if (seq === explainSeq) {
+            explaining.value = false;
+        }
     }
 }
 </script>

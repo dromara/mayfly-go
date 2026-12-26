@@ -2,15 +2,22 @@
  * DB 资源树 - 贡献者注册
  */
 import { defineAsyncComponent } from 'vue';
-import { ResourceTypeEnum, TagResourceTypeEnum } from '@/common/commonEnum';
+import { ResourceTypeEnum } from '@/common/commonEnum';
 import { formatByteSize } from '@/common/utils/format';
-import { listSortedResourcesByTag } from '@/views/ops/resource';
-import type { ResourceVO } from '@/views/ops/resource';
-import { registerContributor, type TreeNode, type TreeNodeData } from '@/views/ops/resource';
-import { registerRefLeaf } from '@/views/ops/resource';
+import {
+    createPagedChildrenKit,
+    encodeNodePath,
+    listSortedResourcesByTag,
+    registerContributor,
+    registerRefLeaf,
+    type ChildNodeData,
+    type ResourceVO,
+    type TreeNode,
+    type TreeNodeData,
+} from '@/views/ops/resource';
 import { dbApi } from '../api';
 import { DbInst } from '../db';
-import type { Db, DbTableInfo, DbSql, DbNamesParam, DbMetadataObject } from '../types';
+import type { DbTableInfo, DbSql, DbMetadataObject } from '../types';
 import {
     DbInstKind,
     DbDbsKind,
@@ -28,7 +35,6 @@ import {
     DbTableEmptyKind,
     DB_TABLE_SEARCH_THRESHOLD,
     DB_TABLE_PAGE_SIZE,
-    tableResultsKey,
     DB_OBJECT_KINDS,
     ObjectIcon,
     DbIcon,
@@ -36,10 +42,30 @@ import {
     TableIcon,
     SqlIcon,
     dbNodeParams,
-    buildDbNodeKey,
-    buildDbResourceNodeKey,
+    buildDbInstNodeKey,
 } from './helpers';
 import { getDbCapabilities } from './composables/useCapabilities';
+
+/**
+ * 库粒度节点 params 的显式快照：只复制已知字段（禁止 `...params` 全量展开），
+ * 子节点构造统一经此投影，避免字段耦合与影子字段（parentKey/key/menuKey）泄漏。
+ */
+const dbBaseParams = (params: Record<string, unknown>) => ({
+    tagPath: params.tagPath as string | undefined,
+    instCode: params.instCode as string,
+    instanceCode: (params.instanceCode as string | undefined) ?? (params.instCode as string),
+    dbCode: params.dbCode as string,
+    code: (params.code as string | undefined) ?? (params.dbCode as string),
+    name: params.name as string | undefined,
+    type: params.type as string | undefined,
+    version: params.version as string | undefined,
+    host: params.host as string | undefined,
+    dbs: params.dbs as string[] | undefined,
+    db: params.db as string,
+    authCertCode: params.authCertCode as string | undefined,
+    username: params.username as string | undefined,
+    ...(typeof params.schema === 'string' ? { schema: params.schema } : {}),
+});
 
 const NodeDbInst = defineAsyncComponent(() => import('./NodeDbInst.vue'));
 const NodeDb = defineAsyncComponent(() => import('./NodeDb.vue'));
@@ -55,14 +81,17 @@ registerContributor({
     locateCode: (node) => node.params.code as string,
     loadRoots: async (tagPath) => {
         const list = await listSortedResourcesByTag(ResourceTypeEnum.Db.value, tagPath ?? '');
-        return list.map((x: ResourceVO): TreeNodeData => ({
-                key: `${x.code}`,
+        return list.map((x: ResourceVO): TreeNodeData => {
+            const path = [{ kind: DbInstKind, code: x.code }];
+            return {
+                key: buildDbInstNodeKey(x.code),
+                path,
                 kind: DbInstKind,
                 label: x.name,
                 params: {
-                    ...x,
                     code: x.code,
                     instCode: x.code,
+                    instanceCode: x.code,
                     name: x.name,
                     type: x.variant,
                     variant: x.variant,
@@ -70,37 +99,14 @@ registerContributor({
                     port: x.port,
                     remark: x.remark,
                     status: x.status,
+                    tagPath: tagPath ?? '',
                     authCerts: x.authCerts,
                     extra: x.extra,
-                    tagPath: tagPath ?? '',
                 },
-            }));
-    },
-    loadChildren: async (node) => {
-        const params = node.params;
-        const tagPath = params.tagPath as string;
-        const authCerts = {} as Record<string, Record<string, unknown>>;
-        for (const authCert of (params.authCerts as Record<string, unknown>[]) ?? []) {
-            authCerts[authCert.name as string] = authCert;
-        }
-        const dbInfoRes = await dbApi.dbs.request({
-            tagPath: `${tagPath}${TagResourceTypeEnum.DbInstance.value}|${params.code}`,
+            };
         });
-        return (dbInfoRes.list ?? []).map((x: Db) => ({
-            key: buildDbResourceNodeKey(node.key, x.code),
-            kind: DbDbsKind,
-            label: x.name,
-            icon: DbIcon,
-            params: {
-                ...x,
-                tagPath,
-                username: authCerts[x.authCertName || '']?.username,
-                instCode: params.instCode as string,
-                instanceCode: params.instCode as string,
-                dbCode: x.code,
-            },
-        }));
     },
+    // 库配置子级由 db.dbs ChildProvider（childProviders.ts）聚合产出，父贡献者不再硬编码跨层取数
 });
 
 // 数据库列表名节点
@@ -126,28 +132,32 @@ registerContributor({
         } catch {
             version = '';
         }
-        return dbs.map((x: string) => ({
-            key: buildDbNodeKey(params.instCode as string, params.dbCode as string, x),
-            kind: DbKind,
-            label: x,
-            icon: DbIcon,
-            params: {
-                tagPath: params.tagPath,
-                instCode: params.instCode as string,
-                instanceCode: params.instCode as string,
-                dbCode: params.dbCode as string,
-                code: params.dbCode as string,
-                name: params.name,
-                type: params.type,
-                version: version || 'unset',
-                host: `${params.host}:${params.port}`,
-                dbs: dbs,
-                db: x,
-                // 库记录绑定的授权账号随物理库叶子透传：引用选到库时，芯片才能带上 authCertName/username
-                authCertName: params.authCertName as string,
-                username: params.username as string,
-            },
-        }));
+        return dbs.map((x: string): TreeNodeData => {
+            const path = [...node.path, { kind: DbKind, code: x }];
+            return {
+                key: encodeNodePath(path),
+                path,
+                kind: DbKind,
+                label: x,
+                icon: DbIcon,
+                params: {
+                    tagPath: params.tagPath,
+                    instCode: params.instCode as string,
+                    instanceCode: params.instCode as string,
+                    dbCode: params.dbCode as string,
+                    code: params.dbCode as string,
+                    name: params.name,
+                    type: params.type,
+                    version: version || 'unset',
+                    host: `${params.host}:${params.port}`,
+                    dbs: dbs,
+                    db: x,
+                    // 库记录绑定的授权账号随物理库叶子透传：引用选到库时，芯片才能带上 authCertCode/username
+                    authCertCode: params.authCertCode as string,
+                    username: params.username as string,
+                },
+            };
+        });
     },
 });
 
@@ -164,14 +174,24 @@ registerContributor({
         if (caps.namespace.HasSchema) {
             const { dbCode, db } = params;
             const schemaNames = await dbApi.dbSchemas.request({ dbCode: dbCode as string, db: db as string });
-            return schemaNames.map((sn: string) => ({
-                key: `${node.key}/${sn}`,
-                kind: DbSchemaKind,
-                label: sn,
-                icon: SchemaIcon,
-                // 把已协商到的 backendFeatures 向下传递，schema 子节点展开时无需再请求 /capabilities
-                params: { ...params, schema: sn, db: `${db}/${sn}`, capsFeatures: caps.backendFeatures },
-            }));
+            const base = dbBaseParams(node.params);
+            return schemaNames.map((sn: string): TreeNodeData => {
+                const path = [...node.path, { kind: DbSchemaKind, code: sn }];
+                return {
+                    key: encodeNodePath(path),
+                    path,
+                    kind: DbSchemaKind,
+                    label: sn,
+                    icon: SchemaIcon,
+                    params: {
+                        ...base,
+                        schema: sn,
+                        db: `${db}/${sn}`,
+                        // 把已协商到的 backendFeatures 向下传递，schema 子节点展开时无需再请求 /capabilities
+                        capsFeatures: caps.backendFeatures,
+                    },
+                };
+            });
         }
         return buildMenuChildren(node, caps.backendFeatures);
     },
@@ -180,7 +200,7 @@ registerContributor({
 // 引用叶子：AI `@` 引用选到物理库即完整引用（db 工具的 dbName 参数直接可取，账号信息一并透传）
 registerRefLeaf({
     kind: DbKind,
-    rootResourceType: ResourceTypeEnum.Db.value,
+    rootResourceTypes: [ResourceTypeEnum.Db.value],
     // 物理库节点叶子化：引用选到库即可，不展开表/schema
     transformNode: (node) => ({ ...node, hasChildren: false }),
     build: (m) => {
@@ -195,7 +215,7 @@ registerRefLeaf({
             extra: {
                 code: dbCode,
                 db: dbName,
-                authCertName: String(m.authCertName ?? ''),
+                authCertCode: String(m.authCertCode ?? ''),
                 username: String(m.username ?? ''),
             },
         };
@@ -222,25 +242,15 @@ registerContributor({
     hasChildren: true,
     icon: TableIcon,
     releaseOnCollapse: true,
-    loadChildren: async (node) => {
-        // 表菜单节点是库粒度：params 形状由上面的 DbKind/DbSchemaKind 生产，此处经访问器单点收窄。
-        // 注意：这里不能顺手 getDbOpTabCompInst——那会作为副作用创建资源级工作区 tab，
-        // 用户只是展开「表」菜单浏览表名，右侧却凭空多出一个「暂无打开的标签」的空工作区。
-        // 表列表直接走 dbApi.tableInfos，与操作面板组件实例无关。
-        const params = dbNodeParams(node);
-        // 以 limit=阈值+1 做「限量探测」判断表是否过多，不必然全量拉取
-        const probe = (await dbApi.tableInfos.request({ dbCode: params.dbCode, db: params.db, limit: DB_TABLE_SEARCH_THRESHOLD + 1 })) ?? [];
-        if (probe.length <= DB_TABLE_SEARCH_THRESHOLD) {
-            // 少量：直接全量渲染（探测结果即全量），无需搜索框
-            return tableLeafNodes(node, params, probe);
-        }
-        // 超阈值：稳定的搜索框节点 + 并列结果容器节点。输入只刷新结果容器，
-        // 搜索框不处于被刷新子树内 → 不重挂载，光标/焦点与输入值得以保留。
-        return [tableSearchNode(node, params), tableResultsNode(node, params)];
-    },
+    // 表菜单节点是库粒度：params 形状由上面的 DbKind/DbSchemaKind 生产，此处经访问器单点收窄。
+    // 注意：这里不能顺手 getDbOpTabCompInst——那会作为副作用创建资源级工作区 tab，
+    // 用户只是展开「表」菜单浏览表名，右侧却凭空多出一个「暂无打开的标签」的空工作区。
+    // 表列表直接走 dbApi.tableInfos，与操作面板组件实例无关。
+    // 阈值探测/搜索框/结果容器/分页状态机统一走 pagedChildren 工厂，模块只提供节点与取页映射。
+    loadChildren: (node) => dbTableKit.loadMenuChildren(node),
 });
 
-// 表名搜索框节点（仅表过多或处于搜索态时出现）：输入即回写父表菜单节点 params.tableFilter 并刷新之
+// 表名搜索框节点（仅表过多时出现）：输入即回写并列结果容器的 params.tableFilter 并只刷新结果容器
 registerContributor({
     kind: DbTableSearchKind,
     renderer: NodeDbTableSearch,
@@ -254,7 +264,7 @@ registerContributor({
     hasChildren: true,
     icon: TableIcon,
     releaseOnCollapse: true,
-    loadChildren: async (node) => buildTablePage(node, (node.params.tableFilter as string | undefined) ?? '', 0),
+    loadChildren: (node) => dbTableKit.loadResults(node),
 });
 
 // 「加载更多」伪节点：单击由 commands.ts 的 db.table.loadMore 取下一页并增量追加到结果容器尾部
@@ -271,15 +281,19 @@ registerContributor({
     icon: SqlIcon,
     loadChildren: async (node) => {
         const params = dbNodeParams(node);
+        const base = dbBaseParams(node.params);
         const sqls = await dbApi.getSqlNames.request({ dbCode: params.dbCode, db: params.db });
-        return sqls.map((x: DbSql) => ({
-            key: `${node.key}.${x.name}`,
-            kind: DbSqlKind,
-            label: x.name,
-            icon: SqlIcon,
-            // parentKey 指向 sql 叶子真正的父（SQL 菜单节点），而非继承来的库节点 key
-            params: { ...params, parentKey: node.key, sqlName: x.name },
-        }));
+        return sqls.map((x: DbSql): TreeNodeData => {
+            const path = [...node.path, { kind: DbSqlKind, code: x.name }];
+            return {
+                key: encodeNodePath(path),
+                path,
+                kind: DbSqlKind,
+                label: x.name,
+                icon: SqlIcon,
+                params: { ...base, sqlName: x.name },
+            };
+        });
     },
 });
 
@@ -302,17 +316,21 @@ registerContributor({
     icon: ObjectIcon,
     loadChildren: async (node) => {
         const p = dbNodeParams(node);
+        const base = dbBaseParams(node.params);
         const objKind = node.params.objKind as string;
         const nodes = await dbApi.metaObjects.request({ dbCode: p.dbCode, db: p.db, kind: objKind, schema: p.schema as string | undefined });
-        return (nodes ?? []).map((n: DbMetadataObject) => ({
-            key: `${node.key}.${n.name}`,
-            kind: DbObjectKind,
-            label: n.name,
-            labelRemark: n.comment ? `${n.name} | ${n.comment}` : n.name,
-            icon: ObjectIcon,
-            // parentKey 指向对象叶子真正的父（视图/序列等对象菜单节点），而非继承来的库节点 key
-            params: { ...p, parentKey: node.key, objName: n.name, objKind, objAttrs: n.attrs },
-        }));
+        return (nodes ?? []).map((n: DbMetadataObject): TreeNodeData => {
+            const path = [...node.path, { kind: DbObjectKind, code: n.name }];
+            return {
+                key: encodeNodePath(path),
+                path,
+                kind: DbObjectKind,
+                label: n.name,
+                labelRemark: n.comment ? `${n.name} | ${n.comment}` : n.name,
+                icon: ObjectIcon,
+                params: { ...base, objName: n.name, objKind, objAttrs: n.attrs },
+            };
+        });
     },
 });
 
@@ -322,22 +340,22 @@ registerContributor({
     icon: ObjectIcon,
 });
 
-/** 表叶子节点集合（表菜单在搜索态/普通态复用同一映射） */
-const tableLeafNodes = (node: TreeNode, params: Record<string, unknown>, tables: DbTableInfo[]): TreeNodeData[] =>
+/** 库粒度显式快照类型（子节点 params 的统一投影结果） */
+type DbFlowParams = ReturnType<typeof dbBaseParams>;
+
+/** 表叶子节点集合（表菜单在搜索态/普通态复用同一映射）：path 从父节点追加表段，params 显式投影 */
+const tableLeafNodes = (parent: TreeNode, base: DbFlowParams, tables: DbTableInfo[]): ChildNodeData[] =>
     tables.map((x: DbTableInfo) => {
         const tableSize = x.dataLength + x.indexLength;
+        const path = [...parent.path, { kind: DbTableKind, code: x.tableName }];
         return {
-            key: `${node.key}.${x.tableName}`,
+            path,
             kind: DbTableKind,
             label: x.tableName,
             labelRemark: `${x.tableName} ${x.tableComment ? '| ' + x.tableComment : ''}`,
             icon: TableIcon,
             params: {
-                ...params,
-                // parentKey 必须指向表叶子的实际树父节点（表菜单 / 搜索结果容器），
-                // 而非从上层继承来的库节点 key：否则改表后 reloadNode(parentKey) 会去刷新库节点，
-                // 只重建菜单子节点（不发 t-infos），令表菜单节点停在「加载中」永不水合。
-                parentKey: node.key,
+                ...base,
                 tableName: x.tableName,
                 tableComment: x.tableComment,
                 size: tableSize == 0 ? '' : formatByteSize(tableSize, 1),
@@ -345,84 +363,111 @@ const tableLeafNodes = (node: TreeNode, params: Record<string, unknown>, tables:
         };
     });
 
-/** 表名搜索框节点：携带库粒度 params 与父表菜单 key（渲染器据此定位并列结果节点） */
-const tableSearchNode = (node: TreeNode, params: Record<string, unknown>): TreeNodeData => ({
-    key: `${node.key}.table-search`,
-    kind: DbTableSearchKind,
-    label: '',
-    params: { ...params, menuKey: node.key },
-});
-
-/** 搜索结果容器节点：稳定 key；输入刷新它而非表菜单，保证搜索框不被重挂载 */
-const tableResultsNode = (node: TreeNode, params: Record<string, unknown>): TreeNodeData => ({
-    key: tableResultsKey(node.key),
-    kind: DbTableResultsKind,
-    label: 'db.tableSearchResults',
-    icon: TableIcon,
-    params: { ...params, menuKey: node.key, tableFilter: '' },
-});
-
-/** 「加载更多」伪节点：携带结果容器 key + 当前过滤词 + 已累计条数，供续载命令定位父容器与计算 offset */
-const tableLoadMoreNode = (resultsNode: TreeNode, params: Record<string, unknown>, like: string, loaded: number): TreeNodeData => ({
-    key: `${resultsNode.key}__more`,
-    kind: DbTableLoadMoreKind,
-    label: 'db.loadMoreTables',
-    icon: TableIcon,
-    params: { ...params, resultsKey: resultsNode.key, like, loaded },
-});
-
 /**
- * 加载一页表节点（首屏/续载/搜索共用同一映射，保证三处产出节点形状一致）：
- * 服务端按 like 过滤 + offset/limit 取页；满页即认为还有下一页，尾部追加「加载更多」；
- * 搜索态零命中给就地提示，浏览态（无 like）不会为空（超阈值即有表）。
+ * 表层分页/搜索状态机（阈值探测 → 搜索框 + 结果容器 → 加载更多 / 空提示）。
+ * 节点构造与 params 显式投影留在本模块，工厂只管编排、续载锁与 loadSeq 校验。
  */
-export const buildTablePage = async (resultsNode: TreeNode, like: string, offset: number): Promise<TreeNodeData[]> => {
-    const params = dbNodeParams(resultsNode);
-    const rows = (await dbApi.tableInfos.request({ dbCode: params.dbCode, db: params.db, like, limit: DB_TABLE_PAGE_SIZE, offset })) ?? [];
-    if (!rows.length) {
-        // 续载到底（offset>0 的空页）：不追加任何节点，仅由调用方 replaceKey 摘掉「加载更多」占位；
-        // 只有首屏零命中且处于搜索态才给「未匹配到表」提示，避免在已展示命中结果尾部误插自相矛盾的提示行
-        if (offset > 0) {
-            return [];
-        }
-        return like ? [{ key: `${resultsNode.key}__empty`, kind: DbTableEmptyKind, label: 'db.noTableMatch', disabled: true }] : [];
-    }
-    const nodes = tableLeafNodes(resultsNode, params, rows);
-    if (rows.length >= DB_TABLE_PAGE_SIZE) {
-        nodes.push(tableLoadMoreNode(resultsNode, params, like, offset + rows.length));
-    }
-    return nodes;
-};
+export const dbTableKit = createPagedChildrenKit<DbTableInfo>({
+    kinds: {
+        search: DbTableSearchKind,
+        results: DbTableResultsKind,
+        more: DbTableLoadMoreKind,
+        empty: DbTableEmptyKind,
+    },
+    pageSize: DB_TABLE_PAGE_SIZE,
+    searchThreshold: DB_TABLE_SEARCH_THRESHOLD,
+    probe: async (menu) => {
+        const params = dbNodeParams(menu);
+        // 以 limit=阈值+1 做「限量探测」判断表是否过多，不必然全量拉取
+        return (await dbApi.tableInfos.request({ dbCode: params.dbCode, db: params.db, limit: DB_TABLE_SEARCH_THRESHOLD + 1 })) ?? [];
+    },
+    leafNodes: (menu, rows) => tableLeafNodes(menu, dbBaseParams(menu.params), rows),
+    compositeNodes: (menu) => {
+        const base = dbBaseParams(menu.params);
+        const searchPath = [...menu.path, { kind: DbTableSearchKind, code: 'search' }];
+        const resultsPath = [...menu.path, { kind: DbTableResultsKind, code: 'results' }];
+        return {
+            // 搜索框携带库粒度 params；父表菜单 key 由树归一写入 parentKey，不再冗余存 menuKey
+            search: {
+                key: encodeNodePath(searchPath),
+                path: searchPath,
+                kind: DbTableSearchKind,
+                label: '',
+                params: { ...base },
+            },
+            // 搜索结果容器：稳定 path/key；搜索输入只刷新它，保证搜索框不被重挂载
+            results: {
+                key: encodeNodePath(resultsPath),
+                path: resultsPath,
+                kind: DbTableResultsKind,
+                label: '',
+                labelKey: 'db.tableSearchResults',
+                icon: TableIcon,
+                params: { ...base, tableFilter: '' },
+            },
+        };
+    },
+    fetchPage: async (results, like, offset) => {
+        const params = dbNodeParams(results);
+        return (await dbApi.tableInfos.request({ dbCode: params.dbCode, db: params.db, like, limit: DB_TABLE_PAGE_SIZE, offset })) ?? [];
+    },
+    resultLeafNodes: (results, rows) => tableLeafNodes(results, dbBaseParams(results.params), rows),
+    moreNode: (results, like, loaded) => {
+        const path = [...results.path, { kind: DbTableLoadMoreKind, code: 'more' }];
+        return {
+            key: encodeNodePath(path),
+            path,
+            kind: DbTableLoadMoreKind,
+            label: '',
+            labelKey: 'db.loadMoreTables',
+            icon: TableIcon,
+            // 父结果容器 key 由树归一写入 parentKey；不再冗余存 resultsKey
+            params: { ...dbBaseParams(results.params), like, loaded },
+        };
+    },
+    readMore: (more) => ({
+        like: (more.params.like as string | undefined) ?? '',
+        loaded: (more.params.loaded as number | undefined) ?? 0,
+    }),
+    emptyNode: (results) => {
+        const path = [...results.path, { kind: DbTableEmptyKind, code: 'empty' }];
+        return {
+            key: encodeNodePath(path),
+            path,
+            kind: DbTableEmptyKind,
+            label: '',
+            labelKey: 'db.noTableMatch',
+            disabled: true,
+        };
+    },
+});
 
 /** 库/schema 展开后子节点：表菜单 + 后端声明支持的扩展对象分类菜单（视图/序列…，能力位驱动显隐）+ SQL 菜单置最后 */
 const buildMenuChildren = (node: TreeNode, features: string[]): TreeNodeData[] => {
-    const params = { ...node.params, parentKey: node.key };
+    const base = dbBaseParams(node.params);
+    const childOf = (seg: { kind: string; code: string }, rest: Omit<TreeNodeData, 'key' | 'path'>): TreeNodeData => {
+        const path = [...node.path, seg];
+        return { key: encodeNodePath(path), path, ...rest };
+    };
     const children: TreeNodeData[] = [
-        {
-            key: `${node.key}.table-menu`,
-            kind: DbTableMenuKind,
-            label: 'db.table',
-            icon: TableIcon,
-            params: { ...params, key: `${node.key}.table-menu` },
-        },
+        childOf({ kind: DbTableMenuKind, code: 'table-menu' }, { kind: DbTableMenuKind, label: '', labelKey: 'db.table', icon: TableIcon, params: { ...base } }),
     ];
     for (const obj of DB_OBJECT_KINDS) {
         if (!features.includes(obj.feature)) continue;
-        children.push({
-            key: `${node.key}.obj-${obj.kind}`,
-            kind: DbObjectMenuKind,
-            label: obj.label,
-            icon: ObjectIcon,
-            params: { ...params, key: `${node.key}.obj-${obj.kind}`, objKind: obj.kind },
-        });
+        children.push(
+            childOf(
+                { kind: DbObjectMenuKind, code: `obj-${obj.kind}` },
+                {
+                    kind: DbObjectMenuKind,
+                    label: '',
+                    labelKey: obj.labelKey,
+                    icon: ObjectIcon,
+                    params: { ...base, objKind: obj.kind },
+                }
+            )
+        );
     }
     // SQL 菜单置于最后（表/视图/序列等对象之后），与用户浏览优先级一致
-    children.push({
-        key: `${node.key}.sql-menu`,
-        kind: DbSqlMenuKind,
-        label: 'SQL',
-        icon: SqlIcon,
-        params: { ...params, key: `${node.key}.sql-menu` },
-    });
+    children.push(childOf({ kind: DbSqlMenuKind, code: 'sql-menu' }, { kind: DbSqlMenuKind, label: 'SQL', icon: SqlIcon, params: { ...base } }));
     return children;
 };

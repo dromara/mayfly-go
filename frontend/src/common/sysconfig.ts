@@ -116,18 +116,6 @@ export async function getConfigValue(key: string): Promise<string> {
     return await openApi.getConfigValue({ key });
 }
 
-/**
- * 获取bool类型系统配置值
- *
- * @param key 配置key
- * @param defaultValue 默认值
- * @returns 是否为ture，1: true；其他: false
- */
-export async function getBoolConfigValue(key: string, defaultValue: boolean): Promise<boolean> {
-    const value = await getConfigValue(key);
-    return convertBool(value, defaultValue);
-}
-
 function convertBool(value: string, defaultValue: boolean) {
     if (!value) {
         return defaultValue;

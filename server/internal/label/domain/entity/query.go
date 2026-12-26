@@ -6,5 +6,5 @@ import "mayfly-go/pkg/model"
 type LabelQuery struct {
 	model.PageParam
 
-	LabelKey string `json:"labelKey" query:"labelKey"` // 标签键过滤
+	LabelKey string `json:"labelKey" form:"labelKey"` // 标签键过滤
 }

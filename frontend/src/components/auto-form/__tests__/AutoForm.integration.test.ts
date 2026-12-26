@@ -222,6 +222,34 @@ describe('AutoForm 控件渲染与双向绑定', () => {
         expect(options[0].props('value')).toBe('a');
     });
 
+    it('multiEnum 走多选下拉控件：options 渲染且透传 multiple（不回退输入框）', async () => {
+        const form = reactive<Record<string, any>>({ tags: ['a'] });
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        const wrapper = mountForm({
+            modelValue: form,
+            items: [
+                {
+                    prop: 'tags',
+                    label: 'fields.type',
+                    type: 'multiEnum',
+                    multiple: true,
+                    options: [
+                        { value: 'a', label: 'A' },
+                        { value: 'b', label: 'B' },
+                    ],
+                },
+            ] as AutoFormItem[],
+        });
+        await flushPromises();
+
+        const select = wrapper.findComponent({ name: 'ElSelect' });
+        expect(select.exists()).toBe(true);
+        expect(select.props('multiple')).toBe(true);
+        expect(wrapper.findAllComponents({ name: 'ElOption' }).map((o) => o.props('value'))).toEqual(['a', 'b']);
+        expect(warn).not.toHaveBeenCalledWith(expect.stringContaining('未注册的控件类型'));
+        warn.mockRestore();
+    });
+
     it('嵌套路径 prop 写入 form 的嵌套对象', async () => {
         const form = reactive<Record<string, any>>({});
         const wrapper = mountForm({ modelValue: form, items: [{ prop: 'meta.icon', label: 'fields.name', type: 'input' }] as AutoFormItem[] });

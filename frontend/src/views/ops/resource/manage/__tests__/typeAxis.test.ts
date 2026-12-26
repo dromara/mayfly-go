@@ -23,7 +23,7 @@ describe('资源类型轴', () => {
         const queryBlock = list.match(/const query = reactive<Record<string, any>>\(\{([\s\S]*?)\}\);/)?.[1] ?? '';
         expect(queryBlock, '没扫到 query 定义，判据已失效').not.toBe('');
         expect(queryBlock).not.toMatch(/\btype\b/);
-        // 状态源收进 model/typeSelection（跨页面共享），页面不再自己持有
+        // 状态源由 model/typeSelection 提供独立实例，页面不再自己维护
         expect(list).toMatch(/const activeType = useTypeSelection\(\)/);
     });
 
@@ -95,12 +95,16 @@ describe('资源类型轴', () => {
         expect(tabs).toMatch(/type-tab-count/);
     });
 
-    // 两页面共享同一份选中态，切页面不用重选
-    it('列表与树共享同一份类型选中态', () => {
+    // 列表与树各自持有独立选中态，互不联动
+    it('列表与树各自持有独立的类型选中态', () => {
         const op = readFileSync(join(SRC, '../op/ResourceOp.vue'), 'utf8');
-        expect(list).toMatch(/useTypeSelection\(\)/);
-        expect(op).toMatch(/useTypeSelection\(\)/);
-        expect(op).toMatch(/set: \(value: number\) => \{\s*sharedType\.value = value;/);
+        expect(list).toMatch(/const activeType = useTypeSelection\(\)/);
+        expect(op).toMatch(/const typeSelection = useTypeSelection\(\)/);
+        expect(op).toMatch(/set: \(value: number\) => \{\s*typeSelection\.value = value;/);
+        // 状态源每次调用返回新的独立 ref，模块顶层不持有共享选中值
+        const selection = readFileSync(join(SRC, '../model/typeSelection.ts'), 'utf8');
+        expect(selection).toMatch(/export function useTypeSelection\(\): Ref<number> \{\s*return ref<number>\(ALL_TYPES\)/);
+        expect(selection).not.toMatch(/^const \w+ = ref/m);
     });
 
     // 列表与树必须说同一种值（都用后端类型码），否则同一维度无法在两界面间传递
@@ -109,10 +113,10 @@ describe('资源类型轴', () => {
         const op = readFileSync(join(SRC, '../op/ResourceOp.vue'), 'utf8');
         expect(chip).toMatch(/from '\.\.\/model\/typeAxis'/);
         expect(chip).not.toMatch(/deriveTypeOptions/);
-        expect(op).toMatch(/const sharedType = useTypeSelection\(\)/);
+        expect(op).toMatch(/const typeSelection = useTypeSelection\(\)/);
         expect(op).toMatch(/kindOfType\(typeFilter\.value\)/);
         // 无根贡献者的类型交给树时按不筛选处理，不留假生效的过滤条件
-        expect(op).toMatch(/treeUsableType\(sharedType\.value\)/);
+        expect(op).toMatch(/treeUsableType\(typeSelection\.value\)/);
     });
 
     // 切换条曾嵌在 DataTable 的 #tableHeader 里：切类型会让表格整体重建（列集变化），
@@ -141,7 +145,7 @@ describe('资源类型轴', () => {
     });
 
     // 选中的类型被隐藏（计数归零）后，切换条上会没有当前项；不回落就会停在空列表且看不到生效中的筛选
-    it('选中类型被隐藏后自动回落「全部类型」（列表与树共享选中态一起退出）', () => {
+    it('选中类型被隐藏后本页自动回落「全部类型」', () => {
         expect(list).toMatch(/shouldResetTypeSelection\(/);
         expect(list).toMatch(/activeType\.value = ALL_TYPES/);
         // 回落判定直接复用 typeTabItems（与「哪些项可见」同源，过滤规则变了不会分叉）

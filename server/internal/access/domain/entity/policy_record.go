@@ -146,6 +146,7 @@ func (r *PolicyRecord) Validate() error {
 // 写入口统一走这里：语义相同但空字段/首尾空白不同的模式落到库里应是同一个键，
 // 否则规则内去重与保存 diff 会把它们当成两条不同记录（多模式改写下同一模式可能重复落行）。
 func (r *PolicyRecord) ValidateAndNormalize() error {
+	r.ScopeRef = NormalizeScopeRef(r.ScopeRef)
 	normalized, err := r.validate()
 	if err != nil {
 		return err

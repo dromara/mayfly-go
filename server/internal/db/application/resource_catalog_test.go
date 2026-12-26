@@ -15,12 +15,12 @@ import (
 
 // fakeCatalogTagTree 只实现目录展开用到的 GetAccountTags，其余方法走嵌入接口
 type fakeCatalogTagTree struct {
-	tagapp.TagTree
+	tagapp.TagTreeReader
 	codePaths []string
 	queries   []*tagentity.TagTreeQuery
 }
 
-func (f *fakeCatalogTagTree) GetAccountTags(_ uint64, query *tagentity.TagTreeQuery) tagdto.SimpleTagTrees {
+func (f *fakeCatalogTagTree) GetAccountTags(ctx context.Context, _ uint64, query *tagentity.TagTreeQuery) tagdto.SimpleTagTrees {
 	f.queries = append(f.queries, query)
 	res := make(tagdto.SimpleTagTrees, 0, len(f.codePaths))
 	for _, cp := range f.codePaths {
@@ -29,10 +29,10 @@ func (f *fakeCatalogTagTree) GetAccountTags(_ uint64, query *tagentity.TagTreeQu
 	return res
 }
 
-func withCatalogTagTree(t *testing.T, tree tagapp.TagTree) {
+func withCatalogTagTree(t *testing.T, tree tagapp.TagTreeReader) {
 	t.Helper()
 	old := catalogTagTreeApp
-	catalogTagTreeApp = func() tagapp.TagTree { return tree }
+	catalogTagTreeApp = func() tagapp.TagTreeReader { return tree }
 	t.Cleanup(func() { catalogTagTreeApp = old })
 }
 
@@ -52,14 +52,14 @@ func TestVisibleDbAssets(t *testing.T) {
 	if len(codes) != 2 || codes[0] != "db1" || codes[1] != "db2" {
 		t.Fatalf("codes = %v, want [db1 db2]", codes)
 	}
-	if !assets[dbAssetKey{code: "db1", authCertName: "certA"}] ||
-		!assets[dbAssetKey{code: "db1", authCertName: "certB"}] ||
-		!assets[dbAssetKey{code: "db2", authCertName: "certA"}] {
+	if !assets[dbAssetKey{code: "db1", authCertCode: "certA"}] ||
+		!assets[dbAssetKey{code: "db1", authCertCode: "certB"}] ||
+		!assets[dbAssetKey{code: "db2", authCertCode: "certA"}] {
 		t.Fatalf("missing expected visible assets: %v", assets)
 	}
-	if assets[dbAssetKey{code: "db2", authCertName: "certB"}] ||
-		assets[dbAssetKey{code: "db9", authCertName: "certA"}] ||
-		assets[dbAssetKey{code: "db3", authCertName: "certA"}] {
+	if assets[dbAssetKey{code: "db2", authCertCode: "certB"}] ||
+		assets[dbAssetKey{code: "db9", authCertCode: "certA"}] ||
+		assets[dbAssetKey{code: "db3", authCertCode: "certA"}] {
 		t.Fatalf("unexpected visible assets: %v", assets)
 	}
 }
@@ -71,7 +71,7 @@ type fakeCatalogDbApp struct {
 	queries []*entity.DbQuery
 }
 
-func (f *fakeCatalogDbApp) GetPageList(cond *entity.DbQuery, _ ...string) (*model.PageResult[*entity.DbListPO], error) {
+func (f *fakeCatalogDbApp) GetPageList(ctx context.Context, cond *entity.DbQuery, _ ...string) (*model.PageResult[*entity.DbListPO], error) {
 	f.queries = append(f.queries, cond)
 	list := []*entity.DbListPO{}
 	if cond.PageNum >= 1 && cond.PageNum <= len(f.pages) {
@@ -89,10 +89,10 @@ func TestDbTargetProviderFiltersByInstanceAndCert(t *testing.T) {
 	dbApp := &fakeCatalogDbApp{
 		total: 3,
 		pages: [][]*entity.DbListPO{{
-			{Code: "db1", Name: strPtr("业务库A"), AuthCertName: "certA", GetDatabaseMode: entity.DbGetDatabaseModeAssign, Database: strPtr("orders")},
+			{Code: "db1", Name: strPtr("业务库A"), AuthCertCode: "certA", GetDatabaseMode: entity.DbGetDatabaseModeAssign, Database: strPtr("orders")},
 			// 同实例下未授权凭证的同名库，不得输出
-			{Code: "db1", Name: strPtr("业务库B"), AuthCertName: "certC", GetDatabaseMode: entity.DbGetDatabaseModeAssign},
-			{Code: "db2", Name: strPtr("未授权库"), AuthCertName: "certA"},
+			{Code: "db1", Name: strPtr("业务库B"), AuthCertCode: "certC", GetDatabaseMode: entity.DbGetDatabaseModeAssign},
+			{Code: "db2", Name: strPtr("未授权库"), AuthCertCode: "certA"},
 		}},
 	}
 	oldGet := getCatalogDbApp
@@ -112,7 +112,7 @@ func TestDbTargetProviderFiltersByInstanceAndCert(t *testing.T) {
 	if target.Id != "inst-1:db1" || target.Code != "db1" || target.Name != "业务库A" {
 		t.Fatalf("unexpected target: %+v", target)
 	}
-	if target.Extra[catalogExtraKeyAuthCertName] != "certA" ||
+	if target.Extra[catalogExtraKeyAuthCertCode] != "certA" ||
 		target.Extra[catalogExtraKeyGetDatabaseMode] != "1" ||
 		target.Extra[catalogExtraKeyDatabase] != "orders" {
 		t.Fatalf("unexpected extra: %+v", target.Extra)
@@ -138,8 +138,8 @@ func TestDbTargetProviderPaginatesUntilFetchedTotal(t *testing.T) {
 	dbApp := &fakeCatalogDbApp{
 		total: 2,
 		pages: [][]*entity.DbListPO{
-			{{Code: "db1", Name: strPtr("A"), AuthCertName: "certA"}},
-			{{Code: "db2", Name: strPtr("B"), AuthCertName: "certA"}},
+			{{Code: "db1", Name: strPtr("A"), AuthCertCode: "certA"}},
+			{{Code: "db2", Name: strPtr("B"), AuthCertCode: "certA"}},
 		},
 	}
 	oldGet := getCatalogDbApp

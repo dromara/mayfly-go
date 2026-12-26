@@ -87,7 +87,7 @@ func boundTmplId(t *testing.T, app *msgTmplBizAppImpl, bizType string, bizId uin
 	t.Helper()
 
 	row := &entity.MsgTmplBiz{BizId: bizId, BizType: bizType}
-	if err := app.GetByCond(row); err != nil {
+	if err := app.GetByCond(context.Background(), row); err != nil {
 		return 0
 	}
 	return row.TmplId
@@ -167,7 +167,7 @@ func TestSaveBizTmplAcceptsSendableTemplate(t *testing.T) {
 	}))
 	assert.Equal(t, second.Id, boundTmplId(t, bizApp, flowTaskNotifyBizType, 21))
 
-	rows, err := bizApp.Repo.SelectByCond(&entity.MsgTmplBiz{BizId: 21, BizType: flowTaskNotifyBizType})
+	rows, err := bizApp.Repo.SelectByCond(ctx, &entity.MsgTmplBiz{BizId: 21, BizType: flowTaskNotifyBizType})
 	require.NoError(t, err)
 	assert.Len(t, rows, 1, "同一业务被写进了多行绑定，后续 GetByCond 会读到不确定的一行")
 }

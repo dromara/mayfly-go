@@ -66,22 +66,22 @@ func TestChannelListFiltersAreApplied(t *testing.T) {
 	repo := setupMsgChannelRepo(t)
 	page := model.PageParam{PageNum: 1, PageSize: 10}
 
-	all, err := repo.GetPageList(&entity.MsgChannel{}, page)
+	all, err := repo.GetPageList(context.Background(), &entity.MsgChannel{}, page)
 	require.NoError(t, err)
 	require.Equal(t, int64(3), all.Total, "空条件不加过滤（基座零值跳过语义），返回全量才对")
 
-	byName, err := repo.GetPageList(&entity.MsgChannel{Name: "钉钉"}, page)
+	byName, err := repo.GetPageList(context.Background(), &entity.MsgChannel{Name: "钉钉"}, page)
 	require.NoError(t, err)
 	require.Equal(t, int64(1), byName.Total, "按名称搜「钉钉」只该命中一条；返回 3 条说明这个搜索维度是死的")
 	require.Equal(t, "本地钉钉验证", byName.List[0].Name)
 
-	byCode, err := repo.GetPageList(&entity.MsgChannel{Code: "code-运维"}, page)
+	byCode, err := repo.GetPageList(context.Background(), &entity.MsgChannel{Code: "code-运维"}, page)
 	require.NoError(t, err)
 	require.Equal(t, int64(1), byCode.Total, "按编码搜同样必须收窄")
 	require.Equal(t, "运维邮件通知", byCode.List[0].Name)
 
 	// 无匹配时得是空集，而不是退回全量：否则「搜不到」和「搜索坏了」在界面上不可区分
-	none, err := repo.GetPageList(&entity.MsgChannel{Name: "不存在的渠道名"}, page)
+	none, err := repo.GetPageList(context.Background(), &entity.MsgChannel{Name: "不存在的渠道名"}, page)
 	require.NoError(t, err)
 	require.Equal(t, int64(0), none.Total)
 }
@@ -102,7 +102,7 @@ func TestChannelSaveAssignsCodeOnlyOnCreate(t *testing.T) {
 	codeBefore := created.Code
 	created.Name = "改名后的渠道"
 	require.NoError(t, app.SaveChannel(ctx, created))
-	after, err := app.GetById(created.Id)
+	after, err := app.GetById(ctx, created.Id)
 	require.NoError(t, err)
 	require.Equal(t, codeBefore, after.Code, "编辑不得改编码：下游按 code 引用该渠道")
 	require.Equal(t, "改名后的渠道", after.Name)

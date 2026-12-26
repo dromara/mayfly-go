@@ -189,7 +189,7 @@ func TestMaskColumnGetPageListScopesAccessibleInstances(t *testing.T) {
 		}
 	}
 
-	page, err := repo.GetPageList(&entity.DbMaskColumnQuery{
+	page, err := repo.GetPageList(ctx, &entity.DbMaskColumnQuery{
 		PageParam:               model.PageParam{PageNum: 1, PageSize: 10},
 		AccessibleInstanceCodes: []string{"inst_1", "inst_3"},
 	})
@@ -205,7 +205,7 @@ func TestMaskColumnGetPageListScopesAccessibleInstances(t *testing.T) {
 		}
 	}
 
-	empty, err := repo.GetPageList(&entity.DbMaskColumnQuery{
+	empty, err := repo.GetPageList(ctx, &entity.DbMaskColumnQuery{
 		PageParam:               model.PageParam{PageNum: 1, PageSize: 10},
 		AccessibleInstanceCodes: []string{},
 	})
@@ -216,7 +216,7 @@ func TestMaskColumnGetPageListScopesAccessibleInstances(t *testing.T) {
 		t.Fatalf("empty accessible scope must not fall back to all rows: %+v", empty)
 	}
 
-	single, err := repo.GetPageList(&entity.DbMaskColumnQuery{
+	single, err := repo.GetPageList(ctx, &entity.DbMaskColumnQuery{
 		PageParam:    model.PageParam{PageNum: 1, PageSize: 10},
 		InstanceCode: "inst_2",
 	})
@@ -242,7 +242,7 @@ func TestDbListLookupFiltersByStableCode(t *testing.T) {
 		t.Fatalf("seed db failed: %v", err)
 	}
 
-	page, err := newDbRepo().GetPageList(&entity.DbQuery{
+	page, err := newDbRepo().GetPageList(context.Background(), &entity.DbQuery{
 		PageParam: model.PageParam{PageNum: 1, PageSize: 10},
 		Code:      "target",
 	})

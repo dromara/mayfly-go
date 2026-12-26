@@ -45,7 +45,7 @@ func (r *runServiceAppImpl) Feedback(ctx context.Context, runId uint64, feedback
 	if rs := []rune(note); len(rs) > 1000 {
 		note = string(rs[:1000])
 	}
-	run, err := r.GetById(runId)
+	run, err := r.GetById(ctx, runId)
 	if err != nil {
 		return errorx.NewBizI(ctx, imsg.ErrRunNotFound)
 	}
@@ -115,7 +115,7 @@ func (r *runServiceAppImpl) saveFeedbackMemory(ctx context.Context, run *entity.
 // ReplayEval 离线评测回放：同步落库评测运行（running）→ 异步执行「诊断档重放 + 审查档打分」。
 // 命中幂等键（同一原始运行同分钟内重复发起）时短路返回既有评测运行。
 func (r *runServiceAppImpl) ReplayEval(ctx context.Context, runId uint64) (*entity.Run, error) {
-	orig, err := r.GetById(runId)
+	orig, err := r.GetById(ctx, runId)
 	if err != nil {
 		return nil, errorx.NewBizI(ctx, imsg.ErrRunNotFound)
 	}
@@ -132,7 +132,7 @@ func (r *runServiceAppImpl) ReplayEval(ctx context.Context, runId uint64) (*enti
 	// （与 orchestrator 同模式）：评测运行以 running 直接落库、由专属 goroutine 驱动，
 	// 先落再拒会留下悬挂运行。RunSync 的豁免不适用于这里：那条豁免的理由是「已批准的变更
 	// 必须能收尾」，评测是只读诊断，没有必须收尾的东西
-	if err := guardDispatch(r.governance); err != nil {
+	if err := guardDispatch(ctx, r.governance); err != nil {
 		return nil, err
 	}
 
@@ -164,7 +164,7 @@ func (r *runServiceAppImpl) ReplayEval(ctx context.Context, runId uint64) (*enti
 		return nil, err
 	}
 	if evalRun.Id == 0 {
-		existing, gerr := r.GetRepo().GetByIdempotencyKey(idemKey)
+		existing, gerr := r.GetRepo().GetByIdempotencyKey(ctx, idemKey)
 		if gerr != nil {
 			return nil, gerr
 		}

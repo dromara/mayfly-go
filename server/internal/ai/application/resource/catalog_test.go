@@ -91,8 +91,8 @@ func TestCatalogExpandsTargets(t *testing.T) {
 		fakeTargetProvider{targets: map[string][]*resourceapp.OperationTarget{
 			"mc-1": {{
 				Id: "mc-1:certA", Code: "mc-1", Name: "aliyun", Description: "10.0.0.1:22",
-				Detail: map[string]string{"ip": "10.0.0.1", "port": "22", "authCertName": "certA"},
-				Extra:  map[string]string{"authCertName": "certA"},
+				Detail: map[string]string{"ip": "10.0.0.1", "port": "22", "authCertCode": "certA"},
+				Extra:  map[string]string{"authCertCode": "certA"},
 			}},
 		}},
 		func(context.Context, uint64, int8) ([]*resentity.Resource, error) { return resources, nil },
@@ -111,10 +111,10 @@ func TestCatalogExpandsTargets(t *testing.T) {
 	if r.Type != TypeMachine || r.Code != "mc-1" || r.Name != "aliyun" {
 		t.Fatalf("unexpected resource: %+v", r)
 	}
-	if r.Detail["authCertName"] != "certA" || r.Detail["ip"] != "10.0.0.1" {
+	if r.Detail["authCertCode"] != "certA" || r.Detail["ip"] != "10.0.0.1" {
 		t.Fatalf("unexpected detail: %v", r.Detail)
 	}
-	if cert, _ := r.Extra[ExtraKeyAuthCertName].(string); cert != "certA" {
+	if cert, _ := r.Extra[ExtraKeyAuthCertCode].(string); cert != "certA" {
 		t.Fatalf("unexpected extra: %v", r.Extra)
 	}
 }

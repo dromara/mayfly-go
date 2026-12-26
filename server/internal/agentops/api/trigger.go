@@ -1,8 +1,7 @@
 package api
 
 import (
-	"strings"
-
+	"context"
 	"mayfly-go/internal/agentops/api/form"
 	"mayfly-go/internal/agentops/api/vo"
 	"mayfly-go/internal/agentops/application"
@@ -65,14 +64,14 @@ func (t *Trigger) GetPageList(rc *req.Ctx) {
 	// 列表已清空令牌，但可见面本身也要收窄（他人触发器的名称/匹配条件/绑定的任务都是信息）
 	scopeOwnerToCaller(rc, func(accountId uint64) { cond.OwnerAccountId = accountId })
 
-	pageRes, err := t.triggerApp.GetPageList(cond, pageParam, "id desc")
+	pageRes, err := t.triggerApp.GetPageList(rc.MetaCtx, cond, pageParam, "id desc")
 	biz.ErrIsNil(err)
 
 	resVo := model.PageResultConv[*entity.Trigger, *vo.TriggerVO](pageRes)
 	for _, item := range resVo.List {
 		item.WebhookToken = ""
 	}
-	t.fillTaskNames(resVo.List)
+	t.fillTaskNames(rc.MetaCtx, resVo.List)
 	rc.ResData = resVo
 }
 
@@ -82,7 +81,7 @@ func (t *Trigger) GetPageList(rc *req.Ctx) {
 // 两个可见面并不相同；前端自行映射会为「看得到触发器、看不到那个任务」的行留一个裸 id，
 // 而且每页都要多拉一次全量任务。这里一次 IN 查询而不是逐行回查（N+1）；
 // 基座自动附加软删过滤，已删除的任务查不回来→TaskName 为空，由前端渲染成「任务已不存在」
-func (t *Trigger) fillTaskNames(items []*vo.TriggerVO) {
+func (t *Trigger) fillTaskNames(ctx context.Context, items []*vo.TriggerVO) {
 	taskIds := make([]uint64, 0, len(items))
 	for _, item := range items {
 		if item.TaskId != 0 {
@@ -92,7 +91,7 @@ func (t *Trigger) fillTaskNames(items []*vo.TriggerVO) {
 	if len(taskIds) == 0 {
 		return
 	}
-	tasks, err := t.agentTaskApp.GetByIds(taskIds, "name")
+	tasks, err := t.agentTaskApp.GetByIds(ctx, taskIds, "name")
 	biz.ErrIsNil(err)
 
 	names := make(map[uint64]string, len(tasks))
@@ -107,7 +106,7 @@ func (t *Trigger) fillTaskNames(items []*vo.TriggerVO) {
 // GetById 触发器详情（含完整 instruction/matchCond/webhookToken，供编辑表单回填与拼接推送地址）
 func (t *Trigger) GetById(rc *req.Ctx) {
 	id := cast.ToUint64(rc.PathParam("id"))
-	trigger, err := t.triggerApp.GetById(id)
+	trigger, err := t.triggerApp.GetById(rc.MetaCtx, id)
 	biz.ErrIsNil(err)
 	// 详情会带出完整 webhook 令牌（列表已清空），所以归属断言必须在此：
 	// 否则任何持详情权限的账号都能拿到他人令牌并伪造事件触发运行
@@ -115,7 +114,7 @@ func (t *Trigger) GetById(rc *req.Ctx) {
 
 	resVo := model.PageResultConv[*entity.Trigger, *vo.TriggerVO](&model.PageResult[*entity.Trigger]{List: []*entity.Trigger{trigger}})
 	// 与列表同源补任务名：只补列表会漏下编辑抽屉（它读详情接口，关联任务下拉就回到裸 id）
-	t.fillTaskNames(resVo.List)
+	t.fillTaskNames(rc.MetaCtx, resVo.List)
 	rc.ResData = resVo.List[0]
 }
 
@@ -134,7 +133,7 @@ func (t *Trigger) Save(rc *req.Ctx) {
 	} else {
 		// 绑定任务必须对调用者可见：派发以任务 owner 身份入队，不拦就等于任何持 trigger:save
 		// 的账号都能把他人（如 admin）任务绑上免鉴权 webhook，拿令牌以高权身份无限驱动诊断运行
-		task, terr := t.agentTaskApp.GetById(triggerForm.TaskId)
+		task, terr := t.agentTaskApp.GetById(rc.MetaCtx, triggerForm.TaskId)
 		biz.ErrIsNil(terr)
 		biz.ErrIsNil(assertResourceOwned(rc, task.OwnerAccountId))
 	}
@@ -142,7 +141,7 @@ func (t *Trigger) Save(rc *req.Ctx) {
 	// 更新分支断言归属（与详情/删除同口径）：否则可改他人触发器的匹配条件/绑定任务/启用态，
 	// 甚至把 owner 改成自己；令牌侧的保留保护拦不住这两条等价能力
 	if triggerForm.Id != 0 {
-		old, gerr := t.triggerApp.GetById(triggerForm.Id)
+		old, gerr := t.triggerApp.GetById(rc.MetaCtx, triggerForm.Id)
 		biz.ErrIsNil(gerr)
 		biz.ErrIsNil(assertResourceOwned(rc, old.OwnerAccountId))
 	}
@@ -190,21 +189,13 @@ func (t *Trigger) Save(rc *req.Ctx) {
 	rc.ResData = resp
 }
 
-// Delete 批量删除触发器（逗号分隔 id）
+// Delete 批量删除触发器（逗号分隔 id），先取后断言归属再删
 func (t *Trigger) Delete(rc *req.Ctx) {
-	idsStr := rc.PathParam("ids")
-	rc.ReqParam = idsStr
-	for _, id := range strings.Split(idsStr, ",") {
-		// 跳过空段：批量删除末尾空串会变成 id=0 的无意义查询
-		if id == "" {
-			continue
-		}
-		triggerId := cast.ToUint64(id)
-		trigger, err := t.triggerApp.GetById(triggerId)
-		biz.ErrIsNil(err)
-		biz.ErrIsNil(assertResourceOwned(rc, trigger.OwnerAccountId))
-		biz.ErrIsNil(t.triggerApp.Delete(rc.MetaCtx, triggerId))
-	}
+	deleteOwnedBatch(rc,
+		t.triggerApp.GetById,
+		func(trigger *entity.Trigger) uint64 { return trigger.OwnerAccountId },
+		func(id uint64) error { return t.triggerApp.Delete(rc.MetaCtx, id) },
+	)
 }
 
 // Webhook 外部监控推送入口：按 URL 令牌定位触发器 → 归一化原始 JSON → 匹配/冷却 → 派生诊断 Run。

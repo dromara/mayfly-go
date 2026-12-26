@@ -37,7 +37,7 @@ type Storage interface {
 // Resolver 存储解析端口：按当前配置或文件记录的介质元信息取存储实现。
 type Resolver interface {
 	// CurrentInfo 获取当前配置对应的存储介质信息
-	CurrentInfo() Info
+	CurrentInfo(ctx context.Context) Info
 
 	// GetStorage 获取当前配置对应的存储实现
 	GetStorage(ctx context.Context) (Storage, error)

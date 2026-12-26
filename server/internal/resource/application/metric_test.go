@@ -52,7 +52,7 @@ func TestCollectMetricsUsesRegisteredProvider(t *testing.T) {
 	}}
 	registerMetricTestType(provider)
 
-	vo, err := env.app.Save(ctx, &dto.SaveReq{Type: 6, Name: "es1", Host: "10.0.0.1", Port: 9200})
+	vo, err := env.app.Save(ctx, &dto.SaveReq{Type: 6, Name: "es1", Host: "10.0.0.1", Port: 9200, Tags: []string{"tag/"}})
 	if err != nil {
 		t.Fatalf("save: %v", err)
 	}

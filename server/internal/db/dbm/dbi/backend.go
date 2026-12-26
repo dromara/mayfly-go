@@ -3,7 +3,6 @@ package dbi
 import (
 	"context"
 	"database/sql"
-	"fmt"
 	"strings"
 	"sync"
 )
@@ -93,14 +92,24 @@ func GetDialect(dt DbType) Dialect {
 
 // ========== 实例索引管理（供 dbm 层调用）==========
 
-// RegisterInstanceConn 注册实例ID到连接ID的映射（连接建立时调用）。
+// RegisterInstanceConn 注册实例ID到连接ID的映射（建池/连接建立时调用）。
 //
 // 同一 connId 重复注册只保留一份：连接池被回收后再次建连会重复注册，
-// 不去重会让索引随重建次数无界增长（它是关池时的键清单，同一个键只应留一条）
+// 不去重会让索引随重建次数无界增长（它是关池时的键清单，同一个键只应留一条）。
+// 建池后每次取连接都会调用，已登记时走读锁快路径，避免热路径上抢全局写锁
 func RegisterInstanceConn(instanceCode string, connId string) {
 	if instanceCode == "" || connId == "" {
 		return
 	}
+	instanceIndexMu.RLock()
+	for _, id := range instanceIndex[instanceCode] {
+		if id == connId {
+			instanceIndexMu.RUnlock()
+			return
+		}
+	}
+	instanceIndexMu.RUnlock()
+
 	instanceIndexMu.Lock()
 	defer instanceIndexMu.Unlock()
 	for _, id := range instanceIndex[instanceCode] {
@@ -129,16 +138,15 @@ func ForgetInstanceConns(instanceCode string) []string {
 // ForgetDbConns 摘掉某个库资源（t_db 行）名下的全部映射并返回被摘掉的 connId。
 //
 // 池键第四段是调用方实际打开的库位（`库` 或 `库/schema`），不能由 t_db.Database 反推：
-// 那个字段是授权允许列表，「全部库」模式下为空串，反推得到的键恒为 `db-<id>:`，
-// 与真实键无交集。因此关闭某个库配置的池只能取索引里登记过的事实清单（同 ForgetInstanceConns）。
+// 那个字段是授权允许列表，「全部库」模式下为空串，反推得到的键与真实键无交集。
+// 关池使用 DbConnIdPrefix 前缀匹配（见 dbm.CloseDb），本函数只负责同步收敛索引。
 //
 // 一个库配置的连接池可能挂在不同实例映射下（改挂实例后重建过连接），故扫全部实例而非只查一个
 func ForgetDbConns(dbCode string) []string {
 	if dbCode == "" {
 		return nil
 	}
-	// 前缀含键分隔符，`db:c2:` 不会误命中 `db:c26:xxx`
-	prefix := fmt.Sprintf("db:%s:", dbCode)
+	prefix := DbConnIdPrefix(dbCode)
 
 	instanceIndexMu.Lock()
 	defer instanceIndexMu.Unlock()

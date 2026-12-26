@@ -169,7 +169,7 @@ func buildUploadProgressEvent(
 func (m *MachineFile) MachineFiles(rc *req.Ctx) {
 	condition := &entity.MachineFile{MachineCode: GetMachineCode(rc)}
 	biz.ErrIsNil(m.machineAccess.CheckByCode(rc.MetaCtx, condition.MachineCode))
-	res, err := m.machineFileApp.GetPageList(condition, rc.GetPageParam())
+	res, err := m.machineFileApp.GetPageList(rc.MetaCtx, condition, rc.GetPageParam())
 	biz.ErrIsNil(err)
 	rc.ResData = model.PageResultConv[*entity.MachineFile, *vo.MachineFileVO](res)
 }
@@ -180,7 +180,7 @@ func (m *MachineFile) SaveMachineFiles(rc *req.Ctx) {
 	rc.ReqParam = fileForm
 	if machineFile.Id != 0 {
 		old := &entity.MachineFile{Id: machineFile.Id}
-		biz.ErrIsNil(m.machineFileApp.GetMachineFile(old), "file configuration not found")
+		biz.ErrIsNil(m.machineFileApp.GetMachineFile(rc.MetaCtx, old), "file configuration not found")
 		biz.ErrIsNil(m.machineAccess.CheckByCode(rc.MetaCtx, old.MachineCode))
 		biz.IsTrue(old.MachineCode == machineFile.MachineCode, "file configuration machine cannot be changed")
 	}
@@ -190,7 +190,7 @@ func (m *MachineFile) SaveMachineFiles(rc *req.Ctx) {
 
 func (m *MachineFile) DeleteFile(rc *req.Ctx) {
 	fileEntity := &entity.MachineFile{Id: GetMachineFileId(rc)}
-	biz.ErrIsNil(m.machineFileApp.GetMachineFile(fileEntity))
+	biz.ErrIsNil(m.machineFileApp.GetMachineFile(rc.MetaCtx, fileEntity))
 	biz.ErrIsNil(m.machineAccess.CheckByCode(rc.MetaCtx, fileEntity.MachineCode))
 	biz.ErrIsNil(m.machineFileApp.DeleteById(rc.MetaCtx, GetMachineFileId(rc)))
 }
@@ -198,10 +198,10 @@ func (m *MachineFile) DeleteFile(rc *req.Ctx) {
 /***      sftp相关操作      */
 
 func (m *MachineFile) authorizeFileOp(ctx context.Context, machineCode string, opForm *dto.MachineFileOp) error {
-	if err := m.machineAccess.CheckByAc(ctx, opForm.AuthCertName); err != nil {
+	if err := m.machineAccess.CheckByAc(ctx, opForm.AuthCertCode); err != nil {
 		return err
 	}
-	machine, err := m.machineApp.ToMachineInfoByAc(ctx, opForm.AuthCertName)
+	machine, err := m.machineApp.ToMachineInfoByAc(ctx, opForm.AuthCertCode)
 	if err != nil {
 		return err
 	}
@@ -239,7 +239,7 @@ func (m *MachineFile) ReadFileContent(rc *req.Ctx) {
 
 	// 特殊处理rdp文件
 	if opForm.Variant == entity.MachineVariantRdp {
-		path := m.machineFileApp.GetRdpFilePath(rc.GetLoginAccount(), opForm.Path)
+		path := m.machineFileApp.GetRdpFilePath(rc.MetaCtx, rc.GetLoginAccount(), opForm.Path)
 		fi, err := os.Stat(path)
 		biz.ErrIsNil(err)
 		biz.IsTrueI(ctx, fi.Size() < max_read_size, imsg.ErrFileTooLargeUseDownload)
@@ -276,7 +276,7 @@ func (m *MachineFile) DownloadFile(rc *req.Ctx) {
 	fileName := path[len(path)-1]
 
 	if opForm.Variant == entity.MachineVariantRdp {
-		path := m.machineFileApp.GetRdpFilePath(rc.GetLoginAccount(), opForm.Path)
+		path := m.machineFileApp.GetRdpFilePath(rc.MetaCtx, rc.GetLoginAccount(), opForm.Path)
 		file, err := os.Open(path)
 		biz.ErrIsNilAppendErr(err, "open file error: %s")
 		defer file.Close()
@@ -364,7 +364,7 @@ func (m *MachineFile) UploadFile(rc *req.Ctx) {
 	opForm := rc.BindQuery[dto.MachineFileOp]()
 	biz.ErrIsNil(m.authorizeFileOp(rc.MetaCtx, GetMachineCode(rc), opForm))
 	path := opForm.Path
-	authCertName := opForm.AuthCertName
+	authCertCode := opForm.AuthCertCode
 	uploadId := rc.Query("uploadId")                       // 前端传递的 uploadId
 	isFolderUpload := rc.Query("isFolderUpload") == "true" // 是否是文件夹上传的一部分
 
@@ -377,7 +377,7 @@ func (m *MachineFile) UploadFile(rc *req.Ctx) {
 	// MetaCtx 用于业务逻辑（如获取登录账号、 EventBus 等）
 	metaCtx := rc.MetaCtx
 
-	maxUploadFileSize := config.GetMachine().UploadMaxFileSize
+	maxUploadFileSize := config.GetMachine(rc.MetaCtx).UploadMaxFileSize
 	if knownContentLength {
 		biz.IsTrueI(metaCtx, contentLength <= maxUploadFileSize, imsg.ErrUploadFileOutOfLimit, "size", maxUploadFileSize)
 	}
@@ -397,7 +397,7 @@ func (m *MachineFile) UploadFile(rc *req.Ctx) {
 
 	// 进度消息的公共字段（每次发布都拷贝成新 map 后再改）
 	baseParams := collx.M{
-		"authCertName": authCertName,
+		"authCertCode": authCertCode,
 		"path":         path,
 		"uploadId":     uploadId,
 		"filename":     filename,

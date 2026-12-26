@@ -23,7 +23,7 @@ type procinstTaskRepoStub struct {
 	*base.RepoImpl[*entity.ProcinstTask]
 }
 
-func (s *procinstTaskRepoStub) GetPageList(*entity.ProcinstTaskQuery, ...string) (*model.PageResult[*entity.ProcinstTaskPO], error) {
+func (s *procinstTaskRepoStub) GetPageList(context.Context, *entity.ProcinstTaskQuery, ...string) (*model.PageResult[*entity.ProcinstTaskPO], error) {
 	return nil, nil
 }
 

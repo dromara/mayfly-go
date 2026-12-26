@@ -95,36 +95,20 @@ end`
 }
 
 func (sg *SQLGenerator) GenIndexDDL(table dbi.Table, indexes []dbi.Index) ([]string, error) {
-	sqls := make([]string, 0)
-	comments := make([]string, 0)
 	quote := sg.Dialect.Quoter().QuoteIdent
+	sqls := make([]string, 0)
 	for _, index := range indexes {
 		unique := ""
 		if index.IsUnique {
 			unique = "unique"
 		}
-
-		names, err := dbi.PortableIndexColumnNames(index)
+		colNames, err := dbi.QuotedIndexColumns(index, quote)
 		if err != nil {
 			return nil, err
 		}
-		colNames := make([]string, len(names))
-		for i, name := range names {
-			colNames[i] = quote(name)
-		}
-
 		sqls = append(sqls, fmt.Sprintf("CREATE %s INDEX %s ON %s(%s)", unique, quote(index.IndexName), quote(table.TableName), strings.Join(colNames, ",")))
 	}
-
-	sqlArr := make([]string, 0)
-
-	sqlArr = append(sqlArr, sqls...)
-
-	if len(comments) > 0 {
-		sqlArr = append(sqlArr, comments...)
-	}
-
-	return sqlArr, nil
+	return sqls, nil
 }
 
 func (sg *SQLGenerator) GenTruncate(tableName string) ([]string, error) {

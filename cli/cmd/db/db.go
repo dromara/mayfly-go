@@ -374,7 +374,7 @@ func init() {
 
 	addRequiredCodeFlag := func(c *cobra.Command, usage string) {
 		shared.AddResourceCodeFlags(c, "db", usage)
-		c.MarkFlagRequired(shared.FlagCode)
+		shared.MarkResourceCodeRequired(c)
 	}
 
 	// db exec 标志

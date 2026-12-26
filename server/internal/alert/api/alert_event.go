@@ -6,8 +6,6 @@ import (
 	"mayfly-go/internal/alert/imsg"
 	"mayfly-go/pkg/biz"
 	"mayfly-go/pkg/req"
-
-	"github.com/spf13/cast"
 )
 
 type AlertEvent struct {
@@ -30,24 +28,24 @@ func (a *AlertEvent) ReqConfs() *req.Confs {
 
 func (a *AlertEvent) List(rc *req.Ctx) {
 	condition := rc.BindQuery[entity.AlertEventQuery]()
-	res, err := a.eventApp.GetAlertEventList(condition)
+	res, err := a.eventApp.GetAlertEventList(rc.MetaCtx, condition)
 	biz.ErrIsNil(err)
 	rc.ResData = res
 }
 
 func (a *AlertEvent) Ack(rc *req.Ctx) {
-	eventId := cast.ToUint64(rc.PathParam("id"))
+	eventId := rc.PathId("id", imsg.ErrEventNotFound)
 	userId := rc.GetLoginAccount().Id
 	biz.ErrIsNil(a.eventApp.Ack(rc.MetaCtx, eventId, int64(userId)))
 }
 
 func (a *AlertEvent) Close(rc *req.Ctx) {
-	eventId := cast.ToUint64(rc.PathParam("id"))
+	eventId := rc.PathId("id", imsg.ErrEventNotFound)
 	biz.ErrIsNil(a.eventApp.Close(rc.MetaCtx, eventId))
 }
 
 func (a *AlertEvent) Delete(rc *req.Ctx) {
-	eventId := cast.ToUint64(rc.PathParam("id"))
+	eventId := rc.PathId("id", imsg.ErrEventNotFound)
 	biz.ErrIsNil(a.eventApp.DeleteEvent(rc.MetaCtx, eventId))
 }
 

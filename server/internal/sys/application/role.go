@@ -17,19 +17,19 @@ import (
 type Role interface {
 	base.App[*entity.Role]
 
-	GetPageList(condition *entity.RoleQuery, orderBy ...string) (*model.PageResult[*entity.Role], error)
+	GetPageList(ctx context.Context, condition *entity.RoleQuery, orderBy ...string) (*model.PageResult[*entity.Role], error)
 
-	ListByQuery(condition *entity.RoleQuery) ([]*entity.Role, error)
+	ListByQuery(ctx context.Context, condition *entity.RoleQuery) ([]*entity.Role, error)
 
 	SaveRole(ctx context.Context, role *entity.Role) error
 
 	DeleteRole(ctx context.Context, id uint64) error
 
-	GetRoleResourceIds(roleId uint64) ([]uint64, error)
+	GetRoleResourceIds(ctx context.Context, roleId uint64) ([]uint64, error)
 
 	GetRoleResources(ctx context.Context, roleId uint64, toEntity any) error
 
-	GetResourceRoles(resourceId uint64) ([]*entity.RoleResource, error)
+	GetResourceRoles(ctx context.Context, resourceId uint64) ([]*entity.RoleResource, error)
 
 	// 保存角色资源关联记录
 	SaveRoleResource(ctx context.Context, roleId uint64, resourceIds []uint64) error
@@ -38,14 +38,14 @@ type Role interface {
 	RelateAccountRole(ctx context.Context, accountId, roleId uint64, relateType consts.AccountRoleRelateType) error
 
 	// 获取账号关联角色
-	GetAccountRoles(accountId uint64) ([]*entity.AccountRole, error)
+	GetAccountRoles(ctx context.Context, accountId uint64) ([]*entity.AccountRole, error)
 
 	// GetAccountRoleIds 账号关联的角色 id 列表（授权主体的窄能力：
 	// 授权门面只需要 id，不依赖角色实体）
-	GetAccountRoleIds(accountId uint64) ([]uint64, error)
+	GetAccountRoleIds(ctx context.Context, accountId uint64) ([]uint64, error)
 
 	// 获取角色关联的用户信息
-	GetRoleAccountPage(condition *entity.RoleAccountQuery, orderBy ...string) (*model.PageResult[*entity.AccountRolePO], error)
+	GetRoleAccountPage(ctx context.Context, condition *entity.RoleAccountQuery, orderBy ...string) (*model.PageResult[*entity.AccountRolePO], error)
 }
 
 type roleAppImpl struct {
@@ -57,12 +57,12 @@ type roleAppImpl struct {
 
 var _ Role = (*roleAppImpl)(nil)
 
-func (m *roleAppImpl) GetPageList(condition *entity.RoleQuery, orderBy ...string) (*model.PageResult[*entity.Role], error) {
-	return m.GetRepo().GetPageList(condition, orderBy...)
+func (m *roleAppImpl) GetPageList(ctx context.Context, condition *entity.RoleQuery, orderBy ...string) (*model.PageResult[*entity.Role], error) {
+	return m.GetRepo().GetPageList(ctx, condition, orderBy...)
 }
 
-func (m *roleAppImpl) ListByQuery(condition *entity.RoleQuery) ([]*entity.Role, error) {
-	return m.GetRepo().ListByQuery(condition)
+func (m *roleAppImpl) ListByQuery(ctx context.Context, condition *entity.RoleQuery) ([]*entity.Role, error) {
+	return m.GetRepo().ListByQuery(ctx, condition)
 }
 
 func (m *roleAppImpl) SaveRole(ctx context.Context, role *entity.Role) error {
@@ -76,7 +76,7 @@ func (m *roleAppImpl) SaveRole(ctx context.Context, role *entity.Role) error {
 	// resourceRepoImpl.GetAccountResources 的公共角色分支）。不查重会让两个同码角色各自持有
 	// 不同授权而无法区分，也会让「新建一个 COMMON* 编码的角色」成为给全员放权的捷径。
 	// 按未删除行精确查重（ListByCond 等值匹配，不像 ListByQuery 那样 LIKE），已删角色的编码可复用
-	existed, err := m.ListByCond(&entity.Role{Code: role.Code})
+	existed, err := m.ListByCond(ctx, &entity.Role{Code: role.Code})
 	if err != nil {
 		return err
 	}
@@ -99,20 +99,20 @@ func (m *roleAppImpl) DeleteRole(ctx context.Context, id uint64) error {
 	})
 }
 
-func (m *roleAppImpl) GetRoleResourceIds(roleId uint64) ([]uint64, error) {
-	return m.roleResourceRepo.GetRoleResourceIds(roleId)
+func (m *roleAppImpl) GetRoleResourceIds(ctx context.Context, roleId uint64) ([]uint64, error) {
+	return m.roleResourceRepo.GetRoleResourceIds(ctx, roleId)
 }
 
 func (m *roleAppImpl) GetRoleResources(ctx context.Context, roleId uint64, toEntity any) error {
 	return m.roleResourceRepo.GetRoleResources(ctx, roleId, toEntity)
 }
 
-func (m *roleAppImpl) GetResourceRoles(resourceId uint64) ([]*entity.RoleResource, error) {
-	return m.roleResourceRepo.SelectByCond(&entity.RoleResource{ResourceId: resourceId})
+func (m *roleAppImpl) GetResourceRoles(ctx context.Context, resourceId uint64) ([]*entity.RoleResource, error) {
+	return m.roleResourceRepo.SelectByCond(ctx, &entity.RoleResource{ResourceId: resourceId})
 }
 
 func (m *roleAppImpl) SaveRoleResource(ctx context.Context, roleId uint64, resourceIds []uint64) error {
-	oIds, err := m.GetRoleResourceIds(roleId)
+	oIds, err := m.GetRoleResourceIds(ctx, roleId)
 	if err != nil {
 		return err
 	}
@@ -153,7 +153,7 @@ func (m *roleAppImpl) RelateAccountRole(ctx context.Context, accountId, roleId u
 		return m.accountRoleRepo.DeleteByCond(ctx, accountRole)
 	}
 
-	err := m.accountRoleRepo.GetByCond(accountRole)
+	err := m.accountRoleRepo.GetByCond(ctx, accountRole)
 	if err == nil {
 		return errorx.NewBiz("The user already owns the role")
 	}
@@ -166,13 +166,13 @@ func (m *roleAppImpl) RelateAccountRole(ctx context.Context, accountId, roleId u
 	return m.accountRoleRepo.Insert(ctx, accountRole)
 }
 
-func (m *roleAppImpl) GetAccountRoles(accountId uint64) ([]*entity.AccountRole, error) {
-	return m.accountRoleRepo.SelectByCond(&entity.AccountRole{AccountId: accountId})
+func (m *roleAppImpl) GetAccountRoles(ctx context.Context, accountId uint64) ([]*entity.AccountRole, error) {
+	return m.accountRoleRepo.SelectByCond(ctx, &entity.AccountRole{AccountId: accountId})
 }
 
 // GetAccountRoleIds 账号关联的角色 id（授权主体的唯一取数入口，避免调用方各写一份展开）
-func (m *roleAppImpl) GetAccountRoleIds(accountId uint64) ([]uint64, error) {
-	roles, err := m.GetAccountRoles(accountId)
+func (m *roleAppImpl) GetAccountRoleIds(ctx context.Context, accountId uint64) ([]uint64, error) {
+	roles, err := m.GetAccountRoles(ctx, accountId)
 	if err != nil {
 		return nil, err
 	}
@@ -183,6 +183,6 @@ func (m *roleAppImpl) GetAccountRoleIds(accountId uint64) ([]uint64, error) {
 	return roleIds, nil
 }
 
-func (m *roleAppImpl) GetRoleAccountPage(condition *entity.RoleAccountQuery, orderBy ...string) (*model.PageResult[*entity.AccountRolePO], error) {
-	return m.accountRoleRepo.GetPageList(condition, orderBy...)
+func (m *roleAppImpl) GetRoleAccountPage(ctx context.Context, condition *entity.RoleAccountQuery, orderBy ...string) (*model.PageResult[*entity.AccountRolePO], error) {
+	return m.accountRoleRepo.GetPageList(ctx, condition, orderBy...)
 }

@@ -95,7 +95,7 @@ func TestCompositeAttrsSchemaValidationAndHydrator(t *testing.T) {
 
 	// 2) 保存合法复合值 + 回显能力
 	vo, err := env.app.Save(ctx, &dto.SaveReq{
-		Type: 3, Name: "r1", Host: "10.0.0.1:6379", Variant: "standalone",
+		Type: 3, Name: "r1", Host: "10.0.0.1:6379", Variant: "standalone", Tags: []string{"tag/"},
 		Extra: map[string]any{
 			"endpoint": map[string]any{"addr": "10.0.0.1:6379", "tls": true},
 			"groups":   []any{[]any{"a", "b"}, []any{"c"}},
@@ -154,7 +154,7 @@ func TestCompositeAttrsSchemaValidationAndHydrator(t *testing.T) {
 	}
 	for _, tc := range invalid {
 		if _, err := env.app.Save(ctx, &dto.SaveReq{
-			Type: 3, Name: "bad-" + tc.name, Host: "10.0.0.2:6379", Variant: "standalone", Extra: tc.extra,
+			Type: 3, Name: "bad-" + tc.name, Host: "10.0.0.2:6379", Variant: "standalone", Tags: []string{"tag/"}, Extra: tc.extra,
 		}); err == nil {
 			t.Fatalf("%s: expected validation error", tc.name)
 		}
@@ -162,37 +162,37 @@ func TestCompositeAttrsSchemaValidationAndHydrator(t *testing.T) {
 
 	// 4) 条件必填数组：cluster 下 nodes 必填、minItems/maxItems 生效
 	if _, err := env.app.Save(ctx, &dto.SaveReq{
-		Type: 3, Name: "cluster-missing", Host: "h1:6379,h2:6379", Variant: "cluster",
+		Type: 3, Name: "cluster-missing", Host: "h1:6379,h2:6379", Variant: "cluster", Tags: []string{"tag/"},
 	}); err == nil {
 		t.Fatal("cluster without nodes must fail")
 	}
 	if _, err := env.app.Save(ctx, &dto.SaveReq{
-		Type: 3, Name: "cluster-empty", Host: "h1:6379", Variant: "cluster",
+		Type: 3, Name: "cluster-empty", Host: "h1:6379", Variant: "cluster", Tags: []string{"tag/"},
 		Extra: map[string]any{"nodes": []any{}},
 	}); err == nil {
 		t.Fatal("cluster with empty nodes must fail")
 	}
 	if _, err := env.app.Save(ctx, &dto.SaveReq{
-		Type: 3, Name: "cluster-too-many", Host: "h1:6379", Variant: "cluster",
+		Type: 3, Name: "cluster-too-many", Host: "h1:6379", Variant: "cluster", Tags: []string{"tag/"},
 		Extra: map[string]any{"nodes": []any{"a:6379", "b:6379", "c:6379", "d:6379"}},
 	}); err == nil {
 		t.Fatal("cluster with too many nodes must fail")
 	}
 	if _, err := env.app.Save(ctx, &dto.SaveReq{
-		Type: 3, Name: "cluster-ok", Host: "h1:6379,h2:6379", Variant: "cluster",
+		Type: 3, Name: "cluster-ok", Host: "h1:6379,h2:6379", Variant: "cluster", Tags: []string{"tag/"},
 		Extra: map[string]any{"nodes": []any{"h1:6379", "h2:6379"}},
 	}); err != nil {
 		t.Fatalf("cluster valid save: %v", err)
 	}
 	// 嵌套条件子字段：cluster 下必填生效
 	if _, err := env.app.Save(ctx, &dto.SaveReq{
-		Type: 3, Name: "cluster-child-missing", Host: "h1:6379,h2:6379", Variant: "cluster",
+		Type: 3, Name: "cluster-child-missing", Host: "h1:6379,h2:6379", Variant: "cluster", Tags: []string{"tag/"},
 		Extra: map[string]any{"nodes": []any{"h1:6379", "h2:6379"}, "endpoint": map[string]any{"addr": "x"}},
 	}); err == nil {
 		t.Fatal("cluster endpoint missing conditional required child must fail")
 	}
 	if _, err := env.app.Save(ctx, &dto.SaveReq{
-		Type: 3, Name: "cluster-child-ok", Host: "h1:6379,h2:6379,h3:6379", Variant: "cluster",
+		Type: 3, Name: "cluster-child-ok", Host: "h1:6379,h2:6379,h3:6379", Variant: "cluster", Tags: []string{"tag/"},
 		Extra: map[string]any{
 			"nodes":    []any{"h1:6379", "h2:6379", "h3:6379"},
 			"endpoint": map[string]any{"addr": "x", "clusterOnly": "y"},
@@ -218,13 +218,13 @@ func TestCompositeAttrsSchemaValidationAndHydrator(t *testing.T) {
 		t.Fatal("custom array attr with searchable must be rejected")
 	}
 	if _, err := env.app.Save(ctx, &dto.SaveReq{
-		Type: 3, Name: "custom-ok", Host: "10.0.0.3:6379", Variant: "standalone",
+		Type: 3, Name: "custom-ok", Host: "10.0.0.3:6379", Variant: "standalone", Tags: []string{"tag/"},
 		Extra: map[string]any{"endpoint": map[string]any{"addr": "10.0.0.3:6379"}, "custom": map[string]any{"labels": []any{"a", "b"}}},
 	}); err != nil {
 		t.Fatalf("save with custom array: %v", err)
 	}
 	if _, err := env.app.Save(ctx, &dto.SaveReq{
-		Type: 3, Name: "custom-bad", Host: "10.0.0.4:6379", Variant: "standalone",
+		Type: 3, Name: "custom-bad", Host: "10.0.0.4:6379", Variant: "standalone", Tags: []string{"tag/"},
 		Extra: map[string]any{"endpoint": map[string]any{"addr": "10.0.0.4:6379"}, "custom": map[string]any{"labels": []any{"a", 1}}},
 	}); err == nil {
 		t.Fatal("custom array with non-string item must fail")

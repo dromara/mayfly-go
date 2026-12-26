@@ -9,6 +9,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 import ElementPlus from 'element-plus';
 import { createI18n } from 'vue-i18n';
+import { nextTick } from 'vue';
 
 const getTagTrees = vi.fn(async (_params: unknown): Promise<unknown[]> => []);
 
@@ -59,5 +60,36 @@ describe('生效资源树的资源类型筛选', () => {
         await flushPromises();
 
         expect(getTagTrees).toHaveBeenCalledTimes(1);
+    });
+});
+
+describe('外部回填选中值后的父节点禁用态', () => {
+    it('modelValue 回填子节点后父节点被禁用', async () => {
+        getTagTrees.mockClear();
+        getTagTrees.mockResolvedValueOnce([
+            {
+                id: 1,
+                type: 0,
+                code: 'g1',
+                codePath: 'g1/',
+                name: '分组1',
+                remark: '',
+                children: [{ id: 2, type: 0, code: 'g2', codePath: 'g1/g2/', name: '分组2', remark: '', children: [] }],
+            },
+        ]);
+        const wrapper = mountTree([0]);
+        await flushPromises();
+
+        await wrapper.setProps(Object.assign({ tagType: [0] }, { modelValue: ['g1/g2/'] }));
+        await flushPromises();
+        await nextTick();
+        await flushPromises();
+
+        const elTree = wrapper.findComponent({ name: 'ElTree' });
+        const vm = elTree.vm as unknown as {
+            getNode: (key: string) => { data: { disabled?: boolean }; checked: boolean };
+        };
+        expect(vm.getNode('g1/g2/').checked).toBe(true);
+        expect(vm.getNode('g1/').data.disabled).toBe(true);
     });
 });

@@ -15,7 +15,7 @@ import (
 
 // AI 资源目录使用的 Extra 键名，与 ai/application/resource 的 ExtraKey* 常量保持一致
 const (
-	catalogExtraKeyAuthCertName    = "authCertName"
+	catalogExtraKeyAuthCertCode    = "authCertCode"
 	catalogExtraKeyGetDatabaseMode = "getDatabaseMode"
 	catalogExtraKeyDatabase        = "database"
 )
@@ -25,7 +25,7 @@ const catalogTargetPageSize = 500
 
 // 目录展开依赖的全局服务（测试可替换注入）
 var (
-	catalogTagTreeApp = tagapp.GetTagTreeApp
+	catalogTagTreeApp = tagapp.GetTagTreeReader
 	getCatalogDbApp   = GetDbApp
 )
 
@@ -60,7 +60,7 @@ func (dbTargetProvider) ListTargets(ctx context.Context, r *resentity.Resource, 
 	if tagTreeApp == nil {
 		return nil, nil
 	}
-	tags := tagTreeApp.GetAccountTags(accountId, &tagentity.TagTreeQuery{
+	tags := tagTreeApp.GetAccountTags(ctx, accountId, &tagentity.TagTreeQuery{
 		TypePaths: collx.AsArray(tagentity.NewTypePaths(
 			tagentity.TagTypeDbInstance, tagentity.TagTypeAuthCert, tagentity.TagTypeDb)),
 	})
@@ -79,7 +79,7 @@ func (dbTargetProvider) ListTargets(ctx context.Context, r *resentity.Resource, 
 	out := make([]*resourceapp.OperationTarget, 0)
 	fetched := 0
 	for pageNum := 1; ; pageNum++ {
-		page, err := dbApp.GetPageList(&entity.DbQuery{
+		page, err := dbApp.GetPageList(ctx, &entity.DbQuery{
 			PageParam:    model.PageParam{PageNum: pageNum, PageSize: catalogTargetPageSize},
 			InstanceCode: r.Code,
 			Codes:        visibleDbCodes,
@@ -93,7 +93,7 @@ func (dbTargetProvider) ListTargets(ctx context.Context, r *resentity.Resource, 
 				continue
 			}
 			// 按 (库code, 凭证名) 精确匹配账号标签路径，防止同实例下其他凭证的同名库被误放行
-			if !visibleAssets[dbAssetKey{code: d.Code, authCertName: d.AuthCertName}] {
+			if !visibleAssets[dbAssetKey{code: d.Code, authCertCode: d.AuthCertCode}] {
 				continue
 			}
 			database := ""
@@ -106,7 +106,7 @@ func (dbTargetProvider) ListTargets(ctx context.Context, r *resentity.Resource, 
 				Name:        *d.Name,
 				Description: d.Code,
 				Extra: map[string]string{
-					catalogExtraKeyAuthCertName:    d.AuthCertName,
+					catalogExtraKeyAuthCertCode:    d.AuthCertCode,
 					catalogExtraKeyGetDatabaseMode: strconv.Itoa(int(d.GetDatabaseMode)),
 					catalogExtraKeyDatabase:        database,
 				},
@@ -128,7 +128,7 @@ func (dbTargetProvider) ListTargets(ctx context.Context, r *resentity.Resource, 
 // dbAssetKey 库资产在标签路径中的唯一标识（库 code + 授权凭证名）
 type dbAssetKey struct {
 	code         string
-	authCertName string
+	authCertCode string
 }
 
 // visibleDbAssets 从账号「实例 → 授权凭证 → 库」标签路径中提取指定实例下可见的
@@ -143,12 +143,12 @@ func visibleDbAssets(codePaths []string, instanceCode string) ([]string, map[dbA
 		if cp.GetCode(tagentity.TagTypeDbInstance) != instanceCode {
 			continue
 		}
-		authCertName := cp.GetCode(tagentity.TagTypeAuthCert)
+		authCertCode := cp.GetCode(tagentity.TagTypeAuthCert)
 		dbCode := cp.GetCode(tagentity.TagTypeDb)
-		if authCertName == "" || dbCode == "" {
+		if authCertCode == "" || dbCode == "" {
 			continue
 		}
-		assets[dbAssetKey{code: dbCode, authCertName: authCertName}] = true
+		assets[dbAssetKey{code: dbCode, authCertCode: authCertCode}] = true
 		if seenCodes[dbCode] {
 			continue
 		}

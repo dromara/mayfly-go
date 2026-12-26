@@ -1,7 +1,8 @@
 import { nextTick, ref, shallowRef } from 'vue';
 
-import { getContributor, resolveHasChildren } from './registry';
-import { ERROR_KIND, LOADING_KIND, type TreeNode, type TreeNodeData } from './types';
+import { childKeyScope, normalizeNodeData, resolveNodeHasChildren, warnDuplicateNodeKeys } from './nodeNormalize';
+import { encodeNodePath } from './nodePath';
+import { ERROR_KIND, LOADING_KIND, type LocateChild, type TreeNode, type TreeNodeData } from './types';
 
 /**
  * el-tree-v2 懒加载水合层（TreeV2 无原生 lazy）：
@@ -59,6 +60,33 @@ export function useLazyTree(options: LazyTreeOptions) {
     }
 
     /**
+     * 按资源 path 编码 key 回查：外部事件/页签只知 path 身份 key（无标签作用域前缀）时，
+     * 命中该资源在各标签分支下的全部副本；树内查找仍以带作用域的节点 key 为准。
+     */
+    function findByPathKey(key: string): TreeNode[] {
+        if (!key) {
+            return [];
+        }
+        const hits: TreeNode[] = [];
+        nodeIndex.forEach((node) => {
+            if (node.path.length > 0 && encodeNodePath(node.path) === key) {
+                hits.push(node);
+            }
+        });
+        return hits;
+    }
+
+    function resolveNodes(key: string): TreeNode[] {
+        const direct = nodeIndex.get(key);
+        return direct ? [direct] : findByPathKey(key);
+    }
+
+    function resolveNode(key: string): TreeNode | undefined {
+        const direct = nodeIndex.get(key);
+        return direct ?? findByPathKey(key)[0];
+    }
+
+    /**
      * 树结构版本号：所有变更路径最终都经 bump 递增。
      *
      * nodeIndex 是裸 Map（深层响应式无消费者），在树外拿着节点引用的调用方光靠 getNode 感知不到
@@ -75,7 +103,16 @@ export function useLazyTree(options: LazyTreeOptions) {
     // 占位/重试行的 parentKey 必填：除父链查找外，按类型筛选时占位的可见性「跟随父节点」
     // 判定就靠它（缺了会被当孤立占位滤掉，未展开标签的展开箭头会被 el-tree-v2 强隐）
     function loadingPlaceholder(node: TreeNode): TreeNode {
-        return { key: `${node.key}__loading`, kind: LOADING_KIND, label: 'common.processing', hasChildren: false, parentKey: node.key } as TreeNode;
+        return {
+            key: `${node.key}__loading`,
+            kind: LOADING_KIND,
+            label: '',
+            labelKey: 'common.processing',
+            hasChildren: false,
+            parentKey: node.key,
+            path: [],
+            params: {},
+        };
     }
 
     function errorPlaceholder(node: TreeNode): TreeNode {
@@ -83,30 +120,30 @@ export function useLazyTree(options: LazyTreeOptions) {
         return {
             key: `${node.key}__error`,
             kind: ERROR_KIND,
-            label: 'common.retry',
+            label: '',
+            labelKey: 'common.retry',
             hasChildren: false,
             parentKey: node.key,
+            path: [],
             params: { retryTarget: node.key },
         };
     }
 
     /** 贡献者产出 → 容器节点：自带 children 视为已加载，否则可展开节点挂加载占位 */
-    function normalize(d: TreeNodeData, parentKey?: string): TreeNode {
-        const contributor = getContributor(d.kind);
-        // params 兜底非空：下游命令/渲染器统一可安全取参
-        const node: TreeNode = { ...d, params: d.params ?? {}, children: undefined } as TreeNode;
-        node.parentKey = parentKey;
-        if (node.releaseOnCollapse === undefined && contributor?.releaseOnCollapse) {
-            node.releaseOnCollapse = true;
-        }
+    function normalize(d: TreeNodeData, parentKey?: string, parentPath?: LocateChild[], keyScope?: string): TreeNode {
+        const base = normalizeNodeData(d, parentKey, parentPath, keyScope);
+        const declaredHasChildren = base.hasChildren;
+        const node: TreeNode = { ...base, hasChildren: declaredHasChildren ?? false, children: undefined };
         if (d.children?.length) {
             // 预构子树（如标签骨架）：展开能力直接成立（该 kind 可能无贡献者，如标签节点）
             node.hasChildren = true;
             node.loaded = true;
-            node.children = d.children.map((c) => normalize(c, node.key));
+            const scope = childKeyScope(node);
+            node.children = d.children.map((c) => normalize(c, node.key, node.path, scope));
+            warnDuplicateNodeKeys(node.children, node.key);
         } else {
-            if (node.hasChildren === undefined) {
-                node.hasChildren = contributor ? resolveHasChildren(contributor, node) : false;
+            if (declaredHasChildren === undefined) {
+                node.hasChildren = resolveNodeHasChildren(base);
             }
             if (node.hasChildren) {
                 node.loaded = false;
@@ -150,7 +187,9 @@ export function useLazyTree(options: LazyTreeOptions) {
                 }
                 // 占位/错误行索引先摘除，再登记真实子树（增量维护，其余索引保持有效）
                 unindexSubtree(node);
-                node.children = children.map((c) => normalize(c, node.key));
+                const scope = childKeyScope(node);
+                node.children = children.map((c) => normalize(c, node.key, node.path, scope));
+                warnDuplicateNodeKeys(node.children, node.key);
                 indexTree(node.children, node.key);
                 node.loaded = true;
                 bump();
@@ -185,6 +224,7 @@ export function useLazyTree(options: LazyTreeOptions) {
      */
     function setRoot(nodes: TreeNodeData[]) {
         data.value = nodes.map((n) => normalize(n));
+        warnDuplicateNodeKeys(data.value);
         nodeIndex.clear();
         parentIndex.clear();
         indexTree(data.value);
@@ -206,7 +246,7 @@ export function useLazyTree(options: LazyTreeOptions) {
 
     /** 程序化展开（含水合）：node-expand 事件与定位路径共用 */
     async function expandNode(key: string) {
-        const node = nodeIndex.get(key);
+        const node = resolveNode(key);
         // 占位/错误行不参与展开（事件过滤归位数据层：容器只转发 key，语义在此自治）
         if (!node || node.kind === LOADING_KIND || node.kind === ERROR_KIND) {
             return;
@@ -228,7 +268,7 @@ export function useLazyTree(options: LazyTreeOptions) {
 
     /** 折叠：维护展开态（同时收起全部后代展开态），并按声明释放子节点回收内存 */
     function collapseNode(key: string) {
-        const node = nodeIndex.get(key);
+        const node = resolveNode(key);
         // 占位/错误行不参与折叠（与 expandNode 对称）
         if (node && (node.kind === LOADING_KIND || node.kind === ERROR_KIND)) {
             return;
@@ -296,8 +336,10 @@ export function useLazyTree(options: LazyTreeOptions) {
             }
         }
         if (nodes.length) {
-            const added = nodes.map((c) => normalize(c, node.key));
+            const scope = childKeyScope(node);
+            const added = nodes.map((c) => normalize(c, node.key, node.path, scope));
             node.children = [...(node.children ?? []), ...added];
+            warnDuplicateNodeKeys(node.children ?? [], node.key);
             indexTree(added, node.key);
             changed = true;
         }
@@ -324,24 +366,15 @@ export function useLazyTree(options: LazyTreeOptions) {
         await Promise.all(pending);
     }
 
-    /** 刷新：key 缺省重载根，否则重载该节点子树（保持展开态，含已展开的后代） */
-    async function refresh(key?: string) {
-        if (!key) {
-            const roots = await options.loadRoot();
-            setRoot(roots);
-            return;
-        }
-        const node = nodeIndex.get(key);
-        if (!node) {
-            return;
-        }
+    /** 刷新单个已索引节点子树（保持展开态，含已展开的后代） */
+    async function refreshNode(node: TreeNode) {
         // 递增 loadSeq 作废 in-flight 旧数据，防迟到响应覆盖重载后的占位/新子树
         node.loadSeq = (node.loadSeq ?? 0) + 1;
         unindexSubtree(node);
         node.loaded = false;
         node.children = [loadingPlaceholder(node)];
         indexTree(node.children, node.key);
-        if (expandedKeys.value.has(key)) {
+        if (expandedKeys.value.has(node.key)) {
             await hydrate(node);
             await hydrateExpandedDescendants(node);
         } else {
@@ -349,17 +382,31 @@ export function useLazyTree(options: LazyTreeOptions) {
         }
     }
 
+    /**
+     * 刷新：key 缺省重载根，否则重载该节点子树（保持展开态，含已展开的后代）。
+     * key 为资源 path 编码（无标签作用域）时，命中该资源在各标签分支下的全部副本一并重载。
+     */
+    async function refresh(key?: string) {
+        if (!key) {
+            const roots = await options.loadRoot();
+            setRoot(roots);
+            return;
+        }
+        await Promise.all(resolveNodes(key).map((node) => refreshNode(node)));
+    }
+
     /** 展开祖先路径并水合，使 key 节点可见（供定位/深链展开）；仅展开祖先，不展开目标自身 */
     async function ensureVisible(key: string): Promise<boolean> {
+        const target = resolveNode(key);
+        if (!target) {
+            return false;
+        }
         const chain: TreeNode[] = [];
-        let k: string | undefined = key;
-        while (k) {
-            const n = nodeIndex.get(k);
-            if (!n) {
-                return false;
-            }
-            chain.unshift(n);
-            k = parentIndex.get(k);
+        let current: TreeNode | undefined = target;
+        while (current) {
+            chain.unshift(current);
+            const parentKey = parentIndex.get(current.key);
+            current = parentKey ? nodeIndex.get(parentKey) : undefined;
         }
         // 只展开祖先链（chain 末位即目标本身）：定位只需目标可见，是否展开其子级交由用户交互决定，
         // 避免定位即触发目标子节点的懒加载（如库名/ES 实例展开拉表/索引，慢且可能失败冒出错误占位）
@@ -372,7 +419,7 @@ export function useLazyTree(options: LazyTreeOptions) {
                 await expandNode(n.key);
             }
         }
-        return nodeIndex.has(key);
+        return nodeIndex.has(target.key);
     }
 
     /** 水合完成回调（定位重试等） */
@@ -392,7 +439,7 @@ export function useLazyTree(options: LazyTreeOptions) {
         refresh,
         appendChildren,
         ensureVisible,
-        getNode: (key: string) => nodeIndex.get(key),
+        getNode: resolveNode,
         onAfterHydrate,
     };
 }

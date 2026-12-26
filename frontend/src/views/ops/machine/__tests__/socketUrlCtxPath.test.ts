@@ -33,7 +33,7 @@ describe('机器终端连接地址与 context-path', () => {
     });
 
     it('文件下载走 baseApiUrl，保留 context-path', () => {
-        const url = buildFileDownloadUrl({ machineCode: 'machine_7', fileId: 9, path: '/tmp/a', authCertName: 'ac1', variant: 'ssh' });
+        const url = buildFileDownloadUrl({ machineCode: 'machine_7', fileId: 9, path: '/tmp/a', authCertCode: 'ac1', variant: 'ssh' });
         expect(url.startsWith('http://host:18888/devops/api/machines/machine_7/files/9/download?')).toBe(true);
     });
 });

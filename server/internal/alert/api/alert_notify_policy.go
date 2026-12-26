@@ -8,8 +8,6 @@ import (
 	"mayfly-go/pkg/errorx"
 	"mayfly-go/pkg/req"
 	"mayfly-go/pkg/utils/collx"
-
-	"github.com/spf13/cast"
 )
 
 type AlertNotifyPolicy struct {
@@ -30,14 +28,14 @@ func (a *AlertNotifyPolicy) ReqConfs() *req.Confs {
 
 func (a *AlertNotifyPolicy) List(rc *req.Ctx) {
 	condition := rc.BindQuery[entity.AlertNotifyPolicyQuery]()
-	res, err := a.notifyPolicyApp.GetAlertNotifyPolicyList(condition)
+	res, err := a.notifyPolicyApp.GetAlertNotifyPolicyList(rc.MetaCtx, condition)
 	biz.ErrIsNil(err)
 	rc.ResData = res
 }
 
 func (a *AlertNotifyPolicy) GetById(rc *req.Ctx) {
-	id := cast.ToUint64(rc.PathParam("id"))
-	policy, err := a.notifyPolicyApp.GetById(id)
+	id := rc.PathId("id", imsg.ErrNotifyPolicyNotFound)
+	policy, err := a.notifyPolicyApp.GetById(rc.MetaCtx, id)
 	biz.ErrIsNil(err)
 	rc.ResData = policy
 }
@@ -50,12 +48,12 @@ func (a *AlertNotifyPolicy) Save(rc *req.Ctx) {
 
 func (a *AlertNotifyPolicy) Update(rc *req.Ctx) {
 	policy := rc.BindJson[entity.AlertNotifyPolicy]()
-	policy.Id = cast.ToUint64(rc.PathParam("id"))
+	policy.Id = rc.PathId("id", imsg.ErrNotifyPolicyNotFound)
 	biz.ErrIsNil(a.notifyPolicyApp.SaveAlertNotifyPolicy(rc.MetaCtx, policy))
 }
 
 func (a *AlertNotifyPolicy) ChangeStatus(rc *req.Ctx) {
-	id := cast.ToUint64(rc.PathParam("id"))
+	id := rc.PathId("id", imsg.ErrNotifyPolicyNotFound)
 	status := int8(rc.PathParamInt("status"))
 	biz.IsTrueBy(status == entity.AlertNotifyPolicyStatusEnable || status == entity.AlertNotifyPolicyStatusDisable,
 		errorx.NewBizI(rc.MetaCtx, imsg.ErrNotifyPolicyStatusInvalid))
@@ -64,9 +62,8 @@ func (a *AlertNotifyPolicy) ChangeStatus(rc *req.Ctx) {
 }
 
 func (a *AlertNotifyPolicy) Delete(rc *req.Ctx) {
-	idsStr := rc.PathParam("id")
-	rc.ReqParam = idsStr
-	for _, id := range parseCommaIds(idsStr) {
+	rc.ReqParam = rc.PathParam("id")
+	for _, id := range rc.PathIds("id", imsg.ErrNotifyPolicyNotFound) {
 		biz.ErrIsNil(a.notifyPolicyApp.DeleteNotifyPolicy(rc.MetaCtx, id))
 	}
 }

@@ -40,7 +40,7 @@ func (r *itBaselineRepo) Save(ctx context.Context, row *entity.DbSchemaBaseline)
 }
 
 func (r *itBaselineRepo) ListByDb(dbCode string, dbName string) ([]*entity.DbSchemaBaseline, error) {
-	return r.impl.SelectByCond(&entity.DbSchemaBaseline{DbCode: dbCode, Db: dbName})
+	return r.impl.SelectByCond(context.Background(), &entity.DbSchemaBaseline{DbCode: dbCode, Db: dbName})
 }
 
 // UpdateByCond 必须显式转发到真实仓储：内嵌的接口方法为 nil，应用层按条件补写 scope_all 时会落到它上面

@@ -1,18 +1,14 @@
-import { ref } from 'vue';
+import { ref, type Ref } from 'vue';
 import { ALL_TYPES, kindOfType } from './typeAxis';
 
 /**
- * 资源类型的当前选中值（跨页面共享的工作上下文）。
- *
- * 「资源树」列表页与「我的资源」树面板看的是同一批资产，用户在这里选了「机器」，切到那边还应该是
- * 机器。值空间由 typeAxis 统一成后端类型码，两个页面共享同一个状态位。
+ * 资源类型筛选的页面级状态源：每次调用返回独立的选中值，列表页与「我的资源」树面板互不影响。
+ * 值空间由 typeAxis 统一成后端类型码。
  *
  * 刻意不做持久化：这是当前会话的工作上下文，不是用户偏好，刷新后回到「全部类型」更符合直觉。
  */
-const selectedType = ref<number>(ALL_TYPES);
-
-export function useTypeSelection() {
-    return selectedType;
+export function useTypeSelection(): Ref<number> {
+    return ref<number>(ALL_TYPES);
 }
 
 /**

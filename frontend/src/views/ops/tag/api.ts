@@ -19,9 +19,8 @@ export const tagApi = {
 };
 
 export const resourceAuthCertApi = {
-    detail: Api.newGet<ResourceAuthCert>('/auth-certs/detail'),
+    detail: Api.newGet<ResourceAuthCert, { code: string }>('/auth-certs/detail'),
     listByQuery: Api.newGet<PageResult<ResourceAuthCert>, AuthCertQueryParam>('/auth-certs'),
-    getByCodes: Api.newGet<ResourceAuthCert[]>('/auth-certs/simple'),
     save: Api.newPost<void>('/auth-certs'),
     delete: Api.newDelete<void>('/auth-certs/{id}'),
 };

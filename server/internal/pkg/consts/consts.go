@@ -26,7 +26,6 @@ const (
 	ImsgNumRedis    = 70000
 	ImsgNumMongo    = 80000
 	ImsgNumMsg      = 90000
-	ImsgNumEs       = 100000
 	ImsgNumDocker   = 110000
 	ImsgNumMqKafka  = 120000
 	ImsgNumMilvus   = 130000

@@ -18,7 +18,7 @@ type MachineExecTask struct {
 	model.Model
 
 	MachineCode    string     `json:"machineCode" form:"machineCode" gorm:"size:32;not null;default:'';index:idx_machine_exec_task_machine;comment:机器code"`
-	AuthCertName   string     `json:"authCertName" form:"authCertName" gorm:"not null;size:64;comment:授权凭证名"`
+	AuthCertCode   string     `json:"authCertCode" form:"authCertCode" gorm:"not null;size:64;comment:授权凭证编码"`
 	Name           string     `json:"name" form:"name" gorm:"not null;size:100;comment:任务名称"`
 	Cmd            string     `json:"cmd" form:"cmd" gorm:"type:text;not null;comment:执行命令"`
 	Status         int8       `json:"status" gorm:"not null;default:1;comment:1等待 2运行 3成功 -1失败 0取消"`

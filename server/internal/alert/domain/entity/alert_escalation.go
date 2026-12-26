@@ -2,8 +2,6 @@ package entity
 
 import (
 	"database/sql/driver"
-	"encoding/json"
-	"fmt"
 	"mayfly-go/pkg/model"
 )
 
@@ -50,33 +48,9 @@ type AlertEscalationQuery struct {
 // ---- EscalationRuleList JSON 序列化支持 ----
 
 func (e EscalationRuleList) Value() (driver.Value, error) {
-	if len(e) == 0 {
-		return "[]", nil
-	}
-	b, err := json.Marshal(e)
-	if err != nil {
-		return nil, fmt.Errorf("marshal EscalationRuleList: %w", err)
-	}
-	return string(b), nil
+	return marshalJSONColumn(e, len(e) == 0, "[]", "EscalationRuleList")
 }
 
 func (e *EscalationRuleList) Scan(val interface{}) error {
-	if val == nil {
-		*e = EscalationRuleList{}
-		return nil
-	}
-	var b []byte
-	switch v := val.(type) {
-	case string:
-		b = []byte(v)
-	case []byte:
-		b = v
-	default:
-		return fmt.Errorf("unsupported EscalationRuleList scan type: %T", val)
-	}
-	if len(b) == 0 {
-		*e = EscalationRuleList{}
-		return nil
-	}
-	return json.Unmarshal(b, e)
+	return scanJSONColumn(val, e, "EscalationRuleList", func() { *e = EscalationRuleList{} })
 }

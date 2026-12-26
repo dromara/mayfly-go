@@ -44,18 +44,18 @@ func (m *maskRuleRepoImpl) SaveAllColumns(ctx context.Context, rule *entity.DbMa
 }
 
 // GetPageList 分页获取规则
-func (m *maskRuleRepoImpl) GetPageList(condition *entity.DbMaskRuleQuery, orderBy ...string) (*model.PageResult[*entity.DbMaskRule], error) {
+func (m *maskRuleRepoImpl) GetPageList(ctx context.Context, condition *entity.DbMaskRuleQuery, orderBy ...string) (*model.PageResult[*entity.DbMaskRule], error) {
 	qd := model.NewCond().
 		Like("name", condition.Name).
 		Like("pattern", condition.Keyword).
 		Eq("status", condition.Status).
 		OrderBy(append([]string{"weight DESC"}, orderBy...)...)
-	return m.PageByCond(qd, condition.PageParam)
+	return m.PageByCond(ctx, qd, condition.PageParam)
 }
 
 // ListEnabled 获取所有启用的规则
-func (m *maskRuleRepoImpl) ListEnabled() ([]*entity.DbMaskRule, error) {
-	return m.SelectByCond(model.NewModelCond(&entity.DbMaskRule{Status: entity.MaskRuleStatusEnabled}))
+func (m *maskRuleRepoImpl) ListEnabled(ctx context.Context) ([]*entity.DbMaskRule, error) {
+	return m.SelectByCond(ctx, model.NewModelCond(&entity.DbMaskRule{Status: entity.MaskRuleStatusEnabled}))
 }
 
 type maskColumnRepoImpl struct {
@@ -76,7 +76,7 @@ func (m *maskColumnRepoImpl) SaveAllColumns(ctx context.Context, tag *entity.DbM
 }
 
 // GetPageList 分页获取列标签
-func (m *maskColumnRepoImpl) GetPageList(condition *entity.DbMaskColumnQuery, orderBy ...string) (*model.PageResult[*entity.DbMaskColumn], error) {
+func (m *maskColumnRepoImpl) GetPageList(ctx context.Context, condition *entity.DbMaskColumnQuery, orderBy ...string) (*model.PageResult[*entity.DbMaskColumn], error) {
 	qd := model.NewCond()
 	if condition.InstanceCode != "" {
 		qd = qd.Eq("instance_code", condition.InstanceCode)
@@ -91,10 +91,10 @@ func (m *maskColumnRepoImpl) GetPageList(condition *entity.DbMaskColumnQuery, or
 		Eq("table_name", condition.TableName).
 		Eq("column_name", condition.ColumnName).
 		OrderBy(orderBy...)
-	return m.PageByCond(qd, condition.PageParam)
+	return m.PageByCond(ctx, qd, condition.PageParam)
 }
 
 // ListByInstance 获取指定实例的所有列标签
-func (m *maskColumnRepoImpl) ListByInstance(instanceCode string) ([]*entity.DbMaskColumn, error) {
-	return m.SelectByCond(model.NewCond().Eq("instance_code", instanceCode))
+func (m *maskColumnRepoImpl) ListByInstance(ctx context.Context, instanceCode string) ([]*entity.DbMaskColumn, error) {
+	return m.SelectByCond(ctx, model.NewCond().Eq("instance_code", instanceCode))
 }

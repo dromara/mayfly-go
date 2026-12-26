@@ -37,26 +37,26 @@ func DeclareAuthCertResolver(resolver AuthCertResolver) {
 	authCertResolver = resolver
 }
 
-// ResolveAuthCertName 解析机器标识为真实凭证名。
+// ResolveAuthCertCode 解析机器标识为真实凭证名。
 //
 // 返回 false 的三种情形都刻意不猜：未注册解析器、该机器有多张凭证、输入已是要么合法凭证名要么
 // 匹配不到机器
-func ResolveAuthCertName(ctx context.Context, input string) (string, bool) {
+func ResolveAuthCertCode(ctx context.Context, input string) (string, bool) {
 	authCertMu.RLock()
 	resolver := authCertResolver
 	authCertMu.RUnlock()
 	return resolver(ctx, input)
 }
 
-// machineActionName 机器命令执行动作名：只有它需要规范化 authCertName。
+// machineActionName 机器命令执行动作名：只有它需要规范化 authCertCode。
 //
-// 为什么不按「只要有 authCertName 键就解」：数据库动作也有 authCertName（实例凭证），
+// 为什么不按「只要有 authCertCode 键就解」：数据库动作也有 authCertCode（实例凭证），
 // 而本解析器只查机器资源，一个实例凭证名恰好等于某台机器名时会被错改。宁可窄，不可误改
 const machineActionName = ToolNameMachineCommandExec
 
 // NormalizeActionParams 把机器命令提案参数里的凭证标识替换为该机器唯一可操作凭证名。
 //
-// 存在动机（端到端实测到）：模型会把机器名写进 authCertName（如 "aliyun"）——键合法、执行时
+// 存在动机（端到端实测到）：模型会把机器名写进 authCertCode（如 "aliyun"）——键合法、执行时
 // 也会被兜底纠正，但提案文本是给审批人看的，且放行要求「批准参数 == 执行实收参数」逐项相等，
 // 不规范化会让审批记录的凭证与实际连接的凭证字面不一致，审计上无法对应。
 //
@@ -74,7 +74,7 @@ func NormalizeActionParams(ctx context.Context, action, params string) string {
 	if !ok {
 		return params
 	}
-	cert, resolved := ResolveAuthCertName(ctx, raw)
+	cert, resolved := ResolveAuthCertCode(ctx, raw)
 	if !resolved || cert == raw {
 		return params
 	}
@@ -87,4 +87,4 @@ func NormalizeActionParams(ctx context.Context, action, params string) string {
 }
 
 // machineActionCertParam 机器动作里承载凭证的参数名（与 CommandExecParam 的 json tag 一致）
-const machineActionCertParam = "authCertName"
+const machineActionCertParam = "authCertCode"

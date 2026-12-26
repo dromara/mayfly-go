@@ -299,19 +299,19 @@ func init() {
 	shared.AddResourceCodeFlags(statsCmd, "machine", i18n.T(i18n.MsgSshFlagStatsId))
 	shared.AddResourceCodesFlags(statsCmd, i18n.T(i18n.MsgFlagIds))
 	shared.AddResourceCodeFlags(processCmd, "machine", i18n.T(i18n.MsgSshFlagProcessId))
-	processCmd.MarkFlagRequired(shared.FlagCode)
+	shared.MarkResourceCodeRequired(processCmd)
 	shared.AddResourceCodeFlags(usersCmd, "machine", i18n.T(i18n.MsgSshFlagUsersId))
-	usersCmd.MarkFlagRequired(shared.FlagCode)
+	shared.MarkResourceCodeRequired(usersCmd)
 	// ssh exec 标志
 	shared.AddResourceCodeFlags(execCmd, "machine", i18n.T(i18n.MsgSshFlagExecId))
 	execCmd.Flags().String("cmd", "", i18n.T(i18n.MsgSshFlagExecCmd))
 	execCmd.Flags().String("auth-cert", "", i18n.T(i18n.MsgSshFlagExecCert))
-	execCmd.MarkFlagRequired(shared.FlagCode)
+	shared.MarkResourceCodeRequired(execCmd)
 	execCmd.MarkFlagRequired("cmd")
 	// ssh connect 标志
 	shared.AddResourceCodeFlags(connectCmd, "machine", i18n.T(i18n.MsgSshFlagConnectId))
 	connectCmd.Flags().String("auth-cert", "", i18n.T(i18n.MsgSshFlagConnectCert))
-	connectCmd.MarkFlagRequired(shared.FlagCode)
+	shared.MarkResourceCodeRequired(connectCmd)
 }
 
 // resolveAuthCert 解析机器的授权凭证名

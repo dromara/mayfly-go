@@ -127,7 +127,7 @@ export const dbApi = {
 
     // 数据库实例（t_resource type=2）辅助接口：增删改查与测试连接已收口到统一资源模型 /resources；
     // 库名候选只走按凭证反查实例的 GET 入口，前端不拼连接参数
-    getDbNamesByAc: Api.newGet<string[], { authCertName: string }>('/instances/databases/{authCertName}'),
+    getDbNamesByAc: Api.newGet<string[], { authCertCode: string }>('/instances/databases/{authCertCode}'),
     getInstanceServerInfo: Api.newGet<DbInstanceServerInfo, { instanceCode: string }>('/instances/{instanceCode}/server-info'),
 };
 

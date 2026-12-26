@@ -105,7 +105,7 @@
 
 <script lang="ts" setup>
 import config from '@/common/config';
-import { listenOAuth2PopupMessage, OAUTH2_BIND_ACTION, OAUTH2_POPUP_ERROR_ACTION } from '@/common/oauth2Popup';
+import { listenOAuth2PopupMessage, openOAuth2Popup, OAUTH2_BIND_ACTION, OAUTH2_POPUP_ERROR_ACTION } from '@/common/oauth2Popup';
 import { joinClientParams } from '@/common/request';
 import { formatDate } from '@/common/utils/format';
 import { Rules } from '@/common/rule';
@@ -225,19 +225,9 @@ let oauth2BindCleanup: (() => void) | undefined;
 let reloadTimer: ReturnType<typeof setTimeout> | undefined;
 
 const bindOAuth2 = () => {
-    const width = 700;
-    const height = 500;
-    const iTop = (window.screen.height - 30 - height) / 2;
-    const iLeft = (window.screen.width - 10 - width) / 2;
-    // 小窗口打开 oauth2 鉴权，绑定结果由回调页 postMessage 通知
-    const oauthWindow = window.open(
-        `${config.baseApiUrl}/auth/oauth2/bind?${joinClientParams()}`,
-        'oauth2',
-        `height=${height},width=${width},top=${iTop},left=${iLeft},location=no`
-    );
+    // 小窗口打开 oauth2 鉴权，绑定结果由回调页 postMessage 通知（弹窗被拦截时由 openOAuth2Popup 提示并返回 null）
+    const oauthWindow = openOAuth2Popup(`${config.baseApiUrl}/auth/oauth2/bind?${joinClientParams()}`);
     if (!oauthWindow) {
-        // 弹窗被拦截时 window.open 返回 null，不提示会让用户以为按钮失效
-        Msg.error('system.oauth.popupBlocked');
         return;
     }
     // 重复点击时只保留本次弹窗的监听，避免同一回调被处理多次

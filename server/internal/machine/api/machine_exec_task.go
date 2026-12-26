@@ -32,7 +32,7 @@ func (mt *MachineExecTask) ReqConfs() *req.Confs {
 func (mt *MachineExecTask) Tasks(rc *req.Ctx) {
 	condition, pageParam := rc.BindQueryAndPage[entity.MachineExecTask]()
 	biz.ErrIsNil(mt.machineAccess.CheckByCode(rc.MetaCtx, condition.MachineCode))
-	result, err := mt.taskApp.GetPageList(condition, pageParam, "id desc")
+	result, err := mt.taskApp.GetPageList(rc.MetaCtx, condition, pageParam, "id desc")
 	biz.ErrIsNil(err)
 	rc.ResData = result
 }
@@ -47,7 +47,7 @@ func (mt *MachineExecTask) Create(rc *req.Ctx) {
 	taskForm, task := rc.BindJsonAndCopyTo[form.MachineExecTaskForm, entity.MachineExecTask]()
 	rc.ReqParam = taskForm
 	biz.ErrIsNil(mt.machineAccess.CheckByCode(rc.MetaCtx, task.MachineCode))
-	biz.ErrIsNil(mt.machineAccess.CheckByAc(rc.MetaCtx, task.AuthCertName))
+	biz.ErrIsNil(mt.machineAccess.CheckByAc(rc.MetaCtx, task.AuthCertCode))
 	biz.ErrIsNil(mt.taskApp.CreateTask(rc.MetaCtx, task))
 	mt.taskApp.Dispatch(rc.MetaCtx)
 	rc.ResData = task
@@ -70,7 +70,7 @@ func (mt *MachineExecTask) Cancel(rc *req.Ctx) {
 func (mt *MachineExecTask) Retry(rc *req.Ctx) {
 	task, err := mt.visibleTask(rc, cast.ToUint64(rc.PathParam("id")))
 	biz.ErrIsNil(err)
-	biz.ErrIsNil(mt.machineAccess.CheckByAc(rc.MetaCtx, task.AuthCertName))
+	biz.ErrIsNil(mt.machineAccess.CheckByAc(rc.MetaCtx, task.AuthCertCode))
 	rc.ReqParam = task.Id
 	newTask, err := mt.taskApp.Retry(rc.MetaCtx, task.Id)
 	biz.ErrIsNil(err)
@@ -78,7 +78,7 @@ func (mt *MachineExecTask) Retry(rc *req.Ctx) {
 }
 
 func (mt *MachineExecTask) visibleTask(rc *req.Ctx, taskId uint64) (*entity.MachineExecTask, error) {
-	task, err := mt.taskApp.GetById(taskId)
+	task, err := mt.taskApp.GetById(rc.MetaCtx, taskId)
 	if err != nil {
 		return nil, errorx.NewBiz("task not found")
 	}

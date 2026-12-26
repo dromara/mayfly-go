@@ -65,7 +65,7 @@ import Users from '../components/Users.vue';
 
 const props = defineProps<{
     milvusCode: string;
-    acName: string;
+    acCode: string;
     tabKey: string;
 }>();
 
@@ -79,24 +79,24 @@ const syncCurrentDb = () => {
     milvusApi.useDatabase(props.milvusCode, milvusStore.selectedDb || 'default');
 };
 
-// 在子组件挂载前同步全局 ac 与 store 凭证名，确保子组件 watcher / onMounted 发出的 API 请求使用正确的凭证
+// 在子组件挂载前同步全局 ac 与 store 凭证编码，确保子组件 watcher / onMounted 发出的 API 请求使用正确的凭证
 onBeforeMount(() => {
     // 无条件写入：凭证为空（无凭证实例）时也要清掉上一个页签遗留的全局 ac
-    milvusStore.setAuthCertName(props.acName || '');
+    milvusStore.setAuthCertCode(props.acCode || '');
     syncCurrentDb();
 });
 
 const initMilvus = (params: MilvusNodeParams) => {
-    // 设置当前选中的授权凭证名（同步全局 ac，确保 API 调用使用正确的凭证）
-    const newAcName = params.selectAuthCert?.name || '';
-    milvusStore.setAuthCertName(newAcName);
+    // 设置当前选中的授权凭证编码（同步全局 ac，确保 API 调用使用正确的凭证）
+    const newAcCode = params.selectAuthCert?.code || '';
+    milvusStore.setAuthCertCode(newAcCode);
     syncCurrentDb();
 };
 
 // 标签页激活时同步全局 ac 与当前库（确保 API 调用使用正确的凭证与库）
 const onActivate = () => {
-    // 从列表行直接打开的页签未走过 initMilvus，此时 store 凭证名可能为空，需回落到页签自身的 acName
-    milvusStore.setAuthCertName(milvusStore.authCertName || props.acName || '');
+    // 从列表行直接打开的页签未走过 initMilvus，此时 store 凭证编码可能为空，需回落到页签自身的 acCode
+    milvusStore.setAuthCertCode(milvusStore.authCertCode || props.acCode || '');
     syncCurrentDb();
 };
 

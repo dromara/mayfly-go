@@ -42,7 +42,7 @@ func (s *stubDbRepo) GetById(id uint64, _ ...string) (*entity.Db, error) {
 	return s.db, nil
 }
 
-func (s *stubDbRepo) GetByCode(code string) (*entity.Db, error) {
+func (s *stubDbRepo) GetByCode(ctx context.Context, code string) (*entity.Db, error) {
 	if s.err != nil {
 		return nil, s.err
 	}
@@ -82,7 +82,7 @@ func (f *fakePolicyApp) Delete(_ context.Context, id uint64) error {
 	return nil
 }
 
-func (f *fakePolicyApp) GetById(id uint64) (*accessentity.PolicyRecord, error) {
+func (f *fakePolicyApp) GetById(ctx context.Context, id uint64) (*accessentity.PolicyRecord, error) {
 	return f.records[id], nil
 }
 

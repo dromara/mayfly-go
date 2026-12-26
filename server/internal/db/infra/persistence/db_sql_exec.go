@@ -24,7 +24,7 @@ func newDbSQLExecRepo() repository.DbSQLExec {
 }
 
 // 分页获取
-func (d *dbSQLExecRepoImpl) GetPageList(condition *entity.DbSQLExecQuery, orderBy ...string) (*model.PageResult[*entity.DbSQLExec], error) {
+func (d *dbSQLExecRepoImpl) GetPageList(ctx context.Context, condition *entity.DbSQLExecQuery, orderBy ...string) (*model.PageResult[*entity.DbSQLExec], error) {
 	// 可见库范围必须由调用方注入；空集合直接返回空页（fail-closed）。
 	// 不能把「未注入」当成「不过滤」：执行记录里有行级旧值/新值，那等于把全平台业务数据摊开
 	if len(condition.ScopeDbCodes) == 0 {
@@ -57,7 +57,7 @@ func (d *dbSQLExecRepoImpl) GetPageList(condition *entity.DbSQLExecQuery, orderB
 		}
 		qd.And("NOT (db_code = ? AND LOWER("+auditIdent("table")+") IN ("+placeholders+"))", args...)
 	}
-	return d.PageByCond(qd, condition.PageParam)
+	return d.PageByCond(ctx, qd, condition.PageParam)
 }
 
 // ListAuditTables 只读窄列，避免为了预计算 ACL 把大段 OldValue/NewValue 全拉进内存。

@@ -25,7 +25,7 @@ import (
 var transferLogEndColumns = []string{"status", "err_text", "duration_ms", "total_rows", "table_count", "target_file", "run_log"}
 
 func (app *DbTransferAppImpl) CreateLog(ctx context.Context, taskId uint64, purpose entity.DbTransferLogPurpose) (uint64, error) {
-	task, err := app.GetById(taskId)
+	task, err := app.GetById(ctx, taskId)
 	if err != nil {
 		return 0, err
 	}
@@ -55,8 +55,8 @@ func transferPurposeOfMode(mode entity.TransferMode) entity.DbTransferLogPurpose
 }
 
 // GetLogPageList 获取任务执行日志列表（不含运行日志内容，列表页只需状态与指标）
-func (app *DbTransferAppImpl) GetLogPageList(condition *entity.DbTransferLogQuery, orderBy ...string) (*model.PageResult[*entity.DbTransferLog], error) {
-	res, err := app.transferLogRepo.GetPageList(condition, orderBy...)
+func (app *DbTransferAppImpl) GetLogPageList(ctx context.Context, condition *entity.DbTransferLogQuery, orderBy ...string) (*model.PageResult[*entity.DbTransferLog], error) {
+	res, err := app.transferLogRepo.GetPageList(ctx, condition, orderBy...)
 	if err != nil {
 		return nil, err
 	}
@@ -82,8 +82,8 @@ func (app *DbTransferAppImpl) GetLogPageList(condition *entity.DbTransferLogQuer
 
 // GetLogWithRunLog 按日志 id 获取单条执行日志的运行日志与状态。
 // 运行日志内容不在列表中返回，由该入口按需获取：执行中的日志命中缓存则取缓存，保证实时视图看到最新内容。
-func (app *DbTransferAppImpl) GetLogWithRunLog(logId uint64) (*entity.DbTransferLog, error) {
-	log := app.getTransferLog(logId)
+func (app *DbTransferAppImpl) GetLogWithRunLog(ctx context.Context, logId uint64) (*entity.DbTransferLog, error) {
+	log := app.getTransferLog(ctx, logId)
 	if log == nil {
 		return nil, errorx.NewBizf("transfer log [%d] not found", logId)
 	}
@@ -118,12 +118,12 @@ func transferLogMutex(logId uint64) *sync.Mutex {
 //
 // 所有对运行日志的读改写都必须走这里，不能只有 Log：进度更新(setTransferLog 写 TableCount/TotalRows)、
 // 校验指标、收尾摘要各自都持有独立副本，与 Log 并发时会互相覆盖（丢行不可恢复，TotalRows 还会回退）。
-func (app *DbTransferAppImpl) mutateTransferLog(logId uint64, fn func(*entity.DbTransferLog)) {
+func (app *DbTransferAppImpl) mutateTransferLog(ctx context.Context, logId uint64, fn func(*entity.DbTransferLog)) {
 	mu := transferLogMutex(logId)
 	mu.Lock()
 	defer mu.Unlock()
 
-	log := app.getTransferLog(logId)
+	log := app.getTransferLog(ctx, logId)
 	if log == nil {
 		return
 	}
@@ -132,7 +132,7 @@ func (app *DbTransferAppImpl) mutateTransferLog(logId uint64, fn func(*entity.Db
 }
 
 func (app *DbTransferAppImpl) Log(ctx context.Context, logId uint64, msg string) {
-	app.mutateTransferLog(logId, func(log *entity.DbTransferLog) {
+	app.mutateTransferLog(ctx, logId, func(log *entity.DbTransferLog) {
 		appendRunLine(log, msg)
 	})
 }
@@ -203,7 +203,7 @@ func (app *DbTransferAppImpl) endRun(ctx context.Context, logId uint64, taskId u
 	}
 
 	// 追加最终消息到运行日志
-	log := app.getTransferLog(logId)
+	log := app.getTransferLog(ctx, logId)
 	if log != nil {
 		// 计算耗时（防止负数：CreateTime 可能因时区/缓存问题晚于当前时间）
 		if log.CreateTime != nil {
@@ -293,7 +293,7 @@ func (app *DbTransferAppImpl) endRun(ctx context.Context, logId uint64, taskId u
 // 其他实例仍在持有的 runId 必须跳过，不能在滚动启动时把活跃日志误标为失败。
 func (app *DbTransferAppImpl) ResetStaleRunningLogs(ctx context.Context) error {
 	logs, err := app.transferLogRepo.SelectByCond(
-		&entity.DbTransferLog{Status: entity.DbTransferLogStatusRunning},
+		ctx, &entity.DbTransferLog{Status: entity.DbTransferLogStatusRunning},
 		"id", "task_id", "run_id",
 	)
 	if err != nil {
@@ -323,7 +323,7 @@ func (app *DbTransferAppImpl) ResetStaleRunningLogs(ctx context.Context) error {
 
 // setVerifyMetrics 回填校验记录的表数/行数指标到缓存（收尾时随 transferLogEndColumns 落库）。
 // 表数=校验涉及的表数量，行数=各表源侧行数之和；校验只读比对，行数为「涉及行数」而非「迁移行数」。
-func (app *DbTransferAppImpl) setVerifyMetrics(logId uint64, report *TransferVerifyReport) {
+func (app *DbTransferAppImpl) setVerifyMetrics(ctx context.Context, logId uint64, report *TransferVerifyReport) {
 	if report == nil {
 		return
 	}
@@ -331,7 +331,7 @@ func (app *DbTransferAppImpl) setVerifyMetrics(logId uint64, report *TransferVer
 	for _, res := range report.Results {
 		totalRows += res.SrcCount
 	}
-	app.mutateTransferLog(logId, func(log *entity.DbTransferLog) {
+	app.mutateTransferLog(ctx, logId, func(log *entity.DbTransferLog) {
 		log.TableCount = len(report.Results)
 		log.TotalRows = totalRows
 	})
@@ -350,7 +350,7 @@ func (app *DbTransferAppImpl) getTransferLogCache(logId uint64) *entity.DbTransf
 }
 
 // getTransferLog 获取迁移日志（优先从内存缓存）
-func (app *DbTransferAppImpl) getTransferLog(logId uint64) *entity.DbTransferLog {
+func (app *DbTransferAppImpl) getTransferLog(ctx context.Context, logId uint64) *entity.DbTransferLog {
 	if logId == 0 {
 		return nil // logId=0 表示无日志上下文（如单测直接调用），跳过 DB 查询
 	}
@@ -361,7 +361,7 @@ func (app *DbTransferAppImpl) getTransferLog(logId uint64) *entity.DbTransferLog
 	if app.transferLogRepo == nil {
 		return nil // 仓储未注入时（测试场景）安全返回
 	}
-	log, err := app.transferLogRepo.GetById(logId)
+	log, err := app.transferLogRepo.GetById(ctx, logId)
 	if err != nil {
 		return nil
 	}
@@ -390,7 +390,7 @@ func getTransferLogKey(logId uint64) string {
 // 用当前账号会漏发（自动跑失败无人收到）或错发（谁手动点一次就改发给谁）。
 // 通知失败只记日志——发通知失败不该把已经完成的收尾判成失败。
 func (app *DbTransferAppImpl) notifyTaskRunFail(ctx context.Context, taskId uint64, errText string) {
-	task, err := app.GetById(taskId)
+	task, err := app.GetById(ctx, taskId)
 	if err != nil || task == nil || task.CreatorId == 0 {
 		logx.WarnfContext(ctx, "skip failure notification for transfer task [%d]: task or its creator is unavailable, err=%v", taskId, err)
 		return

@@ -3,6 +3,7 @@ package dto
 import (
 	"mayfly-go/internal/tag/domain/entity"
 	"mayfly-go/pkg/utils/collx"
+	"sort"
 	"strings"
 )
 
@@ -21,20 +22,10 @@ type ResourceTag struct {
 	Children []*ResourceTag // 子资源标签
 }
 
-type RelateTagsByCodeAndType struct {
-	ParentTagCode string         // 父标签编号
-	ParentTagType entity.TagType // 父标签类型
-
-	Tags []*ResourceTag // 要关联的标签数组
-}
-
 type DelResourceTag struct {
 	Id           uint64
 	ResourceCode string
 	ResourceType entity.TagType
-
-	// 要删除的子节点类型，若存在值，则为删除资源标签下的指定类型的子标签
-	ChildType entity.TagType
 }
 
 type SimpleTagTree struct {
@@ -48,9 +39,7 @@ type SimpleTagTree struct {
 }
 
 func (pt *SimpleTagTree) IsRoot() bool {
-	// 去除路径两端可能存在的斜杠
-	path := strings.Trim(string(pt.CodePath), "/")
-	return len(strings.Split(path, "/")) == 1
+	return entity.CodePath(pt.CodePath).IsRoot()
 }
 
 // GetParentPath 获取父标签路径, 如CodePath = test/test1/test2/  -> test/test1/
@@ -78,4 +67,34 @@ func (ts SimpleTagTrees) GetCodePaths() []string {
 	})
 
 	return collx.MapKeys(codepath2Resource)
+}
+
+// GetAuthCertHosts 从账号可见标签节点提取授权凭证可见范围：凭证编码 -> 宿主资源编码列表（小写去重升序）。
+// 凭证节点直接挂于宿主资源节点下，宿主编码取 codePath 倒数第二段（AuthCertHostCode）。
+func (ts SimpleTagTrees) GetAuthCertHosts() map[string][]string {
+	sets := make(map[string]map[string]struct{})
+	for _, tag := range ts {
+		if tag == nil || tag.Type != entity.TagTypeAuthCert || tag.Code == "" {
+			continue
+		}
+		hostCode := entity.AuthCertHostCode(tag.CodePath)
+		if hostCode == "" {
+			continue
+		}
+		code := strings.ToLower(tag.Code)
+		if sets[code] == nil {
+			sets[code] = make(map[string]struct{})
+		}
+		sets[code][hostCode] = struct{}{}
+	}
+	out := make(map[string][]string, len(sets))
+	for code, set := range sets {
+		hosts := make([]string, 0, len(set))
+		for host := range set {
+			hosts = append(hosts, host)
+		}
+		sort.Strings(hosts)
+		out[code] = hosts
+	}
+	return out
 }

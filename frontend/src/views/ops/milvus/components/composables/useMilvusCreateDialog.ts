@@ -1,4 +1,4 @@
-import { ref, useTemplateRef, type Ref } from 'vue';
+import { ref, type Ref } from 'vue';
 import { Msg } from '@/hooks/useI18n';
 
 interface MilvusCreateDialogOptions<T extends object> {
@@ -11,12 +11,12 @@ interface MilvusCreateDialogOptions<T extends object> {
 }
 
 /**
- * Milvus 列表页的创建弹窗脚手架：打开重置表单、校验、提交 loading、成功提示与刷新。
- * 数据库 / 分区 / 资源组 / 用户 / 角色 五处只有接口与表单字段不同，状态流转必须同源
+ * Milvus 列表页的创建弹窗脚手架：打开重置表单、提交 loading、成功提示与刷新。
+ * 弹窗壳与表单校验由 MilvusCreateDialog 承载；数据库 / 分区 / 资源组 / 用户 / 角色
+ * 五处只有接口与表单字段不同，状态流转必须同源
  */
 export function useMilvusCreateDialog<T extends object>(options: MilvusCreateDialogOptions<T>) {
     const createDialog = ref({ visible: false });
-    const createFormRef = useTemplateRef<{ validate: (...args: unknown[]) => unknown }>('createFormRef');
     const createLoading = ref(false);
     const createForm = ref(options.initialForm()) as Ref<T>;
 
@@ -27,11 +27,7 @@ export function useMilvusCreateDialog<T extends object>(options: MilvusCreateDia
 
     const submitCreate = async () => {
         // 防重：校验是异步的，连点确认会在 loading 置位前重复进入
-        if (createLoading.value || !createFormRef.value) return;
-        const valid = await Promise.resolve(createFormRef.value.validate())
-            .then(() => true)
-            .catch(() => false);
-        if (!valid) return;
+        if (createLoading.value) return;
 
         createLoading.value = true;
         try {
@@ -46,5 +42,5 @@ export function useMilvusCreateDialog<T extends object>(options: MilvusCreateDia
         }
     };
 
-    return { createDialog, createFormRef, createLoading, createForm, handleCreate, submitCreate };
+    return { createDialog, createLoading, createForm, handleCreate, submitCreate };
 }

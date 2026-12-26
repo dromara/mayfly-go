@@ -40,7 +40,7 @@ func (m *MsgChannel) GetMsgChannels(rc *req.Ctx) {
 		Code: rc.Query("code"),
 		Name: rc.Query("name"),
 	}
-	res, err := m.msgChannelApp.GetPageList(condition, rc.GetPageParam())
+	res, err := m.msgChannelApp.GetPageList(rc.MetaCtx, condition, rc.GetPageParam())
 	biz.ErrIsNil(err)
 	// 凭据不得随列表外溢：extra 里的 secret 是 bot 类渠道的 HMAC 签名密钥（ding_bot 拿它算
 	// &sign=），拿到就能以该渠道身份往外部群伪造消息。而列表按菜单权限即可达，
@@ -56,7 +56,7 @@ func (m *MsgChannel) GetMsgChannels(rc *req.Ctx) {
 // 权限点刻意与保存一致而不是菜单基权限：能改这个渠道的人本就该看得它的密钥（前端要回显才能
 // 保存不丢值），无关的只读账号不该拿到。与触发器详情同口径
 func (m *MsgChannel) GetMsgChannel(rc *req.Ctx) {
-	channel, err := m.msgChannelApp.GetById(cast.ToUint64(rc.PathParam("id")))
+	channel, err := m.msgChannelApp.GetById(rc.MetaCtx, cast.ToUint64(rc.PathParam("id")))
 	biz.ErrIsNil(err)
 	rc.ResData = channel
 }
@@ -68,7 +68,7 @@ type simpleChannel struct {
 }
 
 func (m *MsgChannel) GetSimpleChannels(rc *req.Ctx) {
-	channels, err := m.msgChannelApp.ListByCond(nil)
+	channels, err := m.msgChannelApp.ListByCond(rc.MetaCtx, nil)
 	biz.ErrIsNil(err)
 	result := make([]simpleChannel, 0, len(channels))
 	for _, ch := range channels {

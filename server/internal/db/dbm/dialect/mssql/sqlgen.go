@@ -95,13 +95,9 @@ func (sg *SQLGenerator) GenIndexDDL(table dbi.Table, indexes []dbi.Index) ([]str
 		if index.IsUnique {
 			unique = "unique"
 		}
-		names, err := dbi.PortableIndexColumnNames(index)
+		colNames, err := dbi.QuotedIndexColumns(index, quote)
 		if err != nil {
 			return nil, err
-		}
-		colNames := make([]string, len(names))
-		for i, name := range names {
-			colNames[i] = quote(name)
 		}
 
 		sqls = append(sqls, fmt.Sprintf("create %s NONCLUSTERED index %s on %s(%s)", unique, quote(index.IndexName), sg.quoteTableName(quote, tbName), strings.Join(colNames, ",")))

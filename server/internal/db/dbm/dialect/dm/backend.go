@@ -28,6 +28,20 @@ func init() {
 			col.CharMaxLength = 0
 			col.NumPrecision = 0
 		}
+		// fixedClearLen 固定目标类型并清空列的长度/精度
+		fixedClearLen := func(dt *dbi.DbDataType) func(*dbi.Column) *dbi.DbDataType {
+			return func(col *dbi.Column) *dbi.DbDataType {
+				clearLen(col)
+				return dt
+			}
+		}
+		// fixedClearCharLen 固定目标类型并仅清空字符长度
+		fixedClearCharLen := func(dt *dbi.DbDataType) func(*dbi.Column) *dbi.DbDataType {
+			return func(col *dbi.Column) *dbi.DbDataType {
+				col.CharMaxLength = 0
+				return dt
+			}
+		}
 
 		// 字符串类
 		b.RegisterRule(dbi.TCVarchar, func(col *dbi.Column) *dbi.DbDataType {
@@ -37,42 +51,18 @@ func init() {
 			}
 			return VARCHAR
 		})
-		b.RegisterRule(dbi.TCChar, func(col *dbi.Column) *dbi.DbDataType { return CHAR })
-		b.RegisterRule(dbi.TCText, func(col *dbi.Column) *dbi.DbDataType {
-			col.CharMaxLength = 0
-			return TEXT
-		})
-		b.RegisterRule(dbi.TCMediumtext, func(col *dbi.Column) *dbi.DbDataType {
-			col.CharMaxLength = 0
-			return TEXT
-		})
-		b.RegisterRule(dbi.TCLongtext, func(col *dbi.Column) *dbi.DbDataType {
-			col.CharMaxLength = 0
-			return LONGVARCHAR
-		})
+		b.RegisterRules(CHAR, dbi.TCChar)
+		b.RegisterRule(dbi.TCText, fixedClearCharLen(TEXT))
+		b.RegisterRule(dbi.TCMediumtext, fixedClearCharLen(TEXT))
+		b.RegisterRule(dbi.TCLongtext, fixedClearCharLen(LONGVARCHAR))
 
 		// 整数/布尔/位类
-		b.RegisterRule(dbi.TCBit, func(col *dbi.Column) *dbi.DbDataType {
-			clearLen(col)
-			return BIT
-		})
-		b.RegisterRule(dbi.TCBool, func(col *dbi.Column) *dbi.DbDataType { return BIT })
-		b.RegisterRule(dbi.TCInt1, func(col *dbi.Column) *dbi.DbDataType {
-			clearLen(col)
-			return TINYINT
-		})
-		b.RegisterRule(dbi.TCInt2, func(col *dbi.Column) *dbi.DbDataType {
-			clearLen(col)
-			return SMALLINT
-		})
-		b.RegisterRule(dbi.TCInt4, func(col *dbi.Column) *dbi.DbDataType {
-			clearLen(col)
-			return INTEGER
-		})
-		b.RegisterRule(dbi.TCInt8, func(col *dbi.Column) *dbi.DbDataType {
-			clearLen(col)
-			return BIGINT
-		})
+		b.RegisterRule(dbi.TCBit, fixedClearLen(BIT))
+		b.RegisterRules(BIT, dbi.TCBool)
+		b.RegisterRule(dbi.TCInt1, fixedClearLen(TINYINT))
+		b.RegisterRule(dbi.TCInt2, fixedClearLen(SMALLINT))
+		b.RegisterRule(dbi.TCInt4, fixedClearLen(INTEGER))
+		b.RegisterRule(dbi.TCInt8, fixedClearLen(BIGINT))
 
 		// 数值类
 		b.RegisterRule(dbi.TCNumeric, func(col *dbi.Column) *dbi.DbDataType {
@@ -87,49 +77,24 @@ func init() {
 		})
 
 		// 无符号整数类
-		b.RegisterRule(dbi.TCUnsignedInt8, func(col *dbi.Column) *dbi.DbDataType {
-			clearLen(col)
-			return BIGINT
-		})
-		b.RegisterRule(dbi.TCUnsignedInt4, func(col *dbi.Column) *dbi.DbDataType {
-			clearLen(col)
-			return INT
-		})
-		b.RegisterRule(dbi.TCUnsignedInt2, func(col *dbi.Column) *dbi.DbDataType {
-			clearLen(col)
-			return INT
-		})
-		b.RegisterRule(dbi.TCUnsignedInt1, func(col *dbi.Column) *dbi.DbDataType {
-			clearLen(col)
-			return INT
-		})
+		b.RegisterRule(dbi.TCUnsignedInt8, fixedClearLen(BIGINT))
+		b.RegisterRule(dbi.TCUnsignedInt4, fixedClearLen(INT))
+		b.RegisterRule(dbi.TCUnsignedInt2, fixedClearLen(INT))
+		b.RegisterRule(dbi.TCUnsignedInt1, fixedClearLen(INT))
 
 		// 日期时间类
-		b.RegisterRule(dbi.TCDate, func(col *dbi.Column) *dbi.DbDataType {
-			clearLen(col)
-			return DATE
-		})
-		b.RegisterRule(dbi.TCTime, func(col *dbi.Column) *dbi.DbDataType {
-			clearLen(col)
-			return TIME
-		})
-		b.RegisterRule(dbi.TCDateTime, func(col *dbi.Column) *dbi.DbDataType {
-			clearLen(col)
-			return DATETIME
-		})
-		b.RegisterRule(dbi.TCTimestamp, func(col *dbi.Column) *dbi.DbDataType {
-			clearLen(col)
-			return TIMESTAMP
-		})
+		b.RegisterRule(dbi.TCDate, fixedClearLen(DATE))
+		b.RegisterRule(dbi.TCTime, fixedClearLen(TIME))
+		b.RegisterRule(dbi.TCDateTime, fixedClearLen(DATETIME))
+		b.RegisterRule(dbi.TCTimestamp, fixedClearLen(TIMESTAMP))
 
 		// 二进制类
 		for _, cat := range []dbi.TypeCategory{dbi.TCBinary, dbi.TCVarbinary, dbi.TCMediumblob, dbi.TCBlob, dbi.TCLongblob} {
-			b.RegisterRule(cat, func(col *dbi.Column) *dbi.DbDataType { return BLOB })
+			b.RegisterRules(BLOB, cat)
 		}
 
 		// Enum/JSON
-		b.RegisterRule(dbi.TCEnum, func(col *dbi.Column) *dbi.DbDataType { return VARCHAR })
-		b.RegisterRule(dbi.TCJSON, func(col *dbi.Column) *dbi.DbDataType { return VARCHAR })
+		b.RegisterRules(VARCHAR, dbi.TCEnum, dbi.TCJSON)
 	})
 }
 

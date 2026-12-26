@@ -74,14 +74,14 @@ func SetRemediationProcDefKey(key string) {
 type (
 	// procdefFinder 按条件定位流程定义（网关据 DefKey 查审批流定义）
 	procdefFinder interface {
-		GetByCond(cond any) error
+		GetByCond(ctx context.Context, cond any) error
 	}
 	// procinstRunner 发起审批工单 + 按 id 读工单（惰性对账读终态）+ 终态回写处理结果。
 	// 回写通道必需：受控执行是异步的，回调只能给「已受理」回执，不把真实结果写回工单列，
 	// 审批人回到工单永远只看到回执（真实结果在提案侧，但工单候选人不必有提案页可见性）
 	procinstRunner interface {
 		StartProc(ctx context.Context, procdefId uint64, reqParam *flowdto.StarProc) (*flowentity.Procinst, error)
-		GetById(id uint64, cols ...string) (*flowentity.Procinst, error)
+		GetById(ctx context.Context, id uint64, cols ...string) (*flowentity.Procinst, error)
 		RecordBizHandleResult(ctx context.Context, procinstId uint64, bizStatus flowentity.ProcinstBizStatus, handleRes string) error
 	}
 )
@@ -104,7 +104,7 @@ type ProposalGateway interface {
 	base.App[*entity.Proposal]
 
 	// GetPageList 分页查询提案
-	GetPageList(condition *entity.Proposal, pageParam model.PageParam, orderBy ...string) (*model.PageResult[*entity.Proposal], error)
+	GetPageList(ctx context.Context, condition *entity.Proposal, pageParam model.PageParam, orderBy ...string) (*model.PageResult[*entity.Proposal], error)
 
 	// Delete 删除提案（仅终态可删，避免删掉在途审批）
 	Delete(ctx context.Context, id uint64) error
@@ -211,13 +211,13 @@ func truncateTicketText(s string) string {
 // 只在终态（executed/failed）调用：approved 中间态回写会把回执换成无结论的半成品，而工单回执
 // 本就表达「已受理」；执行失败时连带把工单 biz_status 从「处理成功」改判为「处理失败」，
 // 否则工单列表说批完一切正常而变更根本没落地
-func (g *proposalGatewayImpl) GetPageList(condition *entity.Proposal, pageParam model.PageParam, orderBy ...string) (*model.PageResult[*entity.Proposal], error) {
-	return g.GetRepo().GetPageList(condition, pageParam, orderBy...)
+func (g *proposalGatewayImpl) GetPageList(ctx context.Context, condition *entity.Proposal, pageParam model.PageParam, orderBy ...string) (*model.PageResult[*entity.Proposal], error) {
+	return g.GetRepo().GetPageList(ctx, condition, pageParam, orderBy...)
 }
 
 // Delete 删除提案（仅终态可删）
 func (g *proposalGatewayImpl) Delete(ctx context.Context, id uint64) error {
-	proposal, err := g.GetById(id)
+	proposal, err := g.GetById(ctx, id)
 	if err != nil {
 		return errorx.NewBizI(ctx, imsg.ErrProposalNotFound)
 	}

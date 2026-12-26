@@ -147,5 +147,5 @@ declare interface MilvusState {
     selectedDb: string;
     selectedCollection: string;
     collections: string[];
-    authCertName: string;
+    authCertCode: string;
 }

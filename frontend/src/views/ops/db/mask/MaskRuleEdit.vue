@@ -22,6 +22,7 @@ import { computed, type PropType } from 'vue';
 import { dbMaskApi } from '../api';
 import { DbMaskRuleStatusEnum } from '../enums';
 import type { DbMaskRule, DbMaskRuleSaveForm } from '../types';
+import { maskAlgorithmOptions } from './maskOptions';
 import { useI18n } from 'vue-i18n';
 
 const { t } = useI18n();
@@ -45,18 +46,6 @@ const emit = defineEmits<{
 }>();
 
 const dialogVisible = defineModel<boolean>('visible', { default: false });
-
-// 算法选项 label 传 i18n key：AutoForm 内部对 option.label 做 $t()，此处预先 t() 会被二次翻译（控制台报缺 key，且切换语言后文案不随之更新）
-const algorithmOptions = [
-    { label: 'db.maskAlgoFull', value: 'full' },
-    { label: 'db.maskAlgoPartial', value: 'partial' },
-    { label: 'db.maskAlgoHash', value: 'hash' },
-    { label: 'db.maskAlgoRegexReplace', value: 'regexReplace' },
-    { label: 'db.maskAlgoPhone', value: 'phone' },
-    { label: 'db.maskAlgoEmail', value: 'email' },
-    { label: 'db.maskAlgoIdcard', value: 'idcard' },
-    { label: 'db.maskAlgoBankCard', value: 'bankCard' },
-];
 
 /** 表单声明（defineFormItems<DbMaskRuleSaveForm>） */
 const items = defineFormItems<DbMaskRuleSaveForm>([
@@ -92,7 +81,7 @@ const items = defineFormItems<DbMaskRuleSaveForm>([
         label: 'db.maskAlgorithm',
         type: 'select',
         required: true,
-        options: algorithmOptions,
+        options: maskAlgorithmOptions,
         rules: [Rules.requiredSelect('db.maskAlgorithm')],
     },
     {

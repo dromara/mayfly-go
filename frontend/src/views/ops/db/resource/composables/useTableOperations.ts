@@ -13,9 +13,9 @@ import { h, ref, type Ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { dbApi } from '../../api';
 import { DbInst } from '../../db';
-import { buildColumnDefinitions } from '../../core/columnDefinition';
-import { extractSchema, getDbDialect, type ColumnDefinition, type IndexDefinition, type TableInfoEditContext } from '../../dialect/index';
-import type { TreeNodeCallbackData, TableOpData, DbTableKey, DbTableIndex } from '../../types';
+import { extractSchema, getDbDialect, type TableInfoEditContext } from '../../dialect/index';
+import { buildTableFormData } from '../../core/tableFormData';
+import type { TreeNodeCallbackData, TableOpData, DbTableKey } from '../../types';
 
 /** 表创建/编辑弹框状态 */
 export interface TableCreateDialogState {
@@ -58,7 +58,7 @@ export function useTableOperations(params: UseTableOperationsParams) {
 
     /** 编辑表：加载列/索引元数据并打开编辑抽屉 */
     const onEditTable = async (data: TreeNodeCallbackData) => {
-        const { db, dbCode, tableName, tableComment, type, parentKey, key, version } = data.params;
+        const { db, dbCode, tableName, tableComment, type, version } = data.params;
         if (tableName) {
             tableCreateDialog.value.title = useI18nEditTitle('db.table');
             // 主键约束名单独取：pg/mssql 撤销主键要 DROP CONSTRAINT <名字>，索引列表里没有主键索引；
@@ -72,51 +72,20 @@ export function useTableOperations(params: UseTableOperationsParams) {
             const primaryKeyName = (keys ?? []).find((key) => key.type === 'primary')?.name;
 
             // 预处理：在抽屉打开前完成数据转换，避免 watch(visible) 阻塞打开动画
-            const fieldsRes: ColumnDefinition[] = buildColumnDefinitions(columns ?? []);
-            const fieldsOld: ColumnDefinition[] = fieldsRes.map((field) => structuredClone(field));
-            const indexColumns: { name: string; comment: string }[] = fieldsRes.map((field) => ({ name: field.name, comment: field.comment }));
-            const indexesRes: IndexDefinition[] = [];
-            const indexesOld: IndexDefinition[] = [];
-
-            if (indexes && Array.isArray(indexes) && indexes.length > 0) {
-                // t-index 返回扁平结构，接口按动态字段声明；在单点按 DbTableIndex 契约收窄后构造索引定义
-                (indexes as DbTableIndex[])
-                    .filter((a) => a.indexName !== 'PRIMARY')
-                    .forEach((idx) => {
-                        const index: IndexDefinition = {
-                            indexName: idx.indexName,
-                            columnNames: idx.columnName?.split(',') ?? [],
-                            unique: idx.isUnique || false,
-                            indexType: idx.indexType,
-                            indexComment: idx.indexComment,
-                        };
-                        indexesRes.push(index);
-                        indexesOld.push(structuredClone(index));
-                    });
-            }
-
             const row = { tableName, tableComment };
             tableCreateDialog.value.data = {
                 edit: true,
                 row,
                 indexes,
                 columns,
-                formData: {
-                    tableName,
-                    tableComment: tableComment ?? '',
-                    oldTableName: tableName,
-                    oldTableComment: tableComment ?? '',
-                    db,
-                    primaryKeyName,
-                    fields: { res: fieldsRes, oldFields: fieldsOld },
-                    indexes: { res: indexesRes, oldIndexes: indexesOld, columns: indexColumns },
-                },
+                formData: buildTableFormData({ tableName, tableComment, columns, indexes, db, primaryKeyName }),
             };
-            tableCreateDialog.value.parentKey = parentKey ?? '';
+            tableCreateDialog.value.parentKey = data.parentKey ?? '';
         } else {
             tableCreateDialog.value.title = useI18nCreateTitle('db.table');
             tableCreateDialog.value.data = { edit: false, row: {} };
-            tableCreateDialog.value.parentKey = key ?? '';
+            // 新建表挂在表菜单节点上：提交后重载该菜单节点
+            tableCreateDialog.value.parentKey = data.key ?? '';
         }
 
         tableCreateDialog.value.dbCode = dbCode;
@@ -128,7 +97,8 @@ export function useTableOperations(params: UseTableOperationsParams) {
 
     /** 删除表 */
     const onDeleteTable = async (data: TreeNodeCallbackData) => {
-        let { db, dbCode, tableName, parentKey, type } = data.params;
+        const { db, dbCode, tableName, type } = data.params;
+        const parentKey = data.parentKey;
         if (!(await useI18nDeleteConfirm(tableName))) {
             return;
         }
@@ -194,7 +164,8 @@ export function useTableOperations(params: UseTableOperationsParams) {
 
     /** 重命名表 */
     const onRenameTable = async (data: TreeNodeCallbackData) => {
-        let { db, dbCode, tableName, tableComment, parentKey } = data.params;
+        const { db, dbCode, tableName, tableComment } = data.params;
+        const parentKey = data.parentKey;
         let tableData: TableInfoEditContext = {
             db,
             oldTableName: tableName ?? '',
@@ -238,7 +209,8 @@ export function useTableOperations(params: UseTableOperationsParams) {
 
     /** 复制表 */
     const onCopyTable = async (data: TreeNodeCallbackData) => {
-        let { db, dbCode, tableName, parentKey } = data.params;
+        const { db, dbCode, tableName } = data.params;
+        const parentKey = data.parentKey;
 
         let checked = ref(false);
 

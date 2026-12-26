@@ -83,7 +83,7 @@ export interface ResourceTags {
 
 /** 授权凭证基本信息 (对应后端 tagentity.AuthCert) */
 export interface AuthCertInfo {
-    name: string;
+    code: string;
     username: string;
     ciphertextType: number;
     type: number;
@@ -97,7 +97,7 @@ export interface AuthCerts {
 /** 资源授权凭证完整信息 (对应后端 tagentity.ResourceAuthCert) */
 export interface ResourceAuthCert {
     id?: number | null;
-    name: string;
+    code: string;
     resourceCode: string;
     resourceType: number;
     type: number;

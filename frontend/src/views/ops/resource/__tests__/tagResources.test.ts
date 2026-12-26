@@ -78,27 +78,37 @@ describe('createTypeFilter', () => {
     registerContributor({ kind: ROOT, resourceType: MACHINE_TYPE });
 
     it('标签层按骨架声明的类型清单判定：未展开的标签不得被整批隐藏（否则选完类型树就空了）', () => {
-        const filter = createTypeFilter(ROOT, () => undefined);
+        const filter = createTypeFilter(ROOT);
         expect(filter({ kind: 'tag', params: { resourceTypes: [MACHINE_TYPE] } })).toBe(true);
         expect(filter({ kind: 'tag', params: { resourceTypes: [REDIS_TYPE] } })).toBe(false);
     });
 
-    it('资源层自身或任一祖先命中根 kind 即通过（其下属行随父可见）', () => {
-        const machine = { kind: ROOT, parentKey: 't1/' };
-        // 凭证的父是机器：链 凭证 → 机器 → 标签
-        const lookup = (key: string) => (key === 'm1' ? machine : key === 't1/' ? { kind: 'tag' } : undefined);
-        const filter = createTypeFilter(ROOT, lookup);
+    it('资源层按 path 首段 root kind 判定：任意深度子节点随资源根可见，标签/空 path 不命中', () => {
+        const filter = createTypeFilter(ROOT);
 
-        expect(filter(machine)).toBe(true);
-        expect(filter({ kind: 'ut-cert', parentKey: 'm1' })).toBe(true);
-        expect(filter({ kind: 'ut-redis', parentKey: 't1/' })).toBe(false);
+        expect(filter({ kind: ROOT, path: [{ kind: ROOT, code: 'm1' }] })).toBe(true);
+        // 深层子节点（凭证/库/表）的 path 首段仍是资源根，不设深度上限
+        expect(
+            filter({
+                kind: 'ut-cert',
+                path: [
+                    { kind: ROOT, code: 'm1' },
+                    { kind: 'ut-cert', code: 'ac1' },
+                ],
+            })
+        ).toBe(true);
+        expect(filter({ kind: 'ut-redis', path: [{ kind: 'ut-other-root', code: 'r1' }] })).toBe(false);
+        expect(filter({ kind: 'tag', path: [] })).toBe(false);
+        expect(filter({ kind: 'leaf' })).toBe(false);
     });
 
-    it('祖先链断裂或成环时判不命中，而不是死循环', () => {
-        const loop = { kind: 'ut-loop', parentKey: 'loop' };
-        const filter = createTypeFilter(ROOT, () => loop);
-        expect(filter({ kind: 'ut-stray', parentKey: 'loop' })).toBe(false);
-        // 上溯不到根且父链查不到：同样不命中
-        expect(filter({ kind: 'ut-stray', parentKey: 'missing' })).toBe(false);
+    it('第 13 层子节点仍随根类型可见（按 path 首段判定，无祖先深度上限）', () => {
+        const filter = createTypeFilter(ROOT);
+        const path = [
+            { kind: ROOT, code: 'm1' },
+            ...Array.from({ length: 12 }, (_, i) => ({ kind: `ut-level-${i + 1}`, code: `c${i + 1}` })),
+        ];
+        expect(path).toHaveLength(13);
+        expect(filter({ kind: 'ut-deepest', path })).toBe(true);
     });
 });

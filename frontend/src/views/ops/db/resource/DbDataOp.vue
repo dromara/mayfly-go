@@ -156,6 +156,7 @@ import { createSqlCompletionScope } from '../completion/lazy';
 import { TabInfo, TabType, type TabComponentRef } from './TabInfo';
 import type { DbTreeNodeData, TableOpData } from '../types';
 import type { DbOpTabApi } from './helpers';
+import { buildDbSqlMenuNodeKey } from './helpers';
 import { useDbTabs } from './composables/useDbTabs';
 import { createTabCloseBatch } from './composables/tabCloseBatch';
 import { MAX_TABLE_DATA_TABS, dirtyTabKeySet, disambiguateTableTabLabels, pickTableTabsToEvict } from './composables/tableTabPolicy';
@@ -572,11 +573,16 @@ const deleteSql = async (dbCode: string, db: string, sqlName: string) => {
     }
 };
 
-// sql-menu 树节点 key 必须与 contributors.buildMenuChildren 生成的完全一致：`${instCode}.${dbCode}.${db}.sql-menu`。
-// 早期用 `${dbId}.${db}` 拼（数字实例 id + 库名），与真实 key（实例 code + 库 code + 库名）对不上，
-// 导致保存/删除 SQL 后 invalidate 打到不存在的节点、SQL 菜单不刷新。instCode/dbCode 由 getDbOpTab 透传。
+// sql-menu 树节点 key 必须与 contributors.buildMenuChildren 生成的 path 编码完全一致：
+// path = [实例, 库配置, 物理库, (schema), SQL 菜单]（统一经 buildDbSqlMenuNodeKey 构造）。
+// instCode/dbCode/schema 由 getDbOpTab 透传。
 const getSqlMenuNodeKey = (db: string) => {
-    return `${props.dbInfo.instCode}.${props.dbInfo.dbCode}.${db}.sql-menu`;
+    return buildDbSqlMenuNodeKey({
+        instCode: props.dbInfo.instCode ?? '',
+        dbCode: props.dbInfo.dbCode ?? '',
+        db,
+        schema: props.dbInfo.schema,
+    });
 };
 
 /**

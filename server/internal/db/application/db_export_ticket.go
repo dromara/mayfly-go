@@ -79,7 +79,7 @@ func (a *dbExportTicketAppImpl) ValidateForDownload(ctx context.Context, procins
 	if procinstId == 0 {
 		return nil, errorx.NewBizI(ctx, imsg.ErrExportTicketNotFound)
 	}
-	procinst, err := a.procinstApp.GetById(procinstId)
+	procinst, err := a.procinstApp.GetById(ctx, procinstId)
 	if err != nil || procinst == nil {
 		return nil, errorx.NewBizI(ctx, imsg.ErrExportTicketNotFound)
 	}

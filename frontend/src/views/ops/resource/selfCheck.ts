@@ -1,5 +1,6 @@
 import { getResourceConfig, getResourceTypes } from './resourceRegistry';
-import { getRootContributor, validateContributorResourceTypes } from './tree/registry';
+import { getChildProviders, listChildProviders, validateChildProviders } from './tree/childRegistry';
+import { getRootContributor, listContributors, validateContributorResourceTypes } from './tree/registry';
 import { validateMenuCommands } from './tree/commands';
 import { validateRefLeaves } from './refLeaves';
 
@@ -35,10 +36,34 @@ export function validateResourceTreeLinks(): string[] {
     return problems;
 }
 
+/**
+ * 节点 kind 字符集自检：路径编码（nodePath）与定位协议以 `/`、`:` 为分隔符，
+ * kind 自身非空且不得包含这两个字符。
+ */
+export function validateKindFormats(): string[] {
+    const problems: string[] = [];
+    const invalid = (kind: unknown): boolean => typeof kind !== 'string' || !kind || kind.includes('/') || kind.includes(':');
+    for (const contributor of listContributors()) {
+        if (invalid(contributor.kind)) {
+            problems.push(`贡献者 kind「${String(contributor.kind)}」非法：必须非空且不含 "/" 与 ":"`);
+        }
+    }
+    for (const provider of listChildProviders()) {
+        for (const kind of [...provider.parentKinds, ...provider.childKinds]) {
+            if (invalid(kind)) {
+                problems.push(`child provider ${provider.id} 的 kind「${String(kind)}」非法：必须非空且不含 "/" 与 ":"`);
+            }
+        }
+    }
+    return problems;
+}
+
 /** 自检清单（顺序即告警输出顺序） */
 export const resourceSelfChecks: ResourceSelfCheck[] = [
     { name: 'tree-links', run: validateResourceTreeLinks },
     { name: 'contributor-resource-types', run: validateContributorResourceTypes },
+    { name: 'kind-format', run: validateKindFormats },
+    { name: 'child-providers', run: validateChildProviders },
     { name: 'menu-commands', run: validateMenuCommands },
     { name: 'ref-leaves', run: validateRefLeaves },
 ];
@@ -64,7 +89,8 @@ export function resourceRegistryDigest(): string[] {
             const rowActions = cfg?.list?.rowActions?.length ?? 0;
             const liveColumns = cfg?.list?.liveColumns?.length ?? 0;
             const toolbarActions = cfg?.list?.toolbarActions?.length ?? 0;
-            return `type=${type} root=${root?.kind ?? '-'} rowActions=${rowActions} liveColumns=${liveColumns} toolbarActions=${toolbarActions}`;
+            const childProviders = root?.kind ? getChildProviders(root.kind).length : 0;
+            return `type=${type} root=${root?.kind ?? '-'} rowActions=${rowActions} liveColumns=${liveColumns} toolbarActions=${toolbarActions} childProviders=${childProviders}`;
         });
 }
 

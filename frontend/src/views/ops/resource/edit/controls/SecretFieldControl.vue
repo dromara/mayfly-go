@@ -1,12 +1,11 @@
 <template>
     <div class="w-full flex items-center gap-2">
         <el-input
-            v-model="modelValue"
+            v-model="inputValue"
             type="password"
             show-password
             autocomplete="off"
             clearable
-            :disabled="cleared"
             :placeholder="placeholderText"
             class="flex-1"
         />
@@ -31,6 +30,17 @@ const cleared = defineModel<boolean>('cleared', { default: false });
 
 const { t } = useI18n();
 const { onClear, onUndoClear } = useSecretControl(modelValue, cleared);
+
+/** 输入新值即视为替换旧值：自动撤销「待清空」状态，避免清空后被禁用无法直接重新输入 */
+const inputValue = computed({
+    get: () => modelValue.value,
+    set: (val: string) => {
+        modelValue.value = val;
+        if (val && cleared.value) {
+            cleared.value = false;
+        }
+    },
+});
 
 const placeholderText = computed(() => {
     if (cleared.value) {

@@ -329,7 +329,7 @@ func (m *mongoDataAppImpl) QueryDocuments(ctx context.Context, conn *mgm.MongoCo
 	if err != nil {
 		return nil, rowFilterBizError(ctx, err)
 	}
-	cfg := config.GetMongo()
+	cfg := config.GetMongo(ctx)
 	limit := cfg.Limit(query.Limit)
 
 	ctx, cancel, tl := execContext(ctx)
@@ -633,7 +633,7 @@ func (m *mongoDataAppImpl) Aggregate(ctx context.Context, conn *mgm.MongoConn, q
 		return nil, ErrEmptyPipeline
 	}
 
-	cfg := config.GetMongo()
+	cfg := config.GetMongo(ctx)
 	limit := cfg.Limit(0)
 
 	ctx, cancel, tl := execContext(ctx)
@@ -963,7 +963,7 @@ func (m *mongoDataAppImpl) ExportDocuments(ctx context.Context, conn *mgm.MongoC
 		return nil, fmt.Errorf("mongoexport: unsupported format %q", export.Format)
 	}
 
-	limit := config.GetMongo().Limit(0)
+	limit := config.GetMongo(ctx).Limit(0)
 	page, err := m.QueryDocuments(ctx, conn, &dto.DocQuery{
 		Database:   export.Database,
 		Collection: export.Collection,
@@ -990,7 +990,7 @@ var ErrEmptyIndexSpecs = errors.New("mongo: index specifications must be a non-e
 // 客户端没断、但操作本身很慢（全集合扫描、$where、缺索引的大排序）。没有这个时间上限，
 // 这类操作会一直占住 goroutine 且无从取消。
 func execContext(ctx context.Context) (context.Context, context.CancelFunc, int) {
-	tl := config.GetMongo().ExecTl
+	tl := config.GetMongo(ctx).ExecTl
 	if tl <= 0 {
 		return ctx, func() {}, tl
 	}

@@ -77,6 +77,7 @@ import {
     SUBJECT_TYPE_OPTIONS,
     clearAccessPolicyCaches,
     dbNameResourceType,
+    ensureKindsLoaded,
     fetchSubjectOptions,
     kindLabelKey,
     scopeTypeOptionsFromKinds,
@@ -176,7 +177,7 @@ const searchItems = [
     ]),
     SearchItem.select('subjectType', 'tag.accessPolicy.subjectType').withOptions(SUBJECT_TYPE_OPTIONS),
     // 状态筛选项与列同源于一个枚举：两处各写一份取值就会在后端改枚举时静默错配
-    SearchItem.select('status', 'common.status').withOptions(Object.values(AccessPolicyStatusEnum).map((item) => ({ value: item.value, label: item.label }))),
+    SearchItem.select('status', 'common.status').withEnum(AccessPolicyStatusEnum),
     // 关键词框只写「关键词」不说它匹什么，用户会拿它去搜机器名
     SearchItem.input('keyword', 'tag.accessPolicy.searchKeyword').withPlaceholder('tag.accessPolicy.keywordPlaceholder'),
 ];
@@ -340,14 +341,18 @@ function actionsText(actions: string[] | undefined) {
 }
 
 function subjectTypeLabel(type: string) {
-    return t(subjectTypeLabelKey(type));
+    const key = subjectTypeLabelKey(type);
+    return key ? t(key) : '';
 }
 
 function subjectLabel(row: AccessPolicy) {
-    if (row.subjectType === 'all') {
+    const type = String(row.subjectType || '').trim();
+    if (type === 'all') {
         return t('tag.accessPolicy.subjectAll');
     }
-    return `${subjectTypeLabel(row.subjectType)}: ${(row.subjectIds || []).map((id) => subjectName(row.subjectType, id)).join(', ')}`;
+    const typeLabel = subjectTypeLabel(type);
+    const names = (row.subjectIds || []).map((id) => subjectName(type, id)).join(', ');
+    return typeLabel ? `${typeLabel}: ${names}` : names || '-';
 }
 
 function subjectName(type: string, id: number) {
@@ -446,7 +451,7 @@ onMounted(async () => {
     clearAccessPolicyCaches();
     // 种类注册表随进程静态：只在挂载时取一次（列表请求由 DataTable 统一发起）
     try {
-        kinds.value = (await accessPolicyApi.kinds.request()) || [];
+        kinds.value = await ensureKindsLoaded();
     } catch {
         // 取不到种类时下拉为空，列表层仍可查看与管理
     }

@@ -80,7 +80,6 @@ func (a *ResourceAttr) Save(rc *req.Ctx) {
 
 func (a *ResourceAttr) Delete(rc *req.Ctx) {
 	requirePermission(rc, "resource:attr:del")
-	id, err := strconv.ParseUint(rc.PathParam("id"), 10, 64)
-	failAttr(rc, err)
+	id := rc.PathId("id", imsg.ErrResNotFound)
 	failAttr(rc, a.attrApp.Delete(rc.MetaCtx, id))
 }

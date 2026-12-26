@@ -9,7 +9,6 @@ import (
 	"mayfly-go/pkg/base"
 	"mayfly-go/pkg/contextx"
 	"mayfly-go/pkg/errorx"
-	"mayfly-go/pkg/logx"
 	"mayfly-go/pkg/model"
 	"mayfly-go/pkg/utils/collx"
 )
@@ -32,102 +31,127 @@ type TagTreeRelate interface {
 	// GetTagPathsByAccountId 根据账号id获取该账号可操作的标签code路径
 	//
 	// 必须回报错误：这结果决定账号的可操作资源范围，查询失败当「无范围」会让鉴权静默失效
-	GetTagPathsByAccountId(accountId uint64) ([]string, error)
+	GetTagPathsByAccountId(ctx context.Context, accountId uint64) ([]string, error)
+
+	// GetTeamAccountIdsByTagIds 获取与指定标签节点关联（团队授权）的团队成员账号id（去重升序），
+	// 用于资源标签节点迁移/删除后失效受影响账号的标签路径缓存
+	GetTeamAccountIdsByTagIds(ctx context.Context, tagIds []uint64) ([]uint64, error)
 
 	// GetTagPathsByRelate 根据关联信息获取关联的标签codePaths
-	GetTagPathsByRelate(relateType entity.TagRelateType, relateId uint64) ([]string, error)
+	GetTagPathsByRelate(ctx context.Context, relateType entity.TagRelateType, relateId uint64) ([]string, error)
 
 	// FillTagInfo 填充关联的标签信息
-	FillTagInfo(relateType entity.TagRelateType, relates ...entity.IRelateTag)
+	FillTagInfo(ctx context.Context, relateType entity.TagRelateType, relates ...entity.IRelateTag) error
+}
+
+// tagTreeForRelate 标签关联所需的最小标签树能力（ISP）：权限校验与按条件批量查标签
+type tagTreeForRelate interface {
+	CanAccess(ctx context.Context, accountId uint64, tagPath ...string) error
+	ListByQuery(ctx context.Context, condition *entity.TagTreeQuery, toEntity any) error
 }
 
 type tagTreeRelateAppImpl struct {
 	base.AppImpl[*entity.TagTreeRelate, repository.TagTreeRelate]
 
-	tagTreeApp TagTree `inject:"T"`
+	tagTreeApp tagTreeForRelate `inject:"T"`
 }
 
 var _ TagTreeRelate = (*tagTreeRelateAppImpl)(nil)
 
 func (tr *tagTreeRelateAppImpl) RelateTag(ctx context.Context, relateType entity.TagRelateType, relateId uint64, tagCodePaths ...string) error {
+	// 去空白/空项、小写归一并按首次出现序去重：冲突判定、权限校验与标签命中数校验共用同一份规范路径
+	tagCodePaths = normalizeTagCodePaths(tagCodePaths)
 	if hasConflictPath(tagCodePaths) {
 		return errorx.NewBizI(ctx, imsg.ErrConflictingCodePath)
 	}
 
 	if len(tagCodePaths) > 0 {
-		// 校验当前操作者是否拥有待关联的标签路径，防止越权关联他人标签路径下的资源
+		// 校验当前操作者是否拥有待关联的每个标签路径（CanAccess 可变参数为「任一命中」语义，
+		// 必须逐个校验，防止「有权 A + 无权 B」组合借 A 通过校验后关联到 B 路径），
+		// 防止越权关联他人标签路径下的资源
 		if la := contextx.GetLoginAccount(ctx); la != nil && la.Id != consts.AdminId {
-			if err := tr.tagTreeApp.CanAccess(la.Id, tagCodePaths...); err != nil {
-				return err
+			for _, tagCodePath := range tagCodePaths {
+				if err := tr.tagTreeApp.CanAccess(ctx, la.Id, tagCodePath); err != nil {
+					return err
+				}
 			}
 		}
 	}
 
-	var tags []*entity.TagTree
-	if len(tagCodePaths) > 0 {
-		if err := tr.tagTreeApp.ListByQuery(&entity.TagTreeQuery{CodePaths: tagCodePaths}, &tags); err != nil {
+	return tr.Tx(ctx, func(txCtx context.Context) error {
+		var tags []*entity.TagTree
+		if len(tagCodePaths) > 0 {
+			// 读走 ctx 事务连接：可见事务内写入且不占用连接池
+			if err := tr.tagTreeApp.ListByQuery(txCtx, &entity.TagTreeQuery{CodePaths: tagCodePaths}, &tags); err != nil {
+				return err
+			}
+			if len(tags) != len(tagCodePaths) {
+				return errorx.NewBizI(txCtx, imsg.ErrRelateTagPathInvalid)
+			}
+		}
+
+		oldRelates, err := tr.GetRepo().SelectByCond(txCtx, &entity.TagTreeRelate{RelateType: relateType, RelateId: relateId})
+		if err != nil {
 			return err
 		}
-		if len(tags) != len(tagCodePaths) {
-			return errorx.NewBiz("There is an error tag path")
-		}
-	}
+		oldTagIds := collx.ArrayMap[*entity.TagTreeRelate, uint64](oldRelates, func(val *entity.TagTreeRelate) uint64 {
+			return val.TagId
+		})
+		newTagIds := collx.ArrayMap[*entity.TagTree, uint64](tags, func(val *entity.TagTree) uint64 {
+			return val.Id
+		})
+		addTagIds, delTagIds, _ := collx.ArrayCompare(newTagIds, oldTagIds)
 
-	oldRelates, err := tr.ListByCond(&entity.TagTreeRelate{RelateType: relateType, RelateId: relateId})
-	if err != nil {
-		return err
-	}
-	oldTagIds := collx.ArrayMap[*entity.TagTreeRelate, uint64](oldRelates, func(val *entity.TagTreeRelate) uint64 {
-		return val.TagId
+		if len(addTagIds) > 0 {
+			trs := make([]*entity.TagTreeRelate, 0, len(addTagIds))
+			for _, tagId := range addTagIds {
+				trs = append(trs, &entity.TagTreeRelate{
+					TagId:      tagId,
+					RelateType: relateType,
+					RelateId:   relateId,
+				})
+			}
+			if err := tr.BatchInsert(txCtx, trs); err != nil {
+				return err
+			}
+		}
+
+		if len(delTagIds) > 0 {
+			if err := tr.DeleteByCond(txCtx, model.NewCond().Eq("relate_type", relateType).Eq("relate_id", relateId).In("tag_id", delTagIds)); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
-	newTagIds := collx.ArrayMap[*entity.TagTree, uint64](tags, func(val *entity.TagTree) uint64 {
-		return val.Id
-	})
-	addTagIds, delTagIds, _ := collx.ArrayCompare(newTagIds, oldTagIds)
-
-	if len(addTagIds) > 0 {
-		trs := make([]*entity.TagTreeRelate, 0)
-		for _, tagId := range addTagIds {
-			trs = append(trs, &entity.TagTreeRelate{
-				TagId:      tagId,
-				RelateType: relateType,
-				RelateId:   relateId,
-			})
-		}
-		if err := tr.BatchInsert(ctx, trs); err != nil {
-			return err
-		}
-	}
-
-	if len(delTagIds) > 0 {
-		if err := tr.DeleteByCond(ctx, model.NewCond().Eq("relate_type", relateType).Eq("relate_id", relateId).In("tag_id", delTagIds)); err != nil {
-			return err
-		}
-	}
-
-	return nil
 }
 
 func (tr *tagTreeRelateAppImpl) GetGovernRelateIds(ctx context.Context, relateType entity.TagRelateType, tagPaths ...string) ([]uint64, error) {
-	poisibleTagPaths := make([]string, 0, len(tagPaths))
+	possibleTagPaths := make([]string, 0, len(tagPaths))
 	for _, tagPath := range tagPaths {
 		// 追加可能关联的标签路径，如tagPath = tag1/tag2/1|xxx/，需要获取所有关联的自身及父标签（tag1/  tag1/tag2/ tag1/tag2/1|xxx）
-		poisibleTagPaths = append(poisibleTagPaths, entity.CodePath(tagPath).GetAllPath()...)
+		possibleTagPaths = append(possibleTagPaths, entity.CodePath(tagPath).GetAllPath()...)
 	}
-	return tr.GetRepo().SelectRelateIdsByTagPaths(relateType, poisibleTagPaths...)
+	if len(possibleTagPaths) == 0 {
+		return nil, nil
+	}
+	return tr.GetRepo().SelectRelateIdsByTagPaths(ctx, relateType, collx.ArrayDeduplicate(possibleTagPaths)...)
 }
 
-func (tr *tagTreeRelateAppImpl) GetTagPathsByAccountId(accountId uint64) ([]string, error) {
-	return tr.GetRepo().SelectTagPathsByAccountId(accountId)
+func (tr *tagTreeRelateAppImpl) GetTagPathsByAccountId(ctx context.Context, accountId uint64) ([]string, error) {
+	return tr.GetRepo().SelectTagPathsByAccountId(ctx, accountId)
 }
 
-func (tr *tagTreeRelateAppImpl) GetTagPathsByRelate(relateType entity.TagRelateType, relateId uint64) ([]string, error) {
-	return tr.GetRepo().SelectTagPathsByRelate(relateType, relateId)
+func (tr *tagTreeRelateAppImpl) GetTeamAccountIdsByTagIds(ctx context.Context, tagIds []uint64) ([]uint64, error) {
+	return tr.GetRepo().SelectTeamAccountIdsByTagIds(ctx, tagIds)
 }
 
-func (tr *tagTreeRelateAppImpl) FillTagInfo(relateType entity.TagRelateType, relates ...entity.IRelateTag) {
+func (tr *tagTreeRelateAppImpl) GetTagPathsByRelate(ctx context.Context, relateType entity.TagRelateType, relateId uint64) ([]string, error) {
+	return tr.GetRepo().SelectTagPathsByRelate(ctx, relateType, relateId)
+}
+
+func (tr *tagTreeRelateAppImpl) FillTagInfo(ctx context.Context, relateType entity.TagRelateType, relates ...entity.IRelateTag) error {
 	if len(relates) == 0 {
-		return
+		return nil
 	}
 
 	// 关联id -> 关联信息
@@ -135,19 +159,20 @@ func (tr *tagTreeRelateAppImpl) FillTagInfo(relateType entity.TagRelateType, rel
 		return rt.GetRelateId()
 	})
 
-	relateTags, err := tr.ListByCond(model.NewCond().Eq("relate_type", relateType).In("relate_id", collx.MapKeys(relateIds2Relate)))
+	relateTags, err := tr.GetRepo().SelectByCond(ctx, model.NewCond().Eq("relate_type", relateType).In("relate_id", collx.MapKeys(relateIds2Relate)))
 	if err != nil {
-		logx.Errorf("FillTagInfo[%d] - query relate tags error: %v", relateType, err)
-		return
+		return err
+	}
+	if len(relateTags) == 0 {
+		return nil
 	}
 
-	tagIds := collx.ArrayMap(relateTags, func(rt *entity.TagTreeRelate) uint64 {
+	tagIds := collx.ArrayDeduplicate(collx.ArrayMap(relateTags, func(rt *entity.TagTreeRelate) uint64 {
 		return rt.TagId
-	})
-	tags, err := tr.tagTreeApp.GetByIds(tagIds)
-	if err != nil {
-		logx.Errorf("FillTagInfo[%d] - query tags error: %v", relateType, err)
-		return
+	}))
+	var tags []*entity.TagTree
+	if err := tr.tagTreeApp.ListByQuery(ctx, &entity.TagTreeQuery{Ids: tagIds}, &tags); err != nil {
+		return err
 	}
 
 	tagId2Tag := collx.ArrayToMap(tags, func(t *entity.TagTree) uint64 {
@@ -161,4 +186,5 @@ func (tr *tagTreeRelateAppImpl) FillTagInfo(relateType entity.TagRelateType, rel
 			relate.SetTagInfo(entity.ResourceTag{CodePath: tag.CodePath, TagId: tag.Id})
 		}
 	}
+	return nil
 }

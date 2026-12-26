@@ -126,8 +126,9 @@ onMounted(() => {
     void loadAutocomplete();
 });
 
-// 弹窗打开时聚焦搜索框
+// 弹窗打开时刷新下拉数据并聚焦搜索框：标签管理页新增/修改标签后，缓存的选项需即时生效
 const onPopoverShow = () => {
+    void loadAutocomplete();
     nextTick(() => {
         searchInputRef.value?.focus();
     });

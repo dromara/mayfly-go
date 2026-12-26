@@ -126,9 +126,10 @@ var attrDataTypeCaps = []AttrDataTypeCaps{
 // attrKeyPattern 属性标识格式（前端录入校验同源取用，避免两处正则漂移）
 const AttrKeyPattern = `^[a-z][a-zA-Z0-9_]{0,31}$`
 
-// AttrDataTypeCapsList 返回全部数据类型能力（声明顺序即界面下拉顺序）
+// AttrDataTypeCapsList 返回全部数据类型能力（声明顺序即界面下拉顺序）；
+// 返回副本，防止调用方修改切片元素污染全局声明
 func AttrDataTypeCapsList() []AttrDataTypeCaps {
-	return attrDataTypeCaps
+	return append([]AttrDataTypeCaps(nil), attrDataTypeCaps...)
 }
 
 // CapsOf 取某数据类型的能力声明

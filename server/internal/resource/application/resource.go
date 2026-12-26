@@ -8,6 +8,8 @@ import (
 	"mayfly-go/internal/resource/domain/entity"
 	"mayfly-go/internal/resource/domain/repository"
 	tagapp "mayfly-go/internal/tag/application"
+	tagdto "mayfly-go/internal/tag/application/dto"
+	tagentity "mayfly-go/internal/tag/domain/entity"
 	"mayfly-go/pkg/ioc"
 	"mayfly-go/pkg/model"
 )
@@ -16,6 +18,8 @@ import (
 type Resource interface {
 	// GetByCode 详情（不含密文与内部列）
 	GetByCode(ctx context.Context, code string) (*dto.ResourceVO, error)
+	// GetTypeByCode 按 code 仅读取资源类型（权限码解析等轻量场景用，不做关系装配与对象可达校验）
+	GetTypeByCode(ctx context.Context, code string) (int8, error)
 	// GetSnapshotByCode 业务模块读取稳定语义快照（按类型 + code）：停用资源拒绝被运行态消费
 	GetSnapshotByCode(ctx context.Context, typ int8, code string) (*entity.ResourceSnapshot, error)
 	// GetLiveSnapshotByCode 管理面读取稳定语义快照（按类型 + code）：只校验存活与类型匹配，不施加停用闸门
@@ -70,19 +74,33 @@ type TypeDesc struct {
 	Schema        *ResourceFormSchema `json:"schema"`
 }
 
+// resourceAuthCertApp 资源模块依赖的最小授权凭证能力面（避免依赖凭证应用层全部方法）
+type resourceAuthCertApp interface {
+	SyncResourceAuthCerts(ctx context.Context, param *tagdto.RelateAuthCert) ([]*tagentity.ResourceAuthCert, error)
+	ListResourceAuthCerts(ctx context.Context, resourceType tagentity.TagType, resourceCode string) ([]*tagentity.ResourceAuthCert, error)
+	ListResourceAuthCertsByResources(ctx context.Context, resources map[int8][]string) (map[int8]map[string][]*tagentity.ResourceAuthCert, error)
+	GetCompleteAuthCert(ctx context.Context, authCertCode string) (*tagentity.ResourceAuthCert, error)
+	FindResourceAuthCert(ctx context.Context, resourceType tagentity.TagType, resourceCode string) (*tagentity.ResourceAuthCert, error)
+	GetPublicAuthCertNames(ctx context.Context, codes []string) (map[string]string, error)
+}
+
 type resourceAppImpl struct {
-	resourceRepo repository.Resource     `inject:"T"`
-	attrDefRepo  repository.AttrDef      `inject:"T"`
-	indexRepo    repository.AttrIndex    `inject:"T"`
-	changeRepo   repository.Change       `inject:"T"`
-	stateRepo    repository.TypeState    `inject:"T"`
-	tagApp       tagapp.TagTree          `inject:"T"`
-	authCertApp  tagapp.ResourceAuthCert `inject:"T"`
+	resourceRepo repository.Resource      `inject:"T"`
+	attrDefRepo  repository.AttrDef       `inject:"T"`
+	indexRepo    repository.AttrIndex     `inject:"T"`
+	changeRepo   repository.Change        `inject:"T"`
+	stateRepo    repository.TypeState     `inject:"T"`
+	tagApp       tagapp.TagTreeReader     `inject:"T"`
+	tagWriter    tagapp.ResourceTagWriter `inject:"T"`
+	authCertApp  resourceAuthCertApp      `inject:"T"`
 	// accessApp 统一授权门面：对象级可达判定唯一入口（禁止绕门面直连 tag CanAccess*）
 	accessApp accessapp.Access `inject:"T"`
 }
 
 var _ Resource = (*resourceAppImpl)(nil)
+
+// 凭证窄接口必须与 tag 侧真实接口保持同签名，避免装配期类型不匹配导致启动失败。
+var _ resourceAuthCertApp = tagapp.ResourceAuthCert(nil)
 
 func InitIoc() {
 	ioc.Register(new(resourceAppImpl))

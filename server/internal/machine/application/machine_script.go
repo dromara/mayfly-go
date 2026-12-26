@@ -13,7 +13,7 @@ type MachineScript interface {
 	base.App[*entity.MachineScript]
 
 	// 分页获取机器脚本信息列表
-	GetPageList(condition *entity.MachineScript, pageParam model.PageParam, orderBy ...string) (*model.PageResult[*entity.MachineScript], error)
+	GetPageList(ctx context.Context, condition *entity.MachineScript, pageParam model.PageParam, orderBy ...string) (*model.PageResult[*entity.MachineScript], error)
 
 	// GetScriptCategorys 获取脚本分类
 	GetScriptCategorys(ctx context.Context) ([]string, error)
@@ -39,12 +39,12 @@ const (
 )
 
 // 分页获取机器脚本信息列表
-func (m *machineScriptAppImpl) GetPageList(condition *entity.MachineScript, pageParam model.PageParam, orderBy ...string) (*model.PageResult[*entity.MachineScript], error) {
-	return m.GetRepo().GetPageList(condition, pageParam, orderBy...)
+func (m *machineScriptAppImpl) GetPageList(ctx context.Context, condition *entity.MachineScript, pageParam model.PageParam, orderBy ...string) (*model.PageResult[*entity.MachineScript], error) {
+	return m.GetRepo().GetPageList(ctx, condition, pageParam, orderBy...)
 }
 
 func (m *machineScriptAppImpl) GetScriptCategorys(ctx context.Context) ([]string, error) {
-	scripts, err := m.ListByCond(new(entity.MachineScript), "category")
+	scripts, err := m.ListByCond(ctx, new(entity.MachineScript), "category")
 	if err != nil {
 		return nil, err
 	}

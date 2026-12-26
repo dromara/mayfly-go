@@ -47,9 +47,12 @@ export function useResourceListColumns(deps: ResourceListColumnsDeps) {
         cols.push(
             TableColumn.new('name', 'common.name')
                 .isSlot('name')
-                // 只按主行（类型图标 + 名称）计宽：次行分组路径由模板 truncate 兜底，不参与撑列
-                .setSlotText<ResourceVO>((row) => `${row.code} ${row.name}`)
+                // 只按主行（类型图标 + 名称）计宽：次行分组路径由 TagCodePath 按列宽 auto-fold，不参与撑列
+                .setSlotText<ResourceVO>((row) => row.name)
                 .setAutoWidthLimit(220)
+                // 图标打头占位：类型图标 14px + 与名称的 ml-1 4px。离线估算与 DOM 回填都只量名称文本
+                // （回填量的是溢出的 truncate 叶子，兄弟图标不算在内），不声明会把临界长度名称压出省略号
+                .setAddWidth(18)
         );
         cols.push(
             TableColumn.new('address', 'resource.address')

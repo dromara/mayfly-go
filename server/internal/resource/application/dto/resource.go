@@ -11,7 +11,7 @@ import (
 type SaveReq struct {
 	Type                 int8                          `json:"type"`
 	Code                 string                        `json:"code"`
-	Name                 string                        `json:"name"`
+	Name                 string                        `json:"name" binding:"max=255" msg:"max=资源名称长度不能超过255个字符"`
 	Variant              string                        `json:"variant"`
 	Host                 string                        `json:"host"`
 	Port                 int                           `json:"port"`
@@ -21,7 +21,7 @@ type SaveReq struct {
 	Secrets              map[string]string             `json:"secrets"`
 	SecretsClear         []string                      `json:"secretsClear"`
 	SchemaVersion        *model.Int64                  `json:"schemaVersion"`
-	AuthCerts            []*tagentity.ResourceAuthCert `json:"authCerts"`
+	AuthCerts            []*tagentity.ResourceAuthCert `json:"authCerts" binding:"dive"`
 	Tags                 []string                      `json:"tags"`
 	// Status 显式携带直接报错：状态只能走启停接口
 	Status *int8 `json:"status"`
@@ -31,17 +31,17 @@ type SaveReq struct {
 type TestConnReq struct {
 	Type                 int8                          `json:"type"`
 	Code                 string                        `json:"code"`
-	Name                 string                        `json:"name"`
+	Name                 string                        `json:"name" binding:"max=255" msg:"max=资源名称长度不能超过255个字符"`
 	Variant              string                        `json:"variant"`
-	Host                 string                        `json:"host"`
-	Port                 int                           `json:"port"`
-	SshTunnelMachineCode string                        `json:"sshTunnelMachineCode"`
+	Host                 *string                       `json:"host"`
+	Port                 *int                          `json:"port"`
+	SshTunnelMachineCode *string                       `json:"sshTunnelMachineCode"`
 	Remark               string                        `json:"remark"`
 	Extra                map[string]any                `json:"extra"`
 	Secrets              map[string]string             `json:"secrets"`
 	SecretsClear         []string                      `json:"secretsClear"`
-	AuthCerts            []*tagentity.ResourceAuthCert `json:"authCerts"`
-	AuthCertName         string                        `json:"authCertName"`
+	AuthCerts            []*tagentity.ResourceAuthCert `json:"authCerts" binding:"dive"`
+	AuthCertCode         string                        `json:"authCertCode"`
 }
 
 // QueryReq 资源分页查询请求

@@ -150,7 +150,7 @@ func v1101() []*gormigrate.Migration {
 		{
 			ID: "20250610-v1.10.1",
 			Migrate: func(tx *gorm.DB) error {
-				if !tx.Migrator().HasColumn(&migrationx.LegacyV112MachineScript{}, "category") {
+				if !migrationx.ModelHasColumn(tx, &migrationx.LegacyV112MachineScript{}, "category") {
 					if err := tx.Migrator().AddColumn(&migrationx.LegacyV112MachineScript{}, "category"); err != nil {
 						return err
 					}
@@ -481,7 +481,7 @@ func v1104() []*gormigrate.Migration {
 			ID: "20251023-v1.10.4",
 			Migrate: func(tx *gorm.DB) error {
 				// 给EsInstance表添加protocol列，默认值为http, 20251023,fudawei
-				if !tx.Migrator().HasColumn(&migrationx.LegacyEsInstance{}, "protocol") {
+				if !migrationx.ModelHasColumn(tx, &migrationx.LegacyEsInstance{}, "protocol") {
 					// 先添加可为空的列
 					if err := tx.Exec("ALTER TABLE t_es_instance ADD COLUMN protocol VARCHAR(10) DEFAULT 'http'").Error; err != nil {
 						return err

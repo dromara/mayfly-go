@@ -8,8 +8,6 @@ import (
 	"mayfly-go/pkg/errorx"
 	"mayfly-go/pkg/req"
 	"mayfly-go/pkg/utils/collx"
-
-	"github.com/spf13/cast"
 )
 
 type AlertEscalation struct {
@@ -30,14 +28,14 @@ func (a *AlertEscalation) ReqConfs() *req.Confs {
 
 func (a *AlertEscalation) List(rc *req.Ctx) {
 	condition := rc.BindQuery[entity.AlertEscalationQuery]()
-	res, err := a.escalationApp.GetAlertEscalationList(condition)
+	res, err := a.escalationApp.GetAlertEscalationList(rc.MetaCtx, condition)
 	biz.ErrIsNil(err)
 	rc.ResData = res
 }
 
 func (a *AlertEscalation) GetById(rc *req.Ctx) {
-	id := cast.ToUint64(rc.PathParam("id"))
-	esc, err := a.escalationApp.GetById(id)
+	id := rc.PathId("id", imsg.ErrEscalationNotFound)
+	esc, err := a.escalationApp.GetById(rc.MetaCtx, id)
 	biz.ErrIsNil(err)
 	rc.ResData = esc
 }
@@ -50,26 +48,25 @@ func (a *AlertEscalation) Save(rc *req.Ctx) {
 
 func (a *AlertEscalation) Update(rc *req.Ctx) {
 	escalation := rc.BindJson[entity.AlertEscalation]()
-	escalation.Id = cast.ToUint64(rc.PathParam("id"))
+	escalation.Id = rc.PathId("id", imsg.ErrEscalationNotFound)
 	biz.ErrIsNil(a.escalationApp.SaveAlertEscalation(rc.MetaCtx, escalation))
 }
 
 func (a *AlertEscalation) ChangeStatus(rc *req.Ctx) {
-	id := cast.ToUint64(rc.PathParam("id"))
+	id := rc.PathId("id", imsg.ErrEscalationNotFound)
 	status := int8(rc.PathParamInt("status"))
 	biz.IsTrueBy(status == entity.AlertEscalationStatusEnable || status == entity.AlertEscalationStatusDisable,
 		errorx.NewBizI(rc.MetaCtx, imsg.ErrEscalationStatusInvalid))
 	rc.ReqParam = collx.Kvs("id", id, "status", status)
-	esc, err := a.escalationApp.GetById(id)
+	esc, err := a.escalationApp.GetById(rc.MetaCtx, id)
 	biz.ErrIsNil(err)
 	esc.Status = status
 	biz.ErrIsNil(a.escalationApp.SaveAlertEscalation(rc.MetaCtx, esc))
 }
 
 func (a *AlertEscalation) Delete(rc *req.Ctx) {
-	idsStr := rc.PathParam("id")
-	rc.ReqParam = idsStr
-	for _, id := range parseCommaIds(idsStr) {
+	rc.ReqParam = rc.PathParam("id")
+	for _, id := range rc.PathIds("id", imsg.ErrEscalationNotFound) {
 		biz.ErrIsNil(a.escalationApp.DeleteEscalation(rc.MetaCtx, id))
 	}
 }

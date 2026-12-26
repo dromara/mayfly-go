@@ -59,7 +59,7 @@ export const machineApi = {
     ),
     // 无脚本时后端返回 nil slice（序列化为 null），故可为空
     scriptCategorys: Api.newGet<string[] | null>('/machines/scripts/categorys'),
-    runScript: Api.newGet<string, { scriptId: number; acName: string; params?: string }>('/machines/scripts/{scriptId}/{acName}/run'),
+    runScript: Api.newGet<string, { scriptId: number; acCode: string; params?: string }>('/machines/scripts/{scriptId}/{acCode}/run'),
     saveScript: Api.newPost<void, MachineScriptForm>('/machines/scripts'),
     deleteScript: Api.newDelete<void, { scriptId: string }>('/machines/scripts/{scriptId}'),
     // 获取配置文件列表
@@ -86,12 +86,12 @@ export const machineApi = {
     termOpRecs: Api.newGet<PageResult<MachineTermOp>, { machineCode: string; pageNum?: number; pageSize?: number }>('/machines/{machineCode}/term-recs'),
 };
 
-/** 机器文件操作通用入参（对应后端 dto.MachineFileOp：machineCode + variant + authCertName + path） */
+/** 机器文件操作通用入参（对应后端 dto.MachineFileOp：machineCode + variant + authCertCode + path） */
 export interface MachineFileOpParam {
     machineCode: string;
     /** 机器协议/方言标识：ssh / rdp / vnc */
     variant: string;
-    authCertName: string;
+    authCertCode: string;
     path?: string;
     fileId?: number;
 }
@@ -177,8 +177,8 @@ export const execTaskApi = {
 /**
  * 获取终端 WebSocket URL
  */
-export function getMachineTerminalSocketUrl(authCertName: string) {
-    return `/machines/terminal/${authCertName}`;
+export function getMachineTerminalSocketUrl(authCertCode: string) {
+    return `/machines/terminal/${authCertCode}`;
 }
 
 /**
@@ -188,8 +188,8 @@ export function getMachineTerminalSocketUrl(authCertName: string) {
  * 地址、不经 axios baseURL，这里若写成 `/api/machines/rdp/...`，配置了 context-path 的部署会直接丢掉
  * 前缀（握手 404），而无 context-path 的部署看不出差别。
  */
-export function getMachineRdpSocketUrl(authCertName: string) {
-    return `${config.baseWsUrl}/machines/rdp/${authCertName}`;
+export function getMachineRdpSocketUrl(authCertCode: string) {
+    return `${config.baseWsUrl}/machines/rdp/${authCertCode}`;
 }
 
 /** 文件下载端点路径模板，占位由 templateResolve 填充 */
@@ -201,11 +201,11 @@ const FILE_DOWNLOAD_PATH = '/machines/{machineCode}/files/{fileId}/download';
  * 下载需要走「另存为」而非 XHR，因此端点路径与查询参数在此集中拼装，
  * 调用方不再手写 URL；参数经 URLSearchParams 编码，含空格或中文的路径不会被截断。
  */
-export function buildFileDownloadUrl(params: { machineCode: string; fileId: number; path: string; authCertName?: string; variant: string }): string {
+export function buildFileDownloadUrl(params: { machineCode: string; fileId: number; path: string; authCertCode?: string; variant: string }): string {
     const query = new URLSearchParams({
         path: params.path,
         machineCode: params.machineCode,
-        authCertName: params.authCertName ?? '',
+        authCertCode: params.authCertCode ?? '',
         fileId: String(params.fileId),
         variant: params.variant,
     });
@@ -221,7 +221,7 @@ export interface UploadBaseParams {
     /** 机器 code */
     machineCode: string;
     /** 认证证书名称 */
-    authCertName: string;
+    authCertCode: string;
     /** 机器协议/方言标识（ssh/rdp/vnc） */
     variant: string;
     /** 文件ID */
@@ -257,7 +257,7 @@ export function uploadFile(file: File, params: UploadParams, options: UploadOpti
     // 构建查询参数对象
     const queryParams: Record<string, string> = {
         machineCode: params.machineCode,
-        authCertName: params.authCertName,
+        authCertCode: params.authCertCode,
         variant: params.variant,
         fileId: String(params.fileId),
         path: params.path,
@@ -276,7 +276,7 @@ export function uploadFile(file: File, params: UploadParams, options: UploadOpti
     // 快速返回的终态消息会先于通知注册到达而被丢弃。
     if (createNotify) {
         createUploadFileNotification(uploadId, {
-            authCertName: params.authCertName,
+            authCertCode: params.authCertCode,
             path: params.path,
             filename: file.name,
             uploadedSize: 0,
@@ -388,7 +388,7 @@ export function uploadFolder(
                     {
                         uploadId,
                         machineCode: params.machineCode,
-                        authCertName: params.authCertName,
+                        authCertCode: params.authCertCode,
                         variant: params.variant,
                         fileId: params.fileId,
                         path: dirPath,
@@ -427,7 +427,7 @@ export function uploadFolder(
     // 初始化进度通知
     const folderName = fileArray[0]?.webkitRelativePath?.split('/')[0] || 'folder';
     createUploadFolderNotification(uploadId, {
-        authCertName: params.authCertName,
+        authCertCode: params.authCertCode,
         path: params.path,
         folderName,
         totalFiles,

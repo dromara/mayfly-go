@@ -1,10 +1,12 @@
 import { ResourceTypeEnum, TagResourceTypeEnum } from '@/common/commonEnum';
 import { hasPerm } from '@/components/auth/auth';
+import { fetchAllPages } from '@/common/utils/pageFetch';
 import { accountApi, roleApi } from '@/views/system/api';
 import { tagApi } from '@/views/ops/tag/api';
+import { accessPolicyApi } from './api';
 import { clearCandidateCaches } from './candidates';
 import { clearScopeTreeCache } from './scopeTree';
-import type { AccessExplainForm, AccessPolicyForm, AccessPolicySave, PatternField, PatternFields } from './types';
+import type { AccessExplainForm, AccessKind, AccessPolicyForm, AccessPolicySave, PatternField, PatternFields } from './types';
 
 /** 22 = 数据库节点（库记录）：db.table/db.column/db.row 的父类型，必须出现在作用域里 */
 export const dbNameResourceType = TagResourceTypeEnum.Db.value;
@@ -42,9 +44,13 @@ export const SUBJECT_TYPE_OPTIONS = [
     { value: 'role', label: 'tag.accessPolicy.subjectRole' },
 ];
 
-/** 主体类型的 i18n key：subjectAll/subjectAccount/subjectTeam/subjectRole 四键同构 */
-export function subjectTypeLabelKey(type: string) {
-    return `tag.accessPolicy.subject${type[0].toUpperCase()}${type.slice(1)}`;
+/** 主体类型的 i18n key：subjectAll/subjectAccount/subjectTeam/subjectRole 四键同构；空类型返回空串 */
+export function subjectTypeLabelKey(type?: string) {
+    const normalized = String(type || '').trim();
+    if (!normalized) {
+        return '';
+    }
+    return `tag.accessPolicy.subject${normalized[0].toUpperCase()}${normalized.slice(1)}`;
 }
 
 /**
@@ -241,6 +247,35 @@ export function clearAccessPolicyCaches() {
     clearCandidateCaches();
 }
 
+// 对象种类注册表（进程静态）：列表页、编辑抽屉与诊断弹窗共用同一份加载与失败重试占位
+let accessKindsCache: AccessKind[] | null = null;
+let accessKindsPending: Promise<AccessKind[]> | null = null;
+
+/** 加载对象种类注册表（成功结果会话内复用；失败不缓存，下次调用可重试） */
+export async function ensureKindsLoaded(): Promise<AccessKind[]> {
+    if (accessKindsCache) {
+        return accessKindsCache;
+    }
+    if (accessKindsPending) {
+        return accessKindsPending;
+    }
+    let task: Promise<AccessKind[]>;
+    task = accessPolicyApi.kinds
+        .request()
+        .then((list) => {
+            const kinds = list || [];
+            accessKindsCache = kinds;
+            return kinds;
+        })
+        .finally(() => {
+            if (accessKindsPending === task) {
+                accessKindsPending = null;
+            }
+        });
+    accessKindsPending = task;
+    return task;
+}
+
 // 主体候选清单（账号/角色/团队）按类型进程内复用：三套清单在列表渲染与弹窗之间不变
 const subjectOptionCache = new Map<string, { id: number; label: string }[]>();
 const subjectOptionPending = new Map<string, Promise<{ id: number; label: string }[]>>();
@@ -259,19 +294,19 @@ export async function fetchSubjectOptions(type: string) {
     task = (async () => {
         let options: { id: number; label: string }[] = [];
         if (type === 'account') {
-            const result = await accountApi.querySimple.request({ pageNum: 1, pageSize: 500 });
-            options = (result.list || []).map((item) => ({ id: item.id, label: item.username || String(item.id) }));
+            const list = await fetchAllPages((pageNum, pageSize) => accountApi.querySimple.request({ pageNum, pageSize }), 500);
+            options = list.map((item) => ({ id: item.id, label: item.username || String(item.id) }));
         } else if (type === 'role') {
             // /sys/roles 受 role 权限码保护：只被授予授权策略权限（无 role）的账号不能发这个请求，
             // 否则 501 会被全局请求层当作未授权直接跳 401，把本应正常打开的授权策略页踢走。
             // 名称映射只是展示增强，无码时退化显示角色 id（编辑/诊断里的角色候选同样经此收口）。
             if (hasPerm('role')) {
-                const result = await roleApi.list.request({ pageNum: 1, pageSize: 500 });
-                options = (result.list || []).map((item) => ({ id: item.id, label: item.name || String(item.id) }));
+                const list = await fetchAllPages((pageNum, pageSize) => roleApi.list.request({ pageNum, pageSize }), 500);
+                options = list.map((item) => ({ id: item.id, label: item.name || String(item.id) }));
             }
         } else if (type === 'team') {
-            const result = await tagApi.getTeams.request({ pageNum: 1, pageSize: 500 });
-            options = (result.list || []).map((item) => ({ id: item.id, label: item.name || String(item.id) }));
+            const list = await fetchAllPages((pageNum, pageSize) => tagApi.getTeams.request({ pageNum, pageSize }), 500);
+            options = list.map((item) => ({ id: item.id, label: item.name || String(item.id) }));
         }
         subjectOptionCache.set(type, options);
         return options;

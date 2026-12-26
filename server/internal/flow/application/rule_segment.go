@@ -22,7 +22,7 @@ import (
 type RuleSegment interface {
 	base.App[*entity.RuleSegment]
 
-	GetPageList(condition *entity.RuleSegmentQuery) (*model.PageResult[*entity.RuleSegment], error)
+	GetPageList(ctx context.Context, condition *entity.RuleSegmentQuery) (*model.PageResult[*entity.RuleSegment], error)
 
 	SaveRuleSegment(ctx context.Context, segment *entity.RuleSegment) error
 
@@ -49,8 +49,8 @@ var _ RuleSegment = (*ruleSegmentAppImpl)(nil)
 // 不接受引号、反斜杠等会破坏 JSON 或模糊匹配的形状
 var segmentRefPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{1,63}$`)
 
-func (r *ruleSegmentAppImpl) GetPageList(condition *entity.RuleSegmentQuery) (*model.PageResult[*entity.RuleSegment], error) {
-	return r.Repo.GetPageList(condition, "id DESC")
+func (r *ruleSegmentAppImpl) GetPageList(ctx context.Context, condition *entity.RuleSegmentQuery) (*model.PageResult[*entity.RuleSegment], error) {
+	return r.Repo.GetPageList(ctx, condition, "id DESC")
 }
 
 func (r *ruleSegmentAppImpl) SaveRuleSegment(ctx context.Context, segment *entity.RuleSegment) error {
@@ -66,20 +66,20 @@ func (r *ruleSegmentAppImpl) SaveRuleSegment(ctx context.Context, segment *entit
 
 	// 校验自己的树时用「待保存的内容」覆盖库里那份：
 	// 否则改出一条指向自身的引用会拿旧内容去判，循环引用要到运行时才暴露
-	resolve := r.resolverWithOverride(&trigger.SegmentDefinition{Ref: segment.Ref, BizType: segment.BizType, Condition: segment.RuleNode})
+	resolve := r.resolverWithOverride(ctx, &trigger.SegmentDefinition{Ref: segment.Ref, BizType: segment.BizType, Condition: segment.RuleNode})
 	if err := trigger.ValidateCondition(segment.BizType, segment.RuleNode, trigger.WithSegmentResolver(resolve)); err != nil {
 		return toPolicyInvalidError(ctx, err)
 	}
 
 	if segment.Id == 0 {
-		if existing := r.Repo.GetByRef(segment.Ref); existing != nil && existing.Id != segment.Id {
+		if existing := r.Repo.GetByRef(ctx, segment.Ref); existing != nil && existing.Id != segment.Id {
 			return errorx.NewBizI(ctx, imsg.ErrRuleSegmentRefExist, "ref", segment.Ref)
 		}
 		return r.Save(ctx, segment)
 	}
 
 	// 标识是引用方写进策略 JSON 的外键，改它等于把所有引用一次性悬空
-	original, err := r.GetById(segment.Id)
+	original, err := r.GetById(ctx, segment.Id)
 	if err != nil {
 		return err
 	}
@@ -90,11 +90,11 @@ func (r *ruleSegmentAppImpl) SaveRuleSegment(ctx context.Context, segment *entit
 }
 
 func (r *ruleSegmentAppImpl) DeleteRuleSegment(ctx context.Context, id uint64) error {
-	segment, err := r.GetById(id)
+	segment, err := r.GetById(ctx, id)
 	if err != nil {
 		return err
 	}
-	referrers, err := r.listReferrers(segment.Ref)
+	referrers, err := r.listReferrers(ctx, segment.Ref)
 	if err != nil {
 		return err
 	}
@@ -108,14 +108,14 @@ func (r *ruleSegmentAppImpl) DeleteRuleSegment(ctx context.Context, id uint64) e
 //
 // 条件树以 JSON 文本存列，标识又被限定为不含引号与安全字符的字面量，
 // 因此按 "ref":"<ref>" 这个 JSON 片段反查即可精确命中，不需要拉全表逐条反序列化
-func (r *ruleSegmentAppImpl) listReferrers(ref string) ([]string, error) {
+func (r *ruleSegmentAppImpl) listReferrers(ctx context.Context, ref string) ([]string, error) {
 	// 引用写在 JSON 文本里，而排版不受我们控制：设计器写的是紧凑 JSON，但手工修过、
 	// 或历史导入的数据可能带空格。只认一种写法会让引用漏检，条件组被删后要到运行期
 	// 才报「无法判定」，那时被拦下的是正在提单的人，而不是改配置的管理员
 	refPattern := regexp.MustCompile(`"ref"\s*:\s*"` + regexp.QuoteMeta(ref) + `"`)
 	referrers := make([]string, 0)
 
-	procdefs, err := r.procdefRepo.SelectByCond(model.NewCond())
+	procdefs, err := r.procdefRepo.SelectByCond(ctx, model.NewCond())
 	if err != nil {
 		return nil, err
 	}
@@ -131,7 +131,7 @@ func (r *ruleSegmentAppImpl) listReferrers(ref string) ([]string, error) {
 
 	// 条件组可以引用条件组，因此本表也要一起反查
 	// LIKE 只能按子串粗筛（含 ref 字样不等于引用了它），命中后仍用同一个正则判定
-	segments, err := r.Repo.SelectByCond(model.NewCond().Like("rule_node", "%"+ref+"%"))
+	segments, err := r.Repo.SelectByCond(ctx, model.NewCond().Like("rule_node", "%"+ref+"%"))
 	if err != nil {
 		return nil, err
 	}
@@ -144,13 +144,13 @@ func (r *ruleSegmentAppImpl) listReferrers(ref string) ([]string, error) {
 }
 
 func (r *ruleSegmentAppImpl) Resolver(ctx context.Context) trigger.SegmentResolver {
-	return r.resolverWithOverride(nil)
+	return r.resolverWithOverride(ctx, nil)
 }
 
 // resolverWithOverride 构造条件组取数函数；override 非空时让该标识直接返回尚未落库的内容
 // （见 SaveRuleSegment），这样自引用与「改完才成环」都能按新内容判出来。
 // cache 让同一次求值里对同一标识的多次引用只查一次库
-func (r *ruleSegmentAppImpl) resolverWithOverride(override *trigger.SegmentDefinition) trigger.SegmentResolver {
+func (r *ruleSegmentAppImpl) resolverWithOverride(ctx context.Context, override *trigger.SegmentDefinition) trigger.SegmentResolver {
 	cache := make(map[string]*trigger.SegmentDefinition)
 	return func(ref string) (*trigger.SegmentDefinition, bool) {
 		if override != nil && override.Ref == ref {
@@ -159,7 +159,7 @@ func (r *ruleSegmentAppImpl) resolverWithOverride(override *trigger.SegmentDefin
 		if cached, ok := cache[ref]; ok {
 			return cached, cached != nil
 		}
-		segment := r.Repo.GetByRef(ref)
+		segment := r.Repo.GetByRef(ctx, ref)
 		if segment == nil {
 			cache[ref] = nil
 			return nil, false

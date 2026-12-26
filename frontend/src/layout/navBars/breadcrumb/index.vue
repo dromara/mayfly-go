@@ -12,6 +12,7 @@ import { computed, reactive, onMounted, watch, defineAsyncComponent } from 'vue'
 import { storeToRefs } from 'pinia';
 import { useThemeConfig } from '@/store/themeConfig';
 import { useRoutesList } from '@/store/routesList';
+import { filterVisibleRoutes } from '@/layout/filterRoutes';
 
 const Breadcrumb = defineAsyncComponent(() => import('@/layout/navBars/breadcrumb/breadcrumb.vue'));
 const User = defineAsyncComponent(() => import('@/layout/navBars/breadcrumb/user.vue'));
@@ -38,9 +39,9 @@ const isLayoutTransverse = computed(() => {
 const setFilterRoutes = () => {
     let { layout, isClassicSplitMenu } = themeConfig.value;
     if (layout === 'classic' && isClassicSplitMenu) {
-        state.menuList = delClassicChildren(filterRoutesFun(routesList.value));
+        state.menuList = delClassicChildren(filterVisibleRoutes(routesList.value));
     } else {
-        state.menuList = filterRoutesFun(routesList.value);
+        state.menuList = filterVisibleRoutes(routesList.value);
     }
 };
 // 设置了分割菜单时，删除底下 children
@@ -49,16 +50,6 @@ const delClassicChildren = (arr: RouteItem[]) => {
         if (v.children) delete v.children;
     });
     return arr;
-};
-// 路由过滤递归函数
-const filterRoutesFun = (arr: RouteItem[]) => {
-    return arr
-        .filter((item: RouteItem) => !item.meta?.isHide)
-        .map((item: RouteItem) => {
-            item = Object.assign({}, item);
-            if (item.children) item.children = filterRoutesFun(item.children);
-            return item;
-        });
 };
 // 监听菜单与布局变化，动态赋值给菜单中
 watch([routesList, () => themeConfig.value.layout, () => themeConfig.value.isClassicSplitMenu], () => {

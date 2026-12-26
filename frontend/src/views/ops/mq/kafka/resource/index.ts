@@ -1,5 +1,6 @@
 import { ResourceTypeEnum } from '@/common/commonEnum';
 import { registerCommand, registerContributor, registerMenu, type TreeCommandCtx } from '@/views/ops/resource';
+import { encodeNodePath } from '@/views/ops/resource';
 import { defineResourceConfig } from '@/views/ops/resource';
 import { createResourceOpTab } from '@/views/ops/resource';
 import { listSortedResourcesByTag } from '@/views/ops/resource';
@@ -20,6 +21,12 @@ const NodeKafka = defineAsyncComponent(() => import('./NodeKafka.vue'));
  * kafka 资源树节点 kind 常量
  */
 export const KafkaKind = 'kafka';
+
+/** kafka 集群根节点 path 段 */
+export const kafkaNodePath = (code: string) => [{ kind: KafkaKind, code }];
+
+/** kafka 集群根节点 key（path 编码） */
+export const kafkaNodeKey = (code: string) => encodeNodePath(kafkaNodePath(code));
 
 const getKafkaOpTab = async (kafka: Record<string, unknown>, nodeKey?: string | number) => {
     const tabKey = `kafka.${kafka.code}`;
@@ -59,15 +66,26 @@ registerContributor({
     resourceType: ResourceTypeEnum.MqKafka.value,
     selectable: true,
     renderer: NodeKafka,
-    // 节点 key 带 `kafka.` 前缀，定位 code 取 params.code（= 集群 code）而非 key
+    // 节点 key 由 path 派生（kafka:<code>），定位 code 取 params.code（= 集群 code，与 path 末段一致）
     locateCode: (node) => node.params.code as string,
     loadRoots: async (tagPath) => {
         const list = await listSortedResourcesByTag(ResourceTypeEnum.MqKafka.value, tagPath ?? '');
         return list.map((x) => ({
-            key: `kafka.${x.code}`,
+            key: kafkaNodeKey(x.code),
+            path: kafkaNodePath(x.code),
             kind: KafkaKind,
             label: x.name,
-            params: { ...x, hosts: x.host, tagPath: tagPath ?? '' },
+            params: {
+                code: x.code,
+                name: x.name,
+                host: x.host,
+                hosts: x.host,
+                port: x.port,
+                variant: x.variant,
+                status: x.status,
+                remark: x.remark,
+                tagPath: tagPath ?? '',
+            },
         }));
     },
 });

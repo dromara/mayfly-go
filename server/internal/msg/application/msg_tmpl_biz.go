@@ -51,7 +51,7 @@ func (m *msgTmplBizAppImpl) SaveBizTmpl(ctx context.Context, bizTmpl *dto.MsgTmp
 		BizId:   bizId,
 		BizType: bizType,
 	}
-	bound := m.GetByCond(msgTmplBiz) == nil
+	bound := m.GetByCond(ctx, msgTmplBiz) == nil
 
 	// 绑定未变：不重复写也不校验（否则改业务侧任何无关字段都会被一条早已存在的坏绑定拦下）
 	if bound && msgTmplBiz.TmplId == msgTmplId {
@@ -114,11 +114,11 @@ func (m *msgTmplBizAppImpl) Send(ctx context.Context, sendParam *dto.BizMsgTmplS
 		BizId:   sendParam.BizId,
 		BizType: sendParam.BizType,
 	}
-	if err := m.GetByCond(msgTmplBiz); err != nil {
+	if err := m.GetByCond(ctx, msgTmplBiz); err != nil {
 		return errorx.NewBizI(ctx, imsg.ErrMsgTmplBizNotBound)
 	}
 
-	mstTmpl, err := m.msgTmplApp.GetById(msgTmplBiz.TmplId)
+	mstTmpl, err := m.msgTmplApp.GetById(ctx, msgTmplBiz.TmplId)
 	if err != nil {
 		return errorx.NewBizI(ctx, imsg.ErrMsgTmplIdNotExist, "id", msgTmplBiz.TmplId)
 	}

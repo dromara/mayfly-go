@@ -123,7 +123,7 @@ type RunService interface {
 	RunSync(ctx context.Context, req *EnqueueReq) (*entity.Run, error)
 
 	// GetPageList 分页查询运行记录
-	GetPageList(condition *entity.Run, pageParam model.PageParam, orderBy ...string) (*model.PageResult[*entity.Run], error)
+	GetPageList(ctx context.Context, condition *entity.Run, pageParam model.PageParam, orderBy ...string) (*model.PageResult[*entity.Run], error)
 
 	// Cancel 取消一个排队/运行中的运行（急停/人工取消）。
 	// 已终态或已被其它路径收尾时返回 ErrRunNotCancelable（调用方据此区分「无事发生」与失败）
@@ -267,7 +267,7 @@ func (r *runServiceAppImpl) Enqueue(ctx context.Context, req *EnqueueReq) (*enti
 		return nil, errorx.NewBizI(ctx, imsg.ErrRunEnqueueInstructionRequired)
 	}
 	// 急停守护（唯一结构收口点，见函数注释）
-	if err := guardDispatch(r.governance); err != nil {
+	if err := guardDispatch(ctx, r.governance); err != nil {
 		return nil, err
 	}
 
@@ -280,7 +280,7 @@ func (r *runServiceAppImpl) Enqueue(ctx context.Context, req *EnqueueReq) (*enti
 	}
 	if run.Id == 0 {
 		// 冲突跳过 → 已存在同幂等键运行：回查既有运行返回（短路，不重复入队/不重复消耗 LLM）
-		existing, err := r.GetRepo().GetByIdempotencyKey(idemKey)
+		existing, err := r.GetRepo().GetByIdempotencyKey(ctx, idemKey)
 		if err != nil {
 			return nil, err
 		}
@@ -329,7 +329,7 @@ func (r *runServiceAppImpl) RunSync(ctx context.Context, req *EnqueueReq) (*enti
 	}
 	if run.Id == 0 {
 		// 命中幂等键：已存在同键运行，回查返回（短路，不重复执行/不重复消耗 LLM）
-		existing, err := r.GetRepo().GetByIdempotencyKey(idemKey)
+		existing, err := r.GetRepo().GetByIdempotencyKey(ctx, idemKey)
 		if err != nil {
 			return nil, err
 		}
@@ -344,7 +344,7 @@ func (r *runServiceAppImpl) RunSync(ctx context.Context, req *EnqueueReq) (*enti
 	// 回查终态行（summary/token/关联会话等真值由 execute 写库，内存对象没有）。
 	// 旧写法「回查失败就 return run, nil」会把内存里初始置好的 running 当作结果告人，
 	// 调用方（提案链路）据 Status 判成败 → 变更已真实执行却把提案标 failed
-	finished, err := r.GetById(run.Id)
+	finished, err := r.GetById(ctx, run.Id)
 	switch {
 	case err == nil && finished != nil:
 		return finished, nil
@@ -362,8 +362,8 @@ func (r *runServiceAppImpl) RunSync(ctx context.Context, req *EnqueueReq) (*enti
 }
 
 // GetPageList 分页查询运行记录
-func (r *runServiceAppImpl) GetPageList(condition *entity.Run, pageParam model.PageParam, orderBy ...string) (*model.PageResult[*entity.Run], error) {
-	return r.GetRepo().GetPageList(condition, pageParam, orderBy...)
+func (r *runServiceAppImpl) GetPageList(ctx context.Context, condition *entity.Run, pageParam model.PageParam, orderBy ...string) (*model.PageResult[*entity.Run], error) {
+	return r.GetRepo().GetPageList(ctx, condition, pageParam, orderBy...)
 }
 
 // HasActiveRun 判断触发源是否存在非终态运行（重叠防护）
@@ -374,7 +374,7 @@ func (r *runServiceAppImpl) HasActiveRun(ctx context.Context, triggerType, trigg
 // Cancel 取消排队/运行中的运行：置为 canceled，并取消本实例在途 ctx。
 // 已终态返回 ErrRunNotCancelable（不抹平成「成功」，否则前端与清场计数都会拿到假结果）
 func (r *runServiceAppImpl) Cancel(ctx context.Context, runId uint64) error {
-	run, err := r.GetById(runId)
+	run, err := r.GetById(ctx, runId)
 	if err != nil {
 		return err
 	}
@@ -438,7 +438,7 @@ func (r *runServiceAppImpl) Cancel(ctx context.Context, runId uint64) error {
 // 返回实际取消数量：“已终态不可取消”属正常无事发生，不计入成功数（旧写法 Cancel 返回 nil
 // 使计数把没改到行的运行也算进去，看板与前端都拿到夸大的清场结果）。
 func (r *runServiceAppImpl) CancelAllActive(ctx context.Context) (int, error) {
-	runs, err := r.GetRepo().SelectByCond(model.NewCond().In("status", entity.ActiveRunStatuses))
+	runs, err := r.GetRepo().SelectByCond(ctx, model.NewCond().In("status", entity.ActiveRunStatuses))
 	if err != nil {
 		return 0, err
 	}
@@ -517,7 +517,7 @@ func (r *runServiceAppImpl) SweepInterruptedRuns(ctx context.Context) error {
 	// 只按状态取候选，租约是否过期在 Go 侧按各行自己的超时判定：
 	// 「started_at + timeout + 宽限期」里的 timeout 是 per-run 列，写进 SQL 要碰
 	// MySQL/SQLite 两种时间运算方言且更易错；running 行数量有界（工作池并发上限），全取代价可忽略
-	runs, err := r.GetRepo().SelectByCond(model.NewCond().EqStrict("status", entity.RunStatusRunning))
+	runs, err := r.GetRepo().SelectByCond(ctx, model.NewCond().EqStrict("status", entity.RunStatusRunning))
 	if err != nil {
 		return err
 	}

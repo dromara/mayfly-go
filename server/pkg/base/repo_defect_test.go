@@ -142,7 +142,7 @@ func TestGetByIdWithColsKeepsPrimaryKey(t *testing.T) {
 	repo := newTestRepo()
 	created := newLoadedRepo(t, repo)
 
-	loaded, err := repo.GetById(created.Id, "name")
+	loaded, err := repo.GetById(context.Background(), created.Id, "name")
 	if err != nil {
 		t.Fatalf("get by id failed: %v", err)
 	}
@@ -168,7 +168,7 @@ func TestSelectByCondWithColsKeepsPrimaryKey(t *testing.T) {
 	repo := newTestRepo()
 	newLoadedRepo(t, repo)
 
-	list, err := repo.SelectByCond(model.NewCond(), "name")
+	list, err := repo.SelectByCond(context.Background(), model.NewCond(), "name")
 	if err != nil {
 		t.Fatalf("select by cond failed: %v", err)
 	}
@@ -192,7 +192,7 @@ func TestQueryDeletedRowsRequiresIncludeDeleted(t *testing.T) {
 	}
 
 	var live []*ReviewEntity
-	if err := repo.SelectByCondToAny(model.NewCond().Dest(&live), &live); err != nil {
+	if err := repo.SelectByCondToAny(context.Background(), model.NewCond().Dest(&live), &live); err != nil {
 		t.Fatalf("select live failed: %v", err)
 	}
 	if len(live) != 0 {
@@ -200,7 +200,7 @@ func TestQueryDeletedRowsRequiresIncludeDeleted(t *testing.T) {
 	}
 
 	var all []*ReviewEntity
-	if err := repo.SelectByCondToAny(model.NewCond().IncludeDeleted().Dest(&all), &all); err != nil {
+	if err := repo.SelectByCondToAny(context.Background(), model.NewCond().IncludeDeleted().Dest(&all), &all); err != nil {
 		t.Fatalf("select including deleted failed: %v", err)
 	}
 	if len(all) != 1 {
@@ -248,7 +248,7 @@ func TestCountByCondReportsError(t *testing.T) {
 	}
 	// 表名取自未迁移的实体，统计必然失败
 	missing := &RepoImpl[*missingEntity]{}
-	count, err := missing.CountByCond(model.NewCond())
+	count, err := missing.CountByCond(context.Background(), model.NewCond())
 	if err == nil {
 		t.Fatalf("count against a missing table returned no error, count = %d", count)
 	}
@@ -266,7 +266,7 @@ func TestGetByIdsEmptyIdsDoesNotScanTable(t *testing.T) {
 	}
 
 	for name, ids := range map[string][]uint64{"nil": nil, "empty": {}} {
-		list, err := repo.GetByIds(ids)
+		list, err := repo.GetByIds(context.Background(), ids)
 		if err != nil {
 			t.Fatalf("GetByIds(%s) failed: %v", name, err)
 		}
@@ -325,7 +325,7 @@ func TestConcurrentFirstUseIsRaceFree(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if _, err := repo.CountByCond(model.NewCond().Eq("name", "origin")); err != nil {
+			if _, err := repo.CountByCond(context.Background(), model.NewCond().Eq("name", "origin")); err != nil {
 				t.Errorf("concurrent count failed: %v", err)
 			}
 			if model := repo.NewModel(); model == nil {
@@ -403,7 +403,7 @@ func TestGetByIdMissingRowIsNotFound(t *testing.T) {
 	setupTestDb(t)
 	repo := newTestRepo()
 
-	_, err := repo.GetById(4242)
+	_, err := repo.GetById(context.Background(), 4242)
 	if !model.IsNotFound(err) {
 		t.Fatalf("error = %v, want one wrapping model.ErrNotFound", err)
 	}
@@ -613,7 +613,7 @@ func TestSelectByCondKeepsCondProjection(t *testing.T) {
 	}
 
 	// 投影生效时未选中的列应保持零值：Age 没躲过 42 就说明投影被丢掉了
-	list, err := repo.SelectByCond(model.NewCond().Columns("name"))
+	list, err := repo.SelectByCond(context.Background(), model.NewCond().Columns("name"))
 	if err != nil {
 		t.Fatalf("select: %v", err)
 	}
@@ -622,7 +622,7 @@ func TestSelectByCondKeepsCondProjection(t *testing.T) {
 	}
 
 	// 分页入口同一契约
-	page, err := repo.PageByCond(model.NewCond().Columns("name"), model.PageParam{PageNum: 1, PageSize: 10})
+	page, err := repo.PageByCond(context.Background(), model.NewCond().Columns("name"), model.PageParam{PageNum: 1, PageSize: 10})
 	if err != nil {
 		t.Fatalf("page: %v", err)
 	}
@@ -631,7 +631,7 @@ func TestSelectByCondKeepsCondProjection(t *testing.T) {
 	}
 
 	// 显式列参数优先于 cond 内投影，且自动补主键
-	explicit, err := repo.SelectByCond(model.NewCond().Columns("name"), "age")
+	explicit, err := repo.SelectByCond(context.Background(), model.NewCond().Columns("name"), "age")
 	if err != nil {
 		t.Fatalf("select with cols: %v", err)
 	}
@@ -640,14 +640,14 @@ func TestSelectByCondKeepsCondProjection(t *testing.T) {
 	}
 
 	// GetByIds 不传 cols 时沿用 cond 的空投影即全列查询，显式 cols 时补主键
-	byIds, err := repo.GetByIds([]uint64{created.Id})
+	byIds, err := repo.GetByIds(context.Background(), []uint64{created.Id})
 	if err != nil {
 		t.Fatalf("get by ids: %v", err)
 	}
 	if len(byIds) != 1 || byIds[0].Age != 42 {
 		t.Fatalf("GetByIds 无 cols 时应为全列查询：Age=%d", byIds[0].Age)
 	}
-	projected, err := repo.GetByIds([]uint64{created.Id}, "name")
+	projected, err := repo.GetByIds(context.Background(), []uint64{created.Id}, "name")
 	if err != nil {
 		t.Fatalf("get by ids with cols: %v", err)
 	}

@@ -14,8 +14,8 @@ import (
 // 同一套实现，避免两份代码各自漂移。
 
 // getAclDbCode 取库编码并校验库存在（不存在返回业务错误）。
-func (a *tableAclAppImpl) getAclDbCode(dbCode string) (string, error) {
-	db, err := a.dbRepo.GetByCode(dbCode)
+func (a *tableAclAppImpl) getAclDbCode(ctx context.Context, dbCode string) (string, error) {
+	db, err := a.dbRepo.GetByCode(ctx, dbCode)
 	if err != nil {
 		return "", err
 	}
@@ -27,11 +27,11 @@ func (a *tableAclAppImpl) getAclDbCode(dbCode string) (string, error) {
 
 // ensureAclBelongs 更新（id != 0）时校验策略归属：策略表同时承载其它对象种类与其它库的
 // 规则，不能只凭 id 改写。
-func (a *tableAclAppImpl) ensureAclBelongs(id uint64, kind, dbCode, errMsg string) error {
+func (a *tableAclAppImpl) ensureAclBelongs(ctx context.Context, id uint64, kind, dbCode, errMsg string) error {
 	if id == 0 {
 		return nil
 	}
-	existing, err := a.policyApp.GetById(id)
+	existing, err := a.policyApp.GetById(ctx, id)
 	if err != nil {
 		return err
 	}
@@ -59,7 +59,7 @@ func (a *tableAclAppImpl) cleanupAclConflicts(ctx context.Context, records []*ac
 
 // listAclByScope 某库某对象种类的规则清单（列表 VO 由 toVO 转换）；库不存在返回空清单。
 func listAclByScope[T any](ctx context.Context, dbRepo dbCodeReader, policyApp accessapp.PolicyRecordApp, dbCode, kind string, toVO func(dbCode string, record *accessentity.PolicyRecord) T) ([]T, error) {
-	db, err := dbRepo.GetByCode(dbCode)
+	db, err := dbRepo.GetByCode(ctx, dbCode)
 	if err != nil {
 		return nil, err
 	}
@@ -81,14 +81,14 @@ func listAclByScope[T any](ctx context.Context, dbRepo dbCodeReader, policyApp a
 // 取到后仍校验归属库可读（与查询列表同一仓储口径）。
 func getAclByID[T any](ctx context.Context, dbRepo dbCodeReader, policyApp accessapp.PolicyRecordApp, id uint64, kind string, toVO func(dbCode string, record *accessentity.PolicyRecord) T) (T, error) {
 	var zero T
-	record, err := policyApp.GetById(id)
+	record, err := policyApp.GetById(ctx, id)
 	if err != nil {
 		return zero, err
 	}
 	if record == nil || record.ObjectKind != kind {
 		return zero, nil
 	}
-	if _, err := dbRepo.GetByCode(record.ScopeRef); err != nil {
+	if _, err := dbRepo.GetByCode(ctx, record.ScopeRef); err != nil {
 		return zero, err
 	}
 	return toVO(record.ScopeRef, record), nil
@@ -96,7 +96,7 @@ func getAclByID[T any](ctx context.Context, dbRepo dbCodeReader, policyApp acces
 
 // deleteAclByID 删除指定对象种类的规则；不是该种类时为幂等空操作。
 func deleteAclByID(ctx context.Context, policyApp accessapp.PolicyRecordApp, id uint64, kind string) error {
-	record, err := policyApp.GetById(id)
+	record, err := policyApp.GetById(ctx, id)
 	if err != nil {
 		return err
 	}

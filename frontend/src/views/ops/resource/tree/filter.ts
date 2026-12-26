@@ -1,7 +1,7 @@
 import { matchPrefixSubsequence } from '@/common/utils/string';
 import { i18n } from '@/i18n';
 
-import { ERROR_KIND, LOADING_KIND, type TreeNode } from './types';
+import { ERROR_KIND, LOADING_KIND, type LocateChild, type TreeNode } from './types';
 
 /** 标签的高亮片段：text 为原文切片，hit 表示该片段是否由查询词命中 */
 export interface LabelSegment {
@@ -13,23 +13,22 @@ export interface LabelSegment {
 const isPseudoNode = (node: { kind?: unknown }): boolean => node.kind === LOADING_KIND || node.kind === ERROR_KIND;
 
 /**
- * 节点展示文本：默认 `t(label)`，贡献者可用 `displayLabel` 字段覆盖。
+ * 节点展示文本：`displayLabel` 覆盖 > `labelKey` 译文 > `label` 原文。
  *
- * 为什么默认要翻译：label 既可能是原始名称（表名、实例名），也可能是 i18n key（'db.table' 等菜单节点），
- * 而行渲染走的是 $t(label)。过滤拿裸 key 做子序列匹配会出现「搜中文『表』搜不到、而 key 里的字母 tab 反而命中」。
+ * 固定文案节点显式声明 `labelKey`，不靠 label 里有没有 '.' 猜 i18n key：
+ * label 是资源原文（表名、实例名），可能天然带点（如 schema.table），猜法会把真实名称误丢进 i18n 查询，
+ * 漏标 key 的菜单节点也会以裸 key 参与匹配（搜中文搜不到、key 里的字母反而命中）。
  *
- * 为什么是数据字段而不是贡献者函数入 register：加载节点时贡献者手里就握着原始 VO，算好一段文本是它本有的职责；
- * 放在数据上能让过滤/高亮/计数/行渲染四条路径取到同一个值（它们全调本函数），且核心依旧零 kind 知识。
+ * 行渲染、搜索过滤、命中高亮、命中计数四条路径全调本函数取同一个值，且核心依旧零 kind 知识。
  */
-export function nodeDisplayLabel(node: { label?: unknown; displayLabel?: unknown }): string {
+export function nodeDisplayLabel(node: { label?: unknown; labelKey?: unknown; displayLabel?: unknown }): string {
     const override = node.displayLabel;
     if (typeof override === 'string' && override) return override;
 
-    const raw = String(node.label ?? '');
-    // 不含 '.' 的串不可能是 i18n key（字典顶层全是命名空间），直接返回：
-    // 过滤谓词与计数都是逐节点热路径，这一步省掉表名/主机名等绝大多数节点的一次消息解析
-    if (!raw.includes('.')) return raw;
-    return i18n.global.t(raw);
+    const key = node.labelKey;
+    if (typeof key === 'string' && key) return i18n.global.t(key);
+
+    return String(node.label ?? '');
 }
 
 /**
@@ -45,7 +44,7 @@ export function matchQueryOnText(query: string, text: string): number[] | null {
 /**
  * 资源树搜索谓词（前缀子序列匹配展示文本，与树库无关，由容器接线到引擎 filter）。
  *
- * 占位/错误行是懒加载水合层的 UI 伪节点，其 label 存的是 i18n key（如 'common.processing'），
+ * 占位/错误行是懒加载水合层的 UI 伪节点，其 labelKey 是固定文案 key（如 'common.processing'），
  * 必须先于文本匹配排除：搜索词恰为该 key 的子序列时（如 'org' ⊆ 'common.processing'），
  * el-tree-v2 的 doFilter 会把命中的占位节点整条父链标记为展开，使未水合的节点在搜索时
  * 集体停在「加载中」且不发任何请求（引擎内部展开态不回传业务层，无人 hydrate）。
@@ -53,7 +52,7 @@ export function matchQueryOnText(query: string, text: string): number[] | null {
  *
  * 空查询放行所有节点：语义是「不过滤」，其展开副作用由 VirtualTree 清空过滤后复位受控展开态抵消。
  */
-export function nodeMatchesQuery(query: string, node: { kind?: unknown; label?: unknown; displayLabel?: unknown }): boolean {
+export function nodeMatchesQuery(query: string, node: { kind?: unknown; label?: unknown; labelKey?: unknown; displayLabel?: unknown }): boolean {
     if (!query) return true;
     if (isPseudoNode(node)) return false;
     return matchQueryOnText(query, nodeDisplayLabel(node)) !== null;
@@ -98,9 +97,11 @@ export function labelHitSegments(query: string, text: string): LabelSegment[] | 
 export type NodeVisibilityFilter = (node: {
     kind?: unknown;
     label?: unknown;
+    labelKey?: unknown;
     displayLabel?: unknown;
     parentKey?: unknown;
     params?: unknown;
+    path?: LocateChild[];
 }) => boolean;
 
 /**
@@ -185,10 +186,12 @@ export function collectMatchKeys(
 /**
  * 收集引擎在该查询词下真的会渲染的行 key（文档序），与 el-tree-v2 的 flattenTree 等价。
  *
- * 规则抄自 useFilter.doFilter + useTree 的 flattenTree：
- * - 只下钻已展开节点（flattenTree 按 expandedKeySet 决定是否 push 子级）；
- * - 无过滤：展开链上每一行都渲染，含占位/错误行（它们本来就是界面上看得见的一行，算行序不能漏）；
- * - 有过滤：只有「自身命中」或「后代里有命中」的节点不被隐藏，命中节点的未命中子级整体消失。
+ * 规则抄自 useFilter.doFilter + useTree 的 flattenTree，以及 VirtualTree.applyFilter 的受控展开复位：
+ * - 无过滤：沿业务展开集收集展开链上每一行（含占位/错误行，它们本来就是界面上看得见的一行）；
+ * - 有过滤：doFilter 对全树（含未展开子树）求值，自身与后代都无命中的节点进 hiddenKeys；命中节点的
+ *   祖先即使自身不命中、且未展开，也仍在 flattenTree 里占一行（引擎展开集随后被业务 expandedKeys
+ *   覆盖，未展开子树是否下钻仍看业务展开集）——因此先算全树 matched（自身命中或后代命中），
+ *   再按文档序输出 matched 节点，已展开的继续下钻其 matched 子级。
  *
  * 为何业务层要自己再算一份行序：定位跳转需要「目标行是第几行」，而引擎的 scrollToItem
  * 在过滤态下对合法下标也会返回错位偏移（实测 32 行列表 idx=26 → scrollTop 0，
@@ -201,21 +204,46 @@ export function collectVisibleRowKeys(
     extra?: NodeVisibilityFilter,
     acc: string[] = [],
 ): string[] {
-    const hit = hitOf(query, extra);
+    // 完全无过滤时引擎渲染展开链上的每一行（含占位/错误行）
+    if (!query && !extra) {
+        const walkAll = (list: TreeNode[]) => {
+            for (const node of list) {
+                acc.push(node.key);
+                if (node.children?.length && expandedKeys.has(node.key)) {
+                    walkAll(node.children);
+                }
+            }
+        };
+        walkAll(nodes);
+        return acc;
+    }
+
     // 「有过滤」= 有查询词 **或** 有视图级判定：引擎两者都会隐藏行，行序必须同样两者都算，
     // 否则只选类型不搜字时 visibleRowKeys 会多算被隐藏的行，scrollToIndex 落到错行
-    const filtering = !!query || !!extra;
-    for (const node of nodes) {
-        const childRows =
-            node.children?.length && expandedKeys.has(node.key) ? collectVisibleRowKeys(query, node.children, expandedKeys, extra) : [];
-        // 完全无过滤时引擎渲染展开链上的每一行（含占位/错误行）；有过滤时与引擎谓词同一个命中规则（
-        // 文本查询下占位行被排除，仅视图级筛选时占位行的可见性由视图谓词自己定，如类型筛选跟随父）
-        const selfVisible = filtering ? hit(node) : true;
-        if (selfVisible || childRows.length) {
-            acc.push(node.key);
-            acc.push(...childRows);
+    const hit = hitOf(query, extra);
+    const matchedMemo = new Map<string, boolean>();
+    // doFilter 的命中判定不依赖展开态：节点自身命中或任一后代命中即留在 flattenTree 中
+    const matched = (node: TreeNode): boolean => {
+        const cached = matchedMemo.get(node.key);
+        if (cached !== undefined) {
+            return cached;
         }
-    }
+        const ok = hit(node) || !!node.children?.some(matched);
+        matchedMemo.set(node.key, ok);
+        return ok;
+    };
+    const walkMatched = (list: TreeNode[]) => {
+        for (const node of list) {
+            if (!matched(node)) {
+                continue;
+            }
+            acc.push(node.key);
+            if (node.children?.length && expandedKeys.has(node.key)) {
+                walkMatched(node.children);
+            }
+        }
+    };
+    walkMatched(nodes);
     return acc;
 }
 

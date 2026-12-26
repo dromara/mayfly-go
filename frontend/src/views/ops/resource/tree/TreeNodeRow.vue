@@ -1,6 +1,6 @@
 <template>
     <div
-        class="tree-row w-full flex items-center cursor-pointer select-none h-7 pr-1.5"
+        class="tree-row w-full flex items-center cursor-pointer select-none h-[26px] pr-1.5"
         :title="data.labelRemark"
         @mouseenter="onRowEnter"
         @mouseleave="onRowLeave"

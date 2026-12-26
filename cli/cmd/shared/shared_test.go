@@ -98,7 +98,9 @@ func TestGetCodeFromFlags(t *testing.T) {
 		want string
 	}{
 		{"code flag", []string{"--code", "mc-1"}, "mc-1"},
+		{"hidden id alias is read as code", []string{"--id", "mc-legacy"}, "mc-legacy"},
 		{"blank code falls through", []string{"--code", "   "}, ""},
+		{"blank id alias falls through", []string{"--id", "   "}, ""},
 		{"none", nil, ""},
 	}
 	for _, tt := range tests {
@@ -129,6 +131,16 @@ func TestGetCodesFromFlags(t *testing.T) {
 			t.Fatalf("GetCodesFromFlags() = %v", got)
 		}
 	})
+	t.Run("hidden ids alias is read as codes", func(t *testing.T) {
+		cmd := newCodeTestCmd()
+		if err := cmd.ParseFlags([]string{"--ids", "mc-1,mc-2"}); err != nil {
+			t.Fatal(err)
+		}
+		got := GetCodesFromFlags(cmd)
+		if len(got) != 2 || got[0] != "mc-1" || got[1] != "mc-2" {
+			t.Fatalf("GetCodesFromFlags() = %v", got)
+		}
+	})
 	t.Run("none", func(t *testing.T) {
 		cmd := newCodeTestCmd()
 		if got := GetCodesFromFlags(cmd); got != nil {
@@ -147,5 +159,51 @@ func TestHasResourceCodeFlag(t *testing.T) {
 	}
 	if !HasResourceCodeFlag(cmd) {
 		t.Fatal("expected true when --code is given")
+	}
+
+	aliasCmd := newCodeTestCmd()
+	if err := aliasCmd.ParseFlags([]string{"--id", "mc-legacy"}); err != nil {
+		t.Fatal(err)
+	}
+	if !HasResourceCodeFlag(aliasCmd) {
+		t.Fatal("expected true when hidden --id alias is given")
+	}
+}
+
+func TestResourceCodeCompatAliasesAreHiddenAndRequired(t *testing.T) {
+	hiddenCmd := newCodeTestCmd()
+	for _, name := range []string{"id", "ids"} {
+		f := hiddenCmd.Flags().Lookup(name)
+		if f == nil || !f.Hidden {
+			t.Fatalf("compat alias --%s must exist and be hidden: %+v", name, f)
+		}
+	}
+
+	newRequiredCmd := func() *cobra.Command {
+		cmd := &cobra.Command{
+			Use:           "required-test",
+			SilenceUsage:  true,
+			SilenceErrors: true,
+			RunE: func(c *cobra.Command, _ []string) error {
+				_, err := GetCodeFromFlags(c, "machine")
+				return err
+			},
+		}
+		AddResourceCodeFlags(cmd, "machine", "machine code")
+		MarkResourceCodeRequired(cmd)
+		return cmd
+	}
+
+	cmd := newRequiredCmd()
+	cmd.SetArgs(nil)
+	if err := cmd.Execute(); err == nil {
+		t.Fatal("expected error when neither --code nor --id is provided")
+	}
+	for _, args := range [][]string{{"--code", "mc_1"}, {"--id", "mc_2"}} {
+		cmd := newRequiredCmd()
+		cmd.SetArgs(args)
+		if err := cmd.Execute(); err != nil {
+			t.Fatalf("Execute(%v): %v", args, err)
+		}
 	}
 }

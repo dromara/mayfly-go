@@ -9,6 +9,7 @@ import (
 
 	fileentity "mayfly-go/internal/file/domain/entity"
 	flowentity "mayfly-go/internal/flow/domain/entity"
+	tagentity "mayfly-go/internal/tag/domain/entity"
 	"mayfly-go/migration/migrations/initdb"
 	"mayfly-go/migration/migrations/migrationx"
 	"mayfly-go/migration/migrations/migtest"
@@ -219,10 +220,11 @@ func unknownAccessModeCount(t *testing.T, db *gorm.DB) int {
 //
 // 不能只是跑 Init→V1_11 就完事：Init 是按**当前**实体 AutoMigrate 建表的，跑完之后
 // 表结构已经是新版，改列类型那条分支根本不会触发（全新库测试正是因此漏掉了升级风险）。
-// 所以这里先跑完旧链，再把本次要改的三张表**降级**回 v1.12.0 时代的形态：
+// 所以这里先跑完旧链，再把本次要改的表**降级**回旧版本时代的形态：
 //   - t_db_sql_exec：old_value 是 varchar(5000)、无 new_value
 //   - t_sys_file：无 access_mode
 //   - t_flow_procinst：无 planned_exec_time
+//   - t_resource_auth_cert：身份列叫 name（旧库形态，待 v1.13.0 改名为 code）
 func upgradeFixture(t *testing.T, db *gorm.DB, longValue string) {
 	t.Helper()
 	require.NoError(t, migtest.NewChainMigrator(db, migtest.Concat(initdb.Migrations, v19.Migrations, v110.Migrations, v111.Migrations, v112.Migrations)).Migrate())
@@ -250,6 +252,15 @@ func upgradeFixture(t *testing.T, db *gorm.DB, longValue string) {
 		require.NoError(t, db.Exec(stmt).Error, "降级语句执行失败：%s", stmt)
 	}
 
+	// 降级凭证表身份列：旧库 t_resource_auth_cert 的列叫 name（无索引），
+	// t_db.auth_cert_name 与 t_machine_exec_task.auth_cert_name 已由旧实体建出。
+	// 不降级的话 v1.13.0-auth-cert-code-rename 在升级路径上只会命中原有两张表，
+	// 凭证表本身的改列分支永远走不到（MySQL 5.7 不支持 RENAME COLUMN 的坑位正在这里）
+	if db.Migrator().HasIndex(&tagentity.ResourceAuthCert{}, "idx_auth_cert_code") {
+		require.NoError(t, db.Migrator().DropIndex(&tagentity.ResourceAuthCert{}, "idx_auth_cert_code"))
+	}
+	require.NoError(t, db.Migrator().RenameColumn(&tagentity.ResourceAuthCert{}, "code", "name"))
+
 	// 前置条件：老库里确实还没有本次要加的列，否则测的就不是升级路径
 	require.False(t, db.Migrator().HasColumn(&dbentity.DbSQLExec{}, "new_value"),
 		"降级后不该有 new_value 列，测试前提已失效")
@@ -257,6 +268,10 @@ func upgradeFixture(t *testing.T, db *gorm.DB, longValue string) {
 		"降级后不该有 access_mode 列，测试前提已失效")
 	require.False(t, db.Migrator().HasColumn(&flowentity.Procinst{}, "planned_exec_time"),
 		"降级后不该有 planned_exec_time 列，测试前提已失效")
+	require.False(t, db.Migrator().HasColumn(&tagentity.ResourceAuthCert{}, "code"),
+		"降级后凭证表不该有 code 列，测试前提已失效")
+	require.True(t, db.Migrator().HasColumn(&tagentity.ResourceAuthCert{}, "name"),
+		"降级后凭证表身份列必须是 name")
 
 	// 记账表里抹掉本次要跑的迁移，让 gormigrate 也把它们当「未执行」——
 	// 这正是真实升级时的状态：用户库里只记着老版本的 ID

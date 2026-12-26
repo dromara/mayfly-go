@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia';
 import { milvusApi } from '@/views/ops/milvus/api';
-import { setCurrentAcName } from './authCert';
+import { setCurrentAcCode } from './authCert';
 
 /** 按 store id 记录数据库列表刷新代际，丢弃过期响应，避免快速切换凭证/重载时旧响应覆盖新状态 */
 const refreshSeqByStore = new Map<string, number>();
@@ -20,7 +20,7 @@ export const useMilvusStore = (id: string = 'milvusStore') =>
             selectedDb: 'default',
             collections: [],
             selectedCollection: '',
-            authCertName: '',
+            authCertCode: '',
         }),
         actions: {
             setDbs(dbs: MilvusDb[]) {
@@ -74,9 +74,9 @@ export const useMilvusStore = (id: string = 'milvusStore') =>
                 this.selectedDb = 'default';
                 this.dbs = [];
             },
-            setAuthCertName(name: string) {
-                this.authCertName = name;
-                setCurrentAcName(name);
+            setAuthCertCode(code: string) {
+                this.authCertCode = code;
+                setCurrentAcCode(code);
             },
         },
     })();

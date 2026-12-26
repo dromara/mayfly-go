@@ -7,8 +7,6 @@ import (
 	"mayfly-go/pkg/biz"
 	"mayfly-go/pkg/req"
 	"mayfly-go/pkg/utils/collx"
-
-	"github.com/spf13/cast"
 )
 
 type AlertInhibition struct {
@@ -29,14 +27,14 @@ func (a *AlertInhibition) ReqConfs() *req.Confs {
 
 func (a *AlertInhibition) List(rc *req.Ctx) {
 	condition := rc.BindQuery[entity.AlertInhibitionQuery]()
-	res, err := a.inhibitionApp.GetAlertInhibitionList(condition)
+	res, err := a.inhibitionApp.GetAlertInhibitionList(rc.MetaCtx, condition)
 	biz.ErrIsNil(err)
 	rc.ResData = res
 }
 
 func (a *AlertInhibition) GetById(rc *req.Ctx) {
-	id := cast.ToUint64(rc.PathParam("id"))
-	inhibition, err := a.inhibitionApp.GetById(id)
+	id := rc.PathId("id", imsg.ErrInhibitionNotFound)
+	inhibition, err := a.inhibitionApp.GetById(rc.MetaCtx, id)
 	biz.ErrIsNil(err)
 	rc.ResData = inhibition
 }
@@ -49,21 +47,20 @@ func (a *AlertInhibition) Save(rc *req.Ctx) {
 
 func (a *AlertInhibition) Update(rc *req.Ctx) {
 	inhibition := rc.BindJson[entity.AlertInhibition]()
-	inhibition.Id = cast.ToUint64(rc.PathParam("id"))
+	inhibition.Id = rc.PathId("id", imsg.ErrInhibitionNotFound)
 	biz.ErrIsNil(a.inhibitionApp.SaveAlertInhibition(rc.MetaCtx, inhibition))
 }
 
 func (a *AlertInhibition) ChangeStatus(rc *req.Ctx) {
-	id := cast.ToUint64(rc.PathParam("id"))
+	id := rc.PathId("id", imsg.ErrInhibitionNotFound)
 	status := int8(rc.PathParamInt("status"))
 	biz.ErrIsNil(a.inhibitionApp.ChangeStatus(rc.MetaCtx, id, status))
 	rc.ReqParam = collx.Kvs("id", id, "status", status)
 }
 
 func (a *AlertInhibition) Delete(rc *req.Ctx) {
-	idsStr := rc.PathParam("id")
-	rc.ReqParam = idsStr
-	for _, id := range parseCommaIds(idsStr) {
+	rc.ReqParam = rc.PathParam("id")
+	for _, id := range rc.PathIds("id", imsg.ErrInhibitionNotFound) {
 		biz.ErrIsNil(a.inhibitionApp.DeleteInhibition(rc.MetaCtx, id))
 	}
 }

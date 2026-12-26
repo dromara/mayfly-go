@@ -1,8 +1,6 @@
 package api
 
 import (
-	"strings"
-
 	"mayfly-go/internal/agentops/api/form"
 	"mayfly-go/internal/agentops/api/vo"
 	"mayfly-go/internal/agentops/application"
@@ -13,8 +11,9 @@ import (
 	"mayfly-go/pkg/req"
 	"mayfly-go/pkg/scheduler"
 
-	"github.com/spf13/cast"
 	"mayfly-go/internal/agentops/imsg"
+
+	"github.com/spf13/cast"
 )
 
 // AgentTask 定时/计划触发的 Agent 任务 API：任务 CRUD + 手动触发。
@@ -55,7 +54,7 @@ func (a *AgentTask) GetPageList(rc *req.Ctx) {
 	// （指令里常含机器名/库名/业务口径，属于真实信息泄露面）；写侧的归属断言见 Save 更新分支
 	scopeOwnerToCaller(rc, func(accountId uint64) { cond.OwnerAccountId = accountId })
 
-	pageRes, err := a.agentTaskApp.GetPageList(cond, pageParam, "id desc")
+	pageRes, err := a.agentTaskApp.GetPageList(rc.MetaCtx, cond, pageParam, "id desc")
 	biz.ErrIsNil(err)
 
 	resVo := model.PageResultConv[*entity.AgentTask, *vo.AgentTaskVO](pageRes)
@@ -68,7 +67,7 @@ func (a *AgentTask) GetPageList(rc *req.Ctx) {
 // GetById 任务详情（含完整 instruction，供编辑表单回填）
 func (a *AgentTask) GetById(rc *req.Ctx) {
 	id := cast.ToUint64(rc.PathParam("id"))
-	task, err := a.agentTaskApp.GetById(id)
+	task, err := a.agentTaskApp.GetById(rc.MetaCtx, id)
 	biz.ErrIsNil(err)
 	biz.ErrIsNil(assertResourceOwned(rc, task.OwnerAccountId))
 
@@ -112,7 +111,7 @@ func (a *AgentTask) Save(rc *req.Ctx) {
 	// 知道他人任务 id 即可整列覆盖其指令/档位/cron 并把 owner 改成自己（TaskEditableColumns
 	// 含 owner_account_id，而 resolveRunOwner 只拦「直接指定他人为 owner」，拦不住这个）
 	if task.Id != 0 {
-		old, gerr := a.agentTaskApp.GetById(task.Id)
+		old, gerr := a.agentTaskApp.GetById(rc.MetaCtx, task.Id)
 		biz.ErrIsNil(gerr)
 		biz.ErrIsNil(assertResourceOwned(rc, old.OwnerAccountId))
 	}
@@ -121,22 +120,14 @@ func (a *AgentTask) Save(rc *req.Ctx) {
 	rc.ResData = task.Id
 }
 
-// Delete 批量删除任务（逗号分隔 id），逐个删除并解绑 cron
+// Delete 批量删除任务（逗号分隔 id），逐个删除并解绑 cron；归属不明时不得静默删掉
+// （app.Delete 本身不认调用者）
 func (a *AgentTask) Delete(rc *req.Ctx) {
-	idsStr := rc.PathParam("ids")
-	rc.ReqParam = idsStr
-	for _, id := range strings.Split(idsStr, ",") {
-		// 跳过空段：批量删除末尾空串会变成 id=0 的无意义查询
-		if id == "" {
-			continue
-		}
-		taskId := cast.ToUint64(id)
-		// 先取后断言：归属不明时不得静默删掉（app.Delete 本身不认调用者）
-		task, err := a.agentTaskApp.GetById(taskId)
-		biz.ErrIsNil(err)
-		biz.ErrIsNil(assertResourceOwned(rc, task.OwnerAccountId))
-		biz.ErrIsNil(a.agentTaskApp.Delete(rc.MetaCtx, taskId))
-	}
+	deleteOwnedBatch(rc,
+		a.agentTaskApp.GetById,
+		func(task *entity.AgentTask) uint64 { return task.OwnerAccountId },
+		func(id uint64) error { return a.agentTaskApp.Delete(rc.MetaCtx, id) },
+	)
 }
 
 // RunOnce 手动触发一次运行（trigger=manual），返回入队运行的编号供前端跳转执行历史
@@ -146,7 +137,7 @@ func (a *AgentTask) RunOnce(rc *req.Ctx) {
 
 	// 越权派发是本案最危险的入口：dispatchTask 会以**任务 owner** 的身份入队运行，
 	// 只持有 task:run 权限码就能猜 id 以 admin 身份读监控数据、并登记 owner=admin 的变更提案
-	task, err := a.agentTaskApp.GetById(id)
+	task, err := a.agentTaskApp.GetById(rc.MetaCtx, id)
 	biz.ErrIsNil(err)
 	biz.ErrIsNil(assertResourceOwned(rc, task.OwnerAccountId))
 

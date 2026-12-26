@@ -95,16 +95,16 @@ func TestOrchestrationTrailAndCostAggregation(t *testing.T) {
 	require.Equal(t, entity.TriggerTypeOrchestration, parent.TriggerType, "父运行触发类型必须是编排")
 
 	require.Eventually(t, func() bool {
-		got, gerr := runSvc.GetById(parent.Id)
+		got, gerr := runSvc.GetById(context.Background(), parent.Id)
 		return gerr == nil && got != nil && entity.IsTerminal(got.Status)
 	}, 10*time.Second, 50*time.Millisecond, "父运行未在预期时间内收尾")
 
-	got, err := runSvc.GetById(parent.Id)
+	got, err := runSvc.GetById(context.Background(), parent.Id)
 	require.NoError(t, err)
 	require.Equal(t, entity.RunStatusSucceeded, got.Status)
 	require.Contains(t, got.Summary, "最终结论", "父运行 summary 应承载编排报告")
 
-	children, err := runSvc.ListByCond(model.NewCond().EqStrict("parentRunId", parent.Id))
+	children, err := runSvc.ListByCond(context.Background(), model.NewCond().EqStrict("parentRunId", parent.Id))
 	require.NoError(t, err)
 	// planner + 1 步骤 + reviewer
 	require.Len(t, children, 3, "编排轨迹必须按 parent_run_id 可整体筛出")
@@ -151,11 +151,11 @@ func TestOrchestrationReportProposalsComeFromStore(t *testing.T) {
 	parent, err := orch.Orchestrate(context.Background(), &OrchestrateReq{Goal: "排查负载", OwnerAccountId: 1, OwnerUsername: "admin"})
 	require.NoError(t, err)
 	require.Eventually(t, func() bool {
-		got, gerr := runSvc.GetById(parent.Id)
+		got, gerr := runSvc.GetById(context.Background(), parent.Id)
 		return gerr == nil && got != nil && entity.IsTerminal(got.Status)
 	}, 10*time.Second, 50*time.Millisecond, "父运行未在预期时间内收尾")
 
-	got, err := runSvc.GetById(parent.Id)
+	got, err := runSvc.GetById(context.Background(), parent.Id)
 	require.NoError(t, err)
 	report := got.Summary
 	// 先确保谎言真的进了报告：没有它，下面的「当场证伪」断言会比较两个 -1 而恒成立

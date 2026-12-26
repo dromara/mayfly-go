@@ -33,17 +33,17 @@ type MachineCronJob interface {
 	base.App[*entity.MachineCronJob]
 
 	// 分页获取机器任务列表信息
-	GetPageList(condition *entity.MachineCronJob, pageParam model.PageParam, orderBy ...string) (*model.PageResult[*entity.MachineCronJob], error)
+	GetPageList(ctx context.Context, condition *entity.MachineCronJob, pageParam model.PageParam, orderBy ...string) (*model.PageResult[*entity.MachineCronJob], error)
 
 	// 获取分页执行结果列表
-	GetExecPageList(condition *entity.MachineCronJobExec, pageParam model.PageParam, orderBy ...string) (*model.PageResult[*entity.MachineCronJobExec], error)
+	GetExecPageList(ctx context.Context, condition *entity.MachineCronJobExec, pageParam model.PageParam, orderBy ...string) (*model.PageResult[*entity.MachineCronJobExec], error)
 
 	SaveMachineCronJob(ctx context.Context, param *dto.SaveMachineCronJob) error
 
 	Delete(ctx context.Context, id uint64) error
 
 	// 初始化计划任务
-	InitCronJob()
+	InitCronJob(ctx context.Context)
 
 	// 执行cron job
 	//  -  key cron job key
@@ -80,13 +80,13 @@ type runCancelEntry struct {
 var _ MachineCronJob = (*machineCronJobAppImpl)(nil)
 
 // 分页获取机器脚本任务列表
-func (m *machineCronJobAppImpl) GetPageList(condition *entity.MachineCronJob, pageParam model.PageParam, orderBy ...string) (*model.PageResult[*entity.MachineCronJob], error) {
-	return m.GetRepo().GetPageList(condition, pageParam, orderBy...)
+func (m *machineCronJobAppImpl) GetPageList(ctx context.Context, condition *entity.MachineCronJob, pageParam model.PageParam, orderBy ...string) (*model.PageResult[*entity.MachineCronJob], error) {
+	return m.GetRepo().GetPageList(ctx, condition, pageParam, orderBy...)
 }
 
 // 获取分页执行结果列表
-func (m *machineCronJobAppImpl) GetExecPageList(condition *entity.MachineCronJobExec, pageParam model.PageParam, orderBy ...string) (*model.PageResult[*entity.MachineCronJobExec], error) {
-	return m.machineCronJobExecRepo.GetPageList(condition, pageParam, orderBy...)
+func (m *machineCronJobAppImpl) GetExecPageList(ctx context.Context, condition *entity.MachineCronJobExec, pageParam model.PageParam, orderBy ...string) (*model.PageResult[*entity.MachineCronJobExec], error) {
+	return m.machineCronJobExecRepo.GetPageList(ctx, condition, pageParam, orderBy...)
 }
 
 // 保存机器任务信息
@@ -118,7 +118,7 @@ func (m *machineCronJobAppImpl) SaveMachineCronJob(ctx context.Context, param *d
 	if mcj.Id == 0 {
 		mcj.Key = stringx.Rand(16)
 	} else {
-		oldMcj, err := m.GetById(mcj.Id)
+		oldMcj, err := m.GetById(ctx, mcj.Id)
 		if err != nil {
 			return errorx.NewBiz("cronjob not found")
 		}
@@ -139,7 +139,7 @@ func (m *machineCronJobAppImpl) SaveMachineCronJob(ctx context.Context, param *d
 }
 
 func (m *machineCronJobAppImpl) Delete(ctx context.Context, id uint64) error {
-	cronJob, err := m.GetById(id)
+	cronJob, err := m.GetById(ctx, id)
 	if err != nil {
 		return errorx.NewBiz("cronjob not found")
 	}
@@ -218,14 +218,14 @@ func (m *machineCronJobAppImpl) runStopped(ctx context.Context, key, runId strin
 	return stopped
 }
 
-func (m *machineCronJobAppImpl) InitCronJob() {
+func (m *machineCronJobAppImpl) InitCronJob(ctx context.Context) {
 	defer func() {
 		if err := recover(); err != nil {
 			logx.ErrorTrace("the machine cronjob failed to initialize: %v", err)
 		}
 	}()
 
-	if err := m.CursorByCond(&entity.MachineCronJob{Status: entity.MachineCronJobStatusEnable}, func(mcj *entity.MachineCronJob) error {
+	if err := m.CursorByCond(ctx, &entity.MachineCronJob{Status: entity.MachineCronJobStatusEnable}, func(mcj *entity.MachineCronJob) error {
 		m.addCronJob(mcj)
 		return nil
 	}); err != nil {
@@ -261,20 +261,20 @@ func (m *machineCronJobAppImpl) RunCronJob(key string) {
 
 	cronJob := new(entity.MachineCronJob)
 	cronJob.Key = key
-	err := m.GetByCond(cronJob)
+	err := m.GetByCond(ctx, cronJob)
 	// 不存在或禁用，则移除该任务
 	if err != nil || cronJob.Status == entity.MachineCronJobStatusDisable {
 		taskx.UnbindCronTask(key)
 		return
 	}
 
-	relateCodePaths, err := m.tagTreeRelateApp.GetTagPathsByRelate(tagentity.TagRelateTypeMachineCronJob, cronJob.Id)
+	relateCodePaths, err := m.tagTreeRelateApp.GetTagPathsByRelate(ctx, tagentity.TagRelateTypeMachineCronJob, cronJob.Id)
 	if err != nil {
 		logx.Errorf("failed to get tag paths for cronjob %s: %v", key, err)
 		return
 	}
 	var machineTags []tagentity.TagTree
-	if err := m.tagTreeApp.ListByQuery(&tagentity.TagTreeQuery{CodePathLikes: relateCodePaths, Types: []tagentity.TagType{tagentity.TagTypeMachine}}, &machineTags); err != nil {
+	if err := m.tagTreeApp.ListByQuery(ctx, &tagentity.TagTreeQuery{CodePathPrefixes: relateCodePaths, Types: []tagentity.TagType{tagentity.TagTypeMachine}}, &machineTags); err != nil {
 		logx.Errorf("failed to list machine tags for cronjob: %v", err)
 		return
 	}
@@ -390,7 +390,7 @@ func (m *machineCronJobAppImpl) runCronJob0(ctx context.Context, machineCode str
 			execRes.Status = entity.MachineCronJobExecStatusError
 		}
 		// 兜底：取消登记与 Delete 之间存在空窗（例如任务恰在取号前被删），任务不在了就不写
-		if _, gerr := m.GetById(cronJob.Id); gerr != nil {
+		if _, gerr := m.GetById(ctx, cronJob.Id); gerr != nil {
 			logx.Warnf("cronjob[%s] was deleted during execution, skip saving exec record", cronJob.Name)
 			return
 		}

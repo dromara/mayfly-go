@@ -91,7 +91,7 @@ var _ Redis = (*redisAppImpl)(nil)
 
 type redisAppImpl struct {
 	resourceApp         resourceapp.Resource    `inject:"T"`
-	tagApp              tagapp.TagTreeService   `inject:"T"`
+	tagApp              tagapp.TagTreeReader    `inject:"T"`
 	accessApp           accessapp.Access        `inject:"T"`
 	procdefApp          flowapp.Procdef         `inject:"T"`
 	resourceAuthCertApp tagapp.ResourceAuthCert `inject:"T"`
@@ -107,7 +107,7 @@ func (r *redisAppImpl) GetRedisConn(ctx context.Context, code string, db int) (*
 	if err != nil {
 		return nil, err
 	}
-	authCert, err := r.resourceAuthCertApp.GetResourceAuthCert(tagentity.TagTypeRedis, code)
+	authCert, err := r.resourceAuthCertApp.GetResourceAuthCert(ctx, tagentity.TagTypeRedis, code)
 	if err != nil {
 		return nil, err
 	}
@@ -116,8 +116,12 @@ func (r *redisAppImpl) GetRedisConn(ctx context.Context, code string, db int) (*
 		return nil, err
 	}
 	fp := resourceapp.Fingerprint(snap, authCert)
+	codePaths, err := r.tagApp.ListTagPathByTypeAndCode(ctx, consts.ResourceTypeRedis, code)
+	if err != nil {
+		return nil, err
+	}
 	return rdm.GetRedisConn(ctx, code, fp, db, func() (*rdm.RedisInfo, error) {
-		return re.ToRedisInfo(db, authCert, fp, r.tagApp.ListTagPathByTypeAndCode(consts.ResourceTypeRedis, code)...), nil
+		return re.ToRedisInfo(db, authCert, fp, codePaths...), nil
 	})
 }
 

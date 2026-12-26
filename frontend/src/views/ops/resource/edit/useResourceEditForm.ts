@@ -114,6 +114,10 @@ export function useResourceEditForm(props: ResourceEditFormProps, visible: Ref<b
                         visible.value = false;
                     }
                 });
+            } else {
+                // 关闭即作废在途初始化：迟到响应不再回填表单，loading 由本次关闭复位
+                initSeq++;
+                loading.value = false;
             }
         },
         { immediate: true }

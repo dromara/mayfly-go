@@ -15,7 +15,7 @@ import (
 
 // 无人值守运行不得发起「等人填参数」的中断。
 //
-// 真机起因（告警 → 触发器 → 诊断运行）：模型提交 `MachineCommandExec{authCertName:""}`，
+// 真机起因（告警 → 触发器 → 诊断运行）：模型提交 `MachineCommandExec{authCertCode:""}`，
 // 命令是 `free -h && ps aux | head` 这类全只读的复合命令，护栏按入参判定为 Read 并放行；
 // 工具体随即发起参数补全中断，而无头运行的 publisher 是 nil——没有前端、没有应答者。
 // 于是整轮停在 interrupted，运行被记成 failed，摘要就是那句「缺少机器信息，请完善参数」，
@@ -53,8 +53,8 @@ func TestUnattendedCtxRoundTrip(t *testing.T) {
 func TestParamCompletionUnattendedReturnsRetryableToolError(t *testing.T) {
 	withEmptySessionStore(t)
 
-	missing := []CompletionParamInfo{{Param: "authCertName", Name: "授权凭证名称"}}
-	opts := []CompletionOption{{Label: "tVUcRFKwOC", Value: `{"authCertName":"tVUcRFKwOC"}`}}
+	missing := []CompletionParamInfo{{Param: "authCertCode", Name: "授权凭证编码"}}
+	opts := []CompletionOption{{Label: "tVUcRFKwOC", Value: `{"authCertCode":"tVUcRFKwOC"}`}}
 	args := &probeCompletionArgs{Command: "free -h"}
 
 	err := InterruptOrResumeParamCompletion(
@@ -70,8 +70,8 @@ func TestParamCompletionUnattendedReturnsRetryableToolError(t *testing.T) {
 	require.Equal(t, RecoverRetry, toolErr.Strategy, "必须可重试：目标是让模型补全参数再调一次，而不是终止运行")
 
 	msg := toolErr.Msg
-	require.Contains(t, msg, "authCertName", "必须点名缺哪个参数，否则模型无从补起")
-	require.Contains(t, msg, "授权凭证名称")
+	require.Contains(t, msg, "authCertCode", "必须点名缺哪个参数，否则模型无从补起")
+	require.Contains(t, msg, "授权凭证编码")
 	require.Contains(t, msg, "tVUcRFKwOC", "必须把已算好的候选值回传：这正是补全卡片会展示的内容")
 	require.Contains(t, msg, "无人值守")
 

@@ -18,9 +18,12 @@ func CliPoolKey(machineCode, fingerprint string) string {
 }
 
 // GetMachineCli 按 (机器 code, 连接配置指纹) 获取缓存客户端，不存在则回调获取机器信息并新建。
-func GetMachineCli(ctx context.Context, machineCode, fingerprint string, getMachine func() (*MachineInfo, error)) (*Cli, error) {
+//
+// getMachine 必须使用回调入参 ctx（本次取连接方的请求上下文）：池会按 key 长期复用建池时的工厂，
+// 捕获外层首个请求的 ctx 会在该请求结束后被取消，后续重试时回调里的查询会立刻报 context canceled
+func GetMachineCli(ctx context.Context, machineCode, fingerprint string, getMachine func(ctx context.Context) (*MachineInfo, error)) (*Cli, error) {
 	pool, err := poolGroup.GetCachePool(CliPoolKey(machineCode, fingerprint), func(ctx context.Context) (*Cli, error) {
-		mi, err := getMachine()
+		mi, err := getMachine(ctx)
 		if err != nil {
 			return nil, err
 		}

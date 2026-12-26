@@ -38,11 +38,11 @@ type countingRepo struct {
 	rowsRead int
 }
 
-func (c *countingRepo) ListCandidates(scopeType int8, kind string, refs []string) ([]*entity.PolicyRecord, error) {
+func (c *countingRepo) ListCandidates(ctx context.Context, scopeType int8, kind string, refs []string) ([]*entity.PolicyRecord, error) {
 	c.mu.Lock()
 	c.calls++
 	c.mu.Unlock()
-	rows, err := c.Policy.ListCandidates(scopeType, kind, refs)
+	rows, err := c.Policy.ListCandidates(ctx, scopeType, kind, refs)
 	c.mu.Lock()
 	c.rowsRead += len(rows)
 	c.mu.Unlock()

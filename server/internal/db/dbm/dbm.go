@@ -50,21 +50,28 @@ var (
 	poolGroup = pool.NewPoolGroup[*dbi.DbConn]()
 )
 
-// GetDbConn 从连接池中获取连接信息（dbCode 为 t_db 资源 code，fingerprint 为连接配置指纹）
-func GetDbConn(ctx context.Context, dbCode, fingerprint, database string, getDbInfo func() (*dbi.DbInfo, error)) (*dbi.DbConn, error) {
+// GetDbConn 从连接池中获取连接信息（dbCode 为 t_db 资源 code，fingerprint 为连接配置指纹）。
+//
+// getDbInfo 必须使用回调入参 ctx（本次取连接方的请求上下文），不能在调用方闭包里捕获外层 ctx：
+// 池对象会长期驻留并按 key 复用，工厂只认建池那次调用捕获的回调；捕获首个请求的 ctx 会在该请求
+// 结束后被取消，后续重试走旧工厂时所有查询都立刻报 context canceled，把真实建连错误盖掉
+func GetDbConn(ctx context.Context, instanceCode, dbCode, fingerprint, database string, getDbInfo func(ctx context.Context) (*dbi.DbInfo, error)) (*dbi.DbConn, error) {
 	connId := dbi.GetDbConnId(dbCode, fingerprint, database)
 	if connId == "" {
 		// 未落库 / 无稳定身份：不入池，直接建连（调用方负责 Close）
-		dbInfo, err := getDbInfo()
+		dbInfo, err := getDbInfo(ctx)
 		if err != nil {
 			return nil, err
 		}
 		return Conn(ctx, dbInfo)
 	}
+	// 建池即登记实例索引：即使首轮建连失败（连接尚未创建），实例级回收（CloseInstanceConns）
+	// 也能按索引关掉空池，否则空池连同其工厂闭包永久滞留在池组里
+	dbi.RegisterInstanceConn(instanceCode, connId)
 
 	pool, err := poolGroup.GetCachePool(connId, func(ctx context.Context) (*dbi.DbConn, error) {
-		// 若缓存中不存在，则从回调函数中获取DbInfo
-		dbInfo, err := getDbInfo()
+		// 若缓存中不存在，则从回调函数中获取DbInfo（吃工厂入参 ctx，而非建池首请求的 ctx）
+		dbInfo, err := getDbInfo(ctx)
 		if err != nil {
 			return nil, err
 		}
@@ -118,16 +125,20 @@ func GetDbConnByInstanceCode(ctx context.Context, instanceCode string) *dbi.DbCo
 
 // CloseDb 关闭某个库资源（t_db 行）下的全部连接池。
 //
-// 清单只能取自实例反向索引：池键第四段是调用方实际打开的库位，而 t_db.Database 是授权
-// 允许列表（「全部库」模式下为空串），按它拼键会去关一个从不存在的库位，
-// 真实池原封不动地留下来，只能等对端空闲超时（与 CloseInstanceConns 同一条约束）。
+// 不能按 t_db.Database 反推库位逐个拼键：该字段是授权允许列表，「全部库」模式下为空串，
+// 拼出的键与真实池无交集。池键形如 db:<dbCode>:<fingerprint>:<库位>，按前缀回收即可覆盖
+// 该库配置的全部指纹与库位；反向索引仍须同步摘除，供 GetConnIdsByInstance 等只读视图收敛。
 //
-// 摘除与关池都必须无条件执行：索引先摘干净再关，避免关失败时留下指不到实体的死 connId
+// 前缀回收必须包含“从未建成过连接的空池”：这类池没有连接可登记进反向索引，仅按索引关池会漏掉；
+// 且池内工厂闭包捕获了建池时的库配置（如授权允许列表），配置变更后不连同作废会沿用旧闭包
 func CloseDb(dbCode string) {
-	for _, connId := range dbi.ForgetDbConns(dbCode) {
-		if err := poolGroup.Close(connId); err != nil {
-			logx.Errorf("close db connection pool[%s] failed: %v", connId, err)
-		}
+	prefix := dbi.DbConnIdPrefix(dbCode)
+	if prefix == "" {
+		return
+	}
+	dbi.ForgetDbConns(dbCode)
+	if closed := poolGroup.CloseByPrefix(prefix); closed > 0 {
+		logx.Infof("dbm - closed %d connection pool(s), dbCode: %s", closed, dbCode)
 	}
 }
 

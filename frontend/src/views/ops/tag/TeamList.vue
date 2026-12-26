@@ -20,7 +20,7 @@
                 <TagCodePath :path="data.tags" />
             </template>
 
-            <template #validityDate="{ data }"> {{ formatDate(data.validityStartDate) }} ~ {{ formatDate(data.validityEndDate) }} </template>
+            <template #validityDate="{ data }"> {{ formatValidity(data) }} </template>
 
             <!-- 行内操作由表格统一渲染（见 columns 里的 setActions），列宽与按钮同源 -->
         </data-table>
@@ -37,9 +37,9 @@
             @submitted="onTeamSaved"
             @cancel="onCancelSaveTeam"
         >
-            <!-- 分配标签（TagTreeCheck 自定义控件走插槽） -->
+            <!-- 分配标签（TagTreeCheck 自定义控件走插槽；空串表示不按类型过滤，展示账号可见的完整标签树含资源路径） -->
             <template #codePaths="{ form }">
-                <TagTreeCheck fill v-model="form.codePaths" :tag-type="0" />
+                <TagTreeCheck fill v-model="form.codePaths" :tag-type="''" />
             </template>
         </auto-form-drawer>
 
@@ -108,12 +108,19 @@ const showMemDataTableRef = useTemplateRef<InstanceType<typeof DataTable>>('show
 
 /** 团队编辑表单声明（defineFormItems<TeamForm>，渲染 + 校验唯一数据源；codePaths 走插槽承载 TagTreeCheck） */
 const items = defineFormItems<TeamForm>([
-    { prop: 'name', label: 'common.name', required: true, disabled: (f) => (f.id ?? 0) > 0 },
+    {
+        prop: 'name',
+        label: 'common.name',
+        required: true,
+        disabled: (f) => (f.id ?? 0) > 0,
+        // 长度上限与后端 dto.SaveTeam 校验一致，避免输入超长后提交才报错
+        props: { maxlength: 36, showWordLimit: true },
+    },
     {
         prop: 'validityDate',
         label: 'team.validity',
         type: 'date',
-        required: true,
+        // 非必填：留空表示长期有效（与后端 NULL 有效期语义一致）
         // datetimerange 等范围选择器属性经 props 透传覆盖默认 date 类型
         props: {
             type: 'datetimerange',
@@ -125,7 +132,7 @@ const items = defineFormItems<TeamForm>([
             timeFormat: 'HH:mm:ss',
         },
     },
-    { prop: 'remark', label: 'common.remark' },
+    { prop: 'remark', label: 'common.remark', props: { maxlength: 255, showWordLimit: true } },
     { prop: 'codePaths', label: 'common.tag', type: 'custom', fill: true },
 ]);
 
@@ -210,6 +217,16 @@ const search = () => {
     void dataTableRef.value?.search();
 };
 
+/** 有效期展示：两端都空即长期有效（后端 NULL 语义），单端缺失用 '-' 占位 */
+const formatValidity = (row: { validityStartDate?: string | null; validityEndDate?: string | null }): string => {
+    const start = formatDate(row.validityStartDate ?? undefined);
+    const end = formatDate(row.validityEndDate ?? undefined);
+    if (!start && !end) {
+        return t('team.longTermValid');
+    }
+    return `${start || '-'} ~ ${end || '-'}`;
+};
+
 const onShowSaveTeamDialog = (data: Team | null) => {
     if (data) {
         state.addTeamDialog.title = useI18nEditTitle('team.team');
@@ -286,9 +303,12 @@ const onShowMembers = (team: Team) => {
 };
 
 const onDeleteMember = async (data: TeamMember) => {
+    if (!(await useI18nDeleteConfirm(data.username || data.name || String(data.accountId)))) {
+        return;
+    }
     try {
         await tagApi.delTeamMem.request({ teamId: data.teamId, accountId: data.accountId });
-        Msg.operateSuccess();
+        Msg.deleteSuccess();
         // 重新赋值成员列表
         setMemebers();
     } catch {

@@ -29,17 +29,33 @@ vi.mock('../../db', () => ({ DbInst: { getDbNames: vi.fn() } }));
 
 import { resolveNodeMenu } from '@/views/ops/resource';
 import { resetCommandsForTest } from '@/views/ops/resource';
-import { DbInstKind, DbDbsKind, DbKind } from '../helpers';
+import { DbInstKind, DbDbsKind, DbKind, buildDbInstNodeKey, buildDbResourceNodeKey } from '../helpers';
 
 const menuIds = (kind: string) => resolveNodeMenu(kind).map((item) => item.clickId);
 
-const instNode = { key: 'YXJzgY38XO', kind: DbInstKind, label: 'local', hasChildren: true, params: { instCode: 'YXJzgY38XO', code: 'YXJzgY38XO' } };
+const instCode = 'YXJzgY38XO';
+const dbCode = 'wnucwhg044';
+const instKey = buildDbInstNodeKey(instCode);
+const recordKey = buildDbResourceNodeKey(instCode, dbCode);
+const instNode = {
+    key: instKey,
+    path: [{ kind: DbInstKind, code: instCode }],
+    kind: DbInstKind,
+    label: 'local',
+    hasChildren: true,
+    params: { instCode, code: instCode },
+};
 const recordNode = {
-    key: 'YXJzgY38XO.wnucwhg044',
+    key: recordKey,
+    path: [
+        { kind: DbInstKind, code: instCode },
+        { kind: DbDbsKind, code: dbCode },
+    ],
+    parentKey: instKey,
     kind: DbDbsKind,
     label: 'test',
     hasChildren: true,
-    params: { instCode: 'YXJzgY38XO', dbCode: 'wnucwhg044', name: 'test', authCertName: 'dgfmievuhh', getDatabaseMode: -1, database: '', remark: '' },
+    params: { instCode, dbCode, name: 'test', authCertCode: 'dgfmievuhh', getDatabaseMode: -1, database: '', remark: '' },
 };
 
 const clickMenu = async (kind: string, command: string, node: Record<string, unknown>) => {
@@ -85,17 +101,17 @@ describe('库记录配置的树侧命令', () => {
         expect(openDbRecordEdit).toHaveBeenCalledWith('YXJzgY38XO', {
             code: 'wnucwhg044',
             name: 'test',
-            authCertName: 'dgfmievuhh',
+            authCertCode: 'dgfmievuhh',
             getDatabaseMode: -1,
             database: '',
             remark: '',
         });
     });
 
-    it('删除走 dbCode 并刷新实例节点（否则树上留着已删的库）', async () => {
+    it('删除走 dbCode 并刷新父实例节点（否则树上留着已删的库）', async () => {
         await clickMenu(DbDbsKind, 'db.record.delete', recordNode);
-        expect(deleteDb.request).toHaveBeenCalledWith({ dbCode: 'wnucwhg044' });
-        expect(treeRefresh).toHaveBeenCalledWith('YXJzgY38XO');
+        expect(deleteDb.request).toHaveBeenCalledWith({ dbCode });
+        expect(treeRefresh).toHaveBeenCalledWith(instKey);
     });
 
     it('取消删除确认时不请求接口', async () => {

@@ -39,6 +39,7 @@ import { useRoute, onBeforeRouteUpdate } from 'vue-router';
 import SubItem from '@/layout/navMenu/subItem.vue';
 import { useRoutesList } from '@/store/routesList';
 import { useThemeConfig } from '@/store/themeConfig';
+import { filterVisibleRoutes } from '@/layout/filterRoutes';
 
 // 定义父组件传过来的值
 const props = defineProps({
@@ -70,21 +71,11 @@ const setCurrentRouterHighlight = (path: string) => {
         state.defaultActive = path;
     }
 };
-// 路由过滤递归函数
-const filterRoutesFun = (arr: RouteItem[]) => {
-    return arr
-        .filter((item: RouteItem) => !item.meta?.isHide)
-        .map((item: RouteItem) => {
-            item = Object.assign({}, item);
-            if (item.children) item.children = filterRoutesFun(item.children);
-            return item;
-        });
-};
 // 传送当前子级数据到菜单中
 const setSendClassicChildren = (path: string): SendChildrenResult => {
     const currentPathSplit = path.split('/');
     const currentData: SendChildrenResult = { item: [], children: [] };
-    filterRoutesFun(useRoutesList().routesList).map((v, k) => {
+    filterVisibleRoutes(useRoutesList().routesList).map((v, k) => {
         if (v.path === `/${currentPathSplit[1]}`) {
             v['k'] = k;
             const vItem = { ...v } as RouteItem & { k: number };

@@ -30,6 +30,24 @@ type ToolContributor interface {
 	Tools(ctx context.Context, tc *ToolContributionContext) ([]tool.BaseTool, error)
 }
 
+// StaticToolContributor 固定工具集贡献者：以 Id + 工具构造函数声明，
+// 免去每个工具扩展包重复的 Contributor 样板。
+type StaticToolContributor struct {
+	id    string
+	tools func(ctx context.Context, tc *ToolContributionContext) ([]tool.BaseTool, error)
+}
+
+// NewStaticToolContributor 创建固定工具集贡献者。
+func NewStaticToolContributor(id string, tools func(ctx context.Context, tc *ToolContributionContext) ([]tool.BaseTool, error)) *StaticToolContributor {
+	return &StaticToolContributor{id: id, tools: tools}
+}
+
+func (c *StaticToolContributor) Id() string { return c.id }
+
+func (c *StaticToolContributor) Tools(ctx context.Context, tc *ToolContributionContext) ([]tool.BaseTool, error) {
+	return c.tools(ctx, tc)
+}
+
 // DeferredToolContributor 可延迟加载的工具贡献者（可选接口）
 //
 // 实现此接口的 ToolContributor 可声明其贡献的工具中哪些可延迟加载

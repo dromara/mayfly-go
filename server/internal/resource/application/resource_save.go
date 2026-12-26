@@ -9,6 +9,7 @@ import (
 	"mayfly-go/internal/resource/imsg"
 	tagdto "mayfly-go/internal/tag/application/dto"
 	tagentity "mayfly-go/internal/tag/domain/entity"
+	tagimsg "mayfly-go/internal/tag/imsg"
 	"mayfly-go/pkg/base"
 	"mayfly-go/pkg/model"
 	"mayfly-go/pkg/utils/collx"
@@ -169,7 +170,7 @@ func (r *saveRun) prepare() error {
 		return ErrInvalidAttr
 	}
 	// 修改前校验对象可达：无该资源团队授权账号即使持有功能权限码也不能改（方案 5.4 步骤 a）
-	if err := s.checkAccess(ctx, old.Type, req.Code, true); err != nil {
+	if err := s.checkAccess(ctx, old.Type, old.Code, true); err != nil {
 		return err
 	}
 	r.old = old
@@ -193,7 +194,7 @@ func (r *saveRun) build() error {
 	nr.Variant = strings.TrimSpace(req.Variant)
 	nr.Host = strings.TrimSpace(req.Host)
 	nr.Port = req.Port
-	nr.SshTunnelMachineCode = strings.TrimSpace(req.SshTunnelMachineCode)
+	nr.SshTunnelMachineCode = strings.ToLower(strings.TrimSpace(req.SshTunnelMachineCode))
 	nr.Remark = req.Remark
 	// extra 合并（merge-patch）+ 敏感值合并
 	secretsPlain, secretChanged, err := applyExtraAndSecrets(r.old, nr, req.Extra, req.Secrets, req.SecretsClear, tgt.rt, tgt.customDefs)
@@ -231,8 +232,19 @@ func (r *saveRun) normalizeAndValidate() error {
 	s, ctx, req, tgt, old, nr := r.s, r.ctx, r.req, r.tgt, r.old, r.nr
 	def := &tgt.rt.def
 	// 有效凭证 / 标签集合（nil=保留现有，空数组=清空，非空=以列表为准）
-	r.effectiveCerts = resolveEffectiveCerts(s, def, req, old)
-	r.effectiveTags = resolveEffectiveTags(s, req, old)
+	certs, err := resolveEffectiveCerts(ctx, s, def, req, old)
+	if err != nil {
+		return err
+	}
+	tags, err := resolveEffectiveTags(ctx, s, req, old)
+	if err != nil {
+		return err
+	}
+	// 资源分组必填：新增或显式下发标签时必须至少归属一个分组（Tags 为 nil 的更新沿用既有挂载）
+	if (tgt.isCreate || req.Tags != nil) && len(parentTagPaths(tags)) == 0 {
+		return NewAttrErr(ErrInvalidAttr, tagimsg.ErrResourceTagParentRequired, "resource must belong to at least one resource group")
+	}
+	r.effectiveCerts, r.effectiveTags = certs, tags
 	sc := &SaveContext{AuthCerts: r.effectiveCerts}
 	// 归一化（可能改写敏感属性，如关闭 TLS 清空证书材料；因此必须重算明文与变更标记）
 	secretsPlain, secretChanged, err := applyNormalizer(ctx, tgt.rt, old, nr, sc, r.secretsPlain, r.secretChanged)
@@ -281,19 +293,26 @@ func (r *saveRun) persist() error {
 	if err := r.writeEntity(); err != nil {
 		return err
 	}
-	// 凭证关联：nil=保留（跳过调用），空数组=清空，非空=以列表为准
+	// 凭证关联：nil=保留（跳过调用），空数组=清空，非空=以列表为准。
+	// 仅同步凭证事实行，标签树由下面的统一投影一次性重建
 	if tgt.rt.def.Capabilities.UsesAuthCert && req.AuthCerts != nil {
-		if err := s.authCertApp.RelateAuthCert(ctx, &tagdto.RelateAuthCert{
+		normalized, err := s.authCertApp.SyncResourceAuthCerts(ctx, &tagdto.RelateAuthCert{
 			ResourceCode: nr.Code,
 			ResourceType: tagentity.TagType(tgt.typ),
 			AuthCerts:    req.AuthCerts,
-		}); err != nil {
+		})
+		if err != nil {
 			return err
 		}
+		// 归一化副本（含生成的凭证编码、公共引用小写归一）用于下方标签投影，确保投影与落库一致
+		r.effectiveCerts = normalized
 	}
-	// 标签子树（含凭证节点 / 业务子树）
-	if err := s.syncTags(ctx, tgt.rt, nr, r.effectiveCerts, r.effectiveTags, r.old, tgt.isCreate); err != nil {
-		return err
+	// 标签子树（含凭证节点 / 业务子树）：仅创建或标签相关字段变更时重建，
+	// 只改 remark/TLS 等无关字段时跳过整树对账
+	if r.needSyncResourceTags() {
+		if err := s.syncResourceTags(ctx, tgt.rt, nr, r.effectiveCerts, r.effectiveTags, tgt.isCreate); err != nil {
+			return err
+		}
 	}
 	// 检索索引（先删后插）
 	if err := rebuildIndex(ctx, s.indexRepo, nr, tgt.rt, tgt.customDefs); err != nil {
@@ -344,29 +363,47 @@ func (r *saveRun) writeEntity() error {
 	return nil
 }
 
+// needSyncResourceTags 判断本次保存是否需要重建资源标签子树：
+// 新增必建；修改时名称、标签集合或凭证集合（任一请求显式下发）变化必重建；
+// 挂有 TagNodeProvider 的类型，其子树可依赖资源的任意字段（extra/variant/tls 等），
+// 只要有实质变更（diff 非空）就重建；无 provider 的类型子树只由名称/标签/凭证决定，
+// 其余字段（remark/TLS/extra 等）变化可安全跳过整树对账。
+func (r *saveRun) needSyncResourceTags() bool {
+	if r.tgt.isCreate {
+		return true
+	}
+	if r.req.Tags != nil || (r.tgt.rt.def.Capabilities.UsesAuthCert && r.req.AuthCerts != nil) {
+		return true
+	}
+	if r.old == nil || r.old.Name != r.nr.Name {
+		return true
+	}
+	return len(r.tgt.rt.tagNodeProviders) > 0 && len(r.diff) > 0
+}
+
 // resolveEffectiveCerts 解析本次保存的有效凭证集合（nil=保留现有，空数组=清空，非空=以列表为准）
-func resolveEffectiveCerts(s *resourceAppImpl, def *TypeDef, req *dto.SaveReq, old *entity.Resource) []*tagentity.ResourceAuthCert {
+func resolveEffectiveCerts(ctx context.Context, s *resourceAppImpl, def *TypeDef, req *dto.SaveReq, old *entity.Resource) ([]*tagentity.ResourceAuthCert, error) {
 	if !def.Capabilities.UsesAuthCert {
-		return nil
+		return nil, nil
 	}
 	if req.AuthCerts != nil {
-		return req.AuthCerts
+		return req.AuthCerts, nil
 	}
 	if old != nil {
-		return s.listAuthCerts(old.Type, old.Code)
+		return s.listAuthCerts(ctx, old.Type, old.Code)
 	}
-	return nil
+	return nil, nil
 }
 
 // resolveEffectiveTags 解析本次保存的有效标签集合（nil=保留现有，空数组=清空，非空=以列表为准）
-func resolveEffectiveTags(s *resourceAppImpl, req *dto.SaveReq, old *entity.Resource) []string {
+func resolveEffectiveTags(ctx context.Context, s *resourceAppImpl, req *dto.SaveReq, old *entity.Resource) ([]string, error) {
 	if req.Tags != nil {
-		return req.Tags
+		return req.Tags, nil
 	}
 	if old != nil {
-		return s.listTagPaths(old.Type, old.Code)
+		return s.listTagPaths(ctx, old.Type, old.Code)
 	}
-	return nil
+	return nil, nil
 }
 
 // validateTunnelRef 隧道引用校验：非空必须指向存活且声明可作隧道入口的资源，且不能指向自身
@@ -379,10 +416,16 @@ func (s *resourceAppImpl) validateTunnelRef(ctx context.Context, nr *entity.Reso
 	}
 	tunnel, err := resByCode(ctx, s.resourceRepo, nr.SshTunnelMachineCode)
 	if err != nil {
-		return newAttrErr(ErrInvalidAttr, imsg.ErrTunnelNotFound, "ssh tunnel machine not found")
+		if errors.Is(err, model.ErrNotFound) {
+			return newAttrErr(ErrInvalidAttr, imsg.ErrTunnelNotFound, "ssh tunnel machine not found")
+		}
+		return err
 	}
 	tunnelDef, err := GetTypeDef(tunnel.Type)
-	if err != nil || !tunnelDef.Capabilities.TunnelProvider {
+	if err != nil {
+		return err
+	}
+	if !tunnelDef.Capabilities.TunnelProvider {
 		return newAttrErr(ErrInvalidAttr, imsg.ErrTunnelNotFound, "ssh tunnel machine not found")
 	}
 	// 类型声明了「哪些子类型可作隧道」时按声明收口（如机器只有 ssh 能建隧道）；
@@ -407,7 +450,7 @@ func (s *resourceAppImpl) savedVO(ctx context.Context, typ int8, rt *typeRuntime
 	if err != nil {
 		return nil, err
 	}
-	return s.toVO(res, rt, state), nil
+	return s.toVO(ctx, res, rt, state)
 }
 
 // applyNormalizer 执行类型归一化并重算敏感值明文与密文变更标记（保存与测试连接共用）。

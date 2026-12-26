@@ -12,7 +12,7 @@ import (
 type MsgChannel interface {
 	base.App[*entity.MsgChannel]
 
-	GetPageList(condition *entity.MsgChannel, pageParam model.PageParam, orderBy ...string) (*model.PageResult[*entity.MsgChannel], error)
+	GetPageList(ctx context.Context, condition *entity.MsgChannel, pageParam model.PageParam, orderBy ...string) (*model.PageResult[*entity.MsgChannel], error)
 
 	SaveChannel(ctx context.Context, msgChannel *entity.MsgChannel) error
 
@@ -29,8 +29,8 @@ var _ MsgChannel = (*msgChannelAppImpl)(nil)
 
 var _ (MsgChannel) = (*msgChannelAppImpl)(nil)
 
-func (m *msgChannelAppImpl) GetPageList(condition *entity.MsgChannel, pageParam model.PageParam, orderBy ...string) (*model.PageResult[*entity.MsgChannel], error) {
-	return m.Repo.GetPageList(condition, pageParam)
+func (m *msgChannelAppImpl) GetPageList(ctx context.Context, condition *entity.MsgChannel, pageParam model.PageParam, orderBy ...string) (*model.PageResult[*entity.MsgChannel], error) {
+	return m.Repo.GetPageList(ctx, condition, pageParam)
 }
 
 func (m *msgChannelAppImpl) SaveChannel(ctx context.Context, msgChannel *entity.MsgChannel) error {

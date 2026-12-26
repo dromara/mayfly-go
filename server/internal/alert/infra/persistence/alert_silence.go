@@ -29,14 +29,14 @@ func (r *alertSilenceRepoImpl) UpdateAllColumns(ctx context.Context, silence *en
 	return r.UpdateById(ctx, silence, alertSilenceColumns...)
 }
 
-func (r *alertSilenceRepoImpl) GetAlertSilenceList(condition *entity.AlertSilenceQuery, orderBy ...string) (*model.PageResult[*entity.AlertSilence], error) {
+func (r *alertSilenceRepoImpl) GetAlertSilenceList(ctx context.Context, condition *entity.AlertSilenceQuery, orderBy ...string) (*model.PageResult[*entity.AlertSilence], error) {
 	qd := alertListCond(condition.Name, condition.Status, condition.Keyword)
-	return r.PageByCond(qd, condition.PageParam)
+	return r.PageByCond(ctx, qd, condition.PageParam)
 }
 
-func (r *alertSilenceRepoImpl) ListActive() ([]*entity.AlertSilence, error) {
+func (r *alertSilenceRepoImpl) ListActive(ctx context.Context) ([]*entity.AlertSilence, error) {
 	now := time.Now()
-	return r.SelectByCond(model.NewCond().
+	return r.SelectByCond(ctx, model.NewCond().
 		Eq("status", entity.AlertSilenceStatusEnable).
 		And("start_time <= ?", now).
 		And("end_time >= ?", now))

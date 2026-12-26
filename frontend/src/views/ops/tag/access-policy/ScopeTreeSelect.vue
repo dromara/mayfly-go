@@ -83,7 +83,7 @@
 import { computed, ref, watch } from 'vue';
 import { TagResourceTypeEnum } from '@/common/commonEnum';
 import EnumValue from '@/common/Enum';
-import { isPrefixSubsequence } from '@/common/utils/string';
+import { allPrefixCodePaths, matchTagTreeNode } from '@/views/ops/tag/codePath';
 import { fetchScopeTree, scopeTreeType, type ScopeTreeNode } from './scopeTree';
 
 interface DisplayNode extends ScopeTreeNode {
@@ -207,20 +207,15 @@ const expandedKeys = computed(() => {
         if (!value || !value.includes('/')) {
             continue;
         }
-        let acc = '';
-        for (const part of value.split('/').filter(Boolean)) {
-            acc += part + '/';
-            keys.add(acc);
+        for (const path of allPrefixCodePaths(value)) {
+            keys.add(path);
         }
     }
     return [...keys];
 });
 
+// 单选下拉（multiple 模式走内联勾选树，不经过此处）
 function onPick(value: unknown) {
-    if (props.multiple) {
-        model.value = Array.isArray(value) ? (value as string[]) : value ? [String(value)] : [];
-        return;
-    }
     model.value = value ? [String(value)] : [];
 }
 
@@ -229,7 +224,28 @@ function onCheck() {
     model.value = treeRef.value?.getCheckedKeys() || [];
 }
 
-// 勾错了不用逐个取消；清空后重挂树（default-checked-keys 只在初始化消费）同时把选中态抹掉
+// 外部值变更（表单回填/重置）时同步树内勾选：el-tree 的 default-checked-keys 只在挂载时生效，
+// 之后 model 变化不会反映到树上；先对比 getCheckedKeys，onCheck 写回的同值集合跳过，避免重复设置
+watch(
+    model,
+    (next) => {
+        if (!props.multiple || loading.value) {
+            return;
+        }
+        const treeInstance = treeRef.value;
+        if (!treeInstance) {
+            return;
+        }
+        const current = new Set(treeInstance.getCheckedKeys());
+        const target = (next || []).filter((key) => typeof key === 'string' && key);
+        if (current.size !== target.length || target.some((key) => !current.has(key))) {
+            treeInstance.setCheckedKeys(target);
+        }
+    },
+    { flush: 'post' }
+);
+
+// 勾错了不用逐个取消；清空绑定值并同步清理树内勾选与筛选关键字
 function clearAll() {
     model.value = [];
     treeRef.value?.setCheckedKeys?.([]);
@@ -243,9 +259,7 @@ function onFilter(val: string) {
 
 // 关键字同时匹资源名与路径：只按名过滤时同名节点（两台机器下都有 root）无法区分
 function filterNode(value: unknown, data: unknown) {
-    const node = data as ScopeTreeNode;
-    const keyword = String(value ?? '');
-    return !keyword || isPrefixSubsequence(keyword, node.codePath || '') || isPrefixSubsequence(keyword, node.name || '');
+    return matchTagTreeNode(value, data as ScopeTreeNode);
 }
 
 let loadSeq = 0;

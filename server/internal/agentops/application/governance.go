@@ -50,11 +50,11 @@ var ErrKillSwitchEngaged = errorx.NewBiz(i18n.T(imsg.ErrKillSwitchEngaged))
 // 不受急停影响——已批准的变更应完成执行并回写终态。
 type Governance interface {
 	// KillSwitch 急停是否已拉起（true = 停止派发新运行）
-	KillSwitch() bool
+	KillSwitch(ctx context.Context) bool
 
 	// GuardDispatch 派发守护判定（唯一谓词定义点）：急停拉起时返回 ErrKillSwitchEngaged，否则 nil。
 	// 判定「能不能产出新 Run」只在这里定义一次，调用点只决定何时拒（前置整批拒 / 入队时拒）
-	GuardDispatch() error
+	GuardDispatch(ctx context.Context) error
 
 	// SetKillSwitch 设置急停开关（写 sys 配置 + 同步本地缓存）
 	SetKillSwitch(ctx context.Context, engaged bool) error
@@ -65,11 +65,11 @@ type Governance interface {
 }
 
 // guardDispatch 治理未装配（单测绕过 IOC）时的守护调用点助手：不拦截，保持用例可跑
-func guardDispatch(g Governance) error {
+func guardDispatch(ctx context.Context, g Governance) error {
 	if g == nil {
 		return nil
 	}
-	return g.GuardDispatch()
+	return g.GuardDispatch(ctx)
 }
 
 // GovernanceStats 治理看板统计（运行 KPI 限定 windowDays 窗口；资源盘点为全量）
@@ -120,7 +120,7 @@ type GovernanceStats struct {
 // 避免 mock 庞大的 sysapp.Config 全量接口——与 flow 窄接缝同范式）
 type killSwitchStore interface {
 	// Load 读取急停状态；存储缺失返回 false（未急停，fail-open 不误停自动化）
-	Load() (bool, error)
+	Load(ctx context.Context) (bool, error)
 	// Persist 写入急停状态
 	Persist(ctx context.Context, engaged bool) error
 }
@@ -136,8 +136,8 @@ var killSwitchStoreFn = func() killSwitchStore { return sysConfigKillSwitchStore
 // 与平台其它配置开关（ldapEnable 等）语义一致。
 type sysConfigKillSwitchStore struct{}
 
-func (sysConfigKillSwitchStore) Load() (bool, error) {
-	cfg := sysapp.GetConfigApp().GetConfig(governanceConfigKey)
+func (sysConfigKillSwitchStore) Load(ctx context.Context) (bool, error) {
+	cfg := sysapp.GetConfigApp().GetConfig(ctx, governanceConfigKey)
 	if cfg == nil || cfg.Id == 0 {
 		// 未播种（跳过迁移的存量环境）：视为未急停
 		return false, nil
@@ -147,7 +147,7 @@ func (sysConfigKillSwitchStore) Load() (bool, error) {
 
 func (sysConfigKillSwitchStore) Persist(ctx context.Context, engaged bool) error {
 	cfgApp := sysapp.GetConfigApp()
-	cfg := cfgApp.GetConfig(governanceConfigKey)
+	cfg := cfgApp.GetConfig(ctx, governanceConfigKey)
 	value := fmt.Sprintf(`{"killSwitch":%t}`, engaged)
 	if cfg == nil || cfg.Id == 0 {
 		// 未播种：补建配置行（Save 对 Id=0 走 Insert，不触发用户名权限校验）
@@ -184,13 +184,13 @@ type governanceAppImpl struct {
 var _ Governance = (*governanceAppImpl)(nil)
 
 // KillSwitch 急停是否已拉起（带 2s 短缓存；读失败 fail-open 沿用上次缓存）
-func (g *governanceAppImpl) KillSwitch() bool {
+func (g *governanceAppImpl) KillSwitch(ctx context.Context) bool {
 	g.ksMu.Lock()
 	defer g.ksMu.Unlock()
 	if !g.ksLoaded.IsZero() && time.Since(g.ksLoaded) < killSwitchCacheTTL {
 		return g.ksCache
 	}
-	engaged, err := killSwitchStoreFn().Load()
+	engaged, err := killSwitchStoreFn().Load(ctx)
 	if err != nil {
 		// 读失败不误停自动化（fail-open），沿用上次缓存值，下轮重试
 		logx.Errorf("[agentops-governance] load kill switch failed: %v", err)
@@ -202,8 +202,8 @@ func (g *governanceAppImpl) KillSwitch() bool {
 }
 
 // GuardDispatch 派发守护判定单点（见接口注释）
-func (g *governanceAppImpl) GuardDispatch() error {
-	if g.KillSwitch() {
+func (g *governanceAppImpl) GuardDispatch(ctx context.Context) error {
+	if g.KillSwitch(ctx) {
 		return ErrKillSwitchEngaged
 	}
 	return nil
@@ -232,7 +232,7 @@ func (g *governanceAppImpl) Stats(ctx context.Context, windowDays int) (*Governa
 
 	stats := &GovernanceStats{
 		WindowDays:  windowDays,
-		KillSwitch:  g.KillSwitch(),
+		KillSwitch:  g.KillSwitch(ctx),
 		RunByStatus: make(map[string]int64),
 	}
 
@@ -267,26 +267,26 @@ func (g *governanceAppImpl) Stats(ctx context.Context, windowDays int) (*Governa
 	}
 
 	// 资源盘点（全量，不受窗口约束）
-	if stats.ActiveRuns, err = g.runRepo.CountByCond(model.NewCond().In("status", entity.ActiveRunStatuses)); err != nil {
+	if stats.ActiveRuns, err = g.runRepo.CountByCond(ctx, model.NewCond().In("status", entity.ActiveRunStatuses)); err != nil {
 		return nil, err
 	}
 	if stats.PendingProposals, err = g.proposalRepo.CountByCond(
-		model.NewCond().EqStrict("status", entity.ProposalStatusPending)); err != nil {
+		ctx, model.NewCond().EqStrict("status", entity.ProposalStatusPending)); err != nil {
 		return nil, err
 	}
 	// 停滞不变量：审批已领取但受控执行超过静默期仍未落库。判据取自 stalledProposalCond（与清扫共用），
 	// 故看板报红的就是清扫下一轮会去重投的那批；静默期不可省，否则正常在途的执行
 	//（exec_run_id 要等执行档返回终态才回写）会被当成停滞打红，成了纯假警报
-	if stats.StuckApproved, err = g.proposalRepo.CountByCond(stalledProposalCond()); err != nil {
+	if stats.StuckApproved, err = g.proposalRepo.CountByCond(ctx, stalledProposalCond()); err != nil {
 		return nil, err
 	}
 	stats.StallAfterMinutes = int(proposalStallAfter / time.Minute)
 	if stats.EnabledTasks, err = g.taskRepo.CountByCond(
-		model.NewCond().EqStrict("status", entity.AgentTaskStatusEnable)); err != nil {
+		ctx, model.NewCond().EqStrict("status", entity.AgentTaskStatusEnable)); err != nil {
 		return nil, err
 	}
 	if stats.EnabledTriggers, err = g.triggerRepo.CountByCond(
-		model.NewCond().EqStrict("enabled", entity.TriggerEnabled)); err != nil {
+		ctx, model.NewCond().EqStrict("enabled", entity.TriggerEnabled)); err != nil {
 		return nil, err
 	}
 	return stats, nil

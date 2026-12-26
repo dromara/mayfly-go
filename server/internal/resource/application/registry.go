@@ -31,25 +31,25 @@ func (l *lazy[T]) get() T {
 }
 
 type typeRuntime struct {
-	def            TypeDef
-	normalizer     lazy[SaveNormalizer]
-	validator      lazy[SaveValidator]
-	guard          lazy[DeleteGuard]
-	cleaner        lazy[DeleteCleaner]
-	tester         lazy[ConnTester]
-	listener       lazy[ChangeListener]
-	subtreeBuilder lazy[TagSubtreeBuilder]
-	describer      lazy[ResourceDescriber]
-	hydrator       lazy[FormHydrator]
-	targets        lazy[OperationTargetProvider]
-	metrics        lazy[MetricProvider]
-	attrIndex      map[string]AttrDef // 内置 extra/secret 属性（不含列属性）
-	builtinExtra   map[string]bool
-	builtinSecrets map[string]bool
-	hasHost        bool
-	hasPort        bool
-	hasVariant     bool
-	hasTunnel      bool
+	def              TypeDef
+	normalizer       lazy[SaveNormalizer]
+	validator        lazy[SaveValidator]
+	guard            lazy[DeleteGuard]
+	cleaner          lazy[DeleteCleaner]
+	tester           lazy[ConnTester]
+	listener         lazy[ChangeListener]
+	tagNodeProviders []*tagNodeProviderReg // 按 (order, key) 升序，注册完成后只读
+	describer        lazy[ResourceDescriber]
+	hydrator         lazy[FormHydrator]
+	targets          lazy[OperationTargetProvider]
+	metrics          lazy[MetricProvider]
+	attrIndex        map[string]AttrDef // 内置 extra/secret 属性（不含列属性）
+	builtinExtra     map[string]bool
+	builtinSecrets   map[string]bool
+	hasHost          bool
+	hasPort          bool
+	hasVariant       bool
+	hasTunnel        bool
 }
 
 type TypeOption func(*typeRuntime)
@@ -92,9 +92,7 @@ func NewPoolEvictListener(evict func(code string)) ChangeListener {
 func WithPoolEvictListener(evict func(code string)) TypeOption {
 	return WithChangeListener(func() ChangeListener { return NewPoolEvictListener(evict) })
 }
-func WithTagSubtreeBuilder(f func() TagSubtreeBuilder) TypeOption {
-	return func(rt *typeRuntime) { rt.subtreeBuilder.factory = f }
-}
+
 func WithResourceDescriber(f func() ResourceDescriber) TypeOption {
 	return func(rt *typeRuntime) { rt.describer.factory = f }
 }
@@ -135,10 +133,7 @@ func IsManagedType(typ int8) bool {
 	return isBuiltinManagedType(typ)
 }
 
-var (
-	codePrefixPattern = regexp.MustCompile(`^[a-z][a-z0-9]*_$`)
-	attrKeyPattern    = regexp.MustCompile(`^[a-z][a-zA-Z0-9_]{0,31}$`)
-)
+var codePrefixPattern = regexp.MustCompile(`^[a-z][a-z0-9]*_$`)
 
 // 平台级共享特殊控件白名单（前后端一致）。
 //
@@ -215,6 +210,7 @@ func registerType(def TypeDef, opts []TypeOption) error {
 			return fmt.Errorf("duplicate CodePrefix %q", def.CodePrefix)
 		}
 	}
+	sortTagNodeProviders(rt.tagNodeProviders)
 	registry[def.Type] = rt
 	return nil
 }
@@ -238,7 +234,10 @@ func validateTypeDef(rt *typeRuntime) error {
 	if err := validateColumnFieldWhen(def, seenVariant); err != nil {
 		return err
 	}
-	return validateTypeAttrs(rt, def, seenVariant)
+	if err := validateTypeAttrs(rt, def, seenVariant); err != nil {
+		return err
+	}
+	return validateTagNodeProviders(rt)
 }
 
 // validateTunnelVariants 校验隧道目标子类型声明（Capabilities.TunnelVariants）：
@@ -376,7 +375,7 @@ func validateTypeAttrs(rt *typeRuntime, def *TypeDef, seenVariant map[string]boo
 		}
 	}
 	for _, attr := range def.Attrs {
-		if !attrKeyPattern.MatchString(attr.Key) {
+		if !attrKeyRegex.MatchString(attr.Key) {
 			return fmt.Errorf("type %d attr key %q invalid", def.Type, attr.Key)
 		}
 		if attr.Key == entity.ExtraCustomKey {
@@ -420,6 +419,11 @@ func validateTypeAttrs(rt *typeRuntime, def *TypeDef, seenVariant map[string]boo
 func validateAttrDefConstraints(typ int8, attr AttrDef, variants, controls map[string]bool) error {
 	if attr.Control != "" && !controls[attr.Control] {
 		return fmt.Errorf("type %d attr %q control %q is not a platform shared control", typ, attr.Key, attr.Control)
+	}
+	if attr.Rules != nil {
+		if err := attr.Rules.ValidateDefinition(); err != nil {
+			return fmt.Errorf("type %d attr %q invalid rules: %w", typ, attr.Key, err)
+		}
 	}
 	for _, v := range attr.Variants {
 		if !variants[v] {

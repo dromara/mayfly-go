@@ -751,7 +751,7 @@ const handleEditData = () => {
 };
 
 // 监听 milvusCode 或授权凭证变化
-watch([() => props.milvusCode, () => milvusStore.authCertName], () => {
+watch([() => props.milvusCode, () => milvusStore.authCertCode], () => {
     // 重置状态
     collectionFields.value = [];
     partitions.value = [];

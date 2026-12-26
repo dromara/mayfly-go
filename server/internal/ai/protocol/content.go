@@ -19,7 +19,7 @@ const (
 type ContentSegment struct {
 	Type string `json:"type"`
 	Text string `json:"text"`
-	// Extra 芯片段元数据（resource: resourceType/id/code/ip/port/authCertName/username；
+	// Extra 芯片段元数据（resource: resourceType/id/code/ip/port/authCertCode/username；
 	// skill: id），随消息持久化使历史回显可恢复芯片样式
 	Extra map[string]any `json:"extra,omitempty"`
 }

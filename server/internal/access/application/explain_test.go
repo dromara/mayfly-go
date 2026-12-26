@@ -20,7 +20,7 @@ type ctxAccountScopeChecker struct {
 	noAccountErr   error
 }
 
-func (c *ctxAccountScopeChecker) CanAccess(accountId uint64, _ ...string) error {
+func (c *ctxAccountScopeChecker) CanAccess(_ context.Context, accountId uint64, _ ...string) error {
 	c.seenAccountIds = append(c.seenAccountIds, accountId)
 	if accountId == c.denyAccountId {
 		return errors.New("denied by resource scope")
@@ -34,7 +34,7 @@ func (c *ctxAccountScopeChecker) CanAccessByCode(ctx context.Context, _ int8, _ 
 		c.seenAccountIds = append(c.seenAccountIds, 0)
 		return c.noAccountErr
 	}
-	return c.CanAccess(la.Id)
+	return c.CanAccess(ctx, la.Id)
 }
 
 func (c *ctxAccountScopeChecker) CanAccessBranchByCode(ctx context.Context, resourceType int8, resourceCode string) error {
@@ -362,7 +362,7 @@ type countingRoleResolver struct {
 	calls   int
 }
 
-func (r *countingRoleResolver) GetAccountRoleIds(uint64) ([]uint64, error) {
+func (r *countingRoleResolver) GetAccountRoleIds(context.Context, uint64) ([]uint64, error) {
 	r.calls++
 	return r.roleIds, r.err
 }

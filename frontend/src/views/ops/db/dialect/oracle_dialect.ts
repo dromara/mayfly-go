@@ -304,22 +304,6 @@ export class OracleDialect extends SchemaDialectBase {
         return createSql + tableCommentSql + columCommentSql + other;
     }
 
-    getCreateIndexSql(tableData: TableEditContext): string {
-        let dbTable = buildSchemaTable(this.quoteIdentifier, tableData.db, tableData.tableName);
-
-        let sql: string[] = [];
-        tableData.indexes.res.forEach((a: IndexDefinition) => {
-            const cols = a.columnNames.map((c) => this.quoteIdentifier(c)).join(',');
-            sql.push(`CREATE ${a.unique ? 'UNIQUE ' : ''}INDEX ${this.quoteIdentifier(a.indexName)} ON ${dbTable} (${cols})`);
-        });
-        return sql.join(';');
-    }
-
-    getDropTableSql(db: string, table: string): string {
-        // 必须带 schema（Oracle 中即 owner）限定，否则会解析到当前登录用户的同名对象
-        return `DROP TABLE ${buildSchemaTable(this.quoteIdentifier, db, table)}`;
-    }
-
     getModifyColumnSql(tableData: TableEditContext, tableName: string, changeData: ChangeDiff<ColumnDefinition>): string {
         let dbTable = buildSchemaTable(this.quoteIdentifier, tableData.db, tableName);
 
@@ -379,51 +363,6 @@ export class OracleDialect extends SchemaDialectBase {
         let commentSql = commentArr.join(';\n') + (commentArr.length > 0 ? ';' : '');
 
         return dropPkSql + modifySql + dropSql + renameSql + addPkSql + commentSql;
-    }
-
-    getModifyIndexSql(tableData: TableEditContext, tableName: string, changeData: ChangeDiff<IndexDefinition>): string {
-        const dbTable = buildSchemaTable(this.quoteIdentifier, tableData.db, tableName);
-        const schema = extractSchema(tableData.db);
-        let dropIndexNames: string[] = [];
-        let addIndexes: IndexDefinition[] = [];
-
-        if (changeData.upd.length > 0) {
-            changeData.upd.forEach((a) => {
-                dropIndexNames.push(a.indexName);
-                addIndexes.push(a);
-            });
-        }
-
-        if (changeData.del.length > 0) {
-            changeData.del.forEach((a) => {
-                dropIndexNames.push(a.indexName);
-            });
-        }
-
-        if (changeData.add.length > 0) {
-            changeData.add.forEach((a) => {
-                addIndexes.push(a);
-            });
-        }
-
-        if (dropIndexNames.length > 0 || addIndexes.length > 0) {
-            let sql: string[] = [];
-            if (dropIndexNames.length > 0) {
-                dropIndexNames.forEach((a) => {
-                    const idxRef = schema ? `${this.quoteIdentifier(schema)}.${this.quoteIdentifier(a)}` : this.quoteIdentifier(a);
-                    sql.push(`DROP INDEX ${idxRef}`);
-                });
-            }
-
-            if (addIndexes.length > 0) {
-                addIndexes.forEach((a) => {
-                    const cols = a.columnNames.map((c) => this.quoteIdentifier(c)).join(',');
-                    sql.push(`CREATE ${a.unique ? 'UNIQUE ' : ''}INDEX ${this.quoteIdentifier(a.indexName)} ON ${dbTable} (${cols})`);
-                });
-            }
-            return sql.join(';');
-        }
-        return '';
     }
 
     getModifyTableInfoSql(tableData: TableInfoEditContext): string {

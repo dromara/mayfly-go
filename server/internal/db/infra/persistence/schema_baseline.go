@@ -19,22 +19,22 @@ func newSchemaBaselineRepo() repository.SchemaBaseline {
 	return &schemaBaselineRepoImpl{}
 }
 
-func (s *schemaBaselineRepoImpl) ListByDb(dbCode string, dbName string) ([]*entity.DbSchemaBaseline, error) {
-	return s.SelectByCond(&entity.DbSchemaBaseline{DbCode: dbCode, Db: dbName})
+func (s *schemaBaselineRepoImpl) ListByDb(ctx context.Context, dbCode string, dbName string) ([]*entity.DbSchemaBaseline, error) {
+	return s.SelectByCond(ctx, &entity.DbSchemaBaseline{DbCode: dbCode, Db: dbName})
 }
 
 // ListDbKeys 只取巡检定位与身份重建所需的列（基线行可能上千条，不拉指纹与明细）；
 // 去重由调用方做，不在 SQL 里拼 DISTINCT，避开把原始片段塞进 Select 子句
-func (s *schemaBaselineRepoImpl) ListDbKeys() ([]*entity.DbSchemaBaseline, error) {
-	return s.SelectByCond(model.NewCond().Columns("db_code", "db", "instance_code", "creator_id", "creator"))
+func (s *schemaBaselineRepoImpl) ListDbKeys(ctx context.Context) ([]*entity.DbSchemaBaseline, error) {
+	return s.SelectByCond(ctx, model.NewCond().Columns("db_code", "db", "instance_code", "creator_id", "creator"))
 }
 
-func (s *schemaBaselineRepoImpl) DriftStat(instanceCode string) (int64, int64, error) {
-	baselineRows, err := s.CountByCond(model.NewCond().Eq("instance_code", instanceCode))
+func (s *schemaBaselineRepoImpl) DriftStat(ctx context.Context, instanceCode string) (int64, int64, error) {
+	baselineRows, err := s.CountByCond(ctx, model.NewCond().Eq("instance_code", instanceCode))
 	if err != nil {
 		return 0, 0, err
 	}
-	driftedRows, err := s.CountByCond(model.NewCond().Eq("instance_code", instanceCode).Eq("drifted", true))
+	driftedRows, err := s.CountByCond(ctx, model.NewCond().Eq("instance_code", instanceCode).Eq("drifted", true))
 	if err != nil {
 		return 0, 0, err
 	}

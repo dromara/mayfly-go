@@ -60,10 +60,11 @@ const editParams = {
         type: 'postgres',
         tableName: 't_len_probe',
         tableComment: '探针',
-        parentKey: 'k',
-        key: 'k.t',
         version: '16',
     },
+    key: 'db-table:t_len_probe',
+    parentKey: 'db-table-menu:table-menu',
+    label: 't_len_probe',
 } as never;
 
 beforeEach(() => {
@@ -86,6 +87,8 @@ describe('编辑表：主键约束名接线', () => {
 
         const data = tableCreateDialog.value.data as { formData: { primaryKeyName?: string } };
         expect(data.formData.primaryKeyName).toBe('t_len_probe_pkey');
+        // parentKey 取调用载荷顶层字段（不再读 params.parentKey 影子字段）
+        expect(tableCreateDialog.value.parentKey).toBe('db-table-menu:table-menu');
     });
 
     it('t-keys 失败（老后端/无权限）不阻断编辑，约束名留空由方言回退默认命名', async () => {
@@ -97,5 +100,18 @@ describe('编辑表：主键约束名接线', () => {
         const data = tableCreateDialog.value.data as { formData: { primaryKeyName?: string; fields: { res: unknown[] } } };
         expect(data.formData.primaryKeyName).toBeUndefined();
         expect(data.formData.fields.res).toHaveLength(1);
+    });
+
+    it('新建表挂表菜单：parentKey 取载荷顶层 data.key', async () => {
+        const { onEditTable, tableCreateDialog } = setup();
+
+        await onEditTable({
+            params: { db: 'e2e_probe', dbCode: 'c1', type: 'postgres', version: '16' },
+            key: 'db-table-menu:table-menu',
+            label: 'table',
+        } as never);
+
+        expect(tableCreateDialog.value.data?.edit).toBe(false);
+        expect(tableCreateDialog.value.parentKey).toBe('db-table-menu:table-menu');
     });
 });

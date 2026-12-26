@@ -43,9 +43,9 @@ export interface TreeContributor {
     releaseOnCollapse?: boolean;
     /**
      * 标签资源 code 提取器（定位用）：返回该节点自身对应的后端标签资源 code（即 codePath 资源段 `type|code` 的 code）。
-     * 声明后该 kind 即可被 codePath 定位逐层解析命中——新增资产只需在自己的贡献者声明一行，无需改动任何定位逻辑（开闭原则）。
-     * ⚠️ 必须返回「本节点自身」的资源 code：凭证类节点常把父资源参数一并展开进 params，
-     * 直接取 params.code 会拿到父资源 code（如凭证取到机器 code）而导致定位错命中
+     * 仅服务 codePath 段定位（容忍省略层）；节点路径身份以 `node.path` 末段为准，声明 locateCode 时必须与
+     * path 末段 code 一致（由 nodeNormalize 在 DEV 校验）。
+     * ⚠️ 必须返回「本节点自身」的资源 code：凭证类节点仍带父资源字段，直接取 params.code 会拿错 code
      */
     locateCode?: (node: TreeNode) => string | undefined;
 }
@@ -83,6 +83,11 @@ export function registerContributor(contributor: TreeContributor) {
 
 export function getContributor(kind: NodeKind): TreeContributor | undefined {
     return contributors.get(kind);
+}
+
+/** 全部贡献者（自检/调试用，副本） */
+export function listContributors(): TreeContributor[] {
+    return Array.from(contributors.values());
 }
 
 /** 测试辅助：清空注册表（与 commands.resetCommandsForTest 同一惯用法，避免夹具重复注册触发 dev 告警） */

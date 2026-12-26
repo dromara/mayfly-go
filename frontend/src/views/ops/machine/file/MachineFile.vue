@@ -245,7 +245,7 @@
         <machine-file-content
             v-model:visible="fileContent.contentVisible"
             :machine-code="machineCode"
-            :auth-cert-name="props.authCertName"
+            :auth-cert-code="props.authCertCode"
             :file-id="fileId"
             :path="fileContent.path"
             :variant="variant"
@@ -282,7 +282,7 @@ const { t } = useI18n();
 
 const props = defineProps({
     machineCode: { type: String, default: '' },
-    authCertName: { type: String },
+    authCertCode: { type: String },
     variant: { type: String, default: 'ssh' },
     fileId: { type: Number, default: 0 },
     path: { type: String, default: '' },
@@ -343,7 +343,7 @@ const {
     dontOperate,
 } = useFileOperations({
     machineCode: () => props.machineCode,
-    authCertName: () => props.authCertName,
+    authCertCode: () => props.authCertCode,
     fileId: () => props.fileId,
     variant: () => props.variant,
     nowPath: () => state.nowPath,
@@ -538,7 +538,7 @@ const lsFile = async (path: string): Promise<FileRowVM[]> => {
     const res = await machineApi.lsFile.request({
         fileId: props.fileId,
         machineCode: props.machineCode,
-        authCertName: props.authCertName ?? '',
+        authCertCode: props.authCertCode ?? '',
         variant: props.variant,
         path,
     });

@@ -69,13 +69,13 @@ type MachineMetric interface {
 	SaveOfflineSnapshot(ctx context.Context, machineCode string)
 
 	// GetRange 查询某机器时间区间内的趋势点（按采集时间升序）
-	GetRange(machineCode string, start, end time.Time) ([]*entity.MachineMetric, error)
+	GetRange(ctx context.Context, machineCode string, start, end time.Time) ([]*entity.MachineMetric, error)
 
 	// HealthOverview 全机器最新健康态（启用中的 SSH 机器 + 各自最新指标）
 	HealthOverview(ctx context.Context) ([]*MachineHealth, error)
 
 	// TimerDeleteMetric 定期清理过期指标点
-	TimerDeleteMetric()
+	TimerDeleteMetric(ctx context.Context)
 }
 
 type machineMetricAppImpl struct {
@@ -122,9 +122,9 @@ func (m *machineMetricAppImpl) SaveOfflineSnapshot(ctx context.Context, machineC
 	}
 }
 
-func (m *machineMetricAppImpl) GetRange(machineCode string, start, end time.Time) ([]*entity.MachineMetric, error) {
+func (m *machineMetricAppImpl) GetRange(ctx context.Context, machineCode string, start, end time.Time) ([]*entity.MachineMetric, error) {
 	qd := model.NewCond().Eq("machine_code", machineCode).Ge("collect_time", start).Le("collect_time", end).OrderBy("collect_time asc")
-	return m.ListByCond(qd)
+	return m.ListByCond(ctx, qd)
 }
 
 func (m *machineMetricAppImpl) HealthOverview(ctx context.Context) ([]*MachineHealth, error) {
@@ -177,11 +177,11 @@ func (m *machineMetricAppImpl) HealthOverview(ctx context.Context) ([]*MachineHe
 	return res, nil
 }
 
-func (m *machineMetricAppImpl) TimerDeleteMetric() {
+func (m *machineMetricAppImpl) TimerDeleteMetric(ctx context.Context) {
 	logx.Debug("start deleting expired machine metrics every day...")
 	_ = taskx.BindCronTaskWithLock("machine-metric-cleanup", "@every 6h", 30*time.Minute, true, func() {
 		defer gox.Recover()
-		startDate := time.Now().AddDate(0, 0, -config.GetMachine().MetricSaveDays)
+		startDate := time.Now().AddDate(0, 0, -config.GetMachine(ctx).MetricSaveDays)
 		// CreateModelNLD 非逻辑删除，此处为物理删除过期时序点
 		if err := m.DeleteByCond(context.Background(), model.NewCond().Lt("collect_time", startDate)); err != nil {
 			logx.Errorf("failed to delete expired machine metrics: %s", err.Error())

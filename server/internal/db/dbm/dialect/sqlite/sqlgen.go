@@ -79,13 +79,9 @@ func (ssg *SQLGenerator) GenIndexDDL(table dbi.Table, indexes []dbi.Index) ([]st
 			unique = "unique"
 		}
 		name := ddlIndexName(index.IndexName)
-		names, err := dbi.PortableIndexColumnNames(index)
+		colNames, err := dbi.QuotedIndexColumns(index, quote)
 		if err != nil {
 			return nil, err
-		}
-		colNames := make([]string, len(names))
-		for i, col := range names {
-			colNames[i] = quote(col)
 		}
 		// 创建前尝试删除（索引名必须走quote，硬编码引号会让含双引号的名称提前闭合）
 		sqls = append(sqls, fmt.Sprintf("DROP INDEX IF EXISTS %s", quote(name)))

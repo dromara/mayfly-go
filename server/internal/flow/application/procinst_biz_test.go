@@ -167,7 +167,7 @@ func TestSweepRespectsBatchLimit(t *testing.T) {
 	require.Equal(t, 2, seen)
 
 	// 剩余待处理行留在原状态，下一轮继续
-	remaining, err := repo.CountByCond(model.NewCond().EqStrict("biz_status", entity.ProcinstBizStatusWait))
+	remaining, err := repo.CountByCond(ctx, model.NewCond().EqStrict("biz_status", entity.ProcinstBizStatusWait))
 	require.NoError(t, err)
 	require.Equal(t, int64(3), remaining)
 }
@@ -177,7 +177,7 @@ type sweepProcinstRepo struct {
 	base.RepoImpl[*entity.Procinst]
 }
 
-func (r *sweepProcinstRepo) GetPageList(*entity.ProcinstQuery, ...string) (*model.PageResult[*entity.Procinst], error) {
+func (r *sweepProcinstRepo) GetPageList(context.Context, *entity.ProcinstQuery, ...string) (*model.PageResult[*entity.Procinst], error) {
 	panic("not used by the biz handle path")
 }
 

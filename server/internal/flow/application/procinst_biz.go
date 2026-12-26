@@ -18,9 +18,9 @@ const (
 	bizHandleSweepKey = "flow-biz-handle-sweep"
 	// bizHandleSweepInterval 清扫间隔。审批通过的正常路径由提交后立即执行覆盖，清扫只兜崩溃遗留
 	bizHandleSweepInterval = "@every 1m"
-	// bizHandleSweepBatchSize 单轮最多重驱动条数。截断发生在取回之后（读入口不收 ctx，也就
-	// 无法安全地加 LIMIT：LIMIT 进了条件对象，CountByCond 会跟着一起被限制）；
-	// 待处理行只来自「提交后崩溃」这一窗口，正常量级很小，若真出现大批积压需要给读入口补 ctx 分页
+	// bizHandleSweepBatchSize 单轮最多重驱动条数。截断发生在取回之后：SelectByCond 没有 limit
+	// 参数（若把 LIMIT 写进复用条件对象，CountByCond 会跟着被限制）；待处理行只来自「提交后崩溃」
+	// 这一窗口，正常量级很小，若真出现大批积压可改用 PageByCond 在 SQL 侧分页
 	bizHandleSweepBatchSize = 50
 	// bizHandleDoingWarnAfter 处于「执行中」超过该时长即告警：说明执行者中途崩溃或被卡住
 	bizHandleDoingWarnAfter = 30 * time.Minute
@@ -56,7 +56,7 @@ func sweepPendingBizHandles(ctx context.Context, repo base.Repo[*entity.Procinst
 	if limit <= 0 {
 		limit = bizHandleSweepBatchSize
 	}
-	pending, err := repo.SelectByCond(model.NewCond().
+	pending, err := repo.SelectByCond(ctx, model.NewCond().
 		EqStrict("status", entity.ProcinstStatusCompleted).
 		EqStrict("biz_status", entity.ProcinstBizStatusWait).
 		// 只捞到期的：未设计划时间=立即可领；设了计划时间则必须已到点，未到点留待下一轮清扫
@@ -88,7 +88,7 @@ func sweepPendingBizHandles(ctx context.Context, repo base.Repo[*entity.Procinst
 
 // warnStuckBizHandles 告警长期停在「执行中」的回放，它们是崩溃或被卡住的唯一可见痕迹
 func warnStuckBizHandles(ctx context.Context, repo base.Repo[*entity.Procinst]) {
-	stuck, err := repo.CountByCond(model.NewCond().
+	stuck, err := repo.CountByCond(ctx, model.NewCond().
 		EqStrict("biz_status", entity.ProcinstBizStatusDoing).
 		And("update_time < ?", time.Now().Add(-bizHandleDoingWarnAfter)))
 	if err != nil {
@@ -120,7 +120,7 @@ func (p *procinstAppImpl) ExecuteBizHandle(ctx context.Context, procinstId uint6
 // ExecuteBizHandle，它内部的第二次领取会因状态已不是待处理而判赢失败，于是清扫只做了一件
 // 坏事——把行从待处理改成执行中，却一条业务都没执行（看起来仍在正常工作，日志还打印重驱动条数）
 func (p *procinstAppImpl) runClaimedBizHandle(ctx context.Context, procinstId uint64) error {
-	procinst, err := p.GetById(procinstId)
+	procinst, err := p.GetById(ctx, procinstId)
 	if err != nil {
 		// 领取已生效但没执行成，状态会停在 Doing 并被清扫任务告警出来，不能在此悄悄复位
 		return err

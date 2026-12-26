@@ -31,7 +31,7 @@ type ResourceListCond struct {
 // Resource 资源主表仓储。
 //
 // 通用能力（增删改查、按条件读取、存在性、计数、分页）一律复用基座 base.Repo；
-// 事务内读取必须用基座的 ctx 版入口（GetByCondCtx / SelectByCondCtx / PageByCondCtx / Exists）。
+// 事务内读取必须用基座的 ctx 版入口（GetByCond / SelectByCond / PageByCond / Exists）。
 // 这里只声明基座表达不了的资源专属能力：按 code 的部分列更新（含密文列按需落库）、
 // 带可达集合与属性子查询的分页、隧道引用统计。
 type Resource interface {
@@ -76,4 +76,7 @@ type TypeState interface {
 	ListAll(ctx context.Context) ([]*entity.ResourceTypeState, error)
 	// Save upsert 类型维护状态（重建中/失败/完成都经此落库，多实例据此裁决并发）
 	Save(ctx context.Context, st *entity.ResourceTypeState) error
+	// StartRebuild 条件抢占重建状态：仅当类型状态非 rebuilding 时写入 st；
+	// 返回 false 表示该类型已在重建中（未写入，调用方按 ErrTypeStateNotReady 拒绝）
+	StartRebuild(ctx context.Context, st *entity.ResourceTypeState) (bool, error)
 }

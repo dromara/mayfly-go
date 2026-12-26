@@ -90,7 +90,8 @@ treeEvents.on('resource:changed', () => invalidateTypeCounts());
 /**
  * 读取某个作用域下的类型计数。
  *
- * `scope` 传 ref 时随其变化自动重取（列表切标签即刷新）；传字符串常量时只取一次。
+ * `scope` 只用于确定读取的作用域（传 ref 时取当前值），不自动监听其变化：
+ * 调用方在作用域变化时需自行重新调用 `load()`（如列表切标签时手动刷新）。
  */
 export function useTypeCounts(scope: Ref<string> | string) {
     const key = computed(() => (typeof scope === 'string' ? scope : scope.value || ''));

@@ -29,7 +29,7 @@ type MachineHostKey interface {
 
 	// VerifyCallback 返回该机器连接时的主机公钥校验回调：
 	// 无记录按 TOFU 采集指纹放行，指纹匹配放行，失配按中间人攻击处理拒绝连接
-	VerifyCallback(mi *mcm.MachineInfo) ssh.HostKeyCallback
+	VerifyCallback(ctx context.Context, mi *mcm.MachineInfo) ssh.HostKeyCallback
 }
 
 type machineHostKeyAppImpl struct {
@@ -43,12 +43,12 @@ type machineHostKeyAppImpl struct {
 
 var _ MachineHostKey = (*machineHostKeyAppImpl)(nil)
 
-func (m *machineHostKeyAppImpl) VerifyCallback(mi *mcm.MachineInfo) ssh.HostKeyCallback {
+func (m *machineHostKeyAppImpl) VerifyCallback(ctx context.Context, mi *mcm.MachineInfo) ssh.HostKeyCallback {
 	return func(_ string, _ net.Addr, key ssh.PublicKey) error {
 		addr := mi.HostKeyAddr()
 		fingerprint := ssh.FingerprintSHA256(key)
 
-		record, err := m.lookupForTrust(addr, key, fingerprint, mi)
+		record, err := m.lookupForTrust(ctx, addr, key, fingerprint, mi)
 		if err != nil {
 			return err
 		}
@@ -69,9 +69,9 @@ func (m *machineHostKeyAppImpl) VerifyCallback(mi *mcm.MachineInfo) ssh.HostKeyC
 
 // lookupForTrust 查询主机的信任记录；无记录时按 TOFU 采集指纹落库。
 // 按地址互斥 + 双检，避免并发首连同主机落重复指纹行
-func (m *machineHostKeyAppImpl) lookupForTrust(addr string, key ssh.PublicKey, fingerprint string, mi *mcm.MachineInfo) (*entity.MachineHostKey, error) {
+func (m *machineHostKeyAppImpl) lookupForTrust(ctx context.Context, addr string, key ssh.PublicKey, fingerprint string, mi *mcm.MachineInfo) (*entity.MachineHostKey, error) {
 	record := &entity.MachineHostKey{HostAddr: addr}
-	err := m.GetByCond(record)
+	err := m.GetByCond(ctx, record)
 	if err == nil {
 		return record, nil
 	}
@@ -89,7 +89,7 @@ func (m *machineHostKeyAppImpl) lookupForTrust(addr string, key ssh.PublicKey, f
 
 	// 双检：等锁期间并发首连可能已落库
 	record = &entity.MachineHostKey{HostAddr: addr}
-	if err := m.GetByCond(record); err == nil {
+	if err := m.GetByCond(ctx, record); err == nil {
 		return record, nil
 	} else if !model.IsNotFound(err) {
 		return nil, errorx.NewBizf("verify host key failed: %s", err.Error())

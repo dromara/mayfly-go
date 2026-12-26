@@ -1,37 +1,9 @@
-import { CircleNode, CircleNodeModel } from '@logicflow/core';
-import PropSetting from './PropSetting.vue';
+import { CircleNode } from '@logicflow/core';
 import { NodeTypeEnum } from '../enums';
-import { HisProcinstOpState } from '@/views/flow/enums';
-import type { NodeOpLog } from '@/views/flow/types';
+import { CircleEndpointNodeModel } from '../shared/nodeBase';
+import PropSetting from '../shared/EmptyPropSetting.vue';
 
-class StartModel extends CircleNodeModel {
-    initNodeData(data: any) {
-        super.initNodeData(data);
-        this.r = 20;
-    }
-
-    getNodeStyle() {
-        const style = super.getNodeStyle();
-        const properties = this.properties;
-
-        const opLog = properties.opLog as NodeOpLog | undefined;
-        if (!opLog) {
-            return style;
-        }
-
-        if (opLog.state == HisProcinstOpState.Completed.value) {
-            style.stroke = 'green';
-        } else if (opLog.state == HisProcinstOpState.Failed.value) {
-            style.stroke = 'red';
-        } else {
-            style.stroke = 'rgb(24, 125, 255)';
-        }
-
-        return style;
-    }
-}
-
-class StartView extends CircleNode {}
+class StartModel extends CircleEndpointNodeModel {}
 
 const nodeType = NodeTypeEnum.Start;
 const nodeTypeExtra = nodeType.extra;
@@ -43,7 +15,7 @@ export default {
     registerConf: {
         type: nodeType.value,
         model: StartModel,
-        view: StartView,
+        view: CircleNode,
     },
     // 拖拽面板配置
     dndPanelConf: {

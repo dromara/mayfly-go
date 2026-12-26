@@ -1,14 +1,27 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, expectTypeOf, it, vi } from 'vitest';
-import { getContributor, type TreeNode } from '@/views/ops/resource';
+import { TagResourceTypeEnum } from '@/common/commonEnum';
+import { getChildProviders, getContributor, encodeNodePath, loadNodeChildren, type TreeNode } from '@/views/ops/resource';
 import type { DbNodeParams, DbTableNodeParams } from '../../types';
-import { DbDbsKind, DbKind, DbTableKind, buildDbNodeKey, buildDbResourceNodeKey, dbNodeParams, dbTableNodeParams, toTableCallbackData, type DbOpTabApi } from '../helpers';
+import {
+    DbDbsKind,
+    DbInstKind,
+    DbKind,
+    DbTableKind,
+    buildDbNodeKey,
+    buildDbResourceNodeKey,
+    dbNodeParams,
+    dbTableNodeParams,
+    toTableCallbackData,
+    type DbOpTabApi,
+} from '../helpers';
 
-const treeApiMocks = vi.hoisted(() => ({ getDbNames: vi.fn(), getCompatibleDbVersion: vi.fn() }));
-vi.mock('../../api', () => ({ dbApi: { getCompatibleDbVersion: { request: treeApiMocks.getCompatibleDbVersion } } }));
+const treeApiMocks = vi.hoisted(() => ({ getDbNames: vi.fn(), getCompatibleDbVersion: vi.fn(), dbsRequest: vi.fn() }));
+vi.mock('../../api', () => ({ dbApi: { getCompatibleDbVersion: { request: treeApiMocks.getCompatibleDbVersion }, dbs: { request: treeApiMocks.dbsRequest } } }));
 vi.mock('../../db', () => ({ DbInst: { getDbNames: treeApiMocks.getDbNames } }));
 import '../contributors';
+import '../childProviders';
 
 /**
  * DB 资源树跨层契约守卫
@@ -46,7 +59,12 @@ function collect(dir: string): string[] {
 
 /** 构造树节点 fixture；不传 params 即模拟水合前的退化态 */
 const node = (params?: Record<string, unknown>): TreeNode => ({
-    key: 'inst1.db1',
+    key: buildDbNodeKey('inst1', 'db1', 'db1'),
+    path: [
+        { kind: DbInstKind, code: 'inst1' },
+        { kind: DbDbsKind, code: 'db1' },
+        { kind: DbKind, code: 'db1' },
+    ],
     kind: DbKind,
     label: 'db1',
     hasChildren: true,
@@ -128,7 +146,11 @@ describe('节点 params 单点收窄', () => {
         expect(contributor?.loadChildren).toBeTypeOf('function');
 
         const children = await contributor!.loadChildren!({
-            key: 'inst-code.db-code',
+            key: buildDbResourceNodeKey('inst-code', 'db-code'),
+            path: [
+                { kind: DbInstKind, code: 'inst-code' },
+                { kind: DbDbsKind, code: 'db-code' },
+            ],
             kind: DbDbsKind,
             label: 'db-code',
             hasChildren: true,
@@ -138,7 +160,17 @@ describe('节点 params 单点收窄', () => {
         expect(children[0].params?.instanceCode).toBe('inst-code');
         expect(children[0].params?.instCode).toBe('inst-code');
         expect(children[0].key).toBe(buildDbNodeKey('inst-code', 'db-code', 'app'));
-        expect(buildDbResourceNodeKey('inst-code', 'db-code')).toBe('inst-code.db-code');
+        expect(children[0].path).toEqual([
+            { kind: DbInstKind, code: 'inst-code' },
+            { kind: DbDbsKind, code: 'db-code' },
+            { kind: DbKind, code: 'app' },
+        ]);
+        expect(buildDbResourceNodeKey('inst-code', 'db-code')).toBe(
+            encodeNodePath([
+                { kind: DbInstKind, code: 'inst-code' },
+                { kind: DbDbsKind, code: 'db-code' },
+            ])
+        );
     });
 
     it('表粒度 params 继承库粒度 params（两处定义不得各自漂移）', () => {
@@ -147,9 +179,9 @@ describe('节点 params 单点收窄', () => {
         expect(params.id).toBe(7);
     });
 
-    it('toTableCallbackData 把树节点映射为表级操作载荷', () => {
-        const n: TreeNode = { ...node({ id: 7, db: 'db1', tableName: 't_user' }), kind: DbTableKind };
-        expect(toTableCallbackData(n)).toEqual({ params: n.params, key: n.key, label: n.label });
+    it('toTableCallbackData 把树节点映射为表级操作载荷（含 parentKey）', () => {
+        const n: TreeNode = { ...node({ id: 7, db: 'db1', tableName: 't_user' }), kind: DbTableKind, parentKey: 'table-menu' };
+        expect(toTableCallbackData(n)).toEqual({ params: n.params, key: n.key, parentKey: 'table-menu', label: n.label });
     });
 
     it('db 模块不用 `as Record<string, any>` 绕行（其他资源模块的既有写法）', () => {
@@ -158,5 +190,88 @@ describe('节点 params 单点收窄', () => {
             .filter(({ code }) => /as\s+Record<string,\s*any>/.test(code))
             .map(({ file }) => file);
         expect(violators, '节点 params 一律经 helpers 的收窄访问器读取').toEqual([]);
+    });
+});
+
+describe('db.dbs ChildProvider（实例 → 库配置）', () => {
+    const instPath = [{ kind: DbInstKind, code: 'inst-1' }];
+    const instNode = (params: Record<string, unknown>): TreeNode => ({
+        key: encodeNodePath(instPath),
+        path: instPath,
+        kind: DbInstKind,
+        label: 'inst',
+        hasChildren: true,
+        params,
+    });
+
+    it('DbInstKind 的库配置子层已迁到 db.dbs provider，父贡献者不再内置 loadChildren', () => {
+        expect(getContributor(DbInstKind)?.loadChildren).toBeUndefined();
+        const providers = getChildProviders(DbInstKind);
+        expect(providers.map((p) => ({ id: p.id, order: p.order, childKinds: p.childKinds }))).toEqual([
+            { id: 'db.dbs', order: 10, childKinds: [DbDbsKind] },
+        ]);
+    });
+
+    it('provider 产出库配置节点：path 派生 key、username 由凭证映射、params 为显式字段快照', async () => {
+        treeApiMocks.dbsRequest.mockResolvedValue({
+            list: [
+                {
+                    code: 'db-1',
+                    name: 'app',
+                    type: 'mysql',
+                    host: 'h',
+                    port: 3306,
+                    authCertCode: 'c1',
+                    database: 'appdb',
+                    getDatabaseMode: 1,
+                    remark: 'r',
+                    secretField: 'should-not-leak',
+                },
+            ],
+            total: 1,
+        });
+        const rows = await loadNodeChildren(
+            instNode({ code: 'inst-1', instCode: 'inst-1', tagPath: 't1/', authCerts: [{ code: 'c1', username: 'u1' }] })
+        );
+        const expectedPath = [...instPath, { kind: DbDbsKind, code: 'db-1' }];
+        expect(rows).toHaveLength(1);
+        expect(rows[0]).toMatchObject({ key: encodeNodePath(expectedPath), path: expectedPath, kind: DbDbsKind, label: 'app' });
+        expect(rows[0].params).toMatchObject({
+            instCode: 'inst-1',
+            instanceCode: 'inst-1',
+            dbCode: 'db-1',
+            name: 'app',
+            type: 'mysql',
+            host: 'h',
+            port: 3306,
+            authCertCode: 'c1',
+            username: 'u1',
+            tagPath: 't1/',
+            database: 'appdb',
+            getDatabaseMode: 1,
+            remark: 'r',
+        });
+        expect(rows[0].params).not.toHaveProperty('secretField');
+        expect(treeApiMocks.dbsRequest).toHaveBeenCalledWith({
+            tagPath: `t1/${TagResourceTypeEnum.DbInstance.value}|inst-1`,
+            pageNum: 1,
+            pageSize: 200,
+        });
+    });
+
+    it('库配置超过 100 条时逐页取全不截断', async () => {
+        const all = Array.from({ length: 250 }, (_, i) => ({ code: `db-${i}`, name: `db-${i}`, type: 'mysql' }));
+        treeApiMocks.dbsRequest.mockImplementation(async (req: { pageNum: number; pageSize: number }) => {
+            const start = (req.pageNum - 1) * req.pageSize;
+            return { list: all.slice(start, start + req.pageSize), total: all.length };
+        });
+        const rows = await loadNodeChildren(instNode({ instCode: 'inst-big', tagPath: '' }));
+
+        expect(rows).toHaveLength(250);
+        expect(treeApiMocks.dbsRequest).toHaveBeenCalledTimes(2);
+        expect(treeApiMocks.dbsRequest).toHaveBeenNthCalledWith(1, expect.objectContaining({ pageNum: 1, pageSize: 200 }));
+        expect(treeApiMocks.dbsRequest).toHaveBeenNthCalledWith(2, expect.objectContaining({ pageNum: 2, pageSize: 200 }));
+        expect(rows[0].key).toBe(encodeNodePath([...instPath, { kind: DbDbsKind, code: 'db-0' }]));
+        expect(rows[249].key).toBe(encodeNodePath([...instPath, { kind: DbDbsKind, code: 'db-249' }]));
     });
 });

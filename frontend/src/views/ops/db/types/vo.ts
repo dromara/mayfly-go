@@ -326,6 +326,19 @@ export interface DbTableIndex {
     [key: string]: unknown;
 }
 
+/** 表编辑抽屉的表单数据（onEditTable 预处理与 DbTableOp 回退路径共用） */
+export interface TableFormData {
+    tableName: string;
+    tableComment: string;
+    oldTableName: string;
+    oldTableComment: string;
+    db?: string;
+    /** 现状主键的约束名（pg/mssql 撤销主键要按名字 DROP CONSTRAINT） */
+    primaryKeyName?: string;
+    fields: { res: ColumnDefinition[]; oldFields: ColumnDefinition[] };
+    indexes: { res: IndexDefinition[]; oldIndexes: IndexDefinition[]; columns: { name: string; comment: string }[] };
+}
+
 /** 表创建/编辑弹窗数据 (DbTableOp 的 data prop) */
 export interface TableOpData {
     /** 是否编辑现有表 */
@@ -337,17 +350,7 @@ export interface TableOpData {
     /** 表列元数据 */
     columns?: ColumnMetadata[];
     /** 预处理的表单数据（编辑模式由 onEditTable 提前构建，避免 watch 阻塞抽屉动画） */
-    formData?: {
-        tableName: string;
-        tableComment: string;
-        oldTableName: string;
-        oldTableComment: string;
-        db?: string;
-        /** 现状主键的约束名（pg/mssql 撤销主键要按名字 DROP CONSTRAINT） */
-        primaryKeyName?: string;
-        fields: { res: ColumnDefinition[]; oldFields: ColumnDefinition[] };
-        indexes: { res: IndexDefinition[]; oldIndexes: IndexDefinition[]; columns: { name: string; comment: string }[] };
-    };
+    formData?: TableFormData;
 }
 
 // ==================== 资源树节点参数 ====================
@@ -421,12 +424,43 @@ export interface DbTableNodeParams extends DbNodeParams {
     tableName?: string;
     /** 表注释 */
     tableComment?: string;
-    /** 父节点 key，操作完成后据此局部刷新树 */
-    parentKey?: string;
-    /** 节点 key */
-    key?: string;
     /** schema 名（supportsSchema 的方言才有） */
     schema?: string;
+}
+
+/**
+ * 库配置节点（DbDbsKind，实例下挂的库记录）的 params。
+ * 由 db.dbs ChildProvider 显式字段构造（不再整份展开接口 VO）。
+ */
+export interface DbDbsNodeParams {
+    /** 所属数据库实例 code（t_resource.code，type=2） */
+    instCode: string;
+    /** 同上（历史别名，字段保留供消费方兼容读取） */
+    instanceCode: string;
+    /** 库记录稳定 code（t_db.code） */
+    dbCode: string;
+    /** 库记录名称 */
+    name: string;
+    /** 数据库类型（mysql / postgres / ...） */
+    type?: string;
+    /** 实例主机 */
+    host?: string;
+    /** 实例端口 */
+    port?: number;
+    /** 绑定的授权凭证名 */
+    authCertCode?: string;
+    /** 所属授权凭证的用户名（由实例 authCerts 映射） */
+    username?: string;
+    /** 标签路径 */
+    tagPath?: string;
+    /** 库记录直连库位配置 */
+    database?: string;
+    /** 库名获取模式 */
+    getDatabaseMode?: number;
+    /** 备注 */
+    remark?: string;
+    /** 其他动态字段 */
+    [key: string]: unknown;
 }
 
 /**
@@ -440,6 +474,8 @@ export interface DbTreeNodeData extends DbInstInfo {
     instCode?: string;
     /** 库 code（资源树节点 key 中段，同上） */
     dbCode?: string;
+    /** schema 名（supportsSchema 方言的 schema 分支节点/menu 携带，用于重建 sql-menu key） */
+    schema?: string;
     /** 实例下的库名列表 */
     dbs?: string[];
     /** 当前库名 */

@@ -26,7 +26,7 @@ type DataSyncTask interface {
 	base.App[*entity.DataSyncTask]
 
 	// GetPageList 分页获取数据库实例
-	GetPageList(condition *entity.DataSyncTaskQuery, orderBy ...string) (*model.PageResult[*entity.DataSyncTask], error)
+	GetPageList(ctx context.Context, condition *entity.DataSyncTaskQuery, orderBy ...string) (*model.PageResult[*entity.DataSyncTask], error)
 
 	Save(ctx context.Context, instanceEntity *entity.DataSyncTask) error
 
@@ -38,10 +38,10 @@ type DataSyncTask interface {
 
 	StopTask(ctx context.Context, id uint64) error
 
-	GetLogPageList(condition *entity.DataSyncLogQuery, orderBy ...string) (*model.PageResult[*entity.DataSyncLog], error)
+	GetLogPageList(ctx context.Context, condition *entity.DataSyncLogQuery, orderBy ...string) (*model.PageResult[*entity.DataSyncLog], error)
 
 	// GetLogWithRunLog 按日志 id 获取单条执行日志（含运行日志内容）
-	GetLogWithRunLog(logId uint64) (*entity.DataSyncLog, error)
+	GetLogWithRunLog(ctx context.Context, logId uint64) (*entity.DataSyncLog, error)
 }
 
 var _ (DataSyncTask) = (*DataSyncAppImpl)(nil)
@@ -63,8 +63,8 @@ var (
 	whereReg = regexp.MustCompile(`(?i)where`)
 )
 
-func (app *DataSyncAppImpl) GetPageList(condition *entity.DataSyncTaskQuery, orderBy ...string) (*model.PageResult[*entity.DataSyncTask], error) {
-	return app.GetRepo().GetPageList(condition, orderBy...)
+func (app *DataSyncAppImpl) GetPageList(ctx context.Context, condition *entity.DataSyncTaskQuery, orderBy ...string) (*model.PageResult[*entity.DataSyncTask], error) {
+	return app.GetRepo().GetPageList(ctx, condition, orderBy...)
 }
 
 func (app *DataSyncAppImpl) Save(ctx context.Context, taskEntity *entity.DataSyncTask) error {
@@ -102,7 +102,7 @@ func (app *DataSyncAppImpl) Save(ctx context.Context, taskEntity *entity.DataSyn
 		err = app.Insert(ctx, taskEntity)
 	} else {
 		if taskEntity.TaskKey == "" {
-			task, err := app.GetById(taskEntity.Id)
+			task, err := app.GetById(ctx, taskEntity.Id)
 			if err != nil {
 				return errorx.NewBiz("db sync task not found")
 			}
@@ -128,49 +128,39 @@ func (app *DataSyncAppImpl) Save(ctx context.Context, taskEntity *entity.DataSyn
 }
 
 func (app *DataSyncAppImpl) Delete(ctx context.Context, id uint64) error {
-	task, err := app.GetById(id)
+	task, err := app.GetById(ctx, id)
 	if err != nil {
 		return errorx.NewBiz("sync task not found")
 	}
-	if err := app.runGuard.RequestStopAndWait(ctx, id, "data sync task"); err != nil {
+	return app.deleteTask(ctx, task, id)
+}
+
+// deleteReverseTask 删除反向任务，带循环引用保护。
+func (app *DataSyncAppImpl) deleteReverseTask(ctx context.Context, reverseId uint64, originId uint64) error {
+	reverseTask, err := app.GetById(ctx, reverseId)
+	if err != nil {
+		return errorx.NewBiz("reverse sync task not found")
+	}
+	return app.deleteTask(ctx, reverseTask, originId)
+}
+
+// deleteTask 停止并移除任务及其调度；双向同步时级联删除反向任务（带循环引用保护）。
+// originId 是发起删除的上一跳任务 id：反向任务反向指向它时不再递归（防止 A→B→A 循环）。
+func (app *DataSyncAppImpl) deleteTask(ctx context.Context, task *entity.DataSyncTask, originId uint64) error {
+	if err := app.runGuard.RequestStopAndWait(ctx, task.Id, "data sync task"); err != nil {
 		return err
 	}
 	scheduler.RemoveByKey(task.TaskKey)
 
 	// 删除时同步清理关联的反向任务（防止循环引用导致无限递归）
-	if task.BiDirEnabled && task.ReverseTaskId > 0 && task.ReverseTaskId != id {
-		if err := app.deleteReverseTask(ctx, task.ReverseTaskId, id); err != nil {
+	if task.BiDirEnabled && task.ReverseTaskId > 0 && task.ReverseTaskId != originId {
+		if err := app.deleteReverseTask(ctx, task.ReverseTaskId, task.Id); err != nil {
 			logx.WarnfContext(ctx, "failed to delete reverse sync task [%d]: %s", task.ReverseTaskId, err.Error())
 		}
 	}
 
-	if err := app.DeleteById(ctx, id); err != nil {
+	if err := app.DeleteById(ctx, task.Id); err != nil {
 		app.addCronJob(ctx, task)
-		return err
-	}
-	return nil
-}
-
-// deleteReverseTask 删除反向任务，带循环引用保护。
-func (app *DataSyncAppImpl) deleteReverseTask(ctx context.Context, reverseId uint64, originId uint64) error {
-	reverseTask, err := app.GetById(reverseId)
-	if err != nil {
-		return errorx.NewBiz("reverse sync task not found")
-	}
-	if err := app.runGuard.RequestStopAndWait(ctx, reverseId, "data sync task"); err != nil {
-		return err
-	}
-	scheduler.RemoveByKey(reverseTask.TaskKey)
-
-	// 反向任务的反向如果指向原始任务，不再递归（防止 A→B→A 循环）
-	if reverseTask.BiDirEnabled && reverseTask.ReverseTaskId > 0 && reverseTask.ReverseTaskId != originId {
-		if err := app.deleteReverseTask(ctx, reverseTask.ReverseTaskId, reverseId); err != nil {
-			logx.WarnfContext(ctx, "failed to delete nested reverse sync task [%d]: %s", reverseTask.ReverseTaskId, err.Error())
-		}
-	}
-
-	if err := app.DeleteById(ctx, reverseId); err != nil {
-		app.addCronJob(ctx, reverseTask)
 		return err
 	}
 	return nil

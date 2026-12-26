@@ -1,6 +1,7 @@
 package persistence
 
 import (
+	"context"
 	"mayfly-go/internal/flow/domain/entity"
 	"mayfly-go/internal/flow/domain/repository"
 	"mayfly-go/pkg/base"
@@ -16,7 +17,7 @@ func newProcinstTaskRepo() repository.ProcinstTask {
 	return &procinstTaskImpl{}
 }
 
-func (p *procinstTaskImpl) GetPageList(condition *entity.ProcinstTaskQuery, orderBy ...string) (*model.PageResult[*entity.ProcinstTaskPO], error) {
+func (p *procinstTaskImpl) GetPageList(ctx context.Context, condition *entity.ProcinstTaskQuery, orderBy ...string) (*model.PageResult[*entity.ProcinstTaskPO], error) {
 	qd := gormx.NewQueryWithTableName("t_flow_procinst_task t").
 		Joins("JOIN t_flow_procinst tp ON t.procinst_id = tp.id JOIN t_flow_procinst_task_candidate tptc ON  tptc.task_id = t.id ").
 		WithCond(model.NewCond().Columns("DISTINCT(t.id) id, t.procinst_id, t.execution_id, t.node_key, t.node_name, t.status, t.create_time, tp.biz_key, tptc.status, tptc.duration, tptc.end_time, tptc.handler, tptc.candidate, tptc.remark").
@@ -32,5 +33,5 @@ func (p *procinstTaskImpl) GetPageList(condition *entity.ProcinstTaskQuery, orde
 			OrderByDesc("t.id"))
 
 	tasks := []*entity.ProcinstTaskPO{}
-	return qd.PageQuery(condition.PageParam, tasks)
+	return qd.PageQuery(ctx, condition.PageParam, tasks)
 }

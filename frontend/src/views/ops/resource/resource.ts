@@ -1,6 +1,6 @@
-import { registerContributor } from './tree';
+import { registerContributor, TAG_NODE_KIND } from './tree';
 import type { TreeNodeData } from './tree/types';
-import { loadTagResources, TAG_NODE_KIND } from './tagResources';
+import { loadTagResources } from './tagResources';
 import TagLabel from './op/TagLabel.vue';
 
 /**

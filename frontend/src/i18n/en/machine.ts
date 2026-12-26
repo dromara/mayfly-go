@@ -259,7 +259,7 @@ export default {
 
         // cronjob
         cronjob: 'Cronjob',
-        machineCode: 'Machine Code',
+        machineName: 'Machine',
         cronjobRunning: 'Running',
         cronjobNoRun: 'Not Run',
         cronjobRun: 'Execute',

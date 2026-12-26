@@ -83,8 +83,8 @@ func sqliteDsn(address string) string {
 
 func sqliteDialector(dbConf DBConf) gorm.Dialector {
 	// 连接池沿用配置值，**刻意不收成一条连接**：单连接确实能让写入完全串行、从根上避开锁冲突，
-	// 但代价是「事务内的读」永远等不到第二条连接而永久挂死 —— 基座那批不收 ctx 的历史读入口在
-	// 业务事务链上大量存在（架构守卫只能看见直接写在 Tx 闭包里的那些，经仓储方法间接发生的读看不见），
+	// 但代价是任何一处「事务内读走了另一条连接」都会永久挂死等不到第二条连接 ——
+	// 业务链上经仓储/应用方法间接发生的读无法被架构守卫完全覆盖，
 	// 而永久挂死比一次可重试的锁错误严重得多。锁冲突改由 busy_timeout 排队解决
 	return sqlite.Open(sqliteDsn(dbConf.Address))
 }

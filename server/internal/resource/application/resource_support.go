@@ -8,7 +8,6 @@ import (
 	"mayfly-go/internal/resource/domain/entity"
 	"mayfly-go/internal/resource/domain/repository"
 	"mayfly-go/internal/resource/imsg"
-	tagdto "mayfly-go/internal/tag/application/dto"
 	tagentity "mayfly-go/internal/tag/domain/entity"
 	"mayfly-go/pkg/base"
 	"mayfly-go/pkg/gox"
@@ -55,11 +54,28 @@ func defaultTypeState(ctx context.Context, attrDefRepo repository.AttrDef, typ i
 	if err != nil {
 		return nil, err
 	}
+	return newDefaultTypeState(typ, rt, filterCustomDefs(defs, typ)), nil
+}
+
+// newDefaultTypeState 由已加载的自定义定义现算默认 ready 状态
+func newDefaultTypeState(typ int8, rt *typeRuntime, customDefs []*entity.ResourceAttrDef) *entity.ResourceTypeState {
 	return &entity.ResourceTypeState{
 		ResourceType:  typ,
 		State:         entity.TypeStateReady,
-		SchemaVersion: ComputeSchemaVersion(&rt.def, filterCustomDefs(defs, typ)),
-	}, nil
+		SchemaVersion: ComputeSchemaVersion(&rt.def, customDefs),
+	}
+}
+
+// getStateWithDefs 同 getState，但复用调用方已加载的自定义定义，避免无状态行时重复查询定义表
+func (s *resourceAppImpl) getStateWithDefs(ctx context.Context, typ int8, rt *typeRuntime, customDefs []*entity.ResourceAttrDef) (*entity.ResourceTypeState, error) {
+	st, err := s.stateRepo.Get(ctx, typ)
+	if err != nil {
+		if errors.Is(err, model.ErrNotFound) {
+			return newDefaultTypeState(typ, rt, customDefs), nil
+		}
+		return nil, err
+	}
+	return st, nil
 }
 
 // ensureReadyState 读取/初始化类型状态；非 ready 直接拒绝写入
@@ -69,11 +85,7 @@ func (s *resourceAppImpl) ensureReadyState(ctx context.Context, typ int8, rt *ty
 		if !errors.Is(err, model.ErrNotFound) {
 			return nil, err
 		}
-		st = &entity.ResourceTypeState{
-			ResourceType:  typ,
-			State:         entity.TypeStateReady,
-			SchemaVersion: ComputeSchemaVersion(&rt.def, customDefs),
-		}
+		st = newDefaultTypeState(typ, rt, customDefs)
 		if err := s.stateRepo.Save(ctx, st); err != nil {
 			return nil, err
 		}
@@ -85,108 +97,53 @@ func (s *resourceAppImpl) ensureReadyState(ctx context.Context, typ int8, rt *ty
 	return st, nil
 }
 
-func (s *resourceAppImpl) listAuthCerts(typ int8, code string) []*tagentity.ResourceAuthCert {
+func (s *resourceAppImpl) listAuthCerts(ctx context.Context, typ int8, code string) ([]*tagentity.ResourceAuthCert, error) {
 	if s.authCertApp == nil {
-		return nil
+		return nil, nil
 	}
-	certs, err := s.authCertApp.ListResourceAuthCerts(tagentity.TagType(typ), code)
-	if err != nil {
-		logx.Warnf("load resource auth certs failed: type=%d code=%s err=%v", typ, code, err)
-		return nil
-	}
-	return certs
+	return s.authCertApp.ListResourceAuthCerts(ctx, tagentity.TagType(typ), code)
 }
 
-func (s *resourceAppImpl) listTagPaths(typ int8, code string) []string {
+// listTagPaths 读资源既有标签路径（走 ctx 事务连接，查询失败返回错误由调用方失败关闭）
+func (s *resourceAppImpl) listTagPaths(ctx context.Context, typ int8, code string) ([]string, error) {
 	if s.tagApp == nil {
-		return nil
+		return []string{}, nil
 	}
-	paths := s.tagApp.ListTagPathByTypeAndCode(typ, code)
+	paths, err := s.tagApp.ListTagPathByTypeAndCode(ctx, typ, code)
+	if err != nil {
+		return nil, err
+	}
 	if paths == nil {
-		return []string{}
+		return []string{}, nil
 	}
-	return paths
-}
-
-// BuildCertTags 把有效凭证集合转成标签子树的凭证节点（显示名优先用户名，回落凭证名）。
-//
-// 导出供各类型的 TagSubtreeBuilder 复用：凭证节点的 code/name 口径只有一处实现，
-// 模块自写一份会让「实例 → 凭证」子树的节点命名在类型之间分叉。
-func BuildCertTags(certs []*tagentity.ResourceAuthCert) []*tagdto.ResourceTag {
-	if len(certs) == 0 {
-		return nil
-	}
-	out := make([]*tagdto.ResourceTag, 0, len(certs))
-	for _, ac := range certs {
-		if ac == nil || ac.Name == "" {
-			continue
-		}
-		display := ac.Username
-		if display == "" {
-			display = ac.Name
-		}
-		out = append(out, &tagdto.ResourceTag{Code: ac.Name, Name: display, Type: tagentity.TagTypeAuthCert})
-	}
-	return out
+	return paths, nil
 }
 
 // parentTagPaths 把完整 codePath 收敛为父标签路径：末段是资源自身节点（`type|code`），
 // 直接作为 ParentTagCodePaths 传给 SaveResourceTag 会让资源节点被再追加一次，
 // 生成 `default/1|code/1|code/` 这种重复层级。
-// 标签段不含 `|`，遇到资源段即截止；已收敛的路径（如创建时传的 `default/`）保持不变。
+// 解析复用 tag 领域 CodePath.GetTag（剥离资源段及之后内容），已收敛的路径保持不变。
 func parentTagPaths(paths []string) []string {
 	out := make([]string, 0, len(paths))
 	seen := make(map[string]bool, len(paths))
 	for _, p := range paths {
-		keep := make([]string, 0, 4)
-		for _, sg := range strings.Split(p, "/") {
-			if sg == "" || strings.Contains(sg, "|") {
-				break
-			}
-			keep = append(keep, sg)
-		}
-		if len(keep) == 0 {
+		tagPath := string(tagentity.CodePath(strings.ToLower(strings.TrimSpace(p))).GetTag())
+		// 纯资源根路径（如 `1|code/`）没有标签段、空串无意义：跳过，避免把资源段当父标签路径
+		if tagPath == "" || strings.Contains(tagPath, tagentity.CodePathResourceSeparator) {
 			continue
 		}
-		v := strings.Join(keep, "/") + "/"
-		if !seen[v] {
-			seen[v] = true
-			out = append(out, v)
+		if !strings.HasSuffix(tagPath, tagentity.CodePathSeparator) {
+			tagPath += tagentity.CodePathSeparator
+		}
+		if !seen[tagPath] {
+			seen[tagPath] = true
+			out = append(out, tagPath)
 		}
 	}
 	return out
 }
 
-// syncTags 构建完整标签子树并同步（nil=保留现有路径，空数组=清空，非空=以列表为准）
-func (s *resourceAppImpl) syncTags(ctx context.Context, rt *typeRuntime, r *entity.Resource, certs []*tagentity.ResourceAuthCert, tagPaths []string, old *entity.Resource, isCreate bool) error {
-	if s.tagApp == nil {
-		return nil
-	}
-	if isCreate && len(tagPaths) == 0 && len(certs) == 0 {
-		return nil
-	}
-	root := &tagdto.ResourceTag{Code: r.Code, Type: tagentity.TagType(r.Type), Name: r.Name}
-	if b := rt.subtreeBuilder.get(); b != nil {
-		children, err := b.BuildChildren(ctx, r, certs)
-		if err != nil {
-			return err
-		}
-		root.Children = children
-	} else {
-		root.Children = BuildCertTags(certs)
-	}
-	if !isCreate && old != nil && old.Name != r.Name {
-		if err := s.tagApp.UpdateTagName(ctx, tagentity.TagType(r.Type), r.Code, r.Name); err != nil {
-			return err
-		}
-	}
-	return s.tagApp.SaveResourceTag(ctx, &tagdto.SaveResourceTag{
-		// 统一收敛为父标签路径：调用方（含nil=保留回填的 listTagPaths）可能传完整路径，
-		// 不收敛会让资源节点被再挂到自己下面，产生重复路径脏数据
-		ParentTagCodePaths: parentTagPaths(tagPaths),
-		ResourceTag:        root,
-	})
-}
+// syncResourceTags 等投影逻辑统一收敛在 tag_projector.go（资源标签子树唯一写者）。
 
 func (s *resourceAppImpl) notifyAfterSave(ctx context.Context, rt *typeRuntime, r *entity.Resource) {
 	notifyListenerAfterCommit(ctx, rt.listener.get(), r, func(c context.Context, l ChangeListener, r *entity.Resource) {
@@ -453,12 +410,22 @@ func equalNormalized(a, b normValue) bool {
 }
 
 // toVO 组装单个资源 VO：关系（标签路径/授权凭证）按需现场查询；列表页走 toVOWithRelations 用整页预加载结果
-func (s *resourceAppImpl) toVO(r *entity.Resource, rt *typeRuntime, state *entity.ResourceTypeState) *dto.ResourceVO {
+func (s *resourceAppImpl) toVO(ctx context.Context, r *entity.Resource, rt *typeRuntime, state *entity.ResourceTypeState) (*dto.ResourceVO, error) {
 	var certs []*tagentity.ResourceAuthCert
 	if rt.def.Capabilities.UsesAuthCert {
-		certs = s.listAuthCerts(r.Type, r.Code)
+		var err error
+		certs, err = s.listAuthCerts(ctx, r.Type, r.Code)
+		if err != nil {
+			return nil, err
+		}
 	}
-	return s.toVOWithRelations(r, rt, state, s.listTagPaths(r.Type, r.Code), certs)
+	tags, err := s.listTagPaths(ctx, r.Type, r.Code)
+	if err != nil {
+		return nil, err
+	}
+	vo := s.toVOWithRelations(r, rt, state, tags, certs)
+	s.filterVisibleAuthCerts(ctx, []*dto.ResourceVO{vo})
+	return vo, nil
 }
 
 // toVOWithRelations 使用调用方传入的标签路径与授权凭证组装统一资源 VO：

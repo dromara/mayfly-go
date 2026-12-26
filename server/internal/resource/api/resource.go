@@ -44,18 +44,17 @@ func requirePermission(rc *req.Ctx, code string) {
 	}
 }
 
-// permissionByCode 按库中已存行的类型取权限码（修改/删除/启停/详情/已有资源 test-conn）。
-// 鉴权失败直接 panic 业务异常，返回值仅详情等需要响应体的入口消费。
-func (r *Resource) permissionByCode(rc *req.Ctx, code string, pick func(application.Perm) string) *dto.ResourceVO {
+// permissionByCode 按库中已存行的类型取权限码（修改/删除/启停/已有资源 test-conn）。
+// 仅读取资源类型做功能权限判定，不装配详情关系；对象级可达由应用层统一鉴权覆盖。
+func (r *Resource) permissionByCode(rc *req.Ctx, code string, pick func(application.Perm) string) {
 	ctx := rc.MetaCtx
-	vo, err := r.resourceApp.GetByCode(ctx, code)
+	typ, err := r.resourceApp.GetTypeByCode(ctx, code)
 	failAttr(rc, err)
-	def, err := application.GetTypeDef(vo.Type)
+	def, err := application.GetTypeDef(typ)
 	failAttr(rc, err)
 	if p := pick(def.Perm); p != "" {
 		requirePermission(rc, p)
 	}
-	return vo
 }
 
 // queryInt 解析可选整型查询参数：缺省或非法值按 0 处理（由应用层套用默认分页）
@@ -160,8 +159,8 @@ func (r *Resource) Create(rc *req.Ctx) {
 
 func (r *Resource) Update(rc *req.Ctx) {
 	reqBody := rc.BindJson[dto.SaveReq]()
-	code := rc.PathParam("code")
-	if reqBody.Code != "" && reqBody.Code != code {
+	code := strings.ToLower(strings.TrimSpace(rc.PathParam("code")))
+	if reqCode := strings.ToLower(strings.TrimSpace(reqBody.Code)); reqCode != "" && reqCode != code {
 		failAttr(rc, application.NewAttrErr(application.ErrInvalidAttr, imsg.ErrResCodeImmutable,
 			fmt.Sprintf("resource code cannot be changed: %q -> %q", reqBody.Code, code)))
 	}

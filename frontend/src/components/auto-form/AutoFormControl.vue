@@ -41,6 +41,7 @@ const FIELD_MAP: Partial<Record<AutoFormItemType, Component>> = {
     textarea: TextareaField,
     select: SelectField,
     enum: SelectField,
+    multiEnum: SelectField,
     radio: RadioField,
     switch: SwitchField,
     date: DateField,

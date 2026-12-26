@@ -70,9 +70,9 @@ defineEmits<{
 
 const { t } = useI18n();
 
-/** 资源名为空时回退到「类型#资源编码」（与告警事件列表同口径） */
+/** 资源名为空时回退到资源类型名（与告警事件列表同口径，不展示内部资源编码） */
 const resourceTextOf = (alert: AlertEventVO) => {
-    return alert.resourceName || `${getResourceTypeLabel(alert.resourceType)}#${alert.resourceCode}`;
+    return alert.resourceName || getResourceTypeLabel(alert.resourceType);
 };
 
 /** status 指标的标签本身就是「在线状态」，再拼「：在线」会重复；只保留值，读作「资源 · 在线」 */

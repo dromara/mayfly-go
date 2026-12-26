@@ -129,8 +129,7 @@ func (d *Container) GetContainersStats(rc *req.Ctx) {
 }
 
 func (d *Container) ContainerCreate(rc *req.Ctx) {
-	containerCreate := &form.ContainerCreate{}
-	biz.ErrIsNil(rc.BindJSON(containerCreate))
+	containerCreate := rc.BindJson[form.ContainerCreate]()
 
 	rc.ReqParam = containerCreate
 
@@ -156,8 +155,7 @@ func (d *Container) ContainerCreate(rc *req.Ctx) {
 }
 
 func (d *Container) ContainerStop(rc *req.Ctx) {
-	containerOp := &form.ContainerOp{}
-	biz.ErrIsNil(rc.BindJSON(containerOp))
+	containerOp := rc.BindJson[form.ContainerOp]()
 
 	cli := GetCli(rc)
 	rc.ReqParam = collx.Kvs("addr", cli.Server.Addr, "containerId", containerOp.ContainerId)
@@ -166,8 +164,7 @@ func (d *Container) ContainerStop(rc *req.Ctx) {
 }
 
 func (d *Container) ContainerRemove(rc *req.Ctx) {
-	containerOp := &form.ContainerOp{}
-	biz.ErrIsNil(rc.BindJSON(containerOp))
+	containerOp := rc.BindJson[form.ContainerOp]()
 
 	cli := GetCli(rc)
 	rc.ReqParam = collx.Kvs("addr", cli.Server.Addr, "containerId", containerOp.ContainerId)
@@ -176,8 +173,7 @@ func (d *Container) ContainerRemove(rc *req.Ctx) {
 }
 
 func (d *Container) ContainerRestart(rc *req.Ctx) {
-	containerOp := &form.ContainerOp{}
-	biz.ErrIsNil(rc.BindJSON(containerOp))
+	containerOp := rc.BindJson[form.ContainerOp]()
 
 	cli := GetCli(rc)
 	rc.ReqParam = collx.Kvs("addr", cli.Server.Addr, "containerId", containerOp.ContainerId)

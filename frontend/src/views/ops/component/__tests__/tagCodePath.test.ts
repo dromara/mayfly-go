@@ -169,6 +169,45 @@ describe('深路径折叠（autoFold 宽度自适应）', () => {
         expect(wrapper.text()).not.toContain('段名三');
     });
 
+    it('只剩末段仍放不下时给末段加尾裁剪（省略号），不再靠外层硬裁', async () => {
+        const wrapper = mountPath('a/b/c/d/', true);
+        await flushPromises();
+
+        stubMetrics(rowOf(wrapper), 50, 20);
+        await triggerResize();
+
+        expect(rowOf(wrapper).classList.contains('tag-path-tail-clip')).toBe(true);
+    });
+
+    it('单段路径超宽时也走末段尾裁剪', async () => {
+        const wrapper = mountPath('a/', true);
+        await flushPromises();
+
+        stubMetrics(rowOf(wrapper), 20, 20);
+        await triggerResize();
+
+        expect(rowOf(wrapper).classList.contains('tag-path-tail-clip')).toBe(true);
+    });
+
+    it('宽度恢复后退出尾裁剪并回到最少折叠', async () => {
+        const wrapper = mountPath('a/b/c/d/', true);
+        await flushPromises();
+
+        const row = rowOf(wrapper);
+        stubMetrics(row, 50, 20);
+        await triggerResize();
+        expect(row.classList.contains('tag-path-tail-clip')).toBe(true);
+
+        // 放宽到能放下全段：退出尾裁剪，折叠也全部回展
+        stubMetrics(row, 400, 20);
+        await triggerResize();
+        expect(row.classList.contains('tag-path-tail-clip')).toBe(false);
+        expect(wrapper.find('.tag-path-fold-marker').exists()).toBe(false);
+        for (const name of ['段名一', '段名二', '段名三', '段名四']) {
+            expect(wrapper.text()).toContain(name);
+        }
+    });
+
     it('选择框宿主：行放得下但库名被挤压时继续折叠，折到库名刚好放得下（回展会饿回去）', async () => {
         const wrapper = mountInSelect('a/b/c/d/', 'mayfly_pg');
         await flushPromises();

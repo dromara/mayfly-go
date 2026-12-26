@@ -81,7 +81,7 @@ const handleListData = useLabelFill<AlertSilenceVO>('alert_silence', { labelFiel
 
 const searchItems = [
     SearchItem.input('name', 'alert.silenceName').withPlaceholder('common.keyword'),
-    SearchItem.select('status', 'alert.status').withOptions(Object.values(AlertRuleStatusEnum).map((e) => ({ value: e.value, label: e.label }))),
+    SearchItem.select('status', 'alert.status').withEnum(AlertRuleStatusEnum),
 ];
 
 const dataTableRef = useTemplateRef<InstanceType<typeof DataTable>>('dataTableRef');

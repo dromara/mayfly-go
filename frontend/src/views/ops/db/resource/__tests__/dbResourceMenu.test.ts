@@ -142,7 +142,8 @@ describe('从各层节点新建查询复用同一工作区', () => {
  */
 describe('资源空态的常驻动作', () => {
     const api = { locate: async () => {}, refresh: () => {}, expandNode: async () => {}, getNode: () => undefined, appendChildren: () => {} };
-    const actionsOf = (kind: string) => resolveNodeActions({ key: 'n', kind, label: 'n', hasChildren: true, params: {} }, api as never).map((cmd) => cmd.id);
+    const actionsOf = (kind: string) =>
+        resolveNodeActions({ key: 'n', kind, label: 'n', hasChildren: true, path: [], params: {} }, api as never).map((cmd) => cmd.id);
 
     it.each([
         ['库节点', DbKind],

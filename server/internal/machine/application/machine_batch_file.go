@@ -22,7 +22,7 @@ type BatchFileResult struct {
 	Name         string `json:"name"`
 	Ip           string `json:"ip"`
 	Port         int    `json:"port"`
-	AuthCertName string `json:"authCertName"`
+	AuthCertCode string `json:"authCertCode"`
 	Success      bool   `json:"success"`
 	Bytes        int64  `json:"bytes"`
 	Error        string `json:"error"`
@@ -135,7 +135,7 @@ func (b *machineBatchFileAppImpl) dispatchOne(ctx context.Context, machineCode s
 		res.Error = i18n.TC(ctx, imsg.ErrBatchConnFailed, "reason", err.Error())
 		return res
 	}
-	res.AuthCertName = cli.Info.AuthCertName
+	res.AuthCertCode = cli.Info.AuthCertCode
 
 	// 关键：逐台从文件服务重新打开读流（reader 单次消费）
 	filename, reader, err := b.fileApp.GetReader(ctx, fileKey)
@@ -148,7 +148,7 @@ func (b *machineBatchFileAppImpl) dispatchOne(ctx context.Context, machineCode s
 	opParam := &dto.MachineFileOp{
 		MachineCode:  machineCode,
 		Variant:      entity.MachineVariantSsh,
-		AuthCertName: cli.Info.AuthCertName,
+		AuthCertCode: cli.Info.AuthCertCode,
 		Path:         remotePath,
 	}
 	written, _, err := b.machineFileApp.UploadFile(ctx, opParam, filename, reader)

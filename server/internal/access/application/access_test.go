@@ -25,7 +25,7 @@ type fakeScopeChecker struct {
 	lastPathsInput []string
 }
 
-func (f *fakeScopeChecker) CanAccess(accountId uint64, tagPath ...string) error {
+func (f *fakeScopeChecker) CanAccess(_ context.Context, accountId uint64, tagPath ...string) error {
 	f.calledPaths++
 	f.lastAccountId = accountId
 	f.lastPathsInput = tagPath

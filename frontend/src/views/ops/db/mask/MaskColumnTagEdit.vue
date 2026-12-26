@@ -67,6 +67,7 @@ import { dbApi, dbMaskApi } from '../api';
 import { buildDbNodeKey, buildDbResourceNodeKey } from '../resource/helpers';
 import DbSelectTree from '../widgets/DbSelectTree.vue';
 import type { DbMaskColumn, DbMaskColumnSaveForm, DbMaskRule, DbNodeParams } from '../types';
+import { maskAlgorithmOptions } from './maskOptions';
 
 const props = defineProps({
     data: {
@@ -111,18 +112,6 @@ const columnLoading = ref(false);
 let editorSeq = 0;
 let tableRequestSeq = 0;
 let columnRequestSeq = 0;
-
-// 算法选项 label 传 i18n key：AutoForm 内部对 option.label 做 $t()，此处预先 t() 会被二次翻译（控制台报缺 key，且切换语言后文案不随之更新）
-const algorithmOptions = [
-    { label: 'db.maskAlgoFull', value: 'full' },
-    { label: 'db.maskAlgoPartial', value: 'partial' },
-    { label: 'db.maskAlgoHash', value: 'hash' },
-    { label: 'db.maskAlgoRegexReplace', value: 'regexReplace' },
-    { label: 'db.maskAlgoPhone', value: 'phone' },
-    { label: 'db.maskAlgoEmail', value: 'email' },
-    { label: 'db.maskAlgoIdcard', value: 'idcard' },
-    { label: 'db.maskAlgoBankCard', value: 'bankCard' },
-];
 
 /** 表单声明（defineFormItems<DbMaskColumnSaveForm>），绑定规则/算法仅在动作=绑定时展示；库名由资源树选择带出，不再单独表单项 */
 const items = defineFormItems<DbMaskColumnSaveForm>([
@@ -179,7 +168,7 @@ const items = defineFormItems<DbMaskColumnSaveForm>([
         when: (f) => f.action === 1,
         required: (f) => f.action === 1 && !f.ruleId,
         tooltip: 'db.maskBindRuleTips',
-        options: algorithmOptions,
+        options: maskAlgorithmOptions,
     },
     {
         prop: 'params',

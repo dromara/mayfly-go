@@ -31,7 +31,7 @@ type AgentTask struct {
 	// InstructionSegments 指令内的芯片引用段（技能/资源）。瞬态字段：收敛在 Extra（非查询维度），
 	// 由 BeforeSave/AfterFind 与 Extra 双向同步
 	//
-	// 为什么不能只靠文本：模型看到「@aliyun」并不能直接调工具——机器工具要 machineCode/ip/port/authCertName、
+	// 为什么不能只靠文本：模型看到「@aliyun」并不能直接调工具——机器工具要 machineCode/ip/port/authCertCode、
 	// 数据库工具要 dbCode/dbName。段里带的就是这些定位信息，派发时按聊天消息同一套渲染器展开
 	InstructionSegments []InstructionSegment `json:"instructionSegments" gorm:"-"`
 	// Cron cron 表达式（5/6 字段皆可，见 pkg/scheduler 解析器；禁用态或空则不调度）

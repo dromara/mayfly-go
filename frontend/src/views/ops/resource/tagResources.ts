@@ -1,6 +1,6 @@
 import { getRootContributor } from './tree/registry';
 import type { NodeVisibilityFilter } from './tree/filter';
-import { ERROR_KIND, type TreeNodeData } from './tree/types';
+import { ERROR_KIND, TAG_NODE_KIND, type TreeNodeData } from './tree/types';
 import { TagResourceTypeEnum } from '@/common/commonEnum';
 import { tagApi } from '@/views/ops/tag/api';
 import type { TagTreeNode } from '@/views/ops/tag/types';
@@ -15,11 +15,7 @@ import type { TagTreeNode } from '@/views/ops/tag/types';
  * ① 标签展开的按类型并发取数；② 可筛选类型清单的推导；③ 类型筛选谓词的工厂。
  */
 
-/**
- * 标签层节点 kind：标签骨架（flatten）与标签贡献者（resource.ts）共用同一常量，
- * 避免字面量 'tag' 两处各写一份（改一处另一处静默分叉）
- */
-export const TAG_NODE_KIND = 'tag';
+/** 标签骨架节点 kind 已迁至 tree/types.ts（协议常量与占位 kind 同处，供无环引用） */
 
 /**
  * 标签下按资源类型并发取回根资源，合并为一层平铺结果（无「机器/数据库」类型分组中间层）。
@@ -44,48 +40,33 @@ export async function loadTagResources(tagPath: string, resourceTypes: (number |
         }
     }
     if (failed) {
-        rows.push({ key: `${tagPath}__load_error`, kind: ERROR_KIND, label: 'common.retry', hasChildren: false, params: { retryTarget: tagPath } });
+        rows.push({ key: `${tagPath}__load_error`, kind: ERROR_KIND, label: '', labelKey: 'common.retry', hasChildren: false, params: { retryTarget: tagPath } });
     }
     return rows;
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object';
 
-/** 祖先上溯深度护栏：树最深为 标签→实例→库→菜单→表（≤6 层），异常父子环不应把过滤变成死循环 */
-const MAX_ANCESTOR_DEPTH = 12;
-
 /**
  * 生成「只看某一类资源」的视图级判定（与文本命中 AND 组合，作用于引擎过滤、计数与行序三处）。
  *
  * 两条规则，都零具体 kind：
  * - 标签层看骨架声明的 `params.resourceTypes`：未展开的标签自身 kind 是 'tag'，
- *   若也按「自身/祖先等于所选类型」判定，它会被引擎整批隐藏，选完类型树就空了；
- * - 资源层按 parentKey 上溯，命中所选根 kind 即通过，其下属行（凭证/库/表）随父可见。
+ *   若也按路径首段判定，它会被引擎整批隐藏，选完类型树就空了；
+ * - 资源层看节点路径首段 `node.path[0].kind`：任意深度的子节点都随资源根类型可见，
+ *   无需再按 parentKey 逐层上溯（不设深度上限）。
  *
  * 谓词只描述业务节点（资产）：懒加载占位/重试行的可见性由树容器统一处理
  * （filter.withPlaceholderFollow 让占位跟随父节点），本工厂不感知伪节点。
  */
-export function createTypeFilter(
-    rootKind: string,
-    lookupNode: (key: string) => { kind?: unknown; parentKey?: unknown } | undefined
-): NodeVisibilityFilter {
+export function createTypeFilter(rootKind: string): NodeVisibilityFilter {
     return (node) => {
         const params = node.params;
         if (isRecord(params) && Array.isArray(params.resourceTypes)) {
             return params.resourceTypes.some((type) => getRootContributor(type)?.kind === rootKind);
         }
-
-        let kind: unknown = node.kind;
-        let parentKey: unknown = node.parentKey;
-        for (let depth = 0; kind !== undefined && depth < MAX_ANCESTOR_DEPTH; depth++) {
-            if (kind === rootKind) {
-                return true;
-            }
-            const parent = typeof parentKey === 'string' ? lookupNode(parentKey) : undefined;
-            kind = parent?.kind;
-            parentKey = parent?.parentKey;
-        }
-        return false;
+        const path = node.path;
+        return Array.isArray(path) && path.length > 0 && path[0]?.kind === rootKind;
     };
 }
 

@@ -190,7 +190,7 @@ func (d *DbSQLExec) DbSQLExecs(rc *req.Ctx) {
 
 	// 资源范围收敛：按账号可达的库 code 交给仓储层过滤（只校「已登录」不够：SQL 原文与
 	// 行级旧值/新值都是数据外泄面，任何人传个 dbCode 甚至不传就能分页拉全平台）
-	codes := d.tagApp.GetAccountResourceCodes(rc.GetLoginAccount().Id, "", tagentity.TagTypeDb)
+	codes := d.tagApp.GetAccountResourceCodes(rc.MetaCtx, rc.GetLoginAccount().Id, "", tagentity.TagTypeDb)
 	if len(codes) == 0 {
 		rc.ResData = model.NewEmptyPageResult[*entity.DbSQLExec]()
 		return
@@ -205,7 +205,7 @@ func (d *DbSQLExec) DbSQLExecs(rc *req.Ctx) {
 	queryCond.DeniedTables, err = auditDeniedTables(rc.MetaCtx, acl, auditTables)
 	biz.ErrIsNil(err)
 
-	res, err := d.dbSQLExecApp.GetPageList(queryCond)
+	res, err := d.dbSQLExecApp.GetPageList(rc.MetaCtx, queryCond)
 	biz.ErrIsNil(err)
 	filtered, err := filterAuditRecords(rc.MetaCtx, acl, res.List)
 	biz.ErrIsNil(err)

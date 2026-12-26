@@ -231,10 +231,11 @@ func (p Policy) ScopeCovers(scope Scope) bool {
 // 对象既有编码（Ref）又有挂载路径（Paths）时两边都看：子资源（库下的表）只拿得到库编码，
 // 策略则可能挂在父节点或标签路径上，只看 Ref 会让「实例级/标签级策略」对子资源全部不生效。
 func (p Policy) scopeCovers(obj Scope) bool {
+	obj = obj.Normalized()
 	if p.Scope.Type == 0 || p.Scope.Type != obj.Type {
 		return false
 	}
-	ref := p.Scope.Ref
+	ref := NormalizeScopeRef(p.Scope.Ref)
 	if ref == "" {
 		return false
 	}
@@ -282,6 +283,7 @@ func pathCovers(prefix, path string) bool {
 // 空引用不覆盖任何对象（见 scopeCovers），因此不出现在本集合里；
 // 对象自身没有任何引用时本集合为空，对应候选集也为空。
 func (s Scope) CoveringRefs() []string {
+	s = s.Normalized()
 	refs := make([]string, 0, 8)
 	seen := make(map[string]struct{}, 8)
 	add := func(ref string) {

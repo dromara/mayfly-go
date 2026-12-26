@@ -7,8 +7,8 @@ import { getContributor } from '../tree/registry';
  * 工作区跳转的接入契约（面向「以后新增资源」的防漂移守卫）。
  *
  * 约束不靠人工维护的文件清单，而是从源码里扫出来再验证，新增模块自动被覆盖：
- * 1. 模块用 `path: [{ kind: X, code }]` 声明子层下钻 → X 对应的贡献者必须声明 `locateCode`，
- *    否则外部跳转只能停在上一层（静默失败，只在 DEV 告警，最容易漏）；
+ * 1. 模块声明 `path: [{ kind: X, code }]` 作为外部定位跳转目标 → X 必须有已注册贡献者
+ *    （定位按节点 path 末段精确匹配，不再依赖 locateCode；未注册 kind 的节点根本不会出现在树中）；
  * 2. codePath 一律由 `buildCodePath` 生成，禁止再手写 `${type}|${code}` 模板串
  *    （段顺序与尾部分隔符写错表现为「跳过去没定位」，难归因）；
  * 3. 浮层宿主全站唯一（挂 layout 根），页面不得自挂：注册表是全局的、弹窗又 teleport 到 body，
@@ -69,12 +69,11 @@ describe('工作区跳转接入契约', () => {
         expect(childRefs.length, '一个 path.kind 都没扫到，说明扫描已失效').toBeGreaterThan(0);
     });
 
-    it.each(childRefs.map((r) => [r.rel, r.ident, r.siblings]))('%s 声明的 %s 必须在贡献者里带 locateCode', (_rel, ident, siblings) => {
+    it.each(childRefs.map((r) => [r.rel, r.ident, r.siblings]))('%s 声明的 %s 必须有已注册贡献者', (_rel, ident, siblings) => {
         const value = resolveKindValue(siblings, ident);
         expect(value, `常量 ${ident} 在模块内找不到定义，无法校验`).toBeTruthy();
         const contributor = getContributor(value!);
-        expect(contributor, `kind「${value}」未注册贡献者`).toBeTruthy();
-        expect(typeof contributor!.locateCode, `${ident}（${value}）缺 locateCode：外部跳转无法下钻到该层`).toBe('function');
+        expect(contributor, `kind「${value}」未注册贡献者，外部跳转按 path 末段无法命中任何节点`).toBeTruthy();
     });
 
     it('模块不得手写 codePath 模板串，必须走 buildCodePath', () => {

@@ -14,7 +14,7 @@ import type {
     IMilvusQueryResult,
     IMilvusRoleDetail,
 } from './types';
-import { currentAcName } from './resource/authCert';
+import { currentAcCode } from './resource/authCert';
 
 /** 当前数据库按 Milvus 实例隔离，避免多页签/多实例共享同一个全局 db 导致查错库 */
 const dbByMilvusCode = new Map<string, string>();
@@ -29,8 +29,8 @@ const dbQuery = (milvusCode: string) => `db=${encodeURIComponent(currentDb(milvu
 
 // 将当前选中的授权凭证名注入到请求参数中（useApiFetch 会提取 ac 并转为查询参数）
 function withAc(params?: Record<string, unknown>): Record<string, unknown> | undefined {
-    if (currentAcName) {
-        return { ...(params || {}), ac: currentAcName };
+    if (currentAcCode) {
+        return { ...(params || {}), ac: currentAcCode };
     }
     return params;
 }
@@ -127,7 +127,7 @@ export const milvusApi = {
         ),
     importFile: (milvusCode: string, collection: string, formData: FormData) => {
         // FormData 请求不走 JSON 参数提取，ac 需自行编码拼到查询串
-        const ac = currentAcName ? `&ac=${encodeURIComponent(currentAcName)}` : '';
+        const ac = currentAcCode ? `&ac=${encodeURIComponent(currentAcCode)}` : '';
         return Api.newPost<IMilvusInsertResult>(`/milvus/${seg(milvusCode)}/collections/${seg(collection)}/import-file?${dbQuery(milvusCode)}${ac}`).request(
             formData
         );

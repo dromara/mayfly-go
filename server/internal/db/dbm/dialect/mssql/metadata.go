@@ -5,8 +5,6 @@ import (
 	"fmt"
 	"mayfly-go/internal/db/dbm/dbi"
 	"mayfly-go/pkg/utils/anyx"
-	"mayfly-go/pkg/utils/collx"
-	"mayfly-go/pkg/utils/stringx"
 	"strings"
 
 	"github.com/spf13/cast"
@@ -47,45 +45,24 @@ func (md *MssqlMetadata) GetDbNames() ([]string, error) {
 
 // 获取表基础元信息, 如表名等
 func (md *MssqlMetadata) GetTables(tableNames ...string) ([]dbi.Table, error) {
-	dialect := md.di.GetDialect()
-	schema := md.di.Schema
-	names := strings.Join(collx.ArrayMap[string, string](tableNames, func(val string) string {
-		return fmt.Sprintf("'%s'", dbi.QuoteEscape(dialect.Quoter().Trim(val)))
-	}), ",")
+	return dbi.QueryTablesByName(md.di, metaSQL.Get(MSSQL_TABLE_INFO_KEY), tableNames, dbi.QuoteEscape, mssqlTable, md.di.Schema)
+}
 
-	var res []map[string]any
-	var err error
-
-	sql, err := stringx.TemplateParse(metaSQL.Get(MSSQL_TABLE_INFO_KEY), collx.M{"tableNames": names})
-	if err != nil {
-		return nil, err
+// mssqlTable 将 MSSQL_TABLE_INFO 的行结果映射为 dbi.Table。
+func mssqlTable(re map[string]any) dbi.Table {
+	return dbi.Table{
+		TableName:    cast.ToString(re["tableName"]),
+		TableComment: cast.ToString(re["tableComment"]),
+		CreateTime:   cast.ToString(re["createTime"]),
+		TableRows:    cast.ToInt(re["tableRows"]),
+		DataLength:   cast.ToInt64(re["dataLength"]),
+		IndexLength:  cast.ToInt64(re["indexLength"]),
 	}
-
-	_, res, err = md.di.Query(sql, schema)
-	if err != nil {
-		return nil, err
-	}
-
-	tables := make([]dbi.Table, 0)
-	for _, re := range res {
-		tables = append(tables, dbi.Table{
-			TableName:    cast.ToString(re["tableName"]),
-			TableComment: cast.ToString(re["tableComment"]),
-			CreateTime:   cast.ToString(re["createTime"]),
-			TableRows:    cast.ToInt(re["tableRows"]),
-			DataLength:   cast.ToInt64(re["dataLength"]),
-			IndexLength:  cast.ToInt64(re["indexLength"]),
-		})
-	}
-	return tables, nil
 }
 
 // 获取列元信息, 如列名等
 func (md *MssqlMetadata) GetColumns(tableNames ...string) ([]dbi.Column, error) {
-	dialect := md.di.GetDialect()
-	tableName := strings.Join(collx.ArrayMap[string, string](tableNames, func(val string) string {
-		return fmt.Sprintf("'%s'", dbi.QuoteEscape(dialect.Quoter().Trim(val)))
-	}), ",")
+	tableName := dbi.QuoteTableNames(md.di, tableNames, dbi.QuoteEscape)
 
 	_, res, err := md.di.Query(fmt.Sprintf(metaSQL.Get(MSSQL_COLUMN_MA_KEY), tableName), md.di.Schema)
 	if err != nil {

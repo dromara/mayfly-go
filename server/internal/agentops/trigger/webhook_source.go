@@ -30,8 +30,12 @@ func (s *WebhookSource) Normalize(ctx context.Context, raw any) (*event.OpsTrigg
 	if !ok || m == nil {
 		return nil, errorx.NewBizI(ctx, imsg.ErrWebhookPayloadNotObject)
 	}
-	// 资源以统一 code 定位（与事件消费侧、告警触发侧同一身份口径）
+	// 资源以统一 code 定位（与事件消费侧、告警触发侧同一身份口径）；
+	// resourceCode 为空时兼容读取历史字段 resourceId，其值同样按资源编码处理。
 	resourceCode := jsonStr(m, "resourceCode")
+	if resourceCode == "" {
+		resourceCode = jsonStr(m, "resourceId")
+	}
 	return &event.OpsTriggerEvent{
 		Source:       SourceTypeWebhook,
 		SourceRef:    jsonStr(m, "sourceRef"),

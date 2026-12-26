@@ -22,16 +22,7 @@
                 </span>
             </template>
             <template #srcDb="{ data }">
-                <div class="flex min-w-0 flex-col gap-[4px]">
-                    <div v-if="data.srcDbCode" class="min-w-0 truncate">
-                        <tag-code-path :code="data.srcDbCode" @loaded="onPathLoaded(srcDbColumn, $event)" />
-                    </div>
-                    <span v-else class="block truncate">{{ data.srcDbName }}</span>
-                    <span class="block truncate">
-                        <SvgIcon v-if="data.srcDbType" :name="getDbDialect(data.srcDbType).getInfo().icon" :size="16" />
-                        {{ data.srcDbName }}
-                    </span>
-                </div>
+                <DbResourceCell :db-code="data.srcDbCode" :db-name="data.srcDbName" :db-type="data.srcDbType" @path-loaded="onPathLoaded(srcDbColumn, $event)" />
             </template>
             <template #targetDb="{ data }">
                 <!-- 迁移到文件没有目标库，该列展示生成 SQL 所用的方言 -->
@@ -41,16 +32,13 @@
                         {{ fileTargetDialectName(data.targetFileDbType) }}
                     </span>
                 </el-tooltip>
-                <div v-else class="flex min-w-0 flex-col gap-[4px]">
-                    <div v-if="data.targetDbCode" class="min-w-0 truncate">
-                        <tag-code-path :code="data.targetDbCode" @loaded="onPathLoaded(targetDbColumn, $event)" />
-                    </div>
-                    <span v-else class="block truncate">{{ data.targetDbName }}</span>
-                    <span class="block truncate">
-                        <SvgIcon :name="getDbDialect(data.targetDbType).getInfo().icon" :size="16" />
-                        {{ data.targetDbName }}
-                    </span>
-                </div>
+                <DbResourceCell
+                    v-else
+                    :db-code="data.targetDbCode"
+                    :db-name="data.targetDbName"
+                    :db-type="data.targetDbType"
+                    @path-loaded="onPathLoaded(targetDbColumn, $event)"
+                />
             </template>
             <!-- 迁移范围：全部表 / N 张表（悬停看表名清单）/ 未设置，用普通文本而非 tag，避免被当成状态标签 -->
             <template #checkedKeys="{ data }">
@@ -110,7 +98,7 @@ import {
 import { defineAsyncComponent, onMounted, reactive, ref, toRefs, useTemplateRef } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { DbTransferTaskListVO } from '../types';
-import { TagCodePath } from '@/views/ops/component/ui';
+import DbResourceCell from '../widgets/DbResourceCell.vue';
 
 const DbTransferEdit = defineAsyncComponent(() => import('./DbTransferEdit.vue'));
 const DbTransferFile = defineAsyncComponent(() => import('./DbTransferFile.vue'));

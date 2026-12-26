@@ -148,7 +148,7 @@ func TestCountByCondReportsError(t *testing.T) {
 	type missing struct {
 		model.Model
 	}
-	count, err := CountByCond(&missing{}, model.NewCond())
+	count, err := CountByCond(context.Background(), &missing{}, model.NewCond())
 	if err == nil {
 		t.Fatalf("count against an unmigrated table returned no error (count = %d)", count)
 	}
@@ -161,10 +161,10 @@ func TestCountByCondReportsError(t *testing.T) {
 func TestCondWithoutDestIsError(t *testing.T) {
 	setupGxDb(t)
 
-	if err := GetByCond(&gxEntity{}, model.NewCond()); !errors.Is(err, ErrCondDestMissing) {
+	if err := GetByCond(context.Background(), &gxEntity{}, model.NewCond()); !errors.Is(err, ErrCondDestMissing) {
 		t.Errorf("error = %v, want ErrCondDestMissing", err)
 	}
-	if err := SelectByCond(&gxEntity{}, model.NewCond()); !errors.Is(err, ErrCondDestMissing) {
+	if err := SelectByCond(context.Background(), &gxEntity{}, model.NewCond()); !errors.Is(err, ErrCondDestMissing) {
 		t.Errorf("error = %v, want ErrCondDestMissing for select", err)
 	}
 }
@@ -255,7 +255,7 @@ func TestDeletedFilterDoesNotOverrideCallerCondition(t *testing.T) {
 	}
 
 	var live []*gxEntity
-	if err := SelectByCond(&gxEntity{}, model.NewCond().Dest(&live)); err != nil {
+	if err := SelectByCond(context.Background(), &gxEntity{}, model.NewCond().Dest(&live)); err != nil {
 		t.Fatalf("select live failed: %v", err)
 	}
 	if len(live) != 0 {
@@ -263,7 +263,7 @@ func TestDeletedFilterDoesNotOverrideCallerCondition(t *testing.T) {
 	}
 
 	var explicit []*gxEntity
-	if err := SelectByCond(&gxEntity{}, model.NewCond().EqStrict(model.DeletedColumn, model.ModelDeleted).Dest(&explicit)); err != nil {
+	if err := SelectByCond(context.Background(), &gxEntity{}, model.NewCond().EqStrict(model.DeletedColumn, model.ModelDeleted).Dest(&explicit)); err != nil {
 		t.Fatalf("select with explicit deleted condition failed: %v", err)
 	}
 	if len(explicit) != 1 {

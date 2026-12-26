@@ -19,7 +19,7 @@ type stubCronSyncTaskRepo struct {
 	*base.RepoImpl[*entity.DataSyncTask]
 }
 
-func (s *stubCronSyncTaskRepo) GetPageList(*entity.DataSyncTaskQuery, ...string) (*model.PageResult[*entity.DataSyncTask], error) {
+func (s *stubCronSyncTaskRepo) GetPageList(context.Context, *entity.DataSyncTaskQuery, ...string) (*model.PageResult[*entity.DataSyncTask], error) {
 	return nil, nil
 }
 

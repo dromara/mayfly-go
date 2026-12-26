@@ -41,7 +41,7 @@
                         :secrets-configured="secretsConfigured"
                     />
                 </el-tab-pane>
-                <el-tab-pane v-if="desc?.capabilities?.usesAuthCert" :label="$t('resource.tabAuthCert')" name="authCert">
+                <el-tab-pane v-if="desc?.capabilities?.usesAuthCert" lazy :label="$t('resource.tabAuthCert')" name="authCert">
                     <el-alert v-if="authCertError" :title="authCertError" type="error" :closable="false" show-icon class="mb-2" />
                     <ResourceAuthCertTableEdit
                         v-model="form.authCerts"
@@ -51,7 +51,7 @@
                         @test-conn="onTestCertConn"
                     />
                 </el-tab-pane>
-                <el-tab-pane v-if="isEdit" :label="$t('resource.tabChanges')" name="changes">
+                <el-tab-pane v-if="isEdit" lazy :label="$t('resource.tabChanges')" name="changes">
                     <ResourceChangeTab v-if="code" :code="code" />
                 </el-tab-pane>
             </el-tabs>
@@ -299,8 +299,11 @@ const onTestConn = () => startTest();
 
 const onTestCertConn = (cert: ResourceAuthCert) => startTest([cert], false);
 
-/** 版本冲突/并发修改：失效类型缓存并按最新数据重建表单 */
+/** 版本冲突/并发修改：失效类型缓存并按最新数据重建表单（重建会丢弃已填内容，脏表单先让用户确认） */
 const refreshAfterConflict = async () => {
+    if (dirty.value && !(await useI18nConfirm('resource.schemaOutdatedReloadConfirm'))) {
+        return;
+    }
     invalidateResourceTypes();
     try {
         await init();

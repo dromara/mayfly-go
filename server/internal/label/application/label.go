@@ -2,12 +2,14 @@ package application
 
 import (
 	"context"
+	"errors"
 	"mayfly-go/internal/label/domain/entity"
 	"mayfly-go/internal/label/domain/repository"
 	"mayfly-go/internal/label/imsg"
 	"mayfly-go/pkg/base"
 	"mayfly-go/pkg/errorx"
 	"mayfly-go/pkg/model"
+	"mayfly-go/pkg/utils/anyx"
 	"mayfly-go/pkg/utils/collx"
 )
 
@@ -18,11 +20,11 @@ type Label interface {
 	// SaveLabel 保存标签（新增或更新）
 	SaveLabel(ctx context.Context, label *entity.Label) error
 
-	// DeleteLabel 删除标签（级联删除绑定关系）
+	// DeleteLabel 删除标签（仍被绑定时拒绝删除）
 	DeleteLabel(ctx context.Context, id uint64) error
 
 	// GetLabelList 分页查询标签
-	GetLabelList(condition *entity.LabelQuery) (*model.PageResult[*entity.Label], error)
+	GetLabelList(ctx context.Context, condition *entity.LabelQuery) (*model.PageResult[*entity.Label], error)
 
 	// ListKeys 获取所有标签键
 	ListKeys(ctx context.Context) ([]string, error)
@@ -31,7 +33,7 @@ type Label interface {
 	ListValuesByKey(ctx context.Context, labelKey string) ([]string, error)
 
 	// GetAutocomplete 自动补全数据
-	GetAutocomplete(labelKey string) ([]LabelAutocompleteItem, error)
+	GetAutocomplete(ctx context.Context, labelKey string) ([]LabelAutocompleteItem, error)
 }
 
 // LabelValueDetail 标签值明细
@@ -75,11 +77,14 @@ func (a *labelAppImpl) SaveLabel(ctx context.Context, label *entity.Label) error
 
 	// 2. 编辑时禁止修改 key 和 value（只允许修改颜色/描述）
 	if label.Id > 0 {
-		original, err := a.GetById(label.Id)
+		original, err := a.GetById(ctx, label.Id)
 		if err != nil {
+			if errors.Is(err, model.ErrNotFound) {
+				return errorx.NewBizI(ctx, imsg.ErrLabelNotFound)
+			}
 			return err
 		}
-		if original != nil && (original.LabelKey != label.LabelKey || original.LabelValue != label.LabelValue) {
+		if original.LabelKey != label.LabelKey || original.LabelValue != label.LabelValue {
 			return errorx.NewBizI(ctx, imsg.ErrLabelKeyValueChanged)
 		}
 	}
@@ -88,7 +93,7 @@ func (a *labelAppImpl) SaveLabel(ctx context.Context, label *entity.Label) error
 	//
 	// 查询必须含已逻辑删除的行：唯一索引对墓碑行同样生效，只看未删除数据会让校验通过、
 	// 随后 INSERT 撞 idx_label_kv 变成一条数据库错误
-	existing, err := a.GetRepo().GetByKeyIncludingDeleted(label.LabelKey, label.LabelValue)
+	existing, err := a.GetRepo().GetByKeyIncludingDeleted(ctx, label.LabelKey, label.LabelValue)
 	if err != nil {
 		return err
 	}
@@ -97,10 +102,18 @@ func (a *labelAppImpl) SaveLabel(ctx context.Context, label *entity.Label) error
 			return errorx.NewBizI(ctx, imsg.ErrLabelDuplicate, "key", label.LabelKey, "value", label.LabelValue)
 		}
 		// 命中墓碑行：恢复它并沿用其主键，而不是报错或插新行。
-		// 用户视角下「重新添加刚删掉的标签」就是把它恢复回来，同时保留 id 与创建时间等历史
+		// 用户视角下「重新添加刚删掉的标签」就是把它恢复回来，同时保留 id 与创建时间等历史；
+		// 请求未填写的扩展项（颜色/描述为空）沿用旧值，避免恢复时把既有配置抹掉
 		if err := a.RestoreByCond(ctx, model.NewCond().IncludeDeleted().Eq(model.IdColumn, existing.Id)); err != nil {
 			return err
 		}
+		merged := existing.Extra.Clone()
+		for k, v := range label.Extra {
+			if !anyx.IsBlank(v) {
+				merged[k] = v
+			}
+		}
+		label.Extra = merged
 		label.Id = existing.Id
 	}
 
@@ -109,12 +122,12 @@ func (a *labelAppImpl) SaveLabel(ctx context.Context, label *entity.Label) error
 }
 
 func (a *labelAppImpl) DeleteLabel(ctx context.Context, id uint64) error {
-	label, err := a.GetById(id)
+	label, err := a.GetById(ctx, id)
 	if err != nil {
+		if errors.Is(err, model.ErrNotFound) {
+			return nil
+		}
 		return err
-	}
-	if label == nil {
-		return nil
 	}
 	// 引用校验：标签仍被资源绑定时不允许删除。
 	// 告警等实体的冗余 labels JSON 字段与 t_label_binding 需保持一致，若直接级联删绑定会残留
@@ -132,11 +145,11 @@ func (a *labelAppImpl) DeleteLabel(ctx context.Context, id uint64) error {
 	return a.DeleteById(ctx, id)
 }
 
-func (a *labelAppImpl) GetLabelList(condition *entity.LabelQuery) (*model.PageResult[*entity.Label], error) {
+func (a *labelAppImpl) GetLabelList(ctx context.Context, condition *entity.LabelQuery) (*model.PageResult[*entity.Label], error) {
 	qd := model.NewCond().
 		Like("label_key", condition.LabelKey)
 
-	return a.PageByCond(qd, condition.PageParam)
+	return a.PageByCond(ctx, qd, condition.PageParam)
 }
 
 func (a *labelAppImpl) ListKeys(ctx context.Context) ([]string, error) {
@@ -147,9 +160,9 @@ func (a *labelAppImpl) ListValuesByKey(ctx context.Context, labelKey string) ([]
 	return a.GetRepo().ListValuesByKey(ctx, labelKey)
 }
 
-func (a *labelAppImpl) GetAutocomplete(labelKey string) ([]LabelAutocompleteItem, error) {
+func (a *labelAppImpl) GetAutocomplete(ctx context.Context, labelKey string) ([]LabelAutocompleteItem, error) {
 	// 单次查询所有 key+value 对，在内存中聚合，避免 N+1
-	allLabels, err := a.GetRepo().SelectByCond(model.NewCond())
+	allLabels, err := a.GetRepo().SelectByCond(ctx, model.NewCond())
 	if err != nil {
 		return nil, err
 	}
@@ -250,7 +263,7 @@ func (a *labelBindingAppImpl) SaveBindings(ctx context.Context, bindings []*enti
 	}
 
 	if bindings[0] == nil || bindings[0].TargetType == "" || bindings[0].TargetCode == "" {
-		return errorx.NewBiz("targetType and targetCode are required")
+		return errorx.NewBizI(ctx, imsg.ErrLabelBindingTargetRequired)
 	}
 	targetType := bindings[0].TargetType
 	targetCode := bindings[0].TargetCode
@@ -261,10 +274,10 @@ func (a *labelBindingAppImpl) SaveBindings(ctx context.Context, bindings []*enti
 	deduped := make([]*entity.LabelBinding, 0, len(bindings))
 	for _, b := range bindings {
 		if b == nil || b.LabelId == 0 {
-			return errorx.NewBiz("labelId is required")
+			return errorx.NewBizI(ctx, imsg.ErrLabelBindingLabelIdRequired)
 		}
 		if b.TargetType != targetType || b.TargetCode != targetCode {
-			return errorx.NewBiz("all bindings must share the same targetType and targetCode")
+			return errorx.NewBizI(ctx, imsg.ErrLabelBindingTargetMismatch)
 		}
 		if _, ok := seenLabelIds[b.LabelId]; ok {
 			continue
@@ -275,7 +288,7 @@ func (a *labelBindingAppImpl) SaveBindings(ctx context.Context, bindings []*enti
 	bindings = deduped
 
 	// 查询当前已有的绑定
-	oldBindings, err := a.GetRepo().ListByTarget(targetType, targetCode)
+	oldBindings, err := a.GetRepo().ListByTarget(ctx, targetType, targetCode)
 	if err != nil {
 		return err
 	}
@@ -394,7 +407,7 @@ func (a *labelBindingAppImpl) DeleteBinding(ctx context.Context, labelId uint64,
 }
 
 func (a *labelBindingAppImpl) ListByTarget(ctx context.Context, targetType, targetCode string) ([]LabelBindingVO, error) {
-	bindings, err := a.GetRepo().ListByTarget(targetType, targetCode)
+	bindings, err := a.GetRepo().ListByTarget(ctx, targetType, targetCode)
 	if err != nil {
 		return nil, err
 	}
@@ -408,7 +421,7 @@ func (a *labelBindingAppImpl) ListByTarget(ctx context.Context, targetType, targ
 	for _, b := range bindings {
 		labelIds = append(labelIds, b.LabelId)
 	}
-	labels, err := a.labelRepo.GetByIds(labelIds)
+	labels, err := a.labelRepo.GetByIds(ctx, labelIds)
 	if err != nil {
 		return nil, err
 	}
@@ -440,7 +453,7 @@ func (a *labelBindingAppImpl) ListByTargets(ctx context.Context, targetType stri
 	}
 
 	// 一次查询所有绑定
-	allBindings, err := a.GetRepo().ListByTargetCodes(targetType, targetCodes)
+	allBindings, err := a.GetRepo().ListByTargetCodes(ctx, targetType, targetCodes)
 	if err != nil {
 		return nil, err
 	}
@@ -457,7 +470,7 @@ func (a *labelBindingAppImpl) ListByTargets(ctx context.Context, targetType stri
 	for id := range labelIdSet {
 		labelIds = append(labelIds, id)
 	}
-	labels, err := a.labelRepo.GetByIds(labelIds)
+	labels, err := a.labelRepo.GetByIds(ctx, labelIds)
 	if err != nil {
 		return nil, err
 	}
@@ -488,7 +501,7 @@ func (a *labelBindingAppImpl) ListByTargets(ctx context.Context, targetType stri
 // 最终只能把数据库错误原样抛成一条 500 —— 「删掉标签 env=prod，再在告警规则里填 env=prod」
 // 就是这条路径。恢复墓碑而不是报错，也符合用户视角：重新添加刚删掉的标签就是把它取回来
 func (a *labelBindingAppImpl) getOrCreateLabelIncludingTombstone(ctx context.Context, labelKey, labelValue string) (*entity.Label, error) {
-	existing, err := a.labelRepo.GetByKeyIncludingDeleted(labelKey, labelValue)
+	existing, err := a.labelRepo.GetByKeyIncludingDeleted(ctx, labelKey, labelValue)
 	if err != nil {
 		return nil, err
 	}
@@ -496,26 +509,34 @@ func (a *labelBindingAppImpl) getOrCreateLabelIncludingTombstone(ctx context.Con
 		if existing.IsDeleted != model.ModelDeleted {
 			return existing, nil
 		}
-		rows, err := a.labelRepo.RestoreByCond(ctx, model.NewCond().IncludeDeleted().Eq(model.IdColumn, existing.Id))
-		if err != nil {
-			return nil, err
-		}
-		if rows == 0 {
-			// 刚读到墓碑、恢复却没命中：并发下已被他人改动，不能拿一个不确定状态的标签去绑定
-			return nil, errorx.NewBizI(ctx, imsg.ErrLabelDuplicate, "key", labelKey, "value", labelValue)
-		}
-		existing.IsDeleted = model.ModelUndeleted
-		return existing, nil
+		return a.reviveLabelTombstone(ctx, existing)
 	}
 
 	label := &entity.Label{LabelKey: labelKey, LabelValue: labelValue}
 	if err := a.labelRepo.Insert(ctx, label); err != nil {
 		// 并发下另一个请求可能刚插入同一标签：按同一口径（含墓碑）再查一次，查到就复用
-		concurrent, queryErr := a.labelRepo.GetByKeyIncludingDeleted(labelKey, labelValue)
+		concurrent, queryErr := a.labelRepo.GetByKeyIncludingDeleted(ctx, labelKey, labelValue)
 		if queryErr != nil || concurrent == nil {
 			return nil, err
 		}
+		if concurrent.IsDeleted == model.ModelDeleted {
+			return a.reviveLabelTombstone(ctx, concurrent)
+		}
 		return concurrent, nil
 	}
+	return label, nil
+}
+
+// reviveLabelTombstone 恢复命中的墓碑标签并返回恢复后的实体
+func (a *labelBindingAppImpl) reviveLabelTombstone(ctx context.Context, label *entity.Label) (*entity.Label, error) {
+	rows, err := a.labelRepo.RestoreByCond(ctx, model.NewCond().IncludeDeleted().Eq(model.IdColumn, label.Id))
+	if err != nil {
+		return nil, err
+	}
+	if rows == 0 {
+		// 刚读到墓碑、恢复却没命中：并发下已被他人改动，不能拿一个不确定状态的标签去绑定
+		return nil, errorx.NewBizI(ctx, imsg.ErrLabelDuplicate, "key", label.LabelKey, "value", label.LabelValue)
+	}
+	label.IsDeleted = model.ModelUndeleted
 	return label, nil
 }

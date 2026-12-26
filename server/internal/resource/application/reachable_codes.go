@@ -1,6 +1,7 @@
 package application
 
 import (
+	"context"
 	tagentity "mayfly-go/internal/tag/domain/entity"
 	"mayfly-go/pkg/utils/collx"
 )
@@ -22,11 +23,11 @@ func distinctInt8(values []int8) []int8 {
 
 // reachableCodesMulti 跨类型汇总标签树可达 code（Type=0 统一列表口径）。
 // 返回 nil 只有一种情况：没有标签门面（系统内部调用），此时不收窄可见集合。
-func (s *resourceAppImpl) reachableCodesMulti(accountId uint64, types []int8, tagPath string) []string {
+func (s *resourceAppImpl) reachableCodesMulti(ctx context.Context, accountId uint64, types []int8, tagPath string) []string {
 	if s.tagApp == nil {
 		return nil
 	}
-	byType := s.reachableCodesByTypes(accountId, types, tagPath)
+	byType := s.reachableCodesByTypes(ctx, accountId, types, tagPath)
 	out := make([]string, 0)
 	for _, typ := range distinctInt8(types) {
 		out = append(out, byType[typ]...)
@@ -38,7 +39,7 @@ func (s *resourceAppImpl) reachableCodesMulti(accountId uint64, types []int8, ta
 // 再按返回行的 (type, code) 归类。查询已通过 TypePaths 限定类型集合，逐行取自身 code
 // 与逐类型分别查询的结果严格一致，不会从其他类型行的嵌套路径里误提取父类型 code。
 // 返回 nil 表示无标签门面（未限定）；否则每个传入类型都有对应的非 nil 切片。
-func (s *resourceAppImpl) reachableCodesByTypes(accountId uint64, types []int8, tagPath string) map[int8][]string {
+func (s *resourceAppImpl) reachableCodesByTypes(ctx context.Context, accountId uint64, types []int8, tagPath string) map[int8][]string {
 	if s.tagApp == nil {
 		return nil
 	}
@@ -54,9 +55,9 @@ func (s *resourceAppImpl) reachableCodesByTypes(accountId uint64, types []int8, 
 		seen[typ] = make(map[string]struct{})
 		typePaths = append(typePaths, tagentity.NewTypePaths(tagentity.TagType(typ)))
 	}
-	tags := s.tagApp.GetAccountTags(accountId, &tagentity.TagTreeQuery{
-		TypePaths:     typePaths,
-		CodePathLikes: collx.AsArray(tagPath),
+	tags := s.tagApp.GetAccountTags(ctx, accountId, &tagentity.TagTreeQuery{
+		TypePaths:        typePaths,
+		CodePathPrefixes: collx.AsArray(tagPath),
 	})
 	for _, tag := range tags {
 		if tag == nil || tag.Code == "" {
@@ -78,11 +79,11 @@ func (s *resourceAppImpl) reachableCodesByTypes(accountId uint64, types []int8, 
 
 // reachableCodes 按标签树可达收敛资源 code；nil 表示调用方未限定（如内部调用），
 // 非 nil 空切片表示无可达资源。禁止用 tags.GetCodes()（会混入凭证 code）。
-func (s *resourceAppImpl) reachableCodes(accountId uint64, typ int8, tagPath string) []string {
+func (s *resourceAppImpl) reachableCodes(ctx context.Context, accountId uint64, typ int8, tagPath string) []string {
 	if s.tagApp == nil {
 		return nil
 	}
-	byType := s.reachableCodesByTypes(accountId, []int8{typ}, tagPath)
+	byType := s.reachableCodesByTypes(ctx, accountId, []int8{typ}, tagPath)
 	if codes, ok := byType[typ]; ok {
 		return codes
 	}

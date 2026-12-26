@@ -20,6 +20,7 @@ import (
 	"mayfly-go/pkg/utils/stringx"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // identityVersion 本批次写入 identity_key 使用的身份算法版本：已记账迁移的行为必须永久
@@ -144,7 +145,7 @@ func pickIdentityKeeper(tx *gorm.DB, group []*candidate) (*candidate, error) {
 // 只统计按数字 id 引用资源的旧表（其余关联按 code 存储，无法区分两个候选）。
 func legacyRefScore(tx *gorm.DB, typ int8, oldId uint64) (int64, error) {
 	countRefs := func(table, col string) (int64, error) {
-		if !tx.Migrator().HasTable(table) || !tx.Migrator().HasColumn(table, col) {
+		if !tx.Migrator().HasTable(table) || !columnExists(tx, table, col) {
 			return 0, nil
 		}
 		var n int64
@@ -154,7 +155,7 @@ func legacyRefScore(tx *gorm.DB, typ int8, oldId uint64) (int64, error) {
 		return n, nil
 	}
 	existsRef := func(table, col string) (bool, error) {
-		if !tx.Migrator().HasTable(table) || !tx.Migrator().HasColumn(table, col) {
+		if !tx.Migrator().HasTable(table) || !columnExists(tx, table, col) {
 			return false, nil
 		}
 		var ids []uint64
@@ -507,7 +508,7 @@ func ensureDefaultCert(tx *gorm.DB, c *candidate) error {
 	if cnt > 0 {
 		return nil
 	}
-	// 生成全局唯一凭证名（含已删除行也避开）
+	// 生成全局唯一凭证编码（含已删除行也避开）。本步骤在 name→code 改列名之前执行，SQL 物理列名仍为 name。
 	certName := ""
 	for i := 0; i < 20; i++ {
 		candidateName := stringx.RandLower(10)
@@ -521,7 +522,7 @@ func ensureDefaultCert(tx *gorm.DB, c *candidate) error {
 		}
 	}
 	if certName == "" {
-		return fmt.Errorf("failed to generate unique auth cert name for %d/%s", c.typ, c.code)
+		return fmt.Errorf("failed to generate unique auth cert code for %d/%s", c.typ, c.code)
 	}
 	encrypted, err := resmodel.EncryptSecret(c.cert.password)
 	if err != nil {
@@ -1017,40 +1018,22 @@ func migrateResourceRefCode(tx *gorm.DB) error {
 // ---------- 通用 DDL/回填辅助 ----------
 
 func addColumn(tx *gorm.DB, table, col, ddl string) error {
-	if tx.Migrator().HasColumn(table, col) {
+	if columnExists(tx, table, col) {
 		return nil
 	}
-	return tx.Exec(fmt.Sprintf("ALTER TABLE %s ADD COLUMN %s %s", table, col, ddl)).Error
+	return tx.Exec("ALTER TABLE ? ADD COLUMN ? "+ddl, clause.Table{Name: table}, clause.Column{Name: col}).Error
 }
 
-// dropIndexesOnColumn 删除引用旧列的索引：SQLite 的 DROP COLUMN 要求列未被任何索引引用，
-// MySQL/PG 删列也会连带隐式删除索引，统一显式删除保证跨库行为一致。
-func dropIndexesOnColumn(tx *gorm.DB, table, col string) error {
-	indexes, err := tx.Migrator().GetIndexes(table)
-	if err != nil {
-		return err
-	}
-	for _, index := range indexes {
-		for _, column := range index.Columns() {
-			if column == col {
-				if err := dropIndex(tx, table, index.Name()); err != nil {
-					return err
-				}
-				break
-			}
-		}
-	}
-	return nil
-}
-
+// dropColumn 幂等删列：先删引用该列的非主键索引，再按方言引用标识符执行 ALTER TABLE ... DROP COLUMN
+// （实现收口在 migrationx，兼容 SQLite / MySQL / PostgreSQL）。
 func dropColumn(tx *gorm.DB, table, col string) error {
-	if !tx.Migrator().HasColumn(table, col) {
-		return nil
-	}
-	if err := dropIndexesOnColumn(tx, table, col); err != nil {
-		return err
-	}
-	return tx.Exec(fmt.Sprintf("ALTER TABLE %s DROP COLUMN %s", table, col)).Error
+	return migrationx.DropColumn(tx, table, col)
+}
+
+// columnExists 精确判断列是否存在（SQLite 驱动的 HasColumn 按建表 SQL 子串模糊匹配，会把
+// resource_code 误判为 code 列，导致按旧/新列存在性分支的迁移走错路径），实现收口在 migrationx。
+func columnExists(tx *gorm.DB, table, col string) bool {
+	return migrationx.ColumnExists(tx, table, col)
 }
 
 func createIndex(tx *gorm.DB, table, name string, unique bool, cols string) error {
@@ -1061,7 +1044,7 @@ func createIndex(tx *gorm.DB, table, name string, unique bool, cols string) erro
 	if unique {
 		kind = "UNIQUE INDEX"
 	}
-	return tx.Exec(fmt.Sprintf("CREATE %s %s ON %s (%s)", kind, name, table, cols)).Error
+	return tx.Exec(fmt.Sprintf("CREATE %s %s ON %s (%s)", kind, gormx.QuoteIdent(tx, name), gormx.QuoteIdent(tx, table), cols)).Error
 }
 
 func dropIndex(tx *gorm.DB, table, name string) error {
@@ -1076,9 +1059,9 @@ func migrateRefColumn(tx *gorm.DB, table, oldCol, newCol, refTable string, allow
 	if !tx.Migrator().HasTable(table) {
 		return nil
 	}
-	if !tx.Migrator().HasColumn(table, oldCol) {
+	if !columnExists(tx, table, oldCol) {
 		// 旧列已消失：确认新列存在并补建索引
-		if tx.Migrator().HasColumn(table, newCol) {
+		if columnExists(tx, table, newCol) {
 			return createIndex(tx, table, "idx_"+table+"_"+newCol, false, newCol)
 		}
 		return nil
@@ -1096,7 +1079,7 @@ func migrateRefColumn(tx *gorm.DB, table, oldCol, newCol, refTable string, allow
 	// 按主键游标分批回填：整表 UPDATE 带相关子查询在 t_machine_metric/t_db_metric_sample
 	// 这类大表上会长时锁行并触发语句超时；所有引用表都是 model.Model（自增 id 主键），
 	// 缺 id 列属于结构异常，fail-closed 报错而不是静默降级回单条 UPDATE
-	if !tx.Migrator().HasColumn(table, "id") {
+	if !columnExists(tx, table, "id") {
 		return fmt.Errorf("%s missing id primary key, cannot backfill %s in batches", table, newCol)
 	}
 	const refBatchSize = 5000
@@ -1143,9 +1126,9 @@ func migrateMaskColumn(tx *gorm.DB) error {
 	if !tx.Migrator().HasTable("t_db_mask_column") {
 		return nil
 	}
-	if !tx.Migrator().HasColumn("t_db_mask_column", "instance_id") {
+	if !columnExists(tx, "t_db_mask_column", "instance_id") {
 		// 旧列已消失：确认新列存在并补建索引（与 migrateRefColumn 同口径，覆盖删列后中断的重跑）
-		if tx.Migrator().HasColumn("t_db_mask_column", "instance_code") {
+		if columnExists(tx, "t_db_mask_column", "instance_code") {
 			return createIndex(tx, "t_db_mask_column", "idx_db_mask_column_instance_code", false, "instance_code")
 		}
 		return nil
@@ -1184,7 +1167,7 @@ func migrateSchemaBaseline(tx *gorm.DB) error {
 	if !tx.Migrator().HasTable("t_db_schema_baseline") {
 		return nil
 	}
-	if !tx.Migrator().HasColumn("t_db_schema_baseline", "db_id") && !tx.Migrator().HasColumn("t_db_schema_baseline", "instance_id") {
+	if !columnExists(tx, "t_db_schema_baseline", "db_id") && !columnExists(tx, "t_db_schema_baseline", "instance_id") {
 		return createIndex(tx, "t_db_schema_baseline", "idx_schema_baseline_scope_code", true, "db_code, db, "+gormx.QuoteIdent(tx, "table"))
 	}
 	if err := addColumn(tx, "t_db_schema_baseline", "instance_code", "varchar(32) NOT NULL DEFAULT ''"); err != nil {
@@ -1193,7 +1176,7 @@ func migrateSchemaBaseline(tx *gorm.DB) error {
 	if err := addColumn(tx, "t_db_schema_baseline", "db_code", "varchar(32) NOT NULL DEFAULT ''"); err != nil {
 		return err
 	}
-	if tx.Migrator().HasColumn("t_db_schema_baseline", "instance_id") {
+	if columnExists(tx, "t_db_schema_baseline", "instance_id") {
 		if err := tx.Exec("UPDATE t_db_schema_baseline SET instance_code = COALESCE((SELECT code FROM t_db_instance WHERE t_db_instance.id = t_db_schema_baseline.instance_id), '') WHERE instance_code = '' AND instance_id > 0").Error; err != nil {
 			return err
 		}
@@ -1205,7 +1188,7 @@ func migrateSchemaBaseline(tx *gorm.DB) error {
 			return fmt.Errorf("t_db_schema_baseline has %d dangling instance references", dangling)
 		}
 	}
-	if tx.Migrator().HasColumn("t_db_schema_baseline", "db_id") {
+	if columnExists(tx, "t_db_schema_baseline", "db_id") {
 		if err := tx.Exec("UPDATE t_db_schema_baseline SET db_code = COALESCE((SELECT code FROM t_db WHERE t_db.id = t_db_schema_baseline.db_id), '') WHERE db_code = '' AND db_id > 0").Error; err != nil {
 			return err
 		}
@@ -1232,7 +1215,7 @@ func migrateSchemaBaseline(tx *gorm.DB) error {
 
 func migrateTransferAndSyncTasks(tx *gorm.DB) error {
 	// 迁移任务：src 必填；mode=1 target 必填；mode=2 target 允许为空
-	if tx.Migrator().HasTable("t_db_transfer_task") && tx.Migrator().HasColumn("t_db_transfer_task", "src_db_id") {
+	if tx.Migrator().HasTable("t_db_transfer_task") && columnExists(tx, "t_db_transfer_task", "src_db_id") {
 		if err := tx.Exec("UPDATE t_db_transfer_task SET src_db_code = COALESCE((SELECT code FROM t_db WHERE t_db.id = t_db_transfer_task.src_db_id), '') WHERE src_db_code = '' AND src_db_id > 0").Error; err != nil {
 			return err
 		}
@@ -1254,7 +1237,7 @@ func migrateTransferAndSyncTasks(tx *gorm.DB) error {
 		}
 	}
 	// 同步任务：src 与 target 均必填
-	if tx.Migrator().HasTable("t_db_data_sync_task") && tx.Migrator().HasColumn("t_db_data_sync_task", "src_db_id") {
+	if tx.Migrator().HasTable("t_db_data_sync_task") && columnExists(tx, "t_db_data_sync_task", "src_db_id") {
 		if err := tx.Exec("UPDATE t_db_data_sync_task SET src_db_code = COALESCE((SELECT code FROM t_db WHERE t_db.id = t_db_data_sync_task.src_db_id), '') WHERE src_db_code = '' AND src_db_id > 0").Error; err != nil {
 			return err
 		}
@@ -1295,7 +1278,7 @@ func migrateAlertEvent(tx *gorm.DB) error {
 	if !tx.Migrator().HasTable("t_alert_event") {
 		return nil
 	}
-	if !tx.Migrator().HasColumn("t_alert_event", "resource_id") {
+	if !columnExists(tx, "t_alert_event", "resource_id") {
 		return createIndex(tx, "t_alert_event", "idx_alert_event_resource_code", false, "resource_code")
 	}
 	if err := addColumn(tx, "t_alert_event", "resource_code", "varchar(32) NOT NULL DEFAULT ''"); err != nil {
@@ -1386,7 +1369,7 @@ func migrateLabelBinding(tx *gorm.DB) error {
 	if !tx.Migrator().HasTable("t_label_binding") {
 		return nil
 	}
-	if !tx.Migrator().HasColumn("t_label_binding", "target_id") {
+	if !columnExists(tx, "t_label_binding", "target_id") {
 		// 旧列已消失：确保新唯一索引存在
 		if !tx.Migrator().HasIndex("t_label_binding", "idx_lb_unique_code") {
 			if err := dropIndex(tx, "t_label_binding", "idx_lb_unique"); err != nil {
@@ -1504,73 +1487,82 @@ func planLabelBindingRewrite(tx *gorm.DB, rows []labelBindingRow) ([]labelBindin
 	return updates, deleteIds, nil
 }
 
-// migrateJSONRefs JSON 类引用改写：只改已知路径、保留未知键，使用 UseNumber 防大整数精度丢失
+// migrateJSONRefs JSON 类引用改写：只改已知路径、保留未知键，使用 UseNumber 防大整数精度丢失。
+// 真实历史数据的资源类型是稳定键字符串（machine/db/...），旧芯片 extra 同时带 id 与 code；
+// 这里统一解析类型键/数字、写小写 code、清理旧 id/authCertName 键，并对在途数据 fail-closed。
 func migrateJSONRefs(tx *gorm.DB) error {
 	// 触发器 match_cond：resourceType + resourceIds []number → resourceCodes []string
-	if tx.Migrator().HasTable("t_aiops_trigger") && tx.Migrator().HasColumn("t_aiops_trigger", "match_cond") {
+	if tx.Migrator().HasTable("t_aiops_trigger") && columnExists(tx, "t_aiops_trigger", "match_cond") {
 		if err := rewriteTableJSON(tx, "t_aiops_trigger", "match_cond", func(m map[string]any) (bool, error) {
 			return rewriteTriggerCond(tx, m)
 		}); err != nil {
 			return err
 		}
 	}
-	// 任务 extra.instructionSegments[].extra.id → code
-	if tx.Migrator().HasTable("t_aiops_task") && tx.Migrator().HasColumn("t_aiops_task", "extra") {
+	// 触发器内联指令 extra.instructionSegments[].extra：id → code、authCertName → authCertCode
+	if tx.Migrator().HasTable("t_aiops_trigger") && columnExists(tx, "t_aiops_trigger", "extra") {
+		if err := rewriteTableJSON(tx, "t_aiops_trigger", "extra", func(m map[string]any) (bool, error) {
+			return rewriteInstructionSegments(tx, m, true)
+		}); err != nil {
+			return err
+		}
+	}
+	// 任务 extra.instructionSegments[].extra：id → code、authCertName → authCertCode
+	if tx.Migrator().HasTable("t_aiops_task") && columnExists(tx, "t_aiops_task", "extra") {
 		if err := rewriteTableJSON(tx, "t_aiops_task", "extra", func(m map[string]any) (bool, error) {
 			return rewriteInstructionSegments(tx, m, true)
 		}); err != nil {
 			return err
 		}
 	}
-	// 流程实例 biz_form：redis_run_cmd_flow 的 id → code；db_sql_exec_flow / db_export_flow 的 dbId → dbCode
-	if tx.Migrator().HasTable("t_flow_procinst") && tx.Migrator().HasColumn("t_flow_procinst", "biz_form") {
-		if err := rewriteTableJSON(tx, "t_flow_procinst", "biz_form", func(m map[string]any) (bool, error) {
-			return rewriteFlowBizForm(tx, m)
-		}); err != nil {
-			return err
-		}
+	// 流程实例 biz_form：按 biz_type 仅改写 redis/db 工单（避免误改自定义流程的同名字段）
+	if err := migrateFlowProcinstJSON(tx, false); err != nil {
+		return err
 	}
-	// AI 历史轮次 payload：仅展示保留原 id 并补写 code
-	if tx.Migrator().HasTable("t_ai_turn_item") && tx.Migrator().HasColumn("t_ai_turn_item", "payload") {
+	// AI 历史轮次 payload：仅展示保留原 id 并补写 code（content 为 TurnItem 真实字段名）
+	if tx.Migrator().HasTable("t_ai_turn_item") && columnExists(tx, "t_ai_turn_item", "payload") {
 		if err := rewriteTableJSON(tx, "t_ai_turn_item", "payload", func(m map[string]any) (bool, error) {
 			return rewriteTurnPayload(tx, m)
 		}); err != nil {
 			return err
 		}
 	}
-	// AI 提案 params：machineId → machineCode、dbId → dbCode（可解析才改写，历史终态无法解析保留）
-	if tx.Migrator().HasTable("t_aiops_proposal") && tx.Migrator().HasColumn("t_aiops_proposal", "params") {
-		if err := rewriteTableJSON(tx, "t_aiops_proposal", "params", func(m map[string]any) (bool, error) {
-			return rewriteProposalParams(tx, m)
-		}); err != nil {
-			return err
-		}
+	// AI 提案 params：machineId → machineCode、dbId → dbCode，authCertName → authCertCode
+	if err := migrateProposalJSON(tx, false); err != nil {
+		return err
 	}
-	return nil
+	// 在途/排队 Run 的已展开指令、事件输入与已批准工具参数
+	return migrateActiveRunJSONRefs(tx, false)
 }
 
-// rewriteProposalParams 工具参数中的 machineId/dbId 改写为 machineCode/dbCode：
-// 已存在新键时仅在两值一致时删除旧键（不一致保留两者原样，不覆盖已有新键）；
-// 旧 id 无法解析时保留原值（历史终态提案不参与执行）。
-func rewriteProposalParams(tx *gorm.DB, m map[string]any) (bool, error) {
-	changed := false
+// rewriteProposalParams 改写提案工具参数中的资源定位键并归一为小写编码：
+//   - machineId → machineCode、dbId → dbCode（按旧表 id 查 code）；
+//   - authCertName → authCertCode（旧机器动作入参名统一为新入参名）；
+//
+// 已存在新键时仅在两值大小写不敏感一致时删除旧键；不一致/无法解析时保留原值并记入 unresolved，
+// 由调用方按提案状态决定 fail-closed（非终态）或保留告警（历史终态）。
+func rewriteProposalParams(tx *gorm.DB, m map[string]any) (changed bool, unresolved []string, err error) {
 	rewriteOne := func(oldKey, newKey string, lookup func(uint64) (string, bool)) {
-		v, has := m[oldKey]
+		raw, has := m[oldKey]
 		if !has {
 			return
 		}
-		id, ok := jsonUint(v)
+		id, ok := jsonUint(raw)
 		if !ok {
+			unresolved = append(unresolved, oldKey)
 			return
 		}
 		code, ok := lookup(id)
 		if !ok {
+			unresolved = append(unresolved, oldKey)
 			return
 		}
+		code = strings.ToLower(code)
 		if existing, hasNew := m[newKey]; hasNew {
 			s, ok := existing.(string)
-			if !ok || s != code {
-				return // 新旧并存且不一致：保留两者原样，不覆盖调用方已写入的新键
+			if !ok || strings.ToLower(s) != code {
+				unresolved = append(unresolved, oldKey)
+				return
 			}
 			delete(m, oldKey)
 			changed = true
@@ -1582,7 +1574,163 @@ func rewriteProposalParams(tx *gorm.DB, m map[string]any) (bool, error) {
 	}
 	rewriteOne("machineId", "machineCode", func(id uint64) (string, bool) { return lookupLegacyCode(tx, 1, id) })
 	rewriteOne("dbId", "dbCode", func(id uint64) (string, bool) { return lookupLegacyCodeByTable(tx, "t_db", id) })
+	if raw, has := m["authCertName"]; has {
+		name, ok := raw.(string)
+		if !ok {
+			unresolved = append(unresolved, "authCertName")
+		} else {
+			code := strings.ToLower(strings.TrimSpace(name))
+			if existing, hasCode := m["authCertCode"]; hasCode {
+				s, ok := existing.(string)
+				if !ok || strings.ToLower(strings.TrimSpace(s)) != code {
+					unresolved = append(unresolved, "authCertName")
+				} else {
+					delete(m, "authCertName")
+					if s != code {
+						m["authCertCode"] = code
+					}
+					changed = true
+				}
+			} else {
+				delete(m, "authCertName")
+				m["authCertCode"] = code
+				changed = true
+			}
+		}
+	}
+	// 已是新键的值也归一为规范小写
+	for _, key := range []string{"machineCode", "dbCode", "authCertCode"} {
+		if s, ok := m[key].(string); ok {
+			if low := strings.ToLower(s); low != s {
+				m[key] = low
+				changed = true
+			}
+		}
+	}
+	return changed, unresolved, nil
+}
+
+// normalizeProposalParamsLowercase 在旧资源表已删除后对提案参数做无查表归一：
+// 小写化已迁移的 code 键并 rename 残留 authCertName；strict 时残留的旧 id 键/冲突参数 fail-closed。
+func normalizeProposalParamsLowercase(m map[string]any, strict bool) (bool, error) {
+	changed := false
+	for _, key := range []string{"machineCode", "dbCode", "authCertCode"} {
+		if s, ok := m[key].(string); ok {
+			if low := strings.ToLower(s); low != s {
+				m[key] = low
+				changed = true
+			}
+		}
+	}
+	if raw, has := m["authCertName"]; has {
+		name, ok := raw.(string)
+		if !ok {
+			if strict {
+				return false, fmt.Errorf("authCertName is not a string")
+			}
+			logx.Warnf("v1.13.0 json ref lowercase: keep non-string authCertName in historical proposal")
+		} else {
+			code := strings.ToLower(strings.TrimSpace(name))
+			if existing, hasCode := m["authCertCode"]; hasCode {
+				s, ok := existing.(string)
+				if !ok || strings.ToLower(strings.TrimSpace(s)) != code {
+					if strict {
+						return false, fmt.Errorf("authCertName conflicts with authCertCode")
+					}
+					logx.Warnf("v1.13.0 json ref lowercase: keep conflicting authCertName/authCertCode in historical proposal")
+				} else {
+					delete(m, "authCertName")
+					if s != code {
+						m["authCertCode"] = code
+					}
+					changed = true
+				}
+			} else {
+				delete(m, "authCertName")
+				m["authCertCode"] = code
+				changed = true
+			}
+		}
+	}
+	for _, legacy := range []string{"machineId", "dbId"} {
+		if _, has := m[legacy]; has {
+			if strict {
+				return false, fmt.Errorf("legacy parameter %s cannot be resolved after legacy resource tables were dropped", legacy)
+			}
+			logx.Warnf("v1.13.0 json ref lowercase: historical proposal keeps unresolved legacy parameter %s", legacy)
+		}
+	}
 	return changed, nil
+}
+
+// proposalNeedsStrictRewrite 非终态提案（pending/approved/未知）允许被执行，必须改写成功；
+// rejected/executed/failed 为历史终态，无法解析时保留原值并告警。
+func proposalNeedsStrictRewrite(status string) bool {
+	switch strings.ToLower(strings.TrimSpace(status)) {
+	case "rejected", "executed", "failed":
+		return false
+	default:
+		return true
+	}
+}
+
+func migrateProposalJSON(tx *gorm.DB, lowercaseOnly bool) error {
+	if !tx.Migrator().HasTable("t_aiops_proposal") || !columnExists(tx, "t_aiops_proposal", "params") {
+		return nil
+	}
+	hasStatus := columnExists(tx, "t_aiops_proposal", "status")
+	cols := "id, params AS raw"
+	if hasStatus {
+		cols += ", status"
+	}
+	var rows []struct {
+		Id     uint64 `gorm:"column:id"`
+		Raw    string `gorm:"column:raw"`
+		Status string `gorm:"column:status"`
+	}
+	if err := tx.Raw(fmt.Sprintf("SELECT %s FROM t_aiops_proposal WHERE params IS NOT NULL AND params <> ''", cols)).Scan(&rows).Error; err != nil {
+		return err
+	}
+	for _, r := range rows {
+		m, err := decodeJSONUseNumber(r.Raw)
+		if err != nil {
+			logx.Warnf("v1.13.0 proposal params migration: t_aiops_proposal id=%d invalid JSON, keep as-is: %v", r.Id, err)
+			continue
+		}
+		if m == nil {
+			continue
+		}
+		// 缺少 status 列的旧夹具按在途保守处理；真实表必有 status 列
+		strict := !hasStatus || proposalNeedsStrictRewrite(r.Status)
+		var changed bool
+		if lowercaseOnly {
+			changed, err = normalizeProposalParamsLowercase(m, strict)
+		} else {
+			var unresolved []string
+			changed, unresolved, err = rewriteProposalParams(tx, m)
+			if err == nil && len(unresolved) > 0 {
+				if strict {
+					err = fmt.Errorf("unresolved legacy params: %s", strings.Join(unresolved, ", "))
+				} else {
+					logx.Warnf("v1.13.0 proposal %d: historical proposal keeps unresolved legacy params: %v", r.Id, unresolved)
+				}
+			}
+		}
+		if err != nil {
+			return fmt.Errorf("t_aiops_proposal id=%d: %w", r.Id, err)
+		}
+		if !changed {
+			continue
+		}
+		b, err := json.Marshal(m)
+		if err != nil {
+			return err
+		}
+		if err := tx.Exec("UPDATE t_aiops_proposal SET params = ? WHERE id = ?", string(b), r.Id).Error; err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func decodeJSONUseNumber(raw string) (map[string]any, error) {
@@ -1610,7 +1758,11 @@ func rewriteTableJSON(tx *gorm.DB, table, col string, rewrite func(m map[string]
 	}
 	for _, r := range rows {
 		m, err := decodeJSONUseNumber(r.Raw)
-		if err != nil || m == nil {
+		if err != nil {
+			logx.Warnf("v1.13.0 json ref migration: %s id=%d invalid JSON, keep as-is: %v", table, r.Id, err)
+			continue
+		}
+		if m == nil {
 			continue
 		}
 		changed, err := rewrite(m)
@@ -1652,37 +1804,287 @@ func jsonStr(v any) string {
 	return ""
 }
 
+func jsonStringSlice(v any) ([]string, bool) {
+	arr, ok := v.([]any)
+	if !ok {
+		return nil, false
+	}
+	out := make([]string, 0, len(arr))
+	for _, item := range arr {
+		s, ok := item.(string)
+		if !ok {
+			return nil, false
+		}
+		out = append(out, s)
+	}
+	return out, true
+}
+
+func lowercaseStringSlice(in []string) ([]string, bool) {
+	dirty := false
+	out := make([]string, len(in))
+	for i, s := range in {
+		low := strings.ToLower(s)
+		if low != s {
+			dirty = true
+		}
+		out[i] = low
+	}
+	return out, dirty
+}
+
+func sameLowerStringSet(a, b []string) bool {
+	set := func(in []string) map[string]struct{} {
+		m := make(map[string]struct{}, len(in))
+		for _, s := range in {
+			m[strings.ToLower(s)] = struct{}{}
+		}
+		return m
+	}
+	ma, mb := set(a), set(b)
+	if len(ma) != len(mb) {
+		return false
+	}
+	for k := range ma {
+		if _, ok := mb[k]; !ok {
+			return false
+		}
+	}
+	return true
+}
+
+// legacyResourceTypeByKey 旧数据资源类型稳定键 → 数值类型（兼容旧标签绑定使用的 *_instance 别名）
+var legacyResourceTypeByKey = map[string]int8{
+	"machine": 1, "db": 2, "db_instance": 2, "redis": 3, "mongo": 4,
+	"es": 6, "es_instance": 6, "container": 7, "kafka": 8, "milvus": 9,
+}
+
+// legacyResourceTypeKeyByType 数值类型 → 规范稳定键
+var legacyResourceTypeKeyByType = map[int8]string{
+	1: "machine", 2: "db", 3: "redis", 4: "mongo",
+	6: "es", 7: "container", 8: "kafka", 9: "milvus",
+}
+
+// legacyResourceTypeOf 解析旧 JSON 中的资源类型值：稳定键字符串或历史数字/数字字符串。
+func legacyResourceTypeOf(v any) (int8, bool) {
+	switch t := v.(type) {
+	case string:
+		key := strings.ToLower(strings.TrimSpace(t))
+		if typ, ok := legacyResourceTypeByKey[key]; ok {
+			return typ, true
+		}
+		if id, ok := jsonUint(t); ok && id > 0 && id <= 127 {
+			if typ := int8(id); legacyResourceTypeKeyByType[typ] != "" {
+				return typ, true
+			}
+		}
+	case json.Number:
+		if id, ok := jsonUint(t); ok && id > 0 && id <= 127 {
+			if typ := int8(id); legacyResourceTypeKeyByType[typ] != "" {
+				return typ, true
+			}
+		}
+	case float64:
+		if id, ok := jsonUint(t); ok && id > 0 && id <= 127 {
+			if typ := int8(id); legacyResourceTypeKeyByType[typ] != "" {
+				return typ, true
+			}
+		}
+	}
+	return 0, false
+}
+
+func canonicalLegacyResourceType(v any) (int8, string, bool) {
+	typ, ok := legacyResourceTypeOf(v)
+	if !ok {
+		return 0, "", false
+	}
+	return typ, legacyResourceTypeKeyByType[typ], true
+}
+
+// normalizeChipResourceType 将芯片 extra.resourceType 的数字/别名回落规范稳定键；
+// failClosed 时对无法识别的数字类型报错。返回 (类型, 是否可知, 是否修改, error)。
+func normalizeChipResourceType(extra map[string]any, failClosed bool) (int8, bool, bool, error) {
+	rawType, hasType := extra["resourceType"]
+	if !hasType {
+		return 0, false, false, nil
+	}
+	switch rawType.(type) {
+	case string:
+		rawStr := rawType.(string)
+		if typ, key, ok := canonicalLegacyResourceType(rawStr); ok {
+			if rawStr != key {
+				extra["resourceType"] = key
+				return typ, true, true, nil
+			}
+			return typ, true, false, nil
+		}
+		if _, isNum := jsonUint(strings.TrimSpace(rawStr)); isNum && failClosed {
+			return 0, false, false, fmt.Errorf("resource segment has unsupported resourceType %q", rawStr)
+		}
+	case json.Number, float64:
+		if id, ok := jsonUint(rawType); ok && id > 0 && id <= 127 {
+			if key, ok := legacyResourceTypeKeyByType[int8(id)]; ok {
+				extra["resourceType"] = key
+				return int8(id), true, true, nil
+			}
+		}
+		if failClosed {
+			return 0, false, false, fmt.Errorf("resource segment has unsupported resourceType %v", rawType)
+		}
+	}
+	return 0, false, false, nil
+}
+
 func rewriteTriggerCond(tx *gorm.DB, m map[string]any) (bool, error) {
-	if _, has := m["resourceCodes"]; has {
-		return false, nil // 已改写（幂等）
+	changed := false
+	var typ int8
+	typeKnown := false
+	if rawType, hasType := m["resourceType"]; hasType {
+		switch rawType.(type) {
+		case json.Number, float64:
+			id, ok := jsonUint(rawType)
+			if !ok || id == 0 || id > 127 {
+				return false, fmt.Errorf("match_cond has unsupported numeric resourceType %v", rawType)
+			}
+			t := int8(id)
+			key, ok := legacyResourceTypeKeyByType[t]
+			if !ok {
+				return false, fmt.Errorf("match_cond has unsupported resourceType %v", rawType)
+			}
+			typ, typeKnown = t, true
+			m["resourceType"] = key
+			changed = true
+		case string:
+			rawStr := rawType.(string)
+			s := strings.TrimSpace(rawStr)
+			if t, key, ok := canonicalLegacyResourceType(s); ok {
+				typ, typeKnown = t, true
+				if rawStr != key {
+					m["resourceType"] = key
+					changed = true
+				}
+			} else if s != "" {
+				// 数字字符串但未知：与数字形态同口径拒绝，避免留下 strict JSON 无法解析的值
+				if _, isNum := jsonUint(s); isNum {
+					return false, fmt.Errorf("match_cond has unsupported resourceType %q", s)
+				}
+				// 其它来源自定义字符串类型保留原样（匹配侧 EqualFold 兼容）
+			}
+		}
 	}
 	rawIds, hasIds := m["resourceIds"]
-	if !hasIds {
-		return false, nil
-	}
-	ids, ok := rawIds.([]any)
-	if !ok || len(ids) == 0 {
-		return false, nil
-	}
-	rtNum, ok := jsonUint(m["resourceType"])
-	if !ok {
-		return false, fmt.Errorf("match_cond has resourceIds without resourceType, cannot resolve")
-	}
-	codes := make([]string, 0, len(ids))
-	for _, item := range ids {
-		id, ok := jsonUint(item)
+	if hasIds {
+		ids, ok := rawIds.([]any)
 		if !ok {
-			return false, fmt.Errorf("match_cond has non-numeric resourceId %v", item)
+			return false, fmt.Errorf("match_cond has non-array resourceIds %T", rawIds)
 		}
-		code, ok := lookupLegacyCode(tx, int8(rtNum), id)
-		if !ok {
-			return false, fmt.Errorf("match_cond resource type=%d id=%d not found", rtNum, id)
+		resolved := make([]string, 0, len(ids))
+		if len(ids) > 0 {
+			if !typeKnown {
+				return false, fmt.Errorf("match_cond has resourceIds without resolvable resourceType, cannot resolve")
+			}
+			for _, item := range ids {
+				id, ok := jsonUint(item)
+				if !ok {
+					return false, fmt.Errorf("match_cond has non-numeric resourceId %v", item)
+				}
+				code, ok := lookupLegacyCode(tx, typ, id)
+				if !ok {
+					return false, fmt.Errorf("match_cond resource type=%d id=%d not found", typ, id)
+				}
+				resolved = append(resolved, strings.ToLower(code))
+			}
 		}
-		codes = append(codes, code)
+		if existing, hasCodes := m["resourceCodes"]; hasCodes {
+			existingCodes, ok := jsonStringSlice(existing)
+			if !ok {
+				return false, fmt.Errorf("match_cond resourceCodes must be a string array")
+			}
+			if len(ids) > 0 && !sameLowerStringSet(resolved, existingCodes) {
+				return false, fmt.Errorf("match_cond resourceIds and resourceCodes conflict")
+			}
+			delete(m, "resourceIds")
+			changed = true
+			if normalized, dirty := lowercaseStringSlice(existingCodes); dirty {
+				m["resourceCodes"] = normalized
+			}
+			return changed, nil
+		}
+		delete(m, "resourceIds")
+		if len(resolved) > 0 {
+			m["resourceCodes"] = resolved
+		}
+		changed = true
+		return changed, nil
 	}
-	delete(m, "resourceIds")
-	m["resourceCodes"] = codes
-	return true, nil
+	if existing, hasCodes := m["resourceCodes"]; hasCodes {
+		codes, ok := jsonStringSlice(existing)
+		if !ok {
+			return false, fmt.Errorf("match_cond resourceCodes must be a string array")
+		}
+		if normalized, dirty := lowercaseStringSlice(codes); dirty {
+			m["resourceCodes"] = normalized
+			changed = true
+		}
+	}
+	return changed, nil
+}
+
+// rewriteTriggerCondLowercase 步骤 21：旧资源表已删除后的规范化——数字/别名 resourceType 转稳定键、
+// resourceCodes 小写；仍残留无法解析的 legacy resourceIds 时 fail-closed。
+func rewriteTriggerCondLowercase(m map[string]any) (bool, error) {
+	changed := false
+	if rawType, hasType := m["resourceType"]; hasType {
+		if rawStr, isString := rawType.(string); isString {
+			if _, key, ok := canonicalLegacyResourceType(rawStr); ok {
+				if rawStr != key {
+					m["resourceType"] = key
+					changed = true
+				}
+			} else if s := strings.TrimSpace(rawStr); s != "" {
+				if _, isNum := jsonUint(s); isNum {
+					return false, fmt.Errorf("match_cond has unsupported resourceType %q", s)
+				}
+			}
+		} else {
+			switch rawType.(type) {
+			case json.Number, float64:
+				id, ok := jsonUint(rawType)
+				if !ok || id == 0 || id > 127 {
+					return false, fmt.Errorf("match_cond has unsupported numeric resourceType %v", rawType)
+				}
+				key, ok := legacyResourceTypeKeyByType[int8(id)]
+				if !ok {
+					return false, fmt.Errorf("match_cond has unsupported resourceType %v", rawType)
+				}
+				m["resourceType"] = key
+				changed = true
+			}
+		}
+	}
+	if rawIds, hasIds := m["resourceIds"]; hasIds {
+		ids, ok := rawIds.([]any)
+		if !ok {
+			return false, fmt.Errorf("match_cond resourceIds must be an array")
+		}
+		if len(ids) > 0 {
+			return false, fmt.Errorf("match_cond still has legacy resourceIds that cannot be resolved after legacy tables were dropped")
+		}
+		delete(m, "resourceIds")
+		changed = true
+	}
+	if rawCodes, hasCodes := m["resourceCodes"]; hasCodes {
+		codes, ok := jsonStringSlice(rawCodes)
+		if !ok {
+			return false, fmt.Errorf("match_cond resourceCodes must be a string array")
+		}
+		if normalized, dirty := lowercaseStringSlice(codes); dirty {
+			m["resourceCodes"] = normalized
+			changed = true
+		}
+	}
+	return changed, nil
 }
 
 func rewriteInstructionSegments(tx *gorm.DB, m map[string]any, failClosed bool) (bool, error) {
@@ -1703,92 +2105,1013 @@ func rewriteInstructionSegments(tx *gorm.DB, m map[string]any, failClosed bool) 
 		if !ok {
 			continue
 		}
-		if jsonStr(extra["code"]) != "" {
-			continue
+		if c, err := rewriteInstructionResourceExtra(tx, extra, failClosed); err != nil {
+			return false, err
+		} else if c {
+			changed = true
 		}
-		id, ok := jsonUint(extra["id"])
-		if !ok {
-			continue
+	}
+	return changed, nil
+}
+
+// rewriteInstructionResourceExtra 步骤 4 改写单个 type=resource 段 extra：
+//   - resourceType 数字/别名规范为稳定键；
+//   - code 小写化（旧芯片同时带 id 与 code），仅在 code 为空时按 id 查旧表回填；
+//   - 删除历史 id 键（新写入只带 code）；authCertName 统一改名为 authCertCode。
+func rewriteInstructionResourceExtra(tx *gorm.DB, extra map[string]any, failClosed bool) (bool, error) {
+	changed := false
+	typ, typeKnown, c, err := normalizeChipResourceType(extra, failClosed)
+	if err != nil {
+		return false, err
+	}
+	if c {
+		changed = true
+	}
+	rawCode, hasCode := extra["code"]
+	code := ""
+	if hasCode {
+		if s, ok := rawCode.(string); ok {
+			code = strings.ToLower(strings.TrimSpace(s))
+			if code != s {
+				extra["code"] = code
+				changed = true
+			}
+		} else if failClosed {
+			return false, fmt.Errorf("instruction segment code is not a string")
 		}
-		rtNum, ok := jsonUint(extra["resourceType"])
+	}
+	if code != "" {
+		if _, hasID := extra["id"]; hasID {
+			delete(extra, "id")
+			changed = true
+		}
+	} else if idRaw, hasID := extra["id"]; hasID {
+		id, ok := jsonUint(idRaw)
 		if !ok {
 			if failClosed {
-				return false, fmt.Errorf("instruction segment resource has id without resourceType")
+				return false, fmt.Errorf("instruction segment has non-numeric resource id %v", idRaw)
 			}
-			continue
-		}
-		code, ok := lookupLegacyCode(tx, int8(rtNum), id)
-		if !ok {
+		} else if !typeKnown {
 			if failClosed {
-				return false, fmt.Errorf("instruction segment resource type=%d id=%d not found", rtNum, id)
+				return false, fmt.Errorf("instruction segment resource has id without resolvable resourceType")
 			}
-			continue
+		} else if code, ok := lookupLegacyCode(tx, typ, id); !ok {
+			if failClosed {
+				return false, fmt.Errorf("instruction segment resource type=%d id=%d not found", typ, id)
+			}
+		} else {
+			delete(extra, "id")
+			extra["code"] = strings.ToLower(code)
+			changed = true
 		}
-		delete(extra, "id")
-		extra["code"] = code
+	}
+	if c, err := rewriteChipAuthCertField(extra, failClosed); err != nil {
+		return false, err
+	} else if c {
 		changed = true
 	}
 	return changed, nil
 }
 
-func rewriteFlowBizForm(tx *gorm.DB, m map[string]any) (bool, error) {
-	changed := false
-	// redis_run_cmd_flow：id → code
-	if idVal, has := m["id"]; has {
-		if id, ok := jsonUint(idVal); ok {
-			if code, ok := lookupLegacyCode(tx, 3, id); ok {
-				delete(m, "id")
-				m["code"] = code
-				changed = true
+// rewriteChipAuthCertField 旧芯片 extra.authCertName → authCertCode，并将凭证编码归一为小写。
+func rewriteChipAuthCertField(extra map[string]any, failClosed bool) (bool, error) {
+	rawName, hasName := extra["authCertName"]
+	if hasName {
+		name, ok := rawName.(string)
+		if !ok {
+			if failClosed {
+				return false, fmt.Errorf("resource segment authCertName is not a string")
 			}
+			logx.Warnf("v1.13.0 chip extra: keep non-string authCertName in historical snapshot")
+			return false, nil
+		}
+		code := strings.ToLower(strings.TrimSpace(name))
+		if existing, hasCode := extra["authCertCode"]; hasCode {
+			s, ok := existing.(string)
+			if code != "" && (!ok || strings.ToLower(strings.TrimSpace(s)) != code) {
+				if failClosed {
+					return false, fmt.Errorf("resource segment authCertName conflicts with authCertCode")
+				}
+				logx.Warnf("v1.13.0 chip extra: keep conflicting authCertName/authCertCode in historical snapshot")
+				return false, nil
+			}
+			delete(extra, "authCertName")
+			if ok && s != code {
+				extra["authCertCode"] = code
+			}
+			return true, nil
+		}
+		delete(extra, "authCertName")
+		extra["authCertCode"] = code
+		return true, nil
+	}
+	if s, ok := extra["authCertCode"].(string); ok {
+		if low := strings.ToLower(strings.TrimSpace(s)); low != s {
+			extra["authCertCode"] = low
+			return true, nil
 		}
 	}
-	// db_sql_exec_flow / db_export_flow：dbId → dbCode（t_db 表独立编号，按表查 code）
-	if dbIdVal, has := m["dbId"]; has {
-		if id, ok := jsonUint(dbIdVal); ok {
-			if code, ok := lookupLegacyCodeByTable(tx, "t_db", id); ok {
-				delete(m, "dbId")
-				m["dbCode"] = code
-				changed = true
-			}
-		}
-	}
-	return changed, nil
+	return false, nil
 }
 
-func rewriteTurnPayload(tx *gorm.DB, m map[string]any) (bool, error) {
-	changed := false
-	// 仅处理 ContentSegment.extra.id：保留原 id 并补写 code
-	segments, ok := m["segments"].([]any)
+// rewriteInstructionSegmentsLowercase 步骤 21：旧表已删除后的指令段归一（小写 code、删除 id、rename 凭证键），
+// 资源段仍只有 id 而无 code（无法回查）时 fail-closed。
+func rewriteInstructionSegmentsLowercase(m map[string]any) (bool, error) {
+	segs, ok := m["instructionSegments"].([]any)
 	if !ok {
 		return false, nil
 	}
-	for _, s := range segments {
+	changed := false
+	for _, s := range segs {
 		seg, ok := s.(map[string]any)
 		if !ok {
+			continue
+		}
+		if jsonStr(seg["type"]) != "resource" {
 			continue
 		}
 		extra, ok := seg["extra"].(map[string]any)
 		if !ok {
 			continue
 		}
-		if jsonStr(extra["code"]) != "" {
-			continue
+		if _, _, c, err := normalizeChipResourceType(extra, true); err != nil {
+			return false, err
+		} else if c {
+			changed = true
 		}
-		id, ok := jsonUint(extra["id"])
-		if !ok {
-			continue
+		rawCode, hasCode := extra["code"]
+		code := ""
+		if hasCode {
+			s, ok := rawCode.(string)
+			if !ok {
+				return false, fmt.Errorf("instruction segment code is not a string")
+			}
+			code = strings.ToLower(strings.TrimSpace(s))
+			if code != s {
+				extra["code"] = code
+				changed = true
+			}
 		}
-		rtNum, ok := jsonUint(extra["resourceType"])
-		if !ok {
-			continue
+		if code == "" {
+			if _, hasID := extra["id"]; hasID {
+				return false, fmt.Errorf("instruction segment resource has id without code after legacy tables were dropped")
+			}
 		}
-		if code, ok := lookupLegacyCode(tx, int8(rtNum), id); ok {
-			extra["code"] = code
+		if _, hasID := extra["id"]; hasID {
+			delete(extra, "id")
+			changed = true
+		}
+		if c, err := rewriteChipAuthCertField(extra, true); err != nil {
+			return false, err
+		} else if c {
 			changed = true
 		}
 	}
 	return changed, nil
+}
+
+type flowProcinstJSONRow struct {
+	Id      uint64 `gorm:"column:id"`
+	Raw     string `gorm:"column:raw"`
+	BizType string `gorm:"column:biz_type"`
+	Status  int8   `gorm:"column:status"`
+}
+
+// flowProcinstNeedsStrictRewrite 未完成/在途流程实例（active/suspended/back/未知）必须改写成功；
+// completed/terminated/cancelled 为历史快照，无法解析时保留原值并告警。
+func flowProcinstNeedsStrictRewrite(status int8) bool {
+	switch status {
+	case 2, -2, -3:
+		return false
+	default:
+		return true
+	}
+}
+
+// migrateFlowProcinstJSON 按 biz_type 路由改写流程实例 biz_form，避免误改自定义流程的同名字段。
+func migrateFlowProcinstJSON(tx *gorm.DB, lowercaseOnly bool) error {
+	if !tx.Migrator().HasTable("t_flow_procinst") || !columnExists(tx, "t_flow_procinst", "biz_form") {
+		return nil
+	}
+	hasBizType := columnExists(tx, "t_flow_procinst", "biz_type")
+	hasStatus := columnExists(tx, "t_flow_procinst", "status")
+	cols := "id, biz_form AS raw"
+	if hasBizType {
+		cols += ", biz_type"
+	}
+	if hasStatus {
+		cols += ", status"
+	}
+	var rows []flowProcinstJSONRow
+	if err := tx.Raw(fmt.Sprintf("SELECT %s FROM t_flow_procinst WHERE biz_form IS NOT NULL AND biz_form <> ''", cols)).Scan(&rows).Error; err != nil {
+		return err
+	}
+	for _, r := range rows {
+		m, err := decodeJSONUseNumber(r.Raw)
+		if err != nil {
+			logx.Warnf("v1.13.0 flow biz_form migration: t_flow_procinst id=%d invalid JSON, keep as-is: %v", r.Id, err)
+			continue
+		}
+		if m == nil {
+			continue
+		}
+		strict := !hasStatus || flowProcinstNeedsStrictRewrite(r.Status)
+		var changed bool
+		if lowercaseOnly {
+			changed, err = rewriteFlowBizFormLowercase(m, r.BizType, hasBizType, strict)
+		} else {
+			changed, err = rewriteFlowBizForm(tx, m, r.BizType, hasBizType, strict)
+		}
+		if err != nil {
+			idLabel := fmt.Sprintf("t_flow_procinst id=%d", r.Id)
+			if hasBizType {
+				idLabel += " biz_type=" + r.BizType
+			}
+			return fmt.Errorf("%s: %w", idLabel, err)
+		}
+		if !changed {
+			continue
+		}
+		b, err := json.Marshal(m)
+		if err != nil {
+			return err
+		}
+		if err := tx.Exec("UPDATE t_flow_procinst SET biz_form = ? WHERE id = ?", string(b), r.Id).Error; err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func rewriteFlowBizForm(tx *gorm.DB, m map[string]any, bizType string, hasBizType, strict bool) (bool, error) {
+	if hasBizType {
+		switch strings.ToLower(strings.TrimSpace(bizType)) {
+		case "redis_run_cmd_flow":
+			return rewriteRedisFlowForm(tx, m, strict)
+		case "db_sql_exec_flow", "db_export_flow":
+			return rewriteDBFlowForm(tx, m, strict)
+		default:
+			return false, nil
+		}
+	}
+	// 缺少 biz_type 列的旧夹具：依次尝试两类已知键（与旧版改写口径一致）
+	changed := false
+	if c, err := rewriteRedisFlowForm(tx, m, false); err != nil {
+		return false, err
+	} else if c {
+		changed = true
+	}
+	if c, err := rewriteDBFlowForm(tx, m, false); err != nil {
+		return false, err
+	} else if c {
+		changed = true
+	}
+	return changed, nil
+}
+
+func rewriteRedisFlowForm(tx *gorm.DB, m map[string]any, strict bool) (bool, error) {
+	changed := false
+	rawCode, hasCode := m["code"]
+	code := ""
+	if hasCode {
+		s, ok := rawCode.(string)
+		if !ok {
+			if strict {
+				return false, fmt.Errorf("redis flow biz_form code is not a string")
+			}
+			logx.Warnf("v1.13.0 flow biz_form: historical redis form keeps non-string code")
+			return false, nil
+		}
+		code = strings.ToLower(strings.TrimSpace(s))
+		if code != s {
+			m["code"] = code
+			changed = true
+		}
+	}
+	if code != "" {
+		if rawID, hasID := m["id"]; hasID {
+			id, ok := jsonUint(rawID)
+			if !ok {
+				if strict {
+					return false, fmt.Errorf("redis flow biz_form has non-numeric legacy id %v", rawID)
+				}
+				logx.Warnf("v1.13.0 flow biz_form: historical redis form keeps non-numeric id")
+				return changed, nil
+			}
+			resolved, ok := lookupLegacyCode(tx, 3, id)
+			if !ok {
+				if strict {
+					return false, fmt.Errorf("redis flow biz_form legacy id=%d cannot be resolved", id)
+				}
+				logx.Warnf("v1.13.0 flow biz_form: historical redis form keeps unresolved id=%d", id)
+				return changed, nil
+			}
+			if strings.ToLower(resolved) != code {
+				if strict {
+					return false, fmt.Errorf("redis flow biz_form id=%d resolves to %s, conflicts with code=%s", id, strings.ToLower(resolved), code)
+				}
+				logx.Warnf("v1.13.0 flow biz_form: historical redis form id=%d/code=%s conflict", id, code)
+				return changed, nil
+			}
+			delete(m, "id")
+			changed = true
+		}
+		return changed, nil
+	}
+	rawID, hasID := m["id"]
+	if !hasID {
+		return changed, nil
+	}
+	id, ok := jsonUint(rawID)
+	if !ok {
+		if strict {
+			return false, fmt.Errorf("redis flow biz_form has non-numeric legacy id %v", rawID)
+		}
+		logx.Warnf("v1.13.0 flow biz_form: historical redis form keeps non-numeric id")
+		return false, nil
+	}
+	resolved, ok := lookupLegacyCode(tx, 3, id)
+	if !ok {
+		if strict {
+			return false, fmt.Errorf("redis flow biz_form references missing redis id=%d", id)
+		}
+		logx.Warnf("v1.13.0 flow biz_form: historical redis form keeps unresolved id=%d", id)
+		return false, nil
+	}
+	delete(m, "id")
+	m["code"] = strings.ToLower(resolved)
+	return true, nil
+}
+
+func rewriteDBFlowForm(tx *gorm.DB, m map[string]any, strict bool) (bool, error) {
+	changed := false
+	rawCode, hasCode := m["dbCode"]
+	code := ""
+	if hasCode {
+		s, ok := rawCode.(string)
+		if !ok {
+			if strict {
+				return false, fmt.Errorf("db flow biz_form dbCode is not a string")
+			}
+			logx.Warnf("v1.13.0 flow biz_form: historical db form keeps non-string dbCode")
+			return false, nil
+		}
+		code = strings.ToLower(strings.TrimSpace(s))
+		if code != s {
+			m["dbCode"] = code
+			changed = true
+		}
+	}
+	if code != "" {
+		if rawID, hasID := m["dbId"]; hasID {
+			id, ok := jsonUint(rawID)
+			if !ok {
+				if strict {
+					return false, fmt.Errorf("db flow biz_form has non-numeric legacy dbId %v", rawID)
+				}
+				logx.Warnf("v1.13.0 flow biz_form: historical db form keeps non-numeric dbId")
+				return changed, nil
+			}
+			resolved, ok := lookupLegacyCodeByTable(tx, "t_db", id)
+			if !ok {
+				if strict {
+					return false, fmt.Errorf("db flow biz_form legacy dbId=%d cannot be resolved", id)
+				}
+				logx.Warnf("v1.13.0 flow biz_form: historical db form keeps unresolved dbId=%d", id)
+				return changed, nil
+			}
+			if strings.ToLower(resolved) != code {
+				if strict {
+					return false, fmt.Errorf("db flow biz_form dbId=%d resolves to %s, conflicts with dbCode=%s", id, strings.ToLower(resolved), code)
+				}
+				logx.Warnf("v1.13.0 flow biz_form: historical db form dbId=%d/dbCode=%s conflict", id, code)
+				return changed, nil
+			}
+			delete(m, "dbId")
+			changed = true
+		}
+		return changed, nil
+	}
+	rawID, hasID := m["dbId"]
+	if !hasID {
+		return changed, nil
+	}
+	id, ok := jsonUint(rawID)
+	if !ok {
+		if strict {
+			return false, fmt.Errorf("db flow biz_form has non-numeric legacy dbId %v", rawID)
+		}
+		logx.Warnf("v1.13.0 flow biz_form: historical db form keeps non-numeric dbId")
+		return false, nil
+	}
+	resolved, ok := lookupLegacyCodeByTable(tx, "t_db", id)
+	if !ok {
+		if strict {
+			return false, fmt.Errorf("db flow biz_form references missing t_db id=%d", id)
+		}
+		logx.Warnf("v1.13.0 flow biz_form: historical db form keeps unresolved dbId=%d", id)
+		return false, nil
+	}
+	delete(m, "dbId")
+	m["dbCode"] = strings.ToLower(resolved)
+	return true, nil
+}
+
+func rewriteFlowBizFormLowercase(m map[string]any, bizType string, hasBizType, strict bool) (bool, error) {
+	if hasBizType {
+		switch strings.ToLower(strings.TrimSpace(bizType)) {
+		case "redis_run_cmd_flow":
+			return lowerRedisFlowForm(m, strict)
+		case "db_sql_exec_flow", "db_export_flow":
+			return lowerDBFlowForm(m, strict)
+		default:
+			return false, nil
+		}
+	}
+	changed := false
+	if c, err := lowerRedisFlowForm(m, strict); err != nil {
+		return false, err
+	} else if c {
+		changed = true
+	}
+	if c, err := lowerDBFlowForm(m, strict); err != nil {
+		return false, err
+	} else if c {
+		changed = true
+	}
+	return changed, nil
+}
+
+func lowerRedisFlowForm(m map[string]any, strict bool) (bool, error) {
+	changed := false
+	code := ""
+	if s, ok := m["code"].(string); ok {
+		code = strings.ToLower(strings.TrimSpace(s))
+		if code != s {
+			m["code"] = code
+			changed = true
+		}
+	}
+	if _, hasID := m["id"]; hasID {
+		if code != "" {
+			delete(m, "id")
+			changed = true
+		} else if strict {
+			return false, fmt.Errorf("redis flow biz_form still has legacy id that cannot be resolved after legacy tables were dropped")
+		} else {
+			logx.Warnf("v1.13.0 json ref lowercase: historical redis flow biz_form keeps unresolved legacy id")
+		}
+	}
+	return changed, nil
+}
+
+func lowerDBFlowForm(m map[string]any, strict bool) (bool, error) {
+	changed := false
+	code := ""
+	if s, ok := m["dbCode"].(string); ok {
+		code = strings.ToLower(strings.TrimSpace(s))
+		if code != s {
+			m["dbCode"] = code
+			changed = true
+		}
+	}
+	if _, hasID := m["dbId"]; hasID {
+		if code != "" {
+			delete(m, "dbId")
+			changed = true
+		} else if strict {
+			return false, fmt.Errorf("db flow biz_form still has legacy dbId that cannot be resolved after legacy tables were dropped")
+		} else {
+			logx.Warnf("v1.13.0 json ref lowercase: historical db flow biz_form keeps unresolved legacy dbId")
+		}
+	}
+	return changed, nil
+}
+
+// walkTurnResourceExtras 遍历 TurnItem message payload 的资源芯片段 extra：
+// TurnItem 真实字段名为 content（历史兼容 segments 键）。
+func walkTurnResourceExtras(m map[string]any, fn func(extra map[string]any)) {
+	for _, containerKey := range []string{"content", "segments"} {
+		segments, ok := m[containerKey].([]any)
+		if !ok {
+			continue
+		}
+		for _, s := range segments {
+			seg, ok := s.(map[string]any)
+			if !ok {
+				continue
+			}
+			segType := jsonStr(seg["type"])
+			if segType != "" && segType != "resource" {
+				continue
+			}
+			extra, ok := seg["extra"].(map[string]any)
+			if !ok {
+				continue
+			}
+			if segType != "resource" {
+				if _, hasType := extra["resourceType"]; !hasType {
+					continue
+				}
+			}
+			fn(extra)
+		}
+	}
+}
+
+// rewriteTurnPayload 历史轮次快照仅展示：保留原 id，补写/小写化 code，并 rename authCertName；
+// 无法解析只告警不阻断。同时为 tool_call 参数补写 code 键（保留旧 id 键）。
+func rewriteTurnPayload(tx *gorm.DB, m map[string]any) (bool, error) {
+	changed := false
+	walkTurnResourceExtras(m, func(extra map[string]any) {
+		typ, typeKnown, c, _ := normalizeChipResourceType(extra, false)
+		if c {
+			changed = true
+		}
+		rawCode, hasCode := extra["code"]
+		code := ""
+		if hasCode {
+			if s, ok := rawCode.(string); ok {
+				code = strings.ToLower(strings.TrimSpace(s))
+				if code != s {
+					extra["code"] = code
+					changed = true
+				}
+			}
+		}
+		if code == "" {
+			if idRaw, hasID := extra["id"]; hasID {
+				if id, ok := jsonUint(idRaw); ok && typeKnown {
+					if resolved, ok := lookupLegacyCode(tx, typ, id); ok {
+						extra["code"] = strings.ToLower(resolved)
+						changed = true
+					} else {
+						logx.Warnf("v1.13.0 turn payload: resource type=%d id=%d not found, keep historical snapshot", typ, id)
+					}
+				}
+			}
+		}
+		if c, err := rewriteChipAuthCertField(extra, false); err != nil {
+			logx.Warnf("v1.13.0 turn payload: skip auth cert field normalize: %v", err)
+		} else if c {
+			changed = true
+		}
+	})
+	if args, ok := m["arguments"].(string); ok && strings.TrimSpace(args) != "" {
+		if newArgs, c, err := supplementTurnToolArguments(tx, args); err != nil {
+			logx.Warnf("v1.13.0 turn payload: tool arguments supplement skipped: %v", err)
+		} else if c {
+			m["arguments"] = newArgs
+			changed = true
+		}
+	}
+	return changed, nil
+}
+
+// rewriteTurnPayloadLowercase 步骤 21：历史轮次快照无查表归一（小写已有 code、rename 凭证键；保留 id）。
+func rewriteTurnPayloadLowercase(m map[string]any) (bool, error) {
+	changed := false
+	walkTurnResourceExtras(m, func(extra map[string]any) {
+		if _, _, c, err := normalizeChipResourceType(extra, false); err == nil && c {
+			changed = true
+		}
+		if s, ok := extra["code"].(string); ok && s != "" {
+			if low := strings.ToLower(strings.TrimSpace(s)); low != s {
+				extra["code"] = low
+				changed = true
+			}
+		}
+		if c, err := rewriteChipAuthCertField(extra, false); err == nil && c {
+			changed = true
+		}
+	})
+	return changed, nil
+}
+
+// supplementTurnToolArguments 历史 tool_call 参数仅展示：保留 machineId/dbId/authCertName 原键，
+// 补写小写 machineCode/dbCode/authCertCode，不改旧值；无法解析时不阻断。
+func supplementTurnToolArguments(tx *gorm.DB, args string) (string, bool, error) {
+	m, err := decodeJSONUseNumber(args)
+	if err != nil || m == nil {
+		return args, false, err
+	}
+	changed := false
+	add := func(oldKey, newKey string, lookup func(uint64) (string, bool)) {
+		raw, has := m[oldKey]
+		if !has {
+			return
+		}
+		if existing, hasNew := m[newKey]; hasNew {
+			if s, ok := existing.(string); ok {
+				if low := strings.ToLower(s); low != s {
+					m[newKey] = low
+					changed = true
+				}
+			}
+			return
+		}
+		id, ok := jsonUint(raw)
+		if !ok {
+			return
+		}
+		code, ok := lookup(id)
+		if !ok {
+			return
+		}
+		m[newKey] = strings.ToLower(code)
+		changed = true
+	}
+	add("machineId", "machineCode", func(id uint64) (string, bool) { return lookupLegacyCode(tx, 1, id) })
+	add("dbId", "dbCode", func(id uint64) (string, bool) { return lookupLegacyCodeByTable(tx, "t_db", id) })
+	if raw, has := m["authCertName"]; has {
+		if _, hasCode := m["authCertCode"]; !hasCode {
+			if s, ok := raw.(string); ok {
+				m["authCertCode"] = strings.ToLower(strings.TrimSpace(s))
+				changed = true
+			}
+		}
+	}
+	if !changed {
+		return args, false, nil
+	}
+	b, err := json.Marshal(m)
+	if err != nil {
+		return args, false, err
+	}
+	return string(b), true, nil
+}
+
+// migrateActiveRunJSONRefs 在途/排队 Run 的已展开文本与批准参数改写：
+//   - instruction：逐行改写 "[引用资源] 类型: 标签 (id=..., code=..., authCertName=...)" 为
+//     code 小写、去掉旧 id、凭证键改 authCertCode；code 缺失时可按旧 id 回查（仅步骤 4 可）。
+//   - input：触发事件 JSON 顶层 resourceId → resourceCode。
+//   - extra.approvedActions：与提案 params 同口径改写（否则已批工单的执行 Run 仍带旧键）。
+//
+// 终态历史 Run 保留原样仅展示；无法解析的在途 Run fail-closed 并带出 run id。
+func migrateActiveRunJSONRefs(tx *gorm.DB, lowercaseOnly bool) error {
+	if !tx.Migrator().HasTable("t_aiops_run") || !columnExists(tx, "t_aiops_run", "status") {
+		return nil
+	}
+	hasInstruction := columnExists(tx, "t_aiops_run", "instruction")
+	hasInput := columnExists(tx, "t_aiops_run", "input")
+	hasExtra := columnExists(tx, "t_aiops_run", "extra")
+	if !hasInstruction && !hasInput && !hasExtra {
+		return nil
+	}
+	cols := "id, status"
+	if hasInstruction {
+		cols += ", instruction"
+	}
+	if hasInput {
+		cols += ", input"
+	}
+	if hasExtra {
+		cols += ", extra"
+	}
+	var rows []struct {
+		Id          uint64 `gorm:"column:id"`
+		Status      string `gorm:"column:status"`
+		Instruction string `gorm:"column:instruction"`
+		Input       string `gorm:"column:input"`
+		Extra       string `gorm:"column:extra"`
+	}
+	if err := tx.Raw(fmt.Sprintf("SELECT %s FROM t_aiops_run WHERE status IN ('queued','running')", cols)).Scan(&rows).Error; err != nil {
+		return err
+	}
+	allowLookup := !lowercaseOnly
+	for _, r := range rows {
+		if r.Status != "queued" && r.Status != "running" {
+			continue
+		}
+		updates := make(map[string]any, 3)
+		if hasInstruction && strings.TrimSpace(r.Instruction) != "" {
+			newInstr, changed, err := rewriteRenderedInstruction(r.Instruction, tx, allowLookup)
+			if err != nil {
+				return fmt.Errorf("t_aiops_run id=%d instruction: %w", r.Id, err)
+			}
+			if changed {
+				updates["instruction"] = newInstr
+			}
+		}
+		if hasInput && strings.TrimSpace(r.Input) != "" {
+			newInput, changed, err := rewriteRunInputRefs(r.Input, tx, allowLookup)
+			if err != nil {
+				return fmt.Errorf("t_aiops_run id=%d input: %w", r.Id, err)
+			}
+			if changed {
+				updates["input"] = newInput
+			}
+		}
+		if hasExtra && strings.TrimSpace(r.Extra) != "" {
+			newExtra, changed, err := rewriteRunExtraApprovedActions(r.Extra, tx, allowLookup)
+			if err != nil {
+				return fmt.Errorf("t_aiops_run id=%d extra: %w", r.Id, err)
+			}
+			if changed {
+				updates["extra"] = newExtra
+			}
+		}
+		if len(updates) == 0 {
+			continue
+		}
+		if err := tx.Table("t_aiops_run").Where("id = ?", r.Id).Updates(updates).Error; err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func renderedResourceType(typeName string) (int8, bool) {
+	switch strings.TrimSpace(typeName) {
+	case "机器":
+		return 1, true
+	case "数据库":
+		return 2, true
+	}
+	if typ, ok := legacyResourceTypeByKey[strings.ToLower(strings.TrimSpace(typeName))]; ok {
+		return typ, true
+	}
+	return 0, false
+}
+
+func rewriteRenderedInstruction(text string, tx *gorm.DB, allowLookup bool) (string, bool, error) {
+	if !strings.Contains(text, "[引用资源] ") {
+		return text, false, nil
+	}
+	lines := strings.Split(text, "\n")
+	changed := false
+	for i, line := range lines {
+		if !strings.HasPrefix(line, "[引用资源] ") {
+			continue
+		}
+		newLine, c, err := rewriteRenderedResourceLine(line, tx, allowLookup)
+		if err != nil {
+			return text, false, err
+		}
+		if c {
+			lines[i] = newLine
+			changed = true
+		}
+	}
+	if !changed {
+		return text, false, nil
+	}
+	return strings.Join(lines, "\n"), true, nil
+}
+
+type renderedIdentityToken struct {
+	key   string
+	val   string
+	hasEq bool
+}
+
+func rewriteRenderedResourceLine(line string, tx *gorm.DB, allowLookup bool) (string, bool, error) {
+	rest := strings.TrimPrefix(line, "[引用资源] ")
+	sep := strings.Index(rest, ": ")
+	if sep < 0 {
+		return line, false, nil
+	}
+	typeName := strings.TrimSpace(rest[:sep])
+	content := rest[sep+2:]
+	open := strings.LastIndex(content, " (")
+	if open < 0 || !strings.HasSuffix(content, ")") {
+		return line, false, nil
+	}
+	label := content[:open]
+	identity := content[open+2 : len(content)-1]
+	if strings.TrimSpace(identity) == "" {
+		return line, false, nil
+	}
+	tokens := strings.Split(identity, ", ")
+	parsed := make([]renderedIdentityToken, 0, len(tokens)+1)
+	var idVal, codeVal string
+	hasID := false
+	var authVal string
+	hasAuth := false
+	authInsertAt := -1
+	changed := false
+	for _, tok := range tokens {
+		key, val, hasEq := strings.Cut(tok, "=")
+		if !hasEq {
+			parsed = append(parsed, renderedIdentityToken{key: tok})
+			continue
+		}
+		switch key {
+		case "id":
+			hasID = true
+			idVal = strings.TrimSpace(val)
+			changed = true // 新渲染只带 code，旧 id token 丢弃
+		case "code":
+			codeVal = strings.ToLower(strings.TrimSpace(val))
+			if codeVal != val {
+				changed = true
+			}
+			parsed = append(parsed, renderedIdentityToken{key: key, val: codeVal, hasEq: true})
+		case "authCertName", "authCertCode":
+			if !hasAuth {
+				hasAuth = true
+				authInsertAt = len(parsed)
+			}
+			v := strings.ToLower(strings.TrimSpace(val))
+			if key == "authCertName" || v != val {
+				changed = true
+			}
+			if authVal == "" {
+				authVal = v
+			} else if v != "" && authVal != v {
+				return line, false, fmt.Errorf("resource line has conflicting authCertName/authCertCode values")
+			}
+		default:
+			parsed = append(parsed, renderedIdentityToken{key: key, val: val, hasEq: true})
+		}
+	}
+	if codeVal == "" && hasID && idVal != "" {
+		if !allowLookup {
+			return line, false, fmt.Errorf("resource reference still has id=%s without code after legacy tables were dropped", idVal)
+		}
+		typ, ok := renderedResourceType(typeName)
+		if !ok {
+			return line, false, fmt.Errorf("resource reference type %q cannot be resolved to legacy type", typeName)
+		}
+		id, ok := jsonUint(idVal)
+		if !ok {
+			return line, false, fmt.Errorf("resource reference has non-numeric id=%s", idVal)
+		}
+		resolved, ok := lookupLegacyCode(tx, typ, id)
+		if !ok {
+			return line, false, fmt.Errorf("resource reference type=%d id=%d not found", typ, id)
+		}
+		codeVal = strings.ToLower(resolved)
+		changed = true
+		replaced := false
+		for i := range parsed {
+			if parsed[i].hasEq && parsed[i].key == "code" && parsed[i].val == "" {
+				parsed[i].val = codeVal
+				replaced = true
+				break
+			}
+		}
+		if !replaced {
+			parsed = append([]renderedIdentityToken{{key: "code", val: codeVal, hasEq: true}}, parsed...)
+			if authInsertAt >= 0 {
+				authInsertAt++
+			}
+		}
+	}
+	if hasAuth {
+		if authInsertAt < 0 || authInsertAt > len(parsed) {
+			authInsertAt = len(parsed)
+		}
+		parsed = append(parsed, renderedIdentityToken{})
+		copy(parsed[authInsertAt+1:], parsed[authInsertAt:])
+		parsed[authInsertAt] = renderedIdentityToken{key: "authCertCode", val: authVal, hasEq: true}
+	}
+	if !changed {
+		return line, false, nil
+	}
+	parts := make([]string, 0, len(parsed))
+	for _, t := range parsed {
+		if t.hasEq {
+			parts = append(parts, t.key+"="+t.val)
+		} else {
+			parts = append(parts, t.key)
+		}
+	}
+	return "[引用资源] " + typeName + ": " + label + " (" + strings.Join(parts, ", ") + ")", true, nil
+}
+
+// rewriteRunInputRefs 改写触发事件输入文本中的事件 JSON（保留前缀/后缀散文）：
+// 旧顶层 resourceId 按 resourceType 解析为小写 resourceCode（仅步骤 4 可回查）。
+func rewriteRunInputRefs(input string, tx *gorm.DB, allowLookup bool) (string, bool, error) {
+	const eventPrefix = "触发事件(JSON):\n"
+	if !strings.HasPrefix(input, eventPrefix) {
+		return input, false, nil
+	}
+	rest := input[len(eventPrefix):]
+	jsonPart, suffix := rest, ""
+	if idx := strings.Index(rest, "\n\n"); idx >= 0 {
+		jsonPart = rest[:idx]
+		suffix = rest[idx:]
+	}
+	m, err := decodeJSONUseNumber(jsonPart)
+	if err != nil || m == nil {
+		return input, false, fmt.Errorf("parse trigger event input JSON: %v", err)
+	}
+	changed := false
+	rawCode, hasCode := m["resourceCode"]
+	code := ""
+	if hasCode {
+		s, ok := rawCode.(string)
+		if !ok {
+			return input, false, fmt.Errorf("event resourceCode is not a string")
+		}
+		code = strings.ToLower(strings.TrimSpace(s))
+		if code != s {
+			m["resourceCode"] = code
+			changed = true
+		}
+	}
+	rawID, hasID := m["resourceId"]
+	if !hasID {
+		if !changed {
+			return input, false, nil
+		}
+		b, err := json.Marshal(m)
+		if err != nil {
+			return input, false, err
+		}
+		return eventPrefix + string(b) + suffix, true, nil
+	}
+	id, ok := jsonUint(rawID)
+	if !ok {
+		return input, false, fmt.Errorf("event resourceId is non-numeric: %v", rawID)
+	}
+	changed = true
+	if id == 0 {
+		delete(m, "resourceId")
+		if !hasCode {
+			m["resourceCode"] = ""
+		}
+	} else {
+		typ, ok := legacyResourceTypeOf(m["resourceType"])
+		if !ok {
+			return input, false, fmt.Errorf("event resourceId=%d has no resolvable resourceType", id)
+		}
+		if !allowLookup {
+			return input, false, fmt.Errorf("event still has legacy resourceId=%d and legacy tables were dropped", id)
+		}
+		resolved, ok := lookupLegacyCode(tx, typ, id)
+		if !ok {
+			return input, false, fmt.Errorf("event resource type=%d id=%d not found", typ, id)
+		}
+		low := strings.ToLower(resolved)
+		if code != "" && code != low {
+			return input, false, fmt.Errorf("event resourceId=%d resolves to %s, conflicts with resourceCode=%s", id, low, code)
+		}
+		delete(m, "resourceId")
+		m["resourceCode"] = low
+	}
+	b, err := json.Marshal(m)
+	if err != nil {
+		return input, false, err
+	}
+	return eventPrefix + string(b) + suffix, true, nil
+}
+
+func rewriteRunExtraApprovedActions(raw string, tx *gorm.DB, allowLookup bool) (string, bool, error) {
+	m, err := decodeJSONUseNumber(raw)
+	if err != nil || m == nil {
+		return raw, false, nil
+	}
+	rawActions, has := m["approvedActions"]
+	if !has {
+		return raw, false, nil
+	}
+	actions, ok := rawActions.(map[string]any)
+	if !ok {
+		return raw, false, fmt.Errorf("run extra approvedActions is not an object")
+	}
+	changed := false
+	for toolName, rawParams := range actions {
+		paramsStr, ok := rawParams.(string)
+		if !ok {
+			continue
+		}
+		pm, err := decodeJSONUseNumber(paramsStr)
+		if err != nil || pm == nil {
+			return raw, false, fmt.Errorf("approvedActions[%s] params invalid: %v", toolName, err)
+		}
+		var c bool
+		if allowLookup {
+			var unresolved []string
+			c, unresolved, err = rewriteProposalParams(tx, pm)
+			if err == nil && len(unresolved) > 0 {
+				return raw, false, fmt.Errorf("approvedActions[%s] has unresolved legacy params: %s", toolName, strings.Join(unresolved, ", "))
+			}
+		} else {
+			c, err = normalizeProposalParamsLowercase(pm, true)
+		}
+		if err != nil {
+			return raw, false, fmt.Errorf("approvedActions[%s]: %w", toolName, err)
+		}
+		if !c {
+			continue
+		}
+		b, err := json.Marshal(pm)
+		if err != nil {
+			return raw, false, err
+		}
+		actions[toolName] = string(b)
+		changed = true
+	}
+	if !changed {
+		return raw, false, nil
+	}
+	b, err := json.Marshal(m)
+	if err != nil {
+		return raw, false, err
+	}
+	return string(b), true, nil
 }
 
 func lookupLegacyCodeByTable(tx *gorm.DB, table string, id uint64) (string, bool) {
@@ -2099,7 +3422,7 @@ func migrateDropLegacy(tx *gorm.DB) error {
 			sql: "SELECT COUNT(*) FROM t_label_binding WHERE target_type = 'resource' AND (target_code IS NULL OR target_code = '')",
 		},
 	} {
-		if !tx.Migrator().HasTable(c.table) || !tx.Migrator().HasColumn(c.table, c.column) {
+		if !tx.Migrator().HasTable(c.table) || !columnExists(tx, c.table, c.column) {
 			continue
 		}
 		var n int64
@@ -3239,9 +4562,13 @@ func migrateResourceTables(tx *gorm.DB) error {
 	); err != nil {
 		return err
 	}
-	if tx.Migrator().HasTable("t_tag_tree") && tx.Migrator().HasColumn(&legacyTagTree{}, "name") {
-		if err := tx.Migrator().AlterColumn(&legacyTagTree{}, "name"); err != nil {
-			return err
+	if tx.Migrator().HasTable("t_tag_tree") && columnExists(tx, "t_tag_tree", "name") {
+		// SQLite 动态类型不校验 varchar 长度，无需扩列；且 glebarez/sqlite 的 AlterColumn 会重建整张表，
+		// 丢失 t_tag_tree 已有的 idx_tag_code / idx_tag_code_path 索引，因此跳过。
+		if tx.Dialector.Name() != "sqlite" {
+			if err := tx.Migrator().AlterColumn(&legacyTagTree{}, "name"); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
@@ -3263,7 +4590,7 @@ func migrateAttrIndex(tx *gorm.DB) error {
 // ExtraData 的 varchar(2000) 会硬性拦截超长中断事件快照，这里按需扩为 text。
 // SQLite 动态类型无长度上限、MySQL 已在 v1.12.2 扩为 mediumtext，均无需处理。
 func migratePostgresTurnItemExtraText(tx *gorm.DB) error {
-	if tx.Dialector.Name() != "postgres" || !tx.Migrator().HasTable("t_ai_turn_item") || !tx.Migrator().HasColumn("t_ai_turn_item", "extra") {
+	if tx.Dialector.Name() != "postgres" || !tx.Migrator().HasTable("t_ai_turn_item") || !columnExists(tx, "t_ai_turn_item", "extra") {
 		return nil
 	}
 	var dataType string
@@ -3286,4 +4613,543 @@ func migrateAuthCertResourceIndex(tx *gorm.DB) error {
 		return nil
 	}
 	return createIndex(tx, "t_resource_auth_cert", "idx_auth_cert_resource", false, "resource_code, resource_type")
+}
+
+// migrateAuthCertDefaultValues 回填 t_resource_auth_cert 历史行缺失的缺省枚举值：
+// 旧版资源保存关联凭证时未显式补默认值，漏传会落库 type=0/NULL 或 ciphertext_type=0（非法枚举）；
+// 统一按新增默认口径补为普通私有凭证(1) + 密码密文(1)，已设置的类型不改动，按主键游标分批幂等更新。
+func migrateAuthCertDefaultValues(tx *gorm.DB) error {
+	if !tx.Migrator().HasTable("t_resource_auth_cert") {
+		return nil
+	}
+	cols := []struct {
+		name string
+		cond string
+	}{
+		{name: "type", cond: "type IS NULL OR type = 0"},
+		{name: "ciphertext_type", cond: "ciphertext_type IS NULL OR ciphertext_type = 0"},
+	}
+	const batchSize = 5000
+	hasID := columnExists(tx, "t_resource_auth_cert", "id")
+	for _, col := range cols {
+		if !columnExists(tx, "t_resource_auth_cert", col.name) {
+			continue
+		}
+		if !hasID {
+			if err := tx.Exec(fmt.Sprintf("UPDATE t_resource_auth_cert SET %s = 1 WHERE %s", col.name, col.cond)).Error; err != nil {
+				return err
+			}
+			continue
+		}
+		var cursor uint64
+		for {
+			var upto struct {
+				Id uint64 `gorm:"column:max_id"`
+			}
+			if err := tx.Raw(
+				fmt.Sprintf("SELECT COALESCE(MAX(id), 0) AS max_id FROM (SELECT id FROM t_resource_auth_cert WHERE id > ? ORDER BY id ASC LIMIT %d) t", batchSize), cursor,
+			).Scan(&upto).Error; err != nil {
+				return err
+			}
+			if upto.Id == 0 {
+				break
+			}
+			if err := tx.Exec(
+				fmt.Sprintf("UPDATE t_resource_auth_cert SET %s = 1 WHERE id > ? AND id <= ? AND (%s)", col.name, col.cond),
+				cursor, upto.Id,
+			).Error; err != nil {
+				return err
+			}
+			cursor = upto.Id
+		}
+	}
+	return nil
+}
+
+// migrateAuthCertCodeRename 把授权凭证身份字段 name 统一改名为 code：
+// t_resource_auth_cert.name → code，引用列 t_db/t_machine_exec_task.auth_cert_name → auth_cert_code，
+// 并把索引 idx_auth_cert_name 迁移为 idx_auth_cert_code。各表按旧列/新列存在性幂等处理。
+func migrateAuthCertCodeRename(tx *gorm.DB) error {
+	if err := renameColumnIfExists(tx, "t_resource_auth_cert", "name", "code"); err != nil {
+		return err
+	}
+	if err := renameColumnIfExists(tx, "t_db", "auth_cert_name", "auth_cert_code"); err != nil {
+		return err
+	}
+	if err := renameColumnIfExists(tx, "t_machine_exec_task", "auth_cert_name", "auth_cert_code"); err != nil {
+		return err
+	}
+	if tx.Migrator().HasTable("t_resource_auth_cert") && columnExists(tx, "t_resource_auth_cert", "code") {
+		if err := dropIndex(tx, "t_resource_auth_cert", "idx_auth_cert_name"); err != nil {
+			return err
+		}
+		if !tx.Migrator().HasIndex("t_resource_auth_cert", "idx_auth_cert_code") {
+			return createIndex(tx, "t_resource_auth_cert", "idx_auth_cert_code", false, "code")
+		}
+	}
+	return nil
+}
+
+// renameColumnIfExists 幂等改名：旧列存在且新列不存在时改名；两列并存时搬值后删旧列，
+// 保证迁移后只保留新列且可重跑。
+func renameColumnIfExists(tx *gorm.DB, table, oldCol, newCol string) error {
+	if !tx.Migrator().HasTable(table) {
+		return nil
+	}
+	hasOld := columnExists(tx, table, oldCol)
+	hasNew := columnExists(tx, table, newCol)
+	switch {
+	case hasOld && !hasNew:
+		return renameColumn(tx, table, oldCol, newCol)
+	case hasOld && hasNew:
+		if err := tx.Exec(fmt.Sprintf("UPDATE %s SET %s = %s WHERE %s IS NULL OR %s = ''", table, newCol, oldCol, newCol, newCol)).Error; err != nil {
+			return err
+		}
+		return dropColumn(tx, table, oldCol)
+	}
+	return nil
+}
+
+// renameColumn 跨方言改列名（MySQL 走 CHANGE COLUMN，SQLite/PostgreSQL 走 RENAME COLUMN），
+// 实现收口在 migrationx 供各版本迁移共用；本地保留薄封装供测试直接调用。
+func renameColumn(tx *gorm.DB, table, oldCol, newCol string) error {
+	return migrationx.RenameColumn(tx, table, oldCol, newCol)
+}
+
+// migrateIdentityCodeLowercase 把资源身份码与 codePath（含授权凭证 code）统一归一为小写，
+// 并删除 code_path_lower 派生列：小写成为 code_path 协议唯一规范形态，前缀查询直接命中 idx_tag_code_path。
+// 引用表必须同步归一，否则权限作用域、告警范围、库/机器关联按 code 查不到。
+func migrateIdentityCodeLowercase(tx *gorm.DB) error {
+	if err := validateAuthCertLowercaseUnique(tx); err != nil {
+		return err
+	}
+	for _, col := range identityLowercaseColumns {
+		if err := lowerColumnValues(tx, col.table, col.column, ""); err != nil {
+			return err
+		}
+	}
+	// ciphertext 列对密码/私钥密文是加密串（大小写敏感，不可整体 LOWER），
+	// 仅 ciphertext_type = -1（引用公共凭证）的行其 ciphertext 存的是公共凭证编码。
+	if err := lowerColumnValues(tx, "t_resource_auth_cert", "ciphertext", "ciphertext_type = -1"); err != nil {
+		return err
+	}
+	if tx.Migrator().HasTable("t_tag_tree") {
+		if err := dropColumn(tx, "t_tag_tree", "code_path_lower"); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// validateAuthCertLowercaseUnique 凭证编码即将整体小写化：若不区分大小写已存在重复的存活凭证
+// （MySQL 默认大小写不敏感会阻止写入，但 SQLite/PG 历史上可能产生），小写后将出现同名歧义
+// （运行期按 code 定位必然拒绝），必须在改写前 fail-closed 列出待消歧编码。
+func validateAuthCertLowercaseUnique(tx *gorm.DB) error {
+	if !tx.Migrator().HasTable("t_resource_auth_cert") || !columnExists(tx, "t_resource_auth_cert", "code") {
+		return nil
+	}
+	where := ""
+	if columnExists(tx, "t_resource_auth_cert", "is_deleted") {
+		where = " WHERE is_deleted = 0"
+	}
+	var rows []struct {
+		Code string `gorm:"column:code"`
+		N    int    `gorm:"column:n"`
+	}
+	if err := tx.Raw("SELECT LOWER(code) AS code, COUNT(*) AS n FROM t_resource_auth_cert" + where + " GROUP BY LOWER(code) HAVING COUNT(*) > 1").Scan(&rows).Error; err != nil {
+		return err
+	}
+	if len(rows) == 0 {
+		return nil
+	}
+	dups := make([]string, 0, len(rows))
+	for _, r := range rows {
+		dups = append(dups, fmt.Sprintf("%s(%d)", r.Code, r.N))
+	}
+	sort.Strings(dups)
+	return fmt.Errorf("t_resource_auth_cert has case-insensitive duplicate code, please resolve before upgrade: %s", strings.Join(dups, ", "))
+}
+
+// identityLowercaseColumns 资源身份码/codePath/凭证编码及其引用列的单一清单
+var identityLowercaseColumns = []struct {
+	table  string
+	column string
+}{
+	{"t_tag_tree", "code"},
+	{"t_tag_tree", "code_path"},
+	{"t_resource", "code"},
+	{"t_resource", "ssh_tunnel_machine_code"},
+	{"t_resource_auth_cert", "code"},
+	{"t_resource_auth_cert", "resource_code"},
+	{"t_resource_attr_index", "resource_code"},
+	{"t_resource_change", "resource_code"},
+	{"t_resource_op_log", "code_path"},
+	{"t_resource_op_log", "resource_code"},
+	{"t_resource_policy", "scope_ref"},
+	{"t_alert_event", "resource_code"},
+	{"t_alert_rule", "scope_value"},
+	{"t_alert_silence", "scope_value"},
+	{"t_label_binding", "target_code"},
+	{"t_db", "code"},
+	{"t_db", "instance_code"},
+	{"t_db", "auth_cert_code"},
+	{"t_db_ai_term", "db_code"},
+	{"t_db_data_sync_task", "src_db_code"},
+	{"t_db_data_sync_task", "target_db_code"},
+	{"t_db_mask_column", "db_code"},
+	{"t_db_mask_column", "instance_code"},
+	{"t_db_metric_sample", "instance_code"},
+	{"t_db_schema_baseline", "instance_code"},
+	{"t_db_schema_baseline", "db_code"},
+	{"t_db_sql", "db_code"},
+	{"t_db_sql_exec", "db_code"},
+	{"t_db_transfer_task", "src_db_code"},
+	{"t_db_transfer_task", "target_db_code"},
+	{"t_machine_cron_job_exec", "machine_code"},
+	{"t_machine_exec_task", "auth_cert_code"},
+	{"t_machine_exec_task", "machine_code"},
+	{"t_machine_file", "machine_code"},
+	{"t_machine_metric", "machine_code"},
+	{"t_machine_probe", "machine_code"},
+	{"t_machine_script", "machine_code"},
+	{"t_machine_term_op", "machine_code"},
+}
+
+// lowerColumnValues 分批把 table.column 归一为小写；extraWhere 非空时仅处理满足该条件的行。
+// 无条件 SET 赋值保证在 MySQL ai_ci 等大小写不敏感排序规则下也能真正改写，且重复执行幂等。
+func lowerColumnValues(tx *gorm.DB, table, column, extraWhere string) error {
+	if !tx.Migrator().HasTable(table) || !columnExists(tx, table, column) {
+		return nil
+	}
+	whereSuffix := ""
+	if extraWhere != "" {
+		whereSuffix = " AND (" + extraWhere + ")"
+	}
+	if !columnExists(tx, table, "id") {
+		updateSQL := fmt.Sprintf("UPDATE %s SET %s = LOWER(%s)", table, column, column)
+		if extraWhere != "" {
+			updateSQL += " WHERE " + extraWhere
+		}
+		return tx.Exec(updateSQL).Error
+	}
+	const batchSize = 5000
+	var cursor uint64
+	for {
+		var upto struct {
+			Id uint64 `gorm:"column:max_id"`
+		}
+		batchQuery := fmt.Sprintf("SELECT COALESCE(MAX(id), 0) AS max_id FROM (SELECT id FROM %s WHERE id > ? ORDER BY id ASC LIMIT %d) t", table, batchSize)
+		if err := tx.Raw(batchQuery, cursor).Scan(&upto).Error; err != nil {
+			return err
+		}
+		if upto.Id == 0 {
+			break
+		}
+		if err := tx.Exec(
+			fmt.Sprintf("UPDATE %s SET %s = LOWER(%s) WHERE id > ? AND id <= ?%s", table, column, column, whereSuffix),
+			cursor, upto.Id,
+		).Error; err != nil {
+			return err
+		}
+		cursor = upto.Id
+	}
+	return nil
+}
+
+// migrateOpLogCodePathSize 把 t_resource_op_log.code_path 扩为 varchar(700)，与标签 codePath 上限对齐。
+// SQLite 动态类型不校验长度且 glebarez/sqlite 的 AlterColumn 会重建表丢索引，直接跳过。
+func migrateOpLogCodePathSize(tx *gorm.DB) error {
+	const table, column = "t_resource_op_log", "code_path"
+	if !tx.Migrator().HasTable(table) || !columnExists(tx, table, column) {
+		return nil
+	}
+	switch tx.Dialector.Name() {
+	case "mysql":
+		return tx.Exec("ALTER TABLE ? MODIFY COLUMN ? varchar(700) NOT NULL",
+			clause.Table{Name: table}, clause.Column{Name: column}).Error
+	case "postgres":
+		return tx.Exec("ALTER TABLE ? ALTER COLUMN ? TYPE varchar(700)",
+			clause.Table{Name: table}, clause.Column{Name: column}).Error
+	default:
+		return nil
+	}
+}
+
+// tunnelIdentityRow 隧道身份重算的私有扫描行
+type tunnelIdentityRow struct {
+	Id          uint64 `gorm:"column:id"`
+	Type        int8   `gorm:"column:type"`
+	Code        string `gorm:"column:code"`
+	Host        string `gorm:"column:host"`
+	Port        int    `gorm:"column:port"`
+	Tunnel      string `gorm:"column:ssh_tunnel_machine_code"`
+	IdentityKey string `gorm:"column:identity_key"`
+	IsDeleted   int8   `gorm:"column:is_deleted"`
+}
+
+// modelRefScore 统计统一资源模型下按 code 引用某资源的子记录强度，用于隧道编码小写化后
+// 撞身份时择一保留（与 legacyRefScore 口径一致：machine 专属子表权重 10、db 库配置权重 10，
+// 标签绑定/授权凭证/其它资源的隧道引用按 1 计；不区分整型 id，统一按已小写化后的 code 匹配）。
+func modelRefScore(tx *gorm.DB, typ int8, code string) (int64, error) {
+	count := func(table, col, extraWhere string, args ...any) (int64, error) {
+		if code == "" || !tx.Migrator().HasTable(table) || !columnExists(tx, table, col) {
+			return 0, nil
+		}
+		q := tx.Table(table).Where(col+" = ?", code)
+		if extraWhere != "" {
+			q = q.Where(extraWhere, args...)
+		}
+		var n int64
+		if err := q.Count(&n).Error; err != nil {
+			return 0, err
+		}
+		return n, nil
+	}
+	exists := func(table, col string) (bool, error) {
+		n, err := count(table, col, "")
+		return n > 0, err
+	}
+
+	var score int64
+	// 通用引用：标签绑定（仅资源类型）与授权凭证
+	lbWhere := ""
+	var lbArgs []any
+	if columnExists(tx, "t_label_binding", "target_type") {
+		lbWhere = "target_type = ?"
+		lbArgs = []any{"resource"}
+	}
+	n, err := count("t_label_binding", "target_code", lbWhere, lbArgs...)
+	if err != nil {
+		return 0, err
+	}
+	score += n
+	certWhere := ""
+	var certArgs []any
+	if columnExists(tx, "t_resource_auth_cert", "resource_type") {
+		certWhere = "resource_type = ?"
+		certArgs = []any{typ}
+	}
+	n, err = count("t_resource_auth_cert", "resource_code", certWhere, certArgs...)
+	if err != nil {
+		return 0, err
+	}
+	score += n
+	switch typ {
+	case 1: // machine：子表引用 + 其它资源的隧道引用
+		for _, t := range []string{"t_machine_file", "t_machine_script", "t_machine_term_op", "t_machine_probe", "t_machine_exec_task", "t_machine_cron_job_exec"} {
+			n, err := count(t, "machine_code", "")
+			if err != nil {
+				return 0, err
+			}
+			score += n * 10
+		}
+		if ok, err := exists("t_machine_metric", "machine_code"); err != nil {
+			return 0, err
+		} else if ok {
+			score += 10
+		}
+		n, err := count("t_resource", "ssh_tunnel_machine_code", "type <> 1")
+		if err != nil {
+			return 0, err
+		}
+		score += n
+	case 2: // db_instance：库配置引用权重最高，其余同实例关联表作辅助判据
+		n, err := count("t_db", "instance_code", "")
+		if err != nil {
+			return 0, err
+		}
+		score += n * 10
+		for _, t := range []string{"t_db_mask_column", "t_db_schema_baseline", "t_db_metric_sample"} {
+			if ok, err := exists(t, "instance_code"); err != nil {
+				return 0, err
+			} else if ok {
+				score++
+			}
+		}
+	}
+	return score, nil
+}
+
+// migrateTunnelIdentityRecompute 重算含 ssh 隧道属性的资源 identity_key：
+// 步骤 2 写入指纹时隧道编码尚未小写化，步骤 17 只小写化了列值，导致存量行的身份指纹与运行时不一致；
+// 这里按当前列值重算，重算后存活行身份撞车时与步骤 2 同口径：被引用更多者优先保留，引用数相同时保留最小 id；
+// 其余按软删约定（alive_token=行 id）降级并留 WARN 日志。
+func migrateTunnelIdentityRecompute(tx *gorm.DB) error {
+	if !tx.Migrator().HasTable("t_resource") ||
+		!columnExists(tx, "t_resource", "identity_key") ||
+		!columnExists(tx, "t_resource", "ssh_tunnel_machine_code") ||
+		!columnExists(tx, "t_resource", "alive_token") {
+		return nil
+	}
+	tunnelTypes := make([]int8, 0, len(identityAttrs))
+	for typ, keys := range identityAttrs {
+		for _, k := range keys {
+			if k == resmodel.AttrKeyTunnel {
+				tunnelTypes = append(tunnelTypes, typ)
+				break
+			}
+		}
+	}
+	if len(tunnelTypes) == 0 {
+		return nil
+	}
+
+	const batchSize = 5000
+	var rows []tunnelIdentityRow
+	var cursor uint64
+	for {
+		var batch []tunnelIdentityRow
+		if err := tx.Table("t_resource").
+			Select("id, type, code, host, port, ssh_tunnel_machine_code, identity_key, is_deleted").
+			Where("id > ? AND type IN ?", cursor, tunnelTypes).
+			Order("id ASC").
+			Limit(batchSize).
+			Find(&batch).Error; err != nil {
+			return err
+		}
+		if len(batch) == 0 {
+			break
+		}
+		rows = append(rows, batch...)
+		cursor = batch[len(batch)-1].Id
+	}
+	if len(rows) == 0 {
+		return nil
+	}
+
+	type recomputeItem struct {
+		row    tunnelIdentityRow
+		newKey string
+	}
+	items := make([]recomputeItem, 0, len(rows))
+	// 存活行按重算后的 (type, identity_key) 分组：未变化的存活行也必须入组，避免变化行撞上已占用的身份
+	aliveGroups := make(map[string][]recomputeItem)
+	for _, row := range rows {
+		newKey, err := (&candidate{typ: row.Type, host: row.Host, port: row.Port, tunnel: row.Tunnel}).identityKey()
+		if err != nil {
+			return fmt.Errorf("tunnel identity recompute resource %d/%s: %w", row.Type, row.Code, err)
+		}
+		item := recomputeItem{row: row, newKey: newKey}
+		if row.IsDeleted == 0 {
+			groupKey := fmt.Sprintf("%d:%s", row.Type, newKey)
+			aliveGroups[groupKey] = append(aliveGroups[groupKey], item)
+		}
+		if newKey == row.IdentityKey {
+			continue
+		}
+		items = append(items, item)
+	}
+	if len(items) == 0 {
+		return nil
+	}
+
+	// 先降级撞身份的存活行（alive_token 置为行 id 脱离唯一索引的存活槽），再更新剩余行指纹
+	demoted := make(map[uint64]struct{})
+	now := time.Now()
+	for _, group := range aliveGroups {
+		if len(group) <= 1 {
+			continue
+		}
+		scores := make(map[uint64]int64, len(group))
+		for _, g := range group {
+			s, err := modelRefScore(tx, g.row.Type, g.row.Code)
+			if err != nil {
+				return fmt.Errorf("tunnel identity recompute ref score resource %d/%s: %w", g.row.Type, g.row.Code, err)
+			}
+			scores[g.row.Id] = s
+		}
+		sort.Slice(group, func(i, j int) bool {
+			si, sj := scores[group[i].row.Id], scores[group[j].row.Id]
+			if si != sj {
+				return si > sj
+			}
+			return group[i].row.Id < group[j].row.Id
+		})
+		keeper := group[0].row
+		for _, dup := range group[1:] {
+			row := dup.row
+			if err := tx.Exec(
+				"UPDATE t_resource SET is_deleted = 1, delete_time = ?, alive_token = ?, identity_key = ? WHERE id = ?",
+				now, row.Id, dup.newKey, row.Id,
+			).Error; err != nil {
+				return err
+			}
+			demoted[row.Id] = struct{}{}
+			logx.Warnf("v1.13.0 tunnel identity recompute: duplicate identity auto-soft-deleted: type=%d identity=%s kept code=%s(id=%d,refScore=%d) demoted code=%s(id=%d,refScore=%d)",
+				row.Type, dup.newKey, keeper.Code, keeper.Id, scores[keeper.Id], row.Code, row.Id, scores[row.Id])
+		}
+	}
+	for _, item := range items {
+		if _, ok := demoted[item.row.Id]; ok {
+			continue
+		}
+		if err := tx.Table("t_resource").Where("id = ?", item.row.Id).Update("identity_key", item.newKey).Error; err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// migrateDbNetworkExtraDrop 清理数据库资源（type=2）extra 中已下线的 network 键：
+// 网络协议不再是可配置属性（直连固定 tcp，SSH 隧道由隧道字段表达），
+// 历史迁移写入的普通协议值与 {proto}+ssh:{code} 均已无消费方。
+func migrateDbNetworkExtraDrop(tx *gorm.DB) error {
+	if !tx.Migrator().HasTable("t_resource") || !columnExists(tx, "t_resource", "extra") {
+		return nil
+	}
+	var rows []struct {
+		Id  uint64 `gorm:"column:id"`
+		Raw string `gorm:"column:raw"`
+	}
+	if err := tx.Raw("SELECT id, extra AS raw FROM t_resource WHERE type = ? AND extra IS NOT NULL AND extra <> ''", 2).Scan(&rows).Error; err != nil {
+		return err
+	}
+	for _, r := range rows {
+		m, err := decodeJSONUseNumber(r.Raw)
+		if err != nil || m == nil {
+			continue
+		}
+		if _, ok := m["network"]; !ok {
+			continue
+		}
+		delete(m, "network")
+		b, err := json.Marshal(m)
+		if err != nil {
+			return err
+		}
+		if err := tx.Exec("UPDATE t_resource SET extra = ? WHERE id = ?", string(b), r.Id).Error; err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// migrateJSONRefCodeLowercase 把 JSON 引用列中的资源/凭证编码补齐为小写规范形态，
+// 并清理旧步骤残留的 legacy 键（幂等；可修复已完成旧版步骤 4 的库）。
+// 步骤 17 只小写化了 SQL 列，不覆盖 JSON 列，故需要独立步骤并在旧表删除后仍可运行。
+func migrateJSONRefCodeLowercase(tx *gorm.DB) error {
+	if tx.Migrator().HasTable("t_aiops_trigger") && columnExists(tx, "t_aiops_trigger", "match_cond") {
+		if err := rewriteTableJSON(tx, "t_aiops_trigger", "match_cond", rewriteTriggerCondLowercase); err != nil {
+			return err
+		}
+	}
+	for _, table := range []string{"t_aiops_trigger", "t_aiops_task"} {
+		if tx.Migrator().HasTable(table) && columnExists(tx, table, "extra") {
+			if err := rewriteTableJSON(tx, table, "extra", rewriteInstructionSegmentsLowercase); err != nil {
+				return err
+			}
+		}
+	}
+	if err := migrateFlowProcinstJSON(tx, true); err != nil {
+		return err
+	}
+	if tx.Migrator().HasTable("t_ai_turn_item") && columnExists(tx, "t_ai_turn_item", "payload") {
+		if err := rewriteTableJSON(tx, "t_ai_turn_item", "payload", rewriteTurnPayloadLowercase); err != nil {
+			return err
+		}
+	}
+	if err := migrateProposalJSON(tx, true); err != nil {
+		return err
+	}
+	return migrateActiveRunJSONRefs(tx, true)
 }

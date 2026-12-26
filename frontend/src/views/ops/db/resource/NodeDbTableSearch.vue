@@ -24,18 +24,27 @@ import { tableResultsKey } from './helpers';
 const props = defineProps<{ data: TreeNode }>();
 
 const tree = inject(TreeApiKey)!;
-const menuKey = props.data.params?.menuKey as string;
-const resultsKey = tableResultsKey(menuKey);
+// 父表菜单 key 由树归一写入 parentKey（不再冗余存在 params.menuKey）
+const menuKey = props.data.parentKey ?? '';
+if (!menuKey && import.meta.env.DEV) {
+    console.warn('[db] 表搜索框节点缺少 parentKey，搜索与结果定位不可用');
+}
+const resultsKey = menuKey ? tableResultsKey(menuKey) : '';
 
 // 本地态为准：不从 params 反向同步，避免刷新时回填覆盖用户正在输入的内容
 const keyword = ref('');
 
 // 搜索框出现即自动展开并列结果容器：首屏直接加载第一页表（浏览不被搜索门控），免去一次手动展开
 onMounted(() => {
-    void tree.expandNode(resultsKey);
+    if (resultsKey) {
+        void tree.expandNode(resultsKey);
+    }
 });
 
 const onSearch = () => {
+    if (!menuKey) {
+        return;
+    }
     const results = tree.getNode(resultsKey);
     if (results) {
         results.params.tableFilter = keyword.value;

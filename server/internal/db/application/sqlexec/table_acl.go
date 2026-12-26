@@ -262,11 +262,11 @@ func (a *tableAclAppImpl) SaveAcl(ctx context.Context, acl *dto.TableAclVO) erro
 	if table == "" {
 		return errorx.NewBiz("table name cannot be empty")
 	}
-	dbCode, err := a.getAclDbCode(acl.DbCode)
+	dbCode, err := a.getAclDbCode(ctx, acl.DbCode)
 	if err != nil {
 		return err
 	}
-	if err := a.ensureAclBelongs(acl.Id, AccessKindDbTable, dbCode, "table acl rule does not belong to this db"); err != nil {
+	if err := a.ensureAclBelongs(ctx, acl.Id, AccessKindDbTable, dbCode, "table acl rule does not belong to this db"); err != nil {
 		return err
 	}
 	records, err := a.policyApp.ListByScope(ctx, int8(tagentity.TagTypeDb), dbCode, AccessKindDbTable)

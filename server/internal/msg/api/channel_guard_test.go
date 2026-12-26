@@ -49,7 +49,7 @@ func TestChannelListReadsItsSearchDimensions(t *testing.T) {
 	require.Contains(t, body, "condition", "读到的参数必须真的交给查询条件，而不是收下就丢")
 
 	// 收窄动作必须发生在查询之前（先查后赋等于没筛）
-	require.Less(t, strings.Index(body, `rc.Query("name")`), strings.Index(body, "GetPageList(condition"),
+	require.Less(t, strings.Index(body, `rc.Query("name")`), strings.Index(body, "GetPageList("),
 		"条件必须在真正查询前填好")
 }
 

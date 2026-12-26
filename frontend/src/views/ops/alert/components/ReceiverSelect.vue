@@ -1,6 +1,6 @@
 <template>
     <el-select
-        v-model="localValue"
+        v-model="modelValue"
         multiple
         filterable
         remote
@@ -15,22 +15,11 @@
 </template>
 
 <script lang="ts" setup>
-import { computed, ref, watch } from 'vue';
+import { ref, watch } from 'vue';
 import { accountApi } from '@/views/system/api';
 import type { Account } from '@/views/system/types';
 
-const props = defineProps<{
-    modelValue: number[];
-}>();
-
-const emit = defineEmits<{
-    (e: 'update:modelValue', value: number[]): void;
-}>();
-
-const localValue = computed({
-    get: () => props.modelValue || [],
-    set: (val) => emit('update:modelValue', val),
-});
+const modelValue = defineModel<number[]>({ default: () => [] });
 
 const options = ref<Account[]>([]);
 const loading = ref(false);
@@ -70,7 +59,7 @@ const searchAccounts = (username: string) => {
 
 // 回显已选接收人：远程搜索模式下 options 初始为空，未选中项会只显示 ID，需按 id 拉取一次
 watch(
-    () => props.modelValue,
+    modelValue,
     (ids) => {
         const pending = (ids || []).filter((id) => !options.value.some((item) => item.id === id));
         if (!pending.length) {

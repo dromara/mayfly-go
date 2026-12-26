@@ -64,7 +64,7 @@ func (p *procinstTaskAppImpl) Init() {
 }
 
 func (p *procinstTaskAppImpl) GetTasks(ctx context.Context, condition *entity.ProcinstTaskQuery, orderBy ...string) (*model.PageResult[*entity.ProcinstTaskPO], error) {
-	return p.Repo.GetPageList(condition, orderBy...)
+	return p.Repo.GetPageList(ctx, condition, orderBy...)
 }
 
 func (p *procinstTaskAppImpl) PassTask(ctx context.Context, taskOp dto.UserTaskOp) error {
@@ -229,12 +229,12 @@ func (p *procinstTaskAppImpl) CompleteTask(ctx context.Context, taskOp dto.UserT
 
 // getAndValidInstTask 获取并校验实例任务
 func (p *procinstTaskAppImpl) getAndValidInstTask(ctx context.Context, instTaskId uint64, candidates []string) (*entity.ProcinstTask, []*entity.ProcinstTaskCandidate, *entity.Procinst, *entity.Execution, error) {
-	instTask, err := p.GetById(instTaskId)
+	instTask, err := p.GetById(ctx, instTaskId)
 	if err != nil {
 		return nil, nil, nil, nil, errorx.NewBizI(ctx, imsg.ErrProcinstTaskNotExist)
 	}
 
-	taskCandidates, err := p.procinstTaskCandidateRepo.SelectByCond(model.NewCond().
+	taskCandidates, err := p.procinstTaskCandidateRepo.SelectByCond(ctx, model.NewCond().
 		In("candidate", candidates).
 		Eq("task_id", instTask.Id).
 		Eq("status", entity.ProcinstTaskStatusProcess))
@@ -245,12 +245,12 @@ func (p *procinstTaskAppImpl) getAndValidInstTask(ctx context.Context, instTaskI
 		return nil, nil, nil, nil, errorx.NewBizI(ctx, imsg.ErrNotTaskHandler)
 	}
 
-	procinst, err := p.procinstApp.GetById(instTask.ProcinstId)
+	procinst, err := p.procinstApp.GetById(ctx, instTask.ProcinstId)
 	if err != nil {
 		return nil, nil, nil, nil, err
 	}
 
-	execution, err := p.executionApp.GetById(instTask.ExecutionId)
+	execution, err := p.executionApp.GetById(ctx, instTask.ExecutionId)
 	if err != nil {
 		return nil, nil, nil, nil, err
 	}
@@ -290,7 +290,7 @@ func (p *procinstTaskAppImpl) countCompletedCandidates(ctx context.Context, task
 	// 必须用带 ctx 的计数：本函数与 completeTaskCandidate 在同一个事务里，
 	// 刚写入的候选人完成行尚未提交，走非事务连接会统计不到 → 已完成票数恒为旧值，
 	// 完成条件永远不满足，节点静默卡在待审批
-	count, err := p.procinstTaskCandidateRepo.CountByCondCtx(ctx,
+	count, err := p.procinstTaskCandidateRepo.CountByCond(ctx,
 		&entity.ProcinstTaskCandidate{TaskId: taskId, Status: entity.ProcinstTaskStatusCompleted})
 	if err != nil {
 		return 0, err

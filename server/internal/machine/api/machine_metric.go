@@ -43,7 +43,7 @@ func (mm *MachineMetric) Metrics(rc *req.Ctx) {
 		start = end - 24*int64(time.Hour/time.Millisecond)
 	}
 
-	list, err := mm.metricApp.GetRange(machineCode, time.UnixMilli(start), time.UnixMilli(end))
+	list, err := mm.metricApp.GetRange(rc.MetaCtx, machineCode, time.UnixMilli(start), time.UnixMilli(end))
 	biz.ErrIsNil(err)
 	rc.ResData = list
 }

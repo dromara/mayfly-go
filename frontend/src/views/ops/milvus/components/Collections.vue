@@ -388,7 +388,7 @@ onBeforeUnmount(() => {
     stopPolling();
 });
 
-watch([() => props.milvusCode, () => milvusStore.authCertName], () => void reloadCollections(true));
+watch([() => props.milvusCode, () => milvusStore.authCertCode], () => void reloadCollections(true));
 </script>
 
 <style scoped>

@@ -5,6 +5,7 @@ import { DbGetDbNamesMode } from '@/views/ops/db/enums';
 import { mongoApi } from '@/views/ops/mongo/api';
 import { TagResourceTypeEnum } from '@/common/commonEnum';
 import { listResourcesByTag } from '@/views/ops/resource';
+import { parseCodePath } from '@/views/ops/tag/codePath';
 import { fetchScopeTree, scopeTreeType, type ScopeTreeNode } from './scopeTree';
 
 /**
@@ -54,8 +55,9 @@ export interface CandidateFetcher {
      *
      * 决定「命中 0 个」能不能被判成「大概拼错了」：表/集合清单是完整的（0 命中即真不命中），
      * 而列清单只覆盖已打开的那些表（0 命中可能只是那张表还没展开），不能报警。
+     * 表清单达到限量被截断时也不是完整清单，此时不能把 0 命中当成拼错。
      */
-    complete(qualifier?: string): boolean;
+    complete(target?: CandidateTarget, qualifier?: string): boolean;
 }
 
 /** 库名段（22|dbCode）：数据库对象的定位锚点 */
@@ -73,13 +75,12 @@ function scopeCodesForType(codePaths: string[], type: number): string[] {
     const codes = new Set<string>();
     for (const path of codePaths || []) {
         if (!path || !path.includes('/')) {
-            // 纯编码型引用（数据面 ACL 写的 scopeRef）不含路径，无法据此定位资 源
+            // 纯编码型引用（数据面 ACL 写的 scopeRef）不含路径，无法据此定位资源
             continue;
         }
-        for (const segment of path.split('/')) {
-            const [rawType, code] = segment.split('|');
-            if (code && Number(rawType) === type) {
-                codes.add(code);
+        for (const section of parseCodePath(path).resources) {
+            if (section.code && section.type === type) {
+                codes.add(section.code);
             }
         }
     }
@@ -194,7 +195,7 @@ async function resolveMongoTargets(mongoCode: string): Promise<MongoTarget[]> {
         if (!instance) {
             return [];
         }
-        const targets: MongoTarget[] = [{ key: instance.code, label: instance.name || mongoCode, mongoCode: instance.code }];
+        const targets: MongoTarget[] = [{ key: instance.code, label: instance.name || '-', mongoCode: instance.code }];
         mongoTargetsCache.set(mongoCode, targets);
         return targets;
     })().finally(() => {
@@ -245,11 +246,15 @@ async function targetsByType(scopeRefs: string[], type: number, resolve: (code: 
 
 /** 表清单限量：超大 schema 的库一次全量拉会拖住抽屉，且预览只需要前若干张（口径与资源树阈值一致） */
 const CANDIDATE_LIMIT = 500;
+/** 最近一次表清单是否完整（返回行数 < 限量才完整；达到限量为截断） */
+const tableListComplete = new Map<string, boolean>();
 
 /** 取库下的表名与表备注（备注仅作下拉展示，不进入保存的模式字段） */
 async function listTables(target: DbTarget): Promise<CandidateOption[]> {
     const tables = await dbApi.tableInfos.request({ dbCode: target.dbCode, db: target.db, limit: CANDIDATE_LIMIT, offset: 0 });
-    return (tables || []).map((table) => {
+    const rows = tables || [];
+    tableListComplete.set(target.key, rows.length < CANDIDATE_LIMIT);
+    return rows.map((table) => {
         const comment = (table.tableComment || '').trim();
         return comment ? { value: table.tableName, comment } : { value: table.tableName };
     });
@@ -281,7 +286,8 @@ export const CANDIDATE_FETCHERS: Record<string, CandidateFetcher> = {
     'db.tables': {
         targets: (scopeRefs) => targetsByType(scopeRefs, DB_NODE_TYPE, resolveDbTargets),
         list: (target) => listTables(target as DbTarget),
-        complete: () => true,
+        // 达到限量时清单可能被截断，不能把「0 命中」判成拼错；未取过数也按不完整保守处理
+        complete: (target) => (target ? tableListComplete.get(target.key) ?? false : false),
     },
     'db.columns': {
         targets: (scopeRefs) => targetsByType(scopeRefs, DB_NODE_TYPE, resolveDbTargets),
@@ -313,4 +319,5 @@ export function clearCandidateCaches() {
     dbTargetsPending.clear();
     mongoTargetsCache.clear();
     mongoTargetsPending.clear();
+    tableListComplete.clear();
 }

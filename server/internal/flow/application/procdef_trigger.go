@@ -159,7 +159,7 @@ func (p *procdefAppImpl) policySegments(ctx context.Context) map[string][]*dto.P
 	if len(app) == 0 {
 		return grouped
 	}
-	segments, err := app[0].ListByCond(model.NewCond())
+	segments, err := app[0].ListByCond(ctx, model.NewCond())
 	if err != nil {
 		logx.WarnfContext(ctx, "flow policy schema: failed to list reusable condition groups, the reference picker stays empty: %v", err)
 		return grouped

@@ -89,7 +89,11 @@ describe('库记录节点承载审计与比对入口', () => {
     it('结构对比浮层等库名候选取完再挂载面板', () => {
         const dialog = readFileSync(join(DB, 'resource/DbSchemaDiffDialog.vue'), 'utf-8');
         expect(dialog).toMatch(/<DbSchemaDiff v-if="visible && ready"/);
-        expect(dialog).toMatch(/ready\.value = true;/);
+        // 候选取数与 ready 语义收口在共享 composable（SQL 执行记录浮层同一来源）
+        expect(dialog).toMatch(/useDbNamesOnOpen\(/);
+        const names = readFileSync(join(DB, 'resource/useDbNamesOnOpen.ts'), 'utf-8');
+        expect(names).toMatch(/ready\.value = true;/);
+        expect(names, '快速关/开时旧响应必须作废').toMatch(/seq === namesSeq/);
         const panel = readFileSync(join(DB, 'pages/DbSchemaDiff.vue'), 'utf-8');
         expect(panel, '面板缺候选到货回填，源库会永远停在空值').toMatch(/watch\(\s*\(\) => props\.srcDbs/);
     });

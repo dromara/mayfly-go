@@ -162,7 +162,7 @@ export interface MachineProbeType {
 export interface MachineExecTask {
     id: number;
     machineCode: string;
-    authCertName: string;
+    authCertCode: string;
     name: string;
     cmd: string;
     status: number;
@@ -178,7 +178,7 @@ export interface MachineExecTask {
 
 export interface MachineExecTaskForm {
     machineCode: string;
-    authCertName: string;
+    authCertCode: string;
     name: string;
     cmd: string;
     timeoutSeconds?: number;
@@ -388,13 +388,19 @@ export interface MachineHostKeyVO {
     creator: string;
 }
 
+/** 批量执行/分发目标的最小字段集（统一资源行 ResourceVO 天然满足） */
+export interface BatchTargetMachine {
+    code: string;
+    name: string;
+}
+
 /** 单台机器的批量命令执行结果（单台失败/超时不影响他台） */
 export interface BatchCmdResult {
     machineCode: string;
     name: string;
     ip: string;
     port: number;
-    authCertName: string;
+    authCertCode: string;
     username: string;
 
     success: boolean;
@@ -412,7 +418,7 @@ export interface BatchFileResult {
     name: string;
     ip: string;
     port: number;
-    authCertName: string;
+    authCertCode: string;
     success: boolean;
     /** 分发字节数 */
     bytes: number;

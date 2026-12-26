@@ -56,7 +56,7 @@ func TestDbAiTermRepoRoundTrip(t *testing.T) {
 		}
 	}
 
-	got, err := repo.ListByDb("db_7")
+	got, err := repo.ListByDb(ctx, "db_7")
 	if err != nil {
 		t.Fatalf("ListByDb failed: %v", err)
 	}

@@ -37,7 +37,7 @@ func TestStringRulesApplyToEnumAndMultiValueAttrs(t *testing.T) {
 
 	save := func(host string, custom map[string]any) error {
 		_, err := env.app.Save(ctx, &dto.SaveReq{
-			Type: 7, Name: "r-" + host, Host: host, Port: 1, Variant: "standalone",
+			Type: 7, Name: "r-" + host, Host: host, Port: 1, Variant: "standalone", Tags: []string{"tag/"},
 			Extra: map[string]any{"custom": custom},
 		})
 		return err
@@ -68,5 +68,26 @@ func TestStringRulesApplyToEnumAndMultiValueAttrs(t *testing.T) {
 	}
 	if err := save("10.0.0.8", map[string]any{"labels": []any{"ok", "fine"}}); err != nil {
 		t.Fatalf("valid tags should pass: %v", err)
+	}
+}
+
+// TestAttrRulesDefinitionValidation 规则定义自检复用 pkg/validatorx：非法正则/倒置或负长度区间在定义期被拒
+func TestAttrRulesDefinitionValidation(t *testing.T) {
+	env := newTestEnv(t)
+	ctx := context.Background()
+	cases := []struct {
+		attrKey string
+		rules   string
+	}{
+		{"badpat", `{"pattern":"("}`},
+		{"badlen", `{"minLength":5,"maxLength":4}`},
+		{"neglen", `{"minLength":-1}`},
+	}
+	for _, c := range cases {
+		if _, err := env.attrApp.Save(ctx, &dto.AttrDefSaveReq{
+			ResourceType: 7, AttrKey: c.attrKey, Label: c.attrKey, DataType: entity.AttrTypeString, Rules: c.rules,
+		}); err == nil {
+			t.Errorf("attr %s rules %s must be rejected at definition save", c.attrKey, c.rules)
+		}
 	}
 }

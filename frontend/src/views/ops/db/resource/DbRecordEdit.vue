@@ -8,23 +8,17 @@
         :confirm-api="saveRecord"
         @submitted="emit('saved')"
     >
-        <!-- 凭证选项带名称/用户名/密文类型富信息（与实例编辑同形），纯文字下拉认不出选的是哪个账号 -->
-        <template #authCertName="{ form: f }">
+        <!-- 凭证选项只展示可读的 username 与备注，编号仅作内部标识不展示 -->
+        <template #authCertCode="{ form: f }">
             <el-select
-                v-model="f.authCertName"
+                v-model="f.authCertCode"
                 filterable
                 class="w-full"
                 :loading="loadingCerts"
                 :placeholder="$t('common.pleaseSelect', { label: $t('db.acName') })"
                 @change="onCertChange(f)"
             >
-                <el-option v-for="c in authCerts" :key="c.name" :label="c.username ? `${c.name} · ${c.username}` : c.name" :value="c.name">
-                    {{ c.name }}
-                    <el-divider direction="vertical" border-style="dashed" />
-                    {{ c.username }}
-                    <el-divider direction="vertical" border-style="dashed" />
-                    <EnumTag :value="c.ciphertextType" :enums="AuthCertCiphertextTypeEnum" />
-                </el-option>
+                <el-option v-for="c in authCerts" :key="c.code" :label="authCertLabel(c)" :value="c.code" />
             </el-select>
         </template>
 
@@ -40,10 +34,10 @@
                 allow-create
                 class="w-full"
                 :loading="loadingNames"
-                :disabled="f.getDatabaseMode !== DbGetDbNamesMode.Assign.value || !f.authCertName"
+                :disabled="f.getDatabaseMode !== DbGetDbNamesMode.Assign.value || !f.authCertCode"
                 :placeholder="$t('db.selectDbPlacehoder')"
                 @update:model-value="(v: string[]) => (f.database = v.join(' '))"
-                @visible-change="(val: boolean) => val && loadNames(f.authCertName)"
+                @visible-change="(val: boolean) => val && loadNames(f.authCertCode)"
             >
                 <template #header>
                     <el-checkbox :model-value="isAllChecked(f)" :indeterminate="isIndeterminate(f)" @change="onCheckAll(!isAllChecked(f), f)">
@@ -60,9 +54,8 @@
 import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { AutoFormDrawer, defineFormItems } from '@/components/auto-form';
-import EnumTag from '@/components/enum-tag/EnumTag.vue';
-import { AuthCertCiphertextTypeEnum } from '@/views/ops/tag/enums';
 import { resourceAuthCertApi } from '@/views/ops/tag/api';
+import { authCertDisplayName, resolvePublicAuthCertMap } from '@/views/ops/tag/authCertDisplay';
 import { TagResourceTypeEnum } from '@/common/commonEnum';
 import { fetchAllPages } from '@/common/utils/pageFetch';
 import { dbApi } from '../api';
@@ -102,7 +95,7 @@ const databaseNames = (value?: string | null): string[] => (value ?? '').split('
 
 const items = defineFormItems<DbForm>([
     { prop: 'name', label: 'common.name', required: true },
-    { prop: 'authCertName', label: 'db.acName', required: true },
+    { prop: 'authCertCode', label: 'db.acName', required: true },
     {
         prop: 'getDatabaseMode',
         label: 'db.getDbMode',
@@ -138,6 +131,11 @@ const loadCerts = async () => {
             }),
             100,
         );
+        if (seq !== certsSeq) {
+            return;
+        }
+        // 公共引用行按共享索引翻译可读名（响应式：刷新后选项文案自动重算）
+        await resolvePublicAuthCertMap(certs);
         if (seq === certsSeq) {
             authCerts.value = certs;
         }
@@ -153,14 +151,14 @@ const loadCerts = async () => {
     }
 };
 
-const loadNames = async (authCertName?: string) => {
-    if (!authCertName || dbNames.value.length || loadingNames.value) {
+const loadNames = async (authCertCode?: string) => {
+    if (!authCertCode || dbNames.value.length || loadingNames.value) {
         return;
     }
     const seq = ++namesSeq;
     loadingNames.value = true;
     try {
-        const names = (await dbApi.getDbNamesByAc.request({ authCertName })) ?? [];
+        const names = (await dbApi.getDbNamesByAc.request({ authCertCode })) ?? [];
         if (seq === namesSeq) {
             dbNames.value = names;
         }
@@ -183,7 +181,7 @@ const onCertChange = (form: DbForm) => {
     loadingNames.value = false;
     dbNames.value = [];
     form.database = '';
-    void loadNames(form.authCertName);
+    void loadNames(form.authCertCode);
 };
 
 const isAllChecked = (form: DbForm): boolean => {
@@ -200,6 +198,9 @@ const isIndeterminate = (form: DbForm): boolean => {
 const onCheckAll = (checked: boolean, form: DbForm) => {
     form.database = checked ? [...dbNames.value].join(' ') : '';
 };
+
+/** 凭证选项展示文案：username 与备注（公共引用行展示被引用公共凭证的可读信息），不回退内部编码 */
+const authCertLabel = (cert: ResourceAuthCert) => authCertDisplayName(cert) || '-';
 
 const saveRecord = async (form: DbForm) => {
     const mode = form.getDatabaseMode ?? DbGetDbNamesMode.Auto.value;
@@ -228,8 +229,8 @@ watch(
         loadingNames.value = false;
         dbNames.value = [];
         await loadCerts();
-        if (props.record?.authCertName) {
-            void loadNames(props.record.authCertName);
+        if (props.record?.authCertCode) {
+            void loadNames(props.record.authCertCode);
         }
     },
     { immediate: true }

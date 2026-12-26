@@ -43,7 +43,7 @@ var (
 
 // newModelRuntimeFromConfig 读取系统配置并构造模型运行时
 func newModelRuntimeFromConfig(ctx context.Context) (*modelRuntime, error) {
-	conf := aiconfig.GetModel()
+	conf := aiconfig.GetModel(ctx)
 	if conf.Model == "" {
 		return nil, errModelNotConfigured
 	}

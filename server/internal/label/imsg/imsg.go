@@ -20,4 +20,8 @@ const (
 	ErrLabelDuplicate
 	ErrLabelInUse
 	ErrLabelKeyValueChanged
+	ErrLabelNotFound
+	ErrLabelBindingTargetRequired
+	ErrLabelBindingLabelIdRequired
+	ErrLabelBindingTargetMismatch
 )

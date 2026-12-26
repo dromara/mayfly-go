@@ -24,7 +24,7 @@ func (g *proposalGatewayImpl) SyncProcStatus(ctx context.Context, proposals []*e
 		if p == nil || p.Status != entity.ProposalStatusPending || p.ProcInstId == 0 {
 			continue
 		}
-		procinst, err := procinstApp.GetById(p.ProcInstId)
+		procinst, err := procinstApp.GetById(ctx, p.ProcInstId)
 		if err != nil || procinst == nil {
 			continue
 		}
@@ -95,7 +95,7 @@ func stalledProposalCond() *model.QueryCond {
 //   - 执行过但进程死在回写关联之前 → 幂等键命中，RunSync 短路返回既有运行，不重复执行
 //   - 执行仍在途（多实例部署） → executeApproved 按非终态识别并放弃本次，留待其归属者收尾
 func (g *proposalGatewayImpl) SweepStalledProposals(ctx context.Context) (int, error) {
-	stalled, err := g.GetRepo().SelectByCond(stalledProposalCond(), "id")
+	stalled, err := g.GetRepo().SelectByCond(ctx, stalledProposalCond(), "id")
 	if err != nil {
 		return 0, err
 	}

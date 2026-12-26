@@ -1,8 +1,7 @@
 <template>
     <el-dialog v-model="dialogVisible" :title="$t('common.detail')" width="600px" :destroy-on-close="true">
         <el-descriptions v-loading="loading" :column="3" border label-width="90">
-            <el-descriptions-item :span="1" :label="$t('common.code')">{{ machineDetail.code }}</el-descriptions-item>
-            <el-descriptions-item :span="1" :label="$t('common.name')">{{ machineDetail.name }}</el-descriptions-item>
+            <el-descriptions-item :span="2" :label="$t('common.name')">{{ machineDetail.name }}</el-descriptions-item>
             <el-descriptions-item :span="1" :label="$t('machine.protocol')">{{ machineDetail.variant }}</el-descriptions-item>
 
             <el-descriptions-item :span="3" :label="$t('tag.relateTag')"><TagCodePath :code="machineDetail.code" /></el-descriptions-item>

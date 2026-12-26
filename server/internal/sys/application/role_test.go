@@ -24,7 +24,7 @@ type testRoleResourceRepo struct {
 	*base.RepoImpl[*entity.RoleResource]
 }
 
-func (r *testRoleResourceRepo) GetRoleResourceIds(roleId uint64) ([]uint64, error) {
+func (r *testRoleResourceRepo) GetRoleResourceIds(ctx context.Context, roleId uint64) ([]uint64, error) {
 	var ids []uint64
 	err := gormx.DB(context.Background()).Table("t_sys_role_resource").
 		Where("role_id = ? AND is_deleted = 0", roleId).Pluck("resource_id", &ids).Error
@@ -69,10 +69,10 @@ func TestSaveRoleResourceDeletesOnlyOwnRemovedGrants(t *testing.T) {
 	// 角色 2 缩权：去掉 30、新增 40
 	require.NoError(t, app.SaveRoleResource(ctx, 2, []uint64{10, 40}))
 
-	ids1, err := repo.GetRoleResourceIds(1)
+	ids1, err := repo.GetRoleResourceIds(ctx, 1)
 	require.NoError(t, err)
 	require.ElementsMatch(t, []uint64{10, 20, 30}, ids1, "缩权不得误删其他角色持有的同一资源（含 COMMON 基线）")
-	ids2, err := repo.GetRoleResourceIds(2)
+	ids2, err := repo.GetRoleResourceIds(ctx, 2)
 	require.NoError(t, err)
 	require.ElementsMatch(t, []uint64{10, 40}, ids2)
 }

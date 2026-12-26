@@ -7,8 +7,6 @@ import (
 	"mayfly-go/pkg/biz"
 	"mayfly-go/pkg/req"
 	"mayfly-go/pkg/utils/collx"
-
-	"github.com/spf13/cast"
 )
 
 type AlertSilence struct {
@@ -30,14 +28,14 @@ func (a *AlertSilence) ReqConfs() *req.Confs {
 
 func (a *AlertSilence) List(rc *req.Ctx) {
 	condition := rc.BindQuery[entity.AlertSilenceQuery]()
-	res, err := a.silenceApp.GetAlertSilenceList(condition)
+	res, err := a.silenceApp.GetAlertSilenceList(rc.MetaCtx, condition)
 	biz.ErrIsNil(err)
 	rc.ResData = res
 }
 
 func (a *AlertSilence) GetById(rc *req.Ctx) {
-	id := cast.ToUint64(rc.PathParam("id"))
-	silence, err := a.silenceApp.GetById(id)
+	id := rc.PathId("id", imsg.ErrSilenceNotFound)
+	silence, err := a.silenceApp.GetById(rc.MetaCtx, id)
 	biz.ErrIsNil(err)
 	rc.ResData = silence
 }
@@ -50,21 +48,20 @@ func (a *AlertSilence) Save(rc *req.Ctx) {
 
 func (a *AlertSilence) Update(rc *req.Ctx) {
 	silence := rc.BindJson[entity.AlertSilence]()
-	silence.Id = cast.ToUint64(rc.PathParam("id"))
+	silence.Id = rc.PathId("id", imsg.ErrSilenceNotFound)
 	biz.ErrIsNil(a.silenceApp.SaveAlertSilence(rc.MetaCtx, silence))
 }
 
 func (a *AlertSilence) ChangeStatus(rc *req.Ctx) {
-	id := cast.ToUint64(rc.PathParam("id"))
+	id := rc.PathId("id", imsg.ErrSilenceNotFound)
 	status := int8(rc.PathParamInt("status"))
 	biz.ErrIsNil(a.silenceApp.ChangeStatus(rc.MetaCtx, id, status))
 	rc.ReqParam = collx.Kvs("id", id, "status", status)
 }
 
 func (a *AlertSilence) Delete(rc *req.Ctx) {
-	idsStr := rc.PathParam("id")
-	rc.ReqParam = idsStr
-	for _, id := range parseCommaIds(idsStr) {
+	rc.ReqParam = rc.PathParam("id")
+	for _, id := range rc.PathIds("id", imsg.ErrSilenceNotFound) {
 		biz.ErrIsNil(a.silenceApp.DeleteSilence(rc.MetaCtx, id))
 	}
 }

@@ -18,7 +18,7 @@ import { toByteSize } from './byteSize';
  * - serverProgressAt：最近一次收到服务端进度的时间戳，用于判断本地进度是否可以让位/接管。
  */
 export interface FileUploadProgress {
-    authCertName: string; // 授权凭证名
+    authCertCode: string; // 授权凭证名
     path: string; // 目标目录
     filename: string; // 文件名
     uploadedSize: number;

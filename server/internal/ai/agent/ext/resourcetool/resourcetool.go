@@ -14,27 +14,13 @@ import (
 	"github.com/cloudwego/eino/components/tool"
 )
 
-// ResourceToolsExtension 资源清单工具扩展
-type ResourceToolsExtension struct{}
-
-// NewExtension 创建资源清单工具扩展
-func NewExtension() *ResourceToolsExtension {
-	return &ResourceToolsExtension{}
-}
-
-var _ contributor.ToolContributor = (*ResourceToolsExtension)(nil)
-
-func (e *ResourceToolsExtension) Id() string { return "resource_tools" }
-
-func (e *ResourceToolsExtension) Tools(ctx context.Context, tc *contributor.ToolContributionContext) ([]tool.BaseTool, error) {
-	t, err := resourcetool.GetResourceList()
-	if err != nil {
-		return nil, err
-	}
-	return []tool.BaseTool{t}, nil
-}
-
-// Install 注册扩展到 Builder
+// Install 注册资源清单工具扩展到 Builder
 func Install(b *contributor.Builder) {
-	b.RegisterTool(NewExtension())
+	b.RegisterTool(contributor.NewStaticToolContributor("resource_tools", func(context.Context, *contributor.ToolContributionContext) ([]tool.BaseTool, error) {
+		t, err := resourcetool.GetResourceList()
+		if err != nil {
+			return nil, err
+		}
+		return []tool.BaseTool{t}, nil
+	}))
 }

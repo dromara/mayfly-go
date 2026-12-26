@@ -375,21 +375,20 @@ const closeFind = () => {
 // ---------------------------------- 按资源类型筛选 ----------------------------------
 
 // 生效的资源类型码（0 = 不筛选）；类型层级已从树里移除，这里把同一维度作为视图轴补回。
-// 与统一列表的类型切换条共享同一份工作上下文（值空间都是 type），kind 只在交给树谓词那一刻换算；
+// 值空间与统一列表的类型切换条一致（都是后端 type），kind 只在交给树谓词那一刻换算；
 // 无根贡献者的类型在树上无从筛选，这里按「不筛选」处理，不留一个看着生效其实不起作用的过滤条件
-const sharedType = useTypeSelection();
+const typeSelection = useTypeSelection();
 const typeFilter = computed({
-    get: () => treeUsableType(sharedType.value),
-    // 写回共享源：这里选类型，统一列表那边也跟着变
+    get: () => treeUsableType(typeSelection.value),
     set: (value: number) => {
-        sharedType.value = value;
+        typeSelection.value = value;
     },
 });
 
 // 谓词工厂在 tagResources.createTypeFilter（纯函数 + 可单测）：换类型即换函数引用，容器据此重过滤
 const nodeFilter = computed(() => {
     const kind = kindOfType(typeFilter.value);
-    return kind ? createTypeFilter(kind, (key) => treeContainerRef.value?.getNode(key)) : undefined;
+    return kind ? createTypeFilter(kind) : undefined;
 });
 
 // 查找条展开时入口 chip 让位，生效类型改由查找条上这枚标签呈现（不留看不见的过滤规则）

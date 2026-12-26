@@ -1,0 +1,1637 @@
+{
+  "components": {
+    "schemas": {
+      "AttrDataTypeCaps": {
+        "properties": {
+          "composite": {
+            "type": "boolean"
+          },
+          "controlType": {
+            "type": "string"
+          },
+          "creatable": {
+            "type": "boolean"
+          },
+          "defaultValue": {
+            "type": "boolean"
+          },
+          "indexKind": {
+            "type": "string"
+          },
+          "labelKey": {
+            "type": "string"
+          },
+          "listVisible": {
+            "type": "boolean"
+          },
+          "multiValue": {
+            "type": "boolean"
+          },
+          "requiresOptions": {
+            "type": "boolean"
+          },
+          "rulesNumeric": {
+            "type": "boolean"
+          },
+          "rulesString": {
+            "type": "boolean"
+          },
+          "scalarString": {
+            "type": "boolean"
+          },
+          "searchable": {
+            "type": "boolean"
+          },
+          "searchableLen": {
+            "type": "boolean"
+          },
+          "unique": {
+            "type": "boolean"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "composite",
+          "creatable",
+          "defaultValue",
+          "labelKey",
+          "listVisible",
+          "requiresOptions",
+          "rulesNumeric",
+          "rulesString",
+          "searchable",
+          "unique",
+          "value"
+        ],
+        "type": "object"
+      },
+      "AttrDefSpec": {
+        "properties": {
+          "dataTypes": {
+            "items": {
+              "$ref": "#/components/schemas/AttrDataTypeCaps"
+            },
+            "type": "array"
+          },
+          "keyPattern": {
+            "type": "string"
+          },
+          "reservedKey": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "dataTypes",
+          "keyPattern",
+          "reservedKey"
+        ],
+        "type": "object"
+      },
+      "ResourceAttrDef": {
+        "properties": {
+          "attrKey": {
+            "type": "string"
+          },
+          "createTime": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "creator": {
+            "type": "string"
+          },
+          "creatorId": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "format": "int64",
+                "type": "integer"
+              }
+            ]
+          },
+          "dataType": {
+            "type": "string"
+          },
+          "defaultValue": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "groupKey": {
+            "type": "string"
+          },
+          "id": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "format": "int64",
+                "type": "integer"
+              }
+            ]
+          },
+          "label": {
+            "type": "string"
+          },
+          "listVisible": {
+            "type": "boolean"
+          },
+          "modifier": {
+            "type": "string"
+          },
+          "modifierId": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "format": "int64",
+                "type": "integer"
+              }
+            ]
+          },
+          "options": {
+            "type": "string"
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "resourceType": {
+            "type": "integer"
+          },
+          "rules": {
+            "type": "string"
+          },
+          "searchable": {
+            "type": "boolean"
+          },
+          "sort": {
+            "type": "integer"
+          },
+          "uniqueAttr": {
+            "type": "boolean"
+          },
+          "updateTime": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "attrKey",
+          "creator",
+          "creatorId",
+          "dataType",
+          "defaultValue",
+          "description",
+          "groupKey",
+          "id",
+          "label",
+          "listVisible",
+          "modifier",
+          "modifierId",
+          "options",
+          "required",
+          "resourceType",
+          "rules",
+          "searchable",
+          "sort",
+          "uniqueAttr"
+        ],
+        "type": "object"
+      },
+      "ResourceAttrDefSaveReq": {
+        "properties": {
+          "attrKey": {
+            "type": "string"
+          },
+          "dataType": {
+            "type": "string"
+          },
+          "defaultValue": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "groupKey": {
+            "type": "string"
+          },
+          "id": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "format": "int64",
+                "type": "integer"
+              }
+            ]
+          },
+          "label": {
+            "type": "string"
+          },
+          "listVisible": {
+            "type": "boolean"
+          },
+          "options": {
+            "type": "string"
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "resourceType": {
+            "type": "integer"
+          },
+          "rules": {
+            "type": "string"
+          },
+          "searchable": {
+            "type": "boolean"
+          },
+          "sort": {
+            "type": "integer"
+          },
+          "uniqueAttr": {
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "ResourceCapabilities": {
+        "properties": {
+          "requireAuthCert": {
+            "type": "boolean"
+          },
+          "tunnelProvider": {
+            "type": "boolean"
+          },
+          "tunnelVariants": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "usesAuthCert": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "requireAuthCert",
+          "tunnelProvider",
+          "usesAuthCert"
+        ],
+        "type": "object"
+      },
+      "ResourceChangePage": {
+        "properties": {
+          "list": {
+            "items": {
+              "$ref": "#/components/schemas/ResourceChangeVO"
+            },
+            "type": "array"
+          },
+          "pageNum": {
+            "type": "integer"
+          },
+          "pageSize": {
+            "type": "integer"
+          },
+          "total": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "list",
+          "pageNum",
+          "pageSize",
+          "total"
+        ],
+        "type": "object"
+      },
+      "ResourceChangeVO": {
+        "properties": {
+          "action": {
+            "type": "string"
+          },
+          "createTime": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "creator": {
+            "type": "string"
+          },
+          "diff": {
+            "type": "string"
+          },
+          "id": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "format": "int64",
+                "type": "integer"
+              }
+            ]
+          },
+          "resourceCode": {
+            "type": "string"
+          },
+          "resourceType": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "action",
+          "createTime",
+          "creator",
+          "diff",
+          "id",
+          "resourceCode",
+          "resourceType"
+        ],
+        "type": "object"
+      },
+      "ResourceConnTestResult": {
+        "properties": {
+          "details": {
+            "items": {
+              "$ref": "#/components/schemas/ResourceDiagnosticItem"
+            },
+            "type": "array"
+          },
+          "durationMs": {
+            "type": "integer"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "durationMs",
+          "message"
+        ],
+        "type": "object"
+      },
+      "ResourceDiagnosticItem": {
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "status",
+          "value"
+        ],
+        "type": "object"
+      },
+      "ResourceFormOption": {
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "raw": {
+            "type": "boolean"
+          },
+          "value": {
+            "additionalProperties": true,
+            "type": "object"
+          }
+        },
+        "required": [
+          "label"
+        ],
+        "type": "object"
+      },
+      "ResourceFormRules": {
+        "properties": {
+          "maxLength": {
+            "type": "integer"
+          },
+          "message": {
+            "type": "string"
+          },
+          "minLength": {
+            "type": "integer"
+          },
+          "pattern": {
+            "type": "string"
+          },
+          "required": {
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "ResourceFormSchema": {
+        "properties": {
+          "cols": {
+            "type": "integer"
+          },
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/ResourceSchemaField"
+            },
+            "type": "array"
+          },
+          "version": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "fields",
+          "version"
+        ],
+        "type": "object"
+      },
+      "ResourcePageResult": {
+        "properties": {
+          "list": {
+            "items": {
+              "$ref": "#/components/schemas/ResourceVO"
+            },
+            "type": "array"
+          },
+          "pageNum": {
+            "type": "integer"
+          },
+          "pageSize": {
+            "type": "integer"
+          },
+          "total": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "list",
+          "pageNum",
+          "pageSize",
+          "total"
+        ],
+        "type": "object"
+      },
+      "ResourcePerm": {
+        "properties": {
+          "delete": {
+            "type": "string"
+          },
+          "save": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "delete",
+          "save"
+        ],
+        "type": "object"
+      },
+      "ResourceQuery": {
+        "properties": {
+          "attrKey": {
+            "type": "string"
+          },
+          "attrValue": {
+            "type": "string"
+          },
+          "keyword": {
+            "type": "string"
+          },
+          "pageNum": {
+            "type": "integer"
+          },
+          "pageSize": {
+            "type": "integer"
+          },
+          "tagPath": {
+            "type": "string"
+          },
+          "type": {
+            "type": "integer"
+          },
+          "variant": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "ResourceSaveReq": {
+        "properties": {
+          "authCerts": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "code": {
+            "type": "string"
+          },
+          "extra": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "host": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "port": {
+            "type": "integer"
+          },
+          "remark": {
+            "type": "string"
+          },
+          "schemaVersion": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "format": "int64",
+                "type": "integer"
+              }
+            ]
+          },
+          "secrets": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "secretsClear": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "sshTunnelMachineCode": {
+            "type": "string"
+          },
+          "status": {
+            "type": "integer"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "type": {
+            "type": "integer"
+          },
+          "variant": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "ResourceSchemaField": {
+        "properties": {
+          "addLabel": {
+            "type": "string"
+          },
+          "children": {
+            "items": {
+              "$ref": "#/components/schemas/ResourceSchemaField"
+            },
+            "type": "array"
+          },
+          "control": {
+            "type": "string"
+          },
+          "defaultValue": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "description": {
+            "type": "string"
+          },
+          "group": {
+            "type": "string"
+          },
+          "item": {
+            "$ref": "#/components/schemas/ResourceSchemaField"
+          },
+          "itemType": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "listVisible": {
+            "type": "boolean"
+          },
+          "max": {
+            "type": "number"
+          },
+          "maxItems": {
+            "type": "integer"
+          },
+          "min": {
+            "type": "number"
+          },
+          "minItems": {
+            "type": "integer"
+          },
+          "options": {
+            "items": {
+              "$ref": "#/components/schemas/ResourceFormOption"
+            },
+            "type": "array"
+          },
+          "placeholder": {
+            "type": "string"
+          },
+          "prop": {
+            "type": "string"
+          },
+          "rawLabel": {
+            "type": "boolean"
+          },
+          "rows": {
+            "type": "integer"
+          },
+          "rules": {
+            "$ref": "#/components/schemas/ResourceFormRules"
+          },
+          "searchable": {
+            "type": "boolean"
+          },
+          "secret": {
+            "type": "boolean"
+          },
+          "span": {
+            "type": "integer"
+          },
+          "type": {
+            "type": "string"
+          },
+          "when": {
+            "$ref": "#/components/schemas/ResourceWhenCond"
+          }
+        },
+        "required": [
+          "label",
+          "prop",
+          "secret"
+        ],
+        "type": "object"
+      },
+      "ResourceTestConnReq": {
+        "properties": {
+          "authCertCode": {
+            "type": "string"
+          },
+          "authCerts": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "code": {
+            "type": "string"
+          },
+          "extra": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "host": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "port": {
+            "type": "integer"
+          },
+          "remark": {
+            "type": "string"
+          },
+          "secrets": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "secretsClear": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "sshTunnelMachineCode": {
+            "type": "string"
+          },
+          "type": {
+            "type": "integer"
+          },
+          "variant": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "ResourceTypeDesc": {
+        "properties": {
+          "capabilities": {
+            "$ref": "#/components/schemas/ResourceCapabilities"
+          },
+          "category": {
+            "type": "string"
+          },
+          "icon": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "perm": {
+            "$ref": "#/components/schemas/ResourcePerm"
+          },
+          "schema": {
+            "$ref": "#/components/schemas/ResourceFormSchema"
+          },
+          "schemaVersion": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "format": "int64",
+                "type": "integer"
+              }
+            ]
+          },
+          "type": {
+            "type": "integer"
+          },
+          "variants": {
+            "items": {
+              "$ref": "#/components/schemas/ResourceVariantDef"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "capabilities",
+          "category",
+          "icon",
+          "key",
+          "label",
+          "perm",
+          "schemaVersion",
+          "type",
+          "variants"
+        ],
+        "type": "object"
+      },
+      "ResourceTypeState": {
+        "properties": {
+          "cursor": {
+            "type": "string"
+          },
+          "finishedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "lastError": {
+            "type": "string"
+          },
+          "resourceType": {
+            "type": "integer"
+          },
+          "schemaVersion": {
+            "type": "integer"
+          },
+          "startedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "state": {
+            "type": "integer"
+          },
+          "taskKey": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "cursor",
+          "lastError",
+          "resourceType",
+          "schemaVersion",
+          "state",
+          "taskKey"
+        ],
+        "type": "object"
+      },
+      "ResourceVO": {
+        "properties": {
+          "authCerts": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "code": {
+            "type": "string"
+          },
+          "createTime": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "creator": {
+            "type": "string"
+          },
+          "extra": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "host": {
+            "type": "string"
+          },
+          "modifier": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "port": {
+            "type": "integer"
+          },
+          "remark": {
+            "type": "string"
+          },
+          "schemaVersion": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "format": "int64",
+                "type": "integer"
+              }
+            ]
+          },
+          "secretsConfigured": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "sshTunnelMachineCode": {
+            "type": "string"
+          },
+          "status": {
+            "type": "integer"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "type": {
+            "type": "integer"
+          },
+          "updateTime": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "variant": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "authCerts",
+          "code",
+          "host",
+          "name",
+          "port",
+          "remark",
+          "schemaVersion",
+          "secretsConfigured",
+          "sshTunnelMachineCode",
+          "status",
+          "tags",
+          "type",
+          "variant"
+        ],
+        "type": "object"
+      },
+      "ResourceVariantDef": {
+        "properties": {
+          "default": {
+            "type": "boolean"
+          },
+          "label": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "default",
+          "label",
+          "value"
+        ],
+        "type": "object"
+      },
+      "ResourceWhenCond": {
+        "properties": {
+          "field": {
+            "type": "string"
+          },
+          "in": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "field",
+          "in"
+        ],
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "description": "资源模块 API 契约（由 server/cmd/contractgen 从 Go DTO 反射生成）。响应外层统一包 code/msg/data（data 为下方 components.schemas 中的类型）。",
+    "title": "Mayfly Resource API",
+    "version": "1.0.0"
+  },
+  "openapi": "3.0.3",
+  "paths": {
+    "/api/resource-attrs": {
+      "get": {
+        "parameters": [
+          {
+            "in": "query",
+            "name": "type",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "example": 200,
+                      "type": "integer"
+                    },
+                    "data": {
+                      "items": {
+                        "$ref": "#/components/schemas/ResourceAttrDef"
+                      },
+                      "type": "array"
+                    },
+                    "msg": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "自定义属性定义列表（type=0 为通用属性）"
+      },
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResourceAttrDefSaveReq"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "example": 200,
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ResourceAttrDef"
+                    },
+                    "msg": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "保存自定义属性定义"
+      }
+    },
+    "/api/resource-attrs/datatypes": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "example": 200,
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/AttrDefSpec"
+                    },
+                    "msg": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "数据类型能力声明 + attrKey 格式（录入界面判据真源）"
+      }
+    },
+    "/api/resource-attrs/state": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "example": 200,
+                      "type": "integer"
+                    },
+                    "data": {
+                      "items": {
+                        "$ref": "#/components/schemas/ResourceTypeState"
+                      },
+                      "type": "array"
+                    },
+                    "msg": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "各已注册类型的属性维护状态（rebuilding/failed 期间禁止并发修改）"
+      }
+    },
+    "/api/resource-attrs/{id}": {
+      "delete": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "example": 200,
+                      "type": "integer"
+                    },
+                    "data": {
+                      "nullable": true,
+                      "type": "object"
+                    },
+                    "msg": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "删除自定义属性定义"
+      }
+    },
+    "/api/resources": {
+      "get": {
+        "parameters": [
+          {
+            "in": "query",
+            "name": "type",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "tagPath",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "keyword",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "variant",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "attrKey",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "attrValue",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "pageNum",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "pageSize",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "example": 200,
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ResourcePageResult"
+                    },
+                    "msg": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "统一资源分页查询（type=0 为跨类型混排）"
+      },
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResourceSaveReq"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "example": 200,
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ResourceVO"
+                    },
+                    "msg": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "新增资源（code 由服务端生成）"
+      }
+    },
+    "/api/resources/counts": {
+      "get": {
+        "parameters": [
+          {
+            "in": "query",
+            "name": "types",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "tagPath",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "example": 200,
+                      "type": "integer"
+                    },
+                    "data": {
+                      "additionalProperties": {
+                        "type": "integer"
+                      },
+                      "type": "object"
+                    },
+                    "msg": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "各类型可达资源计数（key 为类型 key）"
+      }
+    },
+    "/api/resources/test-conn": {
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResourceTestConnReq"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "example": 200,
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ResourceConnTestResult"
+                    },
+                    "msg": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "测试连接（dry-run，不落库）"
+      }
+    },
+    "/api/resources/types": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "example": 200,
+                      "type": "integer"
+                    },
+                    "data": {
+                      "items": {
+                        "$ref": "#/components/schemas/ResourceTypeDesc"
+                      },
+                      "type": "array"
+                    },
+                    "msg": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "已注册资源类型清单（含 schema 与 viewable）"
+      }
+    },
+    "/api/resources/{code}": {
+      "delete": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "example": 200,
+                      "type": "integer"
+                    },
+                    "data": {
+                      "nullable": true,
+                      "type": "object"
+                    },
+                    "msg": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "删除资源"
+      },
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "example": 200,
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ResourceVO"
+                    },
+                    "msg": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "资源详情"
+      },
+      "put": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResourceSaveReq"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "example": 200,
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ResourceVO"
+                    },
+                    "msg": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "修改资源（按 code 定位）"
+      }
+    },
+    "/api/resources/{code}/changes": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "pageNum",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "pageSize",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "example": 200,
+                      "type": "integer"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ResourceChangePage"
+                    },
+                    "msg": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "资源变更记录"
+      }
+    },
+    "/api/resources/{code}/status/{status}": {
+      "put": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "status",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "example": 200,
+                      "type": "integer"
+                    },
+                    "data": {
+                      "nullable": true,
+                      "type": "object"
+                    },
+                    "msg": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "启停资源（1 启用 / -1 禁用）"
+      }
+    }
+  }
+}

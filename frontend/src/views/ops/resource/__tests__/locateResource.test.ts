@@ -1,7 +1,8 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { registerContributor } from '../tree/registry';
-import type { TreeNode, LocateAccess } from '../tree/types';
-import { parseCodePath, resolveCodePathLocate } from '../op/locateResource';
+import type { LocateAccess, LocateChild, TreeNode } from '../tree/types';
+import { parseCodePath } from '@/views/ops/tag/codePath';
+import { resolveCodePathLocate, resolveLocateIdentity } from '../op/locateResource';
 
 /**
  * codePath 定位解析单测（纯函数 + 依赖注入，无需挂载树/组件）：
@@ -20,10 +21,17 @@ registerContributor({ kind: KIND_MACHINE_CERT, locateCode: (n) => (n.params.cert
 registerContributor({ kind: KIND_DB_INST, locateCode: (n) => n.params.code as string });
 registerContributor({ kind: KIND_DB, locateCode: (n) => n.params.dbCode as string });
 
-const node = (key: string, kind: string, params: Record<string, unknown> = {}, children?: TreeNode[]): TreeNode => ({
+const node = (
+    key: string,
+    kind: string,
+    params: Record<string, unknown> = {},
+    children?: TreeNode[],
+    path: LocateChild[] = []
+): TreeNode => ({
     key,
     kind,
     label: key,
+    path,
     params,
     hasChildren: !!children?.length,
     loaded: !!children,
@@ -84,8 +92,8 @@ describe('resolveCodePathLocate', () => {
     });
 
     it('标签子级是懒加载的：未展开时先展开标签再匹配', async () => {
-        // 资源行不再随根预构：这一步走 loadedChildren 的「未 loaded 就 expandNode」分支，
-        // 不先展开就拿不到子级，旧实现（分组随根预构）掩盖了这个时序
+        // 资源行是懒加载的：这一步走 loadedChildren 的「未 loaded 就 expandNode」分支，
+        // 不先展开标签就拿不到资源子级
         const tag = node('t1/', 'tag', { resourceTypes: [1] });
         const access = makeAccess([tag], true, { 't1/': [node('mc1', KIND_MACHINE, { code: 'mc1' })] });
         expect(await resolveCodePathLocate('t1/1|mc1/', access)).toEqual({ status: 'resolved', key: 'mc1' });
@@ -126,5 +134,44 @@ describe('resolveCodePathLocate', () => {
         const tag = node('t1/', 'tag', { resourceTypes: [1] }, [node('other', KIND_MACHINE, { code: 'other' })]);
         const access = makeAccess([tag], true);
         expect(await resolveCodePathLocate('t1/1|mc1/', access)).toEqual({ status: 'missing' });
+    });
+});
+
+describe('resolveLocateIdentity（path 末段精确匹配）', () => {
+    const KIND_MACHINE_DB = 'ut-machine-db';
+    const buildTree = () => {
+        const db0 = node('m1.db0', KIND_MACHINE_DB, { db: 0 }, undefined, [
+            { kind: KIND_MACHINE, code: 'm1' },
+            { kind: KIND_MACHINE_DB, code: '0' },
+        ]);
+        const m1 = node('m1', KIND_MACHINE, { code: 'm1' }, [db0], [{ kind: KIND_MACHINE, code: 'm1' }]);
+        const tag = node('t1/', 'tag', { resourceTypes: [1] }, [m1]);
+        return { tag, access: makeAccess([tag], true) };
+    };
+
+    it('按节点 path 末段 {kind, code} 命中子层（不依赖 locateCode）', async () => {
+        const { access } = buildTree();
+        const outcome = await resolveLocateIdentity(
+            {
+                codePath: 't1/1|m1/',
+                path: [{ kind: KIND_MACHINE_DB, code: '0' }],
+            },
+            access
+        );
+        expect(outcome).toEqual({ status: 'resolved', key: 'm1.db0' });
+    });
+
+    it('kind 不匹配即便 code 相同也判 missing（防止跨层同码误命中）', async () => {
+        const { access } = buildTree();
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        const outcome = await resolveLocateIdentity(
+            {
+                codePath: 't1/1|m1/',
+                path: [{ kind: 'ut-other-kind', code: '0' }],
+            },
+            access
+        );
+        expect(outcome).toEqual({ status: 'missing' });
+        warn.mockRestore();
     });
 });

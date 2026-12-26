@@ -13,6 +13,9 @@
             <template #tableHeader>
                 <el-button v-auth="'authcert:save'" type="primary" circle size="small" icon="Plus" @click="edit(null)"> </el-button>
             </template>
+            <template #username="{ data }">
+                {{ usernameOf(data) }}
+            </template>
             <template #ciphertextType="{ data }">
                 <EnumTag :value="data.ciphertextType" :enums="AuthCertCiphertextTypeEnum" />
             </template>
@@ -41,6 +44,7 @@ import { Msg } from '@/hooks/useI18n';
 import { fetchAllPages } from '@/common/utils/pageFetch';
 import { computed, onMounted, reactive } from 'vue';
 import { resourceAuthCertApi } from '../tag/api';
+import { authCertUsername, refreshPublicAuthCerts } from '../tag/authCertDisplay';
 import { AuthCertCiphertextTypeEnum, AuthCertTypeEnum } from '../tag/enums';
 import ResourceAuthCertEdit from './ResourceAuthCertEdit.vue';
 import type { ResourceAuthCert } from '@/types/common';
@@ -67,6 +71,9 @@ const state = reactive({
 const rows = computed(() => toTableRows(authCerts.value));
 
 const idxOf = (row: ResourceAuthCert) => authCerts.value.indexOf(row);
+
+/** 公共引用行的 username 存的是被引用公共凭证编码，展示时按共享索引翻译为可读用户名 */
+const usernameOf = (cert: ResourceAuthCert) => authCertUsername(cert) || '-';
 
 const columns = [
     // 操作列居右与全站列表同位；纯图标格需求宽很小，但无弹性列时 DataTable 退回全员均摊，
@@ -101,7 +108,9 @@ const columns = [
                 onClick: (row) => testConn(row, idxOf(row)),
             },
         ]),
-    TableColumn.new('username', 'common.username'),
+    TableColumn.new('username', 'common.username')
+        .isSlot()
+        .setSlotText<ResourceAuthCert>((row) => usernameOf(row)),
     TableColumn.new('ciphertextType', 'ac.ciphertextType')
         .isSlot('ciphertextType')
         .setSlotText<ResourceAuthCert>((row) => String(row.ciphertextType ?? '')),
@@ -114,6 +123,7 @@ const columns = [
 onMounted(() => {
     // 失败由统一请求层 toast；避免 onMounted 里产生未处理 Promise rejection
     void getAuthCerts().catch(() => undefined);
+    void refreshPublicAuthCerts();
 });
 
 const getAuthCerts = async () => {
@@ -169,7 +179,8 @@ const btnOk = async (authCert: ResourceAuthCert) => {
         return;
     }
 
-    if (authCerts.value?.filter((x: ResourceAuthCert) => x.username == authCert.username).length > 0) {
+    // 空用户名（如纯密码凭证）不视为重名，否则无法在同一资源下录入多条无用户名凭证
+    if (authCert.username && authCerts.value.filter((x: ResourceAuthCert) => x.username == authCert.username).length > 0) {
         Msg.error('ac.usernameExist');
         return;
     }

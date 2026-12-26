@@ -17,7 +17,7 @@ export const IMAGE_SEGMENT_TYPE = 'image' satisfies ContentSegmentType;
 export interface ContentSegment {
     type: ContentSegmentType;
     text: string;
-    /** 芯片段元数据（typed segment 贯穿持久化：resource 含 resourceType/id/code/ip/port/authCertName/username） */
+    /** 芯片段元数据（typed segment 贯穿持久化：resource 含 resourceType/id/code/ip/port/authCertCode/username） */
     extra?: Record<string, unknown>;
 }
 

@@ -6,7 +6,7 @@
 import { ResourceTypeEnum, TagResourceTypeEnum } from '@/common/commonEnum';
 import { Msg } from '@/hooks/useI18n';
 import { defineResourceConfig } from '@/views/ops/resource';
-import { buildCodePath } from '@/views/ops/resource';
+import { buildCodePath } from '@/views/ops/tag/codePath';
 import type { ResourceAction, ResourceTarget } from '@/views/ops/resource';
 import type { ResourceVO } from '@/views/ops/resource';
 import { dbApi } from '../api';
@@ -52,7 +52,7 @@ const dbRecordTargets = async (row: ResourceVO): Promise<ResourceTarget[]> => {
         value: d.code,
         // 凭证段与库记录段都是 tag 资源，交给 buildCodePath 单点拼装（段顺序与分隔符只有一处真源）
         codePath: buildCodePath(instPath, [
-            { type: TagResourceTypeEnum.AuthCert.value, code: d.authCertName ?? '' },
+            { type: TagResourceTypeEnum.AuthCert.value, code: d.authCertCode ?? '' },
             { type: TagResourceTypeEnum.Db.value, code: d.code },
         ]),
     }));

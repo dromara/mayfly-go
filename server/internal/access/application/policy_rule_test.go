@@ -145,7 +145,7 @@ func newRuleWithPatterns(scopeRefs []string, patterns ...entity.PatternFields) *
 
 func dumpGroup(t *testing.T, app *policyAppImpl) []*entity.PolicyRecord {
 	t.Helper()
-	all, err := app.policyRepo.SelectByCond(model.NewCond().OrderByAsc("id"))
+	all, err := app.policyRepo.SelectByCond(context.Background(), model.NewCond().OrderByAsc("id"))
 	require.NoError(t, err)
 	return all
 }
@@ -296,7 +296,7 @@ func TestSaveRuleRemovesDuplicatedScopeRow(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, app.SaveRule(ctx, rule))
 
-	after, err := app.policyRepo.SelectByCond(model.NewCond().Eq("scope_group", group).OrderByAsc("id"))
+	after, err := app.policyRepo.SelectByCond(ctx, model.NewCond().Eq("scope_group", group).OrderByAsc("id"))
 	require.NoError(t, err)
 	require.Len(t, after, 2, "重复的作用域行应被保存收掉")
 	seen := make(map[string]bool, len(after))
@@ -583,14 +583,14 @@ func TestSaveRecordLegacyRowMigratesAndKeepsStatus(t *testing.T) {
 	}
 	require.NoError(t, app.policyRepo.Insert(ctx, legacy))
 
-	loaded, err := app.GetById(legacy.Id)
+	loaded, err := app.GetById(ctx, legacy.Id)
 	require.NoError(t, err)
 	require.NotNil(t, loaded)
 	loaded.Remark = "record-edited"
 	loaded.Status = entity.PolicyStatusEnabled // 调用方显式带状态：记录粒度保存不得改状态
 	require.NoError(t, app.Save(ctx, loaded))
 
-	after, err := app.GetById(legacy.Id)
+	after, err := app.GetById(ctx, legacy.Id)
 	require.NoError(t, err)
 	require.NotNil(t, after)
 	require.Equal(t, "record-edited", after.Remark)
@@ -883,7 +883,7 @@ func TestSaveRecordNormalizesPatternBeforePersist(t *testing.T) {
 	}
 	require.NoError(t, app.Save(ctx, record))
 
-	stored, err := app.GetById(record.Id)
+	stored, err := app.GetById(ctx, record.Id)
 	require.NoError(t, err)
 	require.Equal(t, entity.PatternFields{"table": "t_a"}, stored.Pattern, "落库模式必须是 codec 规范化后的形态")
 }

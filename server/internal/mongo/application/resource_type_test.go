@@ -20,7 +20,7 @@ func TestMongoNormalizerStripsUserinfo(t *testing.T) {
 	// 修改：带 userinfo + 库中已有凭证 → 剥离后 host 不含账号口令
 	nr := mk("mongodb://u%40x:p%23w@h1:27017,h2:27017/db?replicaSet=rs")
 	if err := n.NormalizeSave(context.Background(), mk("mongodb://h0:27017/db"), nr, &resourceapp.SaveContext{
-		AuthCerts: []*tagentity.ResourceAuthCert{{Name: "default"}},
+		AuthCerts: []*tagentity.ResourceAuthCert{{Code: "default"}},
 	}); err != nil {
 		t.Fatalf("strip for existing resource with certs: %v", err)
 	}
@@ -46,7 +46,7 @@ func TestMongoNormalizerStripsUserinfo(t *testing.T) {
 	// 新建：请求内自带凭证 → 剥离放行
 	withCert := mk("mongodb://user:pass@h1:27017/db")
 	if err := n.NormalizeSave(context.Background(), nil, withCert, &resourceapp.SaveContext{
-		AuthCerts: []*tagentity.ResourceAuthCert{{Name: "default"}},
+		AuthCerts: []*tagentity.ResourceAuthCert{{Code: "default"}},
 	}); err != nil {
 		t.Fatalf("create with auth certs: %v", err)
 	}

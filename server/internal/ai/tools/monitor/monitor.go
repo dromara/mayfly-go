@@ -189,7 +189,7 @@ func GetAlertHistory() (tool.InvokableTool, error) {
 			if eventApp == nil {
 				return nil, errorx.NewBizI(ctx, imsg.ErrAlertEventAppNotReady)
 			}
-			page, err := eventApp.GetAlertEventList(cond, "last_trigger_time desc")
+			page, err := eventApp.GetAlertEventList(ctx, cond, "last_trigger_time desc")
 			if err != nil {
 				return nil, err
 			}

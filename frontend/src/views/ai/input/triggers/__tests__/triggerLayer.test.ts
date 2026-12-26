@@ -102,11 +102,16 @@ describe('资源引用面板的按需模块加载', () => {
     it('loadRoot 先确保资源模块已加载再读取引用叶子根类型（否则注册表为空，标签展开无水合）', () => {
         // 资源模块入口是 import.meta.glob 按需加载；AI 面板在全新的助手页打开时模块尚未注册，
         // 不先 ensureAllResourceModules 会让 refLeafRootTypes() 返回空数组（实测标签能列出但展开没有任何子节点）。
-        // 外部模块不得深路径静态导入引导层，故按 ResourceAuthCertEdit 同一做法动态 import。
+        // 外部模块不得深路径静态导入引导层：统一走共享的 resourceBootstrap（内部动态 import）。
         const panel = read('views/ai/input/triggers/ResourceTreePanel.vue');
-        expect(panel).toContain("import('@/views/ops/resource/resource')");
-        expect(panel).toMatch(/\.then\(\(m\) => m\.ensureAllResourceModules\(\)\)/);
-        expect(panel).toMatch(/const loadRoot = async \(\) => \{\s*await ensureResourceModules\(\);\s*return loadResourceTags\(refLeafRootTypes\(\)\);/);
+        expect(panel).toContain("from '@/views/ops/resource/resourceBootstrap'");
+        expect(panel, '面板不得静态导入 resource 引导层').not.toMatch(/from\s+['"]@\/views\/ops\/resource\/resource['"]/);
+        expect(panel).toMatch(/const loadRoot = async \(\) => \{\s*await ensureResourceModulesBootstrapped\(\);\s*return loadResourceTags\(refLeafRootTypes\(\)\);/);
+
+        // 动态 import 的单一真源在 resourceBootstrap：失败不缓存，并发共享在途 Promise
+        const bootstrap = read('views/ops/resource/resourceBootstrap.ts');
+        expect(bootstrap).toContain("import('@/views/ops/resource/resource')");
+        expect(bootstrap).toMatch(/\.then\(\(m\) => m\.ensureAllResourceModules\(\)\)/);
     });
 });
 

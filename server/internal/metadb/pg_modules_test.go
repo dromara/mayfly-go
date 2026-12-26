@@ -47,14 +47,14 @@ func TestPostgresAdditionalModulesBusiness(t *testing.T) {
 
 		// 名称模糊搜索跨方言不区分大小写
 		var trees []*tagentity.TagTree
-		require.NoError(t, tagTreeRepo.SelectByCondition(&tagentity.TagTreeQuery{Name: "PG TAG ROOT"}, &trees))
+		require.NoError(t, tagTreeRepo.SelectByCondition(ctx, &tagentity.TagTreeQuery{Name: "PG TAG ROOT"}, &trees))
 		require.Len(t, trees, 1)
 		require.Equal(t, tag.Id, trees[0].Id)
 
-		// code_path 前缀匹配（手写 LOWER LIKE，多前缀 OR 拼接）
+		// code_path 前缀匹配（手写 LOWER LIKE，多前缀 OR 拼接，按字面转义）
 		trees = nil
-		require.NoError(t, tagTreeRepo.SelectByCondition(&tagentity.TagTreeQuery{
-			CodePathLikes: []string{"/pgteamt", "/absent/"},
+		require.NoError(t, tagTreeRepo.SelectByCondition(ctx, &tagentity.TagTreeQuery{
+			CodePathPrefixes: []string{"/pgteamt", "/absent/"},
 		}, &trees))
 		require.Len(t, trees, 1)
 		require.Equal(t, "/PGTeamTag/", trees[0].CodePath)
@@ -69,7 +69,7 @@ func TestPostgresAdditionalModulesBusiness(t *testing.T) {
 		team.FillBaseInfo(nil)
 		require.NoError(t, teamRepo.Insert(ctx, team))
 
-		teamPage, err := teamRepo.GetPageList(&tagentity.TeamQuery{
+		teamPage, err := teamRepo.GetPageList(ctx, &tagentity.TeamQuery{
 			PageParam: model.PageParam{PageNum: 1, PageSize: 10},
 			Name:      "pg ops",
 		})
@@ -86,7 +86,7 @@ func TestPostgresAdditionalModulesBusiness(t *testing.T) {
 		require.True(t, exist)
 
 		// 联表分页：按 accountId 过滤 + a.username 大小写不敏感模糊 + a.name / t.* 投影扫描
-		memberPage, err := teamMemberRepo.GetPageList(&tagentity.TeamMember{
+		memberPage, err := teamMemberRepo.GetPageList(ctx, &tagentity.TeamMember{
 			TeamId: team.Id, AccountId: account.Id, Username: "TAG_MEMBER",
 		}, model.PageParam{PageNum: 1, PageSize: 10})
 		require.NoError(t, err)
@@ -102,19 +102,27 @@ func TestPostgresAdditionalModulesBusiness(t *testing.T) {
 		relate.FillBaseInfo(nil)
 		require.NoError(t, tagRelateRepo.Insert(ctx, relate))
 
-		relateIds, err := tagRelateRepo.SelectRelateIdsByTagPaths(tagentity.TagRelateTypeTeam, "/PGTeamTag/")
+		relateIds, err := tagRelateRepo.SelectRelateIdsByTagPaths(ctx, tagentity.TagRelateTypeTeam, "/PGTeamTag/")
 		require.NoError(t, err)
 		require.Equal(t, []uint64{team.Id}, relateIds)
 
-		tagPaths, err := tagRelateRepo.SelectTagPathsByRelate(tagentity.TagRelateTypeTeam, team.Id)
+		// 团队账号反查（资源标签迁移/删除后失效账号缓存用）：空入参不查库，命中团队关联返回成员账号
+		accountIds, err := tagRelateRepo.SelectTeamAccountIdsByTagIds(ctx, []uint64{tag.Id})
+		require.NoError(t, err)
+		require.Equal(t, []uint64{account.Id}, accountIds)
+		emptyAccountIds, err := tagRelateRepo.SelectTeamAccountIdsByTagIds(ctx, nil)
+		require.NoError(t, err)
+		require.Empty(t, emptyAccountIds)
+
+		tagPaths, err := tagRelateRepo.SelectTagPathsByRelate(ctx, tagentity.TagRelateTypeTeam, team.Id)
 		require.NoError(t, err)
 		require.Equal(t, []string{"/PGTeamTag/"}, tagPaths)
 
-		validTeamIds, err := teamRepo.SelectTeamIdsByAccountId(account.Id)
+		validTeamIds, err := teamRepo.SelectTeamIdsByAccountId(ctx, account.Id)
 		require.NoError(t, err)
 		require.Equal(t, []uint64{team.Id}, validTeamIds)
 
-		accountTagPaths, err := tagRelateRepo.SelectTagPathsByAccountId(account.Id)
+		accountTagPaths, err := tagRelateRepo.SelectTagPathsByAccountId(ctx, account.Id)
 		require.NoError(t, err)
 		require.Equal(t, []string{"/PGTeamTag/"}, accountTagPaths)
 	})
@@ -298,7 +306,7 @@ func TestPostgresAdditionalModulesBusiness(t *testing.T) {
 		require.NoError(t, runRepo.InsertIfAbsent(ctx, dup, "idempotency_key"))
 		require.Zero(t, dup.Id, "冲突跳过不应回填已有行主键")
 
-		gotByKey, err := runRepo.GetByIdempotencyKey("idem-pg-1")
+		gotByKey, err := runRepo.GetByIdempotencyKey(ctx, "idem-pg-1")
 		require.NoError(t, err)
 		require.Equal(t, run1.Id, gotByKey.Id)
 
@@ -336,7 +344,7 @@ func TestPostgresAdditionalModulesBusiness(t *testing.T) {
 		require.NoError(t, runRepo.Insert(ctx, newTerminalRun("pg-run-4", agentopsentity.RunStatusCanceled, 0, 0, 0)))
 
 		// 分页按状态 / 触发类型过滤
-		runPage, err := runRepo.GetPageList(&agentopsentity.Run{
+		runPage, err := runRepo.GetPageList(ctx, &agentopsentity.Run{
 			TriggerType: agentopsentity.TriggerTypeManual, Status: agentopsentity.RunStatusSucceeded,
 		}, model.PageParam{PageNum: 1, PageSize: 10})
 		require.NoError(t, err)
@@ -372,7 +380,7 @@ func TestPostgresAdditionalModulesBusiness(t *testing.T) {
 		require.Equal(t, "admin", gotTask.OwnerUsername, "AfterFind 必须从 extra 还原 ownerUsername")
 		require.Equal(t, "task remark", gotTask.Remark)
 
-		taskPage, err := taskRepo.GetPageList(&agentopsentity.AgentTask{Name: "pg cron"}, model.PageParam{PageNum: 1, PageSize: 10})
+		taskPage, err := taskRepo.GetPageList(ctx, &agentopsentity.AgentTask{Name: "pg cron"}, model.PageParam{PageNum: 1, PageSize: 10})
 		require.NoError(t, err)
 		require.EqualValues(t, 1, taskPage.Total)
 		require.Equal(t, "admin", taskPage.List[0].OwnerUsername)
@@ -384,15 +392,15 @@ func TestPostgresAdditionalModulesBusiness(t *testing.T) {
 		trigger.FillBaseInfo(nil)
 		require.NoError(t, triggerRepo.Insert(ctx, trigger))
 
-		gotTrigger, err := triggerRepo.GetByWebhookToken("tok-pg")
+		gotTrigger, err := triggerRepo.GetByWebhookToken(ctx, "tok-pg")
 		require.NoError(t, err)
 		require.Equal(t, trigger.Id, gotTrigger.Id)
 
-		enabledTriggers, err := triggerRepo.ListEnabledBySource("webhook")
+		enabledTriggers, err := triggerRepo.ListEnabledBySource(ctx, "webhook")
 		require.NoError(t, err)
 		require.Len(t, enabledTriggers, 1)
 
-		triggerPage, err := triggerRepo.GetPageList(&agentopsentity.Trigger{Name: "PG TRIG"}, model.PageParam{PageNum: 1, PageSize: 10})
+		triggerPage, err := triggerRepo.GetPageList(ctx, &agentopsentity.Trigger{Name: "PG TRIG"}, model.PageParam{PageNum: 1, PageSize: 10})
 		require.NoError(t, err)
 		require.EqualValues(t, 1, triggerPage.Total)
 
@@ -404,11 +412,11 @@ func TestPostgresAdditionalModulesBusiness(t *testing.T) {
 		proposal.FillBaseInfo(nil)
 		require.NoError(t, proposalRepo.Insert(ctx, proposal))
 
-		gotProposal, err := proposalRepo.GetByProcInstId(77)
+		gotProposal, err := proposalRepo.GetByProcInstId(ctx, 77)
 		require.NoError(t, err)
 		require.Equal(t, proposal.Id, gotProposal.Id)
 
-		proposalPage, err := proposalRepo.GetPageList(&agentopsentity.Proposal{
+		proposalPage, err := proposalRepo.GetPageList(ctx, &agentopsentity.Proposal{
 			Title: "pg prop", Status: "pending", ProcInstId: 77,
 		}, model.PageParam{PageNum: 1, PageSize: 10})
 		require.NoError(t, err)

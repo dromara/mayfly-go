@@ -11,13 +11,13 @@ type Label interface {
 	base.Repo[*entity.Label]
 
 	// GetByKey 根据 key+value 查询标签
-	GetByKey(labelKey, labelValue string) (*entity.Label, error)
+	GetByKey(ctx context.Context, labelKey, labelValue string) (*entity.Label, error)
 
 	// GetByKeyIncludingDeleted 查询标签，含已被逻辑删除的行。
 	//
 	// idx_label_kv 唯一索引不区分是否已删除，被软删的行仍占着这对 key+value；重复校验只看
 	// 未删除数据的话，「删掉同名标签再重新添加」会直接撞数据库唯一键报 500
-	GetByKeyIncludingDeleted(labelKey, labelValue string) (*entity.Label, error)
+	GetByKeyIncludingDeleted(ctx context.Context, labelKey, labelValue string) (*entity.Label, error)
 
 	// ListKeys 获取所有标签键（去重）
 	ListKeys(ctx context.Context) ([]string, error)
@@ -39,10 +39,10 @@ type LabelBinding interface {
 	CountByLabelId(ctx context.Context, labelId uint64) (int64, error)
 
 	// ListByTarget 根据目标类型+编码查询绑定
-	ListByTarget(targetType, targetCode string) ([]*entity.LabelBinding, error)
+	ListByTarget(ctx context.Context, targetType, targetCode string) ([]*entity.LabelBinding, error)
 
 	// ListByTargetCodes 批量查询多个目标的绑定（消除 N+1）
-	ListByTargetCodes(targetType string, targetCodes []string) ([]*entity.LabelBinding, error)
+	ListByTargetCodes(ctx context.Context, targetType string, targetCodes []string) ([]*entity.LabelBinding, error)
 
 	// ListLabelIdsByTarget 根据目标类型+编码查询绑定的标签ID列表
 	ListLabelIdsByTarget(ctx context.Context, targetType, targetCode string) ([]uint64, error)

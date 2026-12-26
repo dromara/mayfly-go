@@ -12,44 +12,20 @@
  *     后端刻意只回类型键不回中文名：后端写死中文会让英文界面永远看到中文。
  */
 import { EnumValue } from '@/common/Enum';
+import { createCachedResource } from '@/common/utils/cachedResource';
 import { OptionsProvider } from '@/components/data-table/SearchForm';
 import { i18n } from '@/i18n';
 import { agentTriggerSourceApi } from './api';
 import { TriggerSourceEnum } from './enums';
 
 /** 模块级缓存：多个页面共用一次请求（失败不写缓存，下次进入自动重试） */
-let cached: string[] | null = null;
-let inflight: Promise<string[]> | null = null;
-/** 失效代际号：失效发生在请求在途时，旧响应不得写回缓存 */
-let generation = 0;
+const triggerSources = createCachedResource<string[]>({
+    fetch: async () => (await agentTriggerSourceApi.list.request()) ?? [],
+});
 
 /** 拉取已注册触发源的类型标识清单 */
-export async function loadTriggerSources(): Promise<string[]> {
-    if (cached) {
-        return cached;
-    }
-    if (!inflight) {
-        const gen = ++generation;
-        const request = agentTriggerSourceApi.list
-            .request()
-            .then((list) => {
-                const sources = list ?? [];
-                if (gen === generation) cached = sources;
-                return sources;
-            })
-            .finally(() => {
-                if (inflight === request) inflight = null;
-            });
-        inflight = request;
-    }
-    return inflight;
-}
-
-/** 失效缓存（后端来源变更后需要重新拉取时调用）；同时丢弃在途旧结果 */
-export function invalidateTriggerSources(): void {
-    generation++;
-    cached = null;
-    inflight = null;
+export function loadTriggerSources(): Promise<string[]> {
+    return triggerSources.load();
 }
 
 /** 来源展示名：已登记类型走前端 i18n，未登记的新来源回退原始类型键 */

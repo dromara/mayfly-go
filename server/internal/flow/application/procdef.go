@@ -21,7 +21,7 @@ import (
 type Procdef interface {
 	base.App[*entity.Procdef]
 
-	GetPageList(condition *entity.Procdef, pageParam model.PageParam, orderBy ...string) (*model.PageResult[*entity.ProcdefPagePO], error)
+	GetPageList(ctx context.Context, condition *entity.Procdef, pageParam model.PageParam, orderBy ...string) (*model.PageResult[*entity.ProcdefPagePO], error)
 
 	// 保存流程实例信息
 	SaveProcdef(ctx context.Context, def *dto.SaveProcdef) error
@@ -74,8 +74,8 @@ var _ Procdef = (*procdefAppImpl)(nil)
 
 var _ (Procdef) = (*procdefAppImpl)(nil)
 
-func (p *procdefAppImpl) GetPageList(condition *entity.Procdef, pageParam model.PageParam, orderBy ...string) (*model.PageResult[*entity.ProcdefPagePO], error) {
-	return p.Repo.GetPageList(condition, pageParam, orderBy...)
+func (p *procdefAppImpl) GetPageList(ctx context.Context, condition *entity.Procdef, pageParam model.PageParam, orderBy ...string) (*model.PageResult[*entity.ProcdefPagePO], error) {
+	return p.Repo.GetPageList(ctx, condition, pageParam, orderBy...)
 }
 
 // validationOptions 组装保存期校验所需的上下文：条件组解析器 + 这份策略将要治理的场景。
@@ -123,7 +123,7 @@ func (p *procdefAppImpl) SaveProcdef(ctx context.Context, defParam *dto.SaveProc
 	}
 
 	if def.Id == 0 {
-		switch err := p.GetByCond(&entity.Procdef{DefKey: def.DefKey}); {
+		switch err := p.GetByCond(ctx, &entity.Procdef{DefKey: def.DefKey}); {
 		case err == nil:
 			return errorx.NewBizI(ctx, imsg.ErrProcdefKeyExist)
 		case !errors.Is(err, model.ErrNotFound):
@@ -139,7 +139,7 @@ func (p *procdefAppImpl) SaveProcdef(ctx context.Context, defParam *dto.SaveProc
 	var before *entity.TriggerPolicy
 	if def.Id != 0 {
 		action = entity.ProcdefPolicyActionUpdate
-		original, err := p.GetById(def.Id)
+		original, err := p.GetById(ctx, def.Id)
 		if err != nil {
 			return err
 		}
@@ -182,7 +182,7 @@ func (p *procdefAppImpl) DeleteProcdef(ctx context.Context, defId uint64) error 
 		return err
 	}
 
-	procdef, err := p.GetById(defId)
+	procdef, err := p.GetById(ctx, defId)
 	if err != nil {
 		return err
 	}
@@ -212,7 +212,7 @@ func (p *procdefAppImpl) DeleteProcdef(ctx context.Context, defId uint64) error 
 }
 
 func (p *procdefAppImpl) ListPolicyHistory(ctx context.Context, procdefId uint64, limit int) ([]*entity.ProcdefPolicyHis, error) {
-	return p.policyHisRepo.ListByProcdef(procdefId, limit)
+	return p.policyHisRepo.ListByProcdef(ctx, procdefId, limit)
 }
 
 // policyTextChanged 判断两份策略是否真的不同。
@@ -257,7 +257,7 @@ func (p *procdefAppImpl) GetProcdefByCodePath(ctx context.Context, codePaths ...
 	}
 
 	procdefId := relateIds[len(relateIds)-1]
-	procdef, err := p.GetById(procdefId)
+	procdef, err := p.GetById(ctx, procdefId)
 	if err != nil {
 		return nil, err
 	}
@@ -268,7 +268,10 @@ func (p *procdefAppImpl) GetProcdefByCodePath(ctx context.Context, codePaths ...
 }
 
 func (p *procdefAppImpl) GetProcdefByResource(ctx context.Context, resourceType int8, resourceCode string) (*entity.Procdef, error) {
-	resourceCodePaths := p.tagTreeApp.ListTagPathByTypeAndCode(resourceType, resourceCode)
+	resourceCodePaths, err := p.tagTreeApp.ListTagPathByTypeAndCode(ctx, resourceType, resourceCode)
+	if err != nil {
+		return nil, err
+	}
 	return p.GetProcdefByCodePath(ctx, resourceCodePaths...)
 }
 

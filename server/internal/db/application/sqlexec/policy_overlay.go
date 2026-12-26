@@ -33,12 +33,12 @@ const aclScopeTtl = 10 * time.Second
 
 // dbCodeReader 库编码读取的窄接口（ISP：IOC 按方法集匹配，无需依赖整个 Db 仓储）
 type dbCodeReader interface {
-	GetByCode(code string) (*entity.Db, error)
+	GetByCode(ctx context.Context, code string) (*entity.Db, error)
 }
 
 // tagPathReader 资源标签路径读取的窄接口
 type tagPathReader interface {
-	ListTagPathByTypeAndCode(resourceType int8, resourceCode string) []string
+	ListTagPathByTypeAndCode(ctx context.Context, resourceType int8, resourceCode string) ([]string, error)
 }
 
 type cachedPolicyScope struct {
@@ -64,7 +64,7 @@ func (a *tableAclAppImpl) policyScope(ctx context.Context, dbCode string) (acces
 		return cached.scope, nil
 	}
 
-	db, err := a.dbRepo.GetByCode(dbCode)
+	db, err := a.dbRepo.GetByCode(ctx, dbCode)
 	if err != nil {
 		return accessentity.Scope{}, err
 	}
@@ -73,7 +73,11 @@ func (a *tableAclAppImpl) policyScope(ctx context.Context, dbCode string) (acces
 	}
 	scope := accessentity.Scope{Type: int8(tagentity.TagTypeDb), Ref: db.Code}
 	if a.tagApp != nil {
-		scope.Paths = a.tagApp.ListTagPathByTypeAndCode(int8(tagentity.TagTypeDb), db.Code)
+		paths, err := a.tagApp.ListTagPathByTypeAndCode(ctx, int8(tagentity.TagTypeDb), db.Code)
+		if err != nil {
+			return accessentity.Scope{}, err
+		}
+		scope.Paths = paths
 	}
 
 	a.scopeMu.Lock()

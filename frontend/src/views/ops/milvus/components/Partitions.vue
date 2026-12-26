@@ -28,24 +28,26 @@
         </el-table>
     </div>
 
-    <el-dialog v-model="createDialog.visible" :title="$t('milvus.createPartition')" width="500px" :close-on-click-modal="false">
-        <auto-form ref="createFormRef" v-model="createForm" :items="createItems" label-width="auto" />
-        <template #footer>
-            <el-button :disabled="createLoading" @click="createDialog.visible = false">{{ $t('common.cancel') }}</el-button>
-            <el-button type="primary" @click="submitCreate" :loading="createLoading">{{ $t('common.confirm') }}</el-button>
-        </template>
-    </el-dialog>
+    <MilvusCreateDialog
+        v-model:visible="createDialog.visible"
+        v-model:form="createForm"
+        :title="$t('milvus.createPartition')"
+        :items="createItems"
+        :loading="createLoading"
+        @confirm="submitCreate"
+    />
 </template>
 
 <script setup lang="ts">
 import { Msg, useI18nConfirm } from '@/hooks/useI18n';
-import { AutoForm, type AutoFormItem } from '@/components/auto-form';
+import type { AutoFormItem } from '@/components/auto-form';
 import { useMilvusStore } from '@/views/ops/milvus/resource/store';
 import { storeToRefs } from 'pinia';
 import { onMounted, ref, watch } from 'vue';
 import { milvusApi, perms } from '../api';
 import type { IPartition } from '../types';
 import { useMilvusCreateDialog } from './composables/useMilvusCreateDialog';
+import MilvusCreateDialog from './MilvusCreateDialog.vue';
 
 const props = defineProps<{
     milvusCode: string;
@@ -85,7 +87,7 @@ const loadList = async () => {
     }
 };
 
-const { createDialog, createFormRef, createLoading, createForm, handleCreate, submitCreate } = useMilvusCreateDialog({
+const { createDialog, createLoading, createForm, handleCreate, submitCreate } = useMilvusCreateDialog({
     initialForm: () => ({ name: '' }),
     submit: (form) => milvusApi.createPartition(props.milvusCode, milvusStore.selectedCollection, form),
     reload: () => loadList(),
@@ -127,7 +129,7 @@ onMounted(() => {
 
 watch(selectedCollection, () => void loadList());
 
-watch([() => props.milvusCode, () => milvusStore.authCertName], () => {
+watch([() => props.milvusCode, () => milvusStore.authCertCode], () => {
     // 先清空旧库/旧集合并重置选中集合（会触发 selectedCollection watch 清空列表），再按当前状态加载
     list.value = [];
     milvusStore.clear();

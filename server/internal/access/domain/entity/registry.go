@@ -496,10 +496,10 @@ func kindDeclarationDiff(a, b *ObjectKind) []string {
 		problems = append(problems, "volatile flag differs")
 	}
 	problems = append(problems, patternSpecDiff(a.Pattern, b.Pattern)...)
-	if !sameInt8Set(a.Parent, b.Parent) {
+	if !sameSet(a.Parent, b.Parent) {
 		problems = append(problems, "parent resource types differ")
 	}
-	if !sameActionSet(a.Actions, b.Actions) {
+	if !sameSet(a.Actions, b.Actions) {
 		problems = append(problems, "actions differ")
 	}
 	return problems
@@ -533,28 +533,11 @@ func patternSpecDiff(a, b PatternSpec) []string {
 	return problems
 }
 
-func sameInt8Set(a, b []int8) bool {
+func sameSet[T comparable](a, b []T) bool {
 	if len(a) != len(b) {
 		return false
 	}
-	seen := make(map[int8]int, len(a))
-	for _, v := range a {
-		seen[v]++
-	}
-	for _, v := range b {
-		if seen[v] == 0 {
-			return false
-		}
-		seen[v]--
-	}
-	return true
-}
-
-func sameActionSet(a, b []Action) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	seen := make(map[Action]int, len(a))
+	seen := make(map[T]int, len(a))
 	for _, v := range a {
 		seen[v]++
 	}

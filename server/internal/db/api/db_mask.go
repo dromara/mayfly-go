@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"mayfly-go/internal/db/api/form"
 	"mayfly-go/internal/db/application"
 	"mayfly-go/internal/db/application/mask"
@@ -15,10 +16,10 @@ import (
 )
 
 type DbMask struct {
-	maskApp     mask.MaskRuleApp      `inject:"T"`
-	instanceApp application.Instance  `inject:"T"`
-	dbApp       application.Db        `inject:"T"`
-	tagApp      tagapp.TagTreeService `inject:"T"`
+	maskApp     mask.MaskRuleApp     `inject:"T"`
+	instanceApp application.Instance `inject:"T"`
+	dbApp       application.Db       `inject:"T"`
+	tagApp      tagapp.TagTreeReader `inject:"T"`
 }
 
 func (d *DbMask) ReqConfs() *req.Confs {
@@ -50,7 +51,7 @@ func (d *DbMask) ReqConfs() *req.Confs {
 // @router /api/dbs/mask-rules [get]
 func (d *DbMask) Rules(rc *req.Ctx) {
 	queryCond := rc.BindQuery[entity.DbMaskRuleQuery]()
-	res, err := d.maskApp.GetRulePageList(queryCond)
+	res, err := d.maskApp.GetRulePageList(rc.MetaCtx, queryCond)
 	biz.ErrIsNil(err)
 	rc.ResData = res
 }
@@ -91,16 +92,16 @@ func (d *DbMask) Columns(rc *req.Ctx) {
 	if queryCond.InstanceCode != "" {
 		assertInstanceResourceAccess(rc, d.instanceApp, queryCond.InstanceCode)
 	} else {
-		queryCond.AccessibleInstanceCodes = d.accessibleInstanceCodes(rc.GetLoginAccount().Id)
+		queryCond.AccessibleInstanceCodes = d.accessibleInstanceCodes(rc.MetaCtx, rc.GetLoginAccount().Id)
 	}
-	res, err := d.maskApp.GetTagPageList(queryCond)
+	res, err := d.maskApp.GetTagPageList(rc.MetaCtx, queryCond)
 	biz.ErrIsNil(err)
 	rc.ResData = res
 }
 
 // accessibleInstanceCodes 返回当前账号可访问的数据库实例 code，供跨实例列表在分页前收窄范围。
-func (d *DbMask) accessibleInstanceCodes(accountId uint64) []string {
-	codes := d.tagApp.GetAccountResourceCodes(accountId, "", tagentity.TagTypeDbInstance)
+func (d *DbMask) accessibleInstanceCodes(ctx context.Context, accountId uint64) []string {
+	codes := d.tagApp.GetAccountResourceCodes(ctx, accountId, "", tagentity.TagTypeDbInstance)
 	if len(codes) == 0 {
 		return []string{}
 	}
@@ -134,10 +135,10 @@ func (d *DbMask) SaveColumn(rc *req.Ctx) {
 		Remark:       form.Remark,
 	}
 	tag.Id = form.Id
-	d.resolveColumnDb(tag)
+	d.resolveColumnDb(rc.MetaCtx, tag)
 	assertInstanceResourceAccess(rc, d.instanceApp, tag.InstanceCode)
 	if tag.Id > 0 {
-		existing, err := d.maskApp.GetTagById(tag.Id)
+		existing, err := d.maskApp.GetTagById(rc.MetaCtx, tag.Id)
 		biz.ErrIsNil(err)
 		biz.IsTrue(existing != nil && existing.InstanceCode == tag.InstanceCode, "mask column tag does not belong to this instance")
 	}
@@ -145,9 +146,9 @@ func (d *DbMask) SaveColumn(rc *req.Ctx) {
 }
 
 // resolveColumnDb 以稳定 code 为数据库标签身份并派生实例 code；实例级通配标签仍使用 instanceCode。
-func (d *DbMask) resolveColumnDb(tag *entity.DbMaskColumn) {
+func (d *DbMask) resolveColumnDb(ctx context.Context, tag *entity.DbMaskColumn) {
 	if tag.DbCode != "" {
-		db, err := d.dbApp.GetByCode(tag.DbCode)
+		db, err := d.dbApp.GetByCode(ctx, tag.DbCode)
 		biz.ErrIsNil(err)
 		biz.IsTrue(db != nil, "db not found")
 		tag.InstanceCode = db.InstanceCode
@@ -170,7 +171,7 @@ func maskColumnDbNameMatches(db *entity.Db, dbName string) bool {
 func (d *DbMask) DeleteColumn(rc *req.Ctx) {
 	id := cast.ToUint64(rc.PathParam("id"))
 	biz.IsTrue(id > 0, "id error")
-	tag, err := d.maskApp.GetTagById(id)
+	tag, err := d.maskApp.GetTagById(rc.MetaCtx, id)
 	biz.ErrIsNil(err)
 	biz.IsTrue(tag != nil, "mask column tag not found")
 	assertInstanceResourceAccess(rc, d.instanceApp, tag.InstanceCode)

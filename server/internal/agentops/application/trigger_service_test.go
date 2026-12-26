@@ -105,7 +105,7 @@ func TestSaveTriggerValidation(t *testing.T) {
 	// 展示字段（负责人账号名/备注）收敛进 extra：保存后读回必须还原（BeforeSave/AfterFind 成对生效）
 	ok.Remark = "告警自动诊断"
 	require.NoError(t, svc.SaveTrigger(ctx, ok))
-	okReloaded, err := svc.GetById(ok.Id)
+	okReloaded, err := svc.GetById(ctx, ok.Id)
 	require.NoError(t, err)
 	require.Equal(t, "ops", okReloaded.OwnerUsername, "负责人账号名必须随 extra 落库并读回")
 	require.Equal(t, "告警自动诊断", okReloaded.Remark)
@@ -126,7 +126,7 @@ func TestSaveTriggerValidation(t *testing.T) {
 	wh.Name = "wh-renamed"
 	wh.WebhookToken = ""
 	require.NoError(t, svc.SaveTrigger(ctx, wh))
-	reloaded, err := svc.GetById(wh.Id)
+	reloaded, err := svc.GetById(ctx, wh.Id)
 	require.NoError(t, err)
 	require.Equal(t, "wh-renamed", reloaded.Name)
 	require.Equal(t, origToken, wh.WebhookToken, "保留的是库中现值而非传入的空值")
@@ -137,7 +137,7 @@ func TestSaveTriggerValidation(t *testing.T) {
 	require.NoError(t, err)
 	require.NotEmpty(t, newToken)
 	require.NotEqual(t, origToken, newToken, "轮换必须得到新令牌")
-	afterRotate, err := svc.GetById(wh.Id)
+	afterRotate, err := svc.GetById(ctx, wh.Id)
 	require.NoError(t, err)
 	require.Equal(t, newToken, afterRotate.WebhookToken, "轮换后的库中值即新令牌（旧地址随之失效）")
 
@@ -151,7 +151,7 @@ func TestSaveTriggerValidation(t *testing.T) {
 	require.NoError(t, svc.SaveTrigger(ctx, wh))
 	wh.CooldownSeconds = 0
 	require.NoError(t, svc.SaveTrigger(ctx, wh))
-	persisted, err := svc.GetById(wh.Id)
+	persisted, err := svc.GetById(ctx, wh.Id)
 	require.NoError(t, err)
 	require.Zero(t, persisted.CooldownSeconds, "冷却改回 0 必须落库（旧写法结构体更新会跳过零值）")
 	require.NotNil(t, persisted.UpdateTime, "显式列更新仍必须维护修改审计列")
@@ -174,7 +174,7 @@ func TestDispatchMatchesAndEnqueues(t *testing.T) {
 	require.NoError(t, svc.Dispatch(ctx, evt))
 
 	var run entity.Run
-	require.NoError(t, runSvc.GetByCond(model.NewCond().EqStrict("triggerRef", "100").Dest(&run)))
+	require.NoError(t, runSvc.GetByCond(ctx, model.NewCond().EqStrict("triggerRef", "100").Dest(&run)))
 	require.Equal(t, entity.TriggerTypeEvent, run.TriggerType)
 	require.Equal(t, entity.RunStatusQueued, run.Status, "工作池未启动，运行应保持 queued")
 	require.Equal(t, uint64(7), run.OwnerAccountId)
@@ -186,7 +186,7 @@ func TestDispatchMatchesAndEnqueues(t *testing.T) {
 	require.Contains(t, run.IdempotencyKey, "event:")
 	require.Contains(t, run.IdempotencyKey, evt.DedupKey())
 
-	reloaded, err := svc.GetById(tr.Id)
+	reloaded, err := svc.GetById(ctx, tr.Id)
 	require.NoError(t, err)
 	require.NotNil(t, reloaded.LastFireTime, "派发后须记录触发时间（冷却基线）")
 }
@@ -202,7 +202,7 @@ func TestDispatchNoMatchOrDisabledSkips(t *testing.T) {
 
 	// machine 事件不命中 db 触发器；禁用触发器不参与匹配
 	require.NoError(t, svc.Dispatch(ctx, alertEvent("1", "machine", "P0", "res-3", 1000)))
-	cnt, err := runSvc.CountByCond(&entity.Run{})
+	cnt, err := runSvc.CountByCond(ctx, &entity.Run{})
 	require.NoError(t, err)
 	require.Equal(t, int64(0), cnt, "不匹配/禁用的触发器不得入队")
 }
@@ -225,7 +225,7 @@ func TestDispatchUnusableMatchConditionFailsClosed(t *testing.T) {
 	require.NoError(t, svc.Dispatch(ctx, alertEvent("1", "machine", "P0", "res-3", 1000)))
 	require.NoError(t, svc.Dispatch(ctx, alertEvent("2", "db", "P2", "res-4", 1001)))
 
-	cnt, err := runSvc.CountByCond(&entity.Run{})
+	cnt, err := runSvc.CountByCond(ctx, &entity.Run{})
 	require.NoError(t, err)
 	require.Equal(t, int64(0), cnt, "条件不可用的触发器必须被跳过：按零值匹配会把每条事件都派生成运行")
 }
@@ -242,7 +242,7 @@ func TestDispatchIdempotency(t *testing.T) {
 	require.NoError(t, svc.Dispatch(ctx, evt))
 	require.NoError(t, svc.Dispatch(ctx, evt), "重复投递不得报错")
 
-	cnt, err := runSvc.CountByCond(model.NewCond().EqStrict("triggerRef", "55"))
+	cnt, err := runSvc.CountByCond(ctx, model.NewCond().EqStrict("triggerRef", "55"))
 	require.NoError(t, err)
 	require.Equal(t, int64(1), cnt, "同一事件重复投递须被幂等键去重")
 }
@@ -258,7 +258,7 @@ func TestDispatchCooldown(t *testing.T) {
 	require.NoError(t, svc.Dispatch(ctx, alertEvent("1", "machine", "P0", "res-3", 1000)))
 	require.NoError(t, svc.Dispatch(ctx, alertEvent("2", "machine", "P0", "res-3", 2000)), "不同事件（不同 dedupKey）")
 
-	cnt, err := runSvc.CountByCond(&entity.Run{})
+	cnt, err := runSvc.CountByCond(ctx, &entity.Run{})
 	require.NoError(t, err)
 	require.Equal(t, int64(1), cnt, "冷却窗口内的第二个事件应被抑制")
 }
@@ -274,7 +274,7 @@ func TestDispatchMultipleTriggersEachFire(t *testing.T) {
 
 	require.NoError(t, svc.Dispatch(ctx, alertEvent("9", "machine", "P0", "res-3", 1000)))
 
-	cnt, err := runSvc.CountByCond(model.NewCond().EqStrict("triggerRef", "9"))
+	cnt, err := runSvc.CountByCond(ctx, model.NewCond().EqStrict("triggerRef", "9"))
 	require.NoError(t, err)
 	require.Equal(t, int64(2), cnt, "同一事件命中两个触发器应各产出一个 Run")
 }
@@ -300,7 +300,7 @@ func TestDispatchBoundTaskReusesConfig(t *testing.T) {
 	require.NoError(t, svc.Dispatch(ctx, alertEvent("77", "db", "P1", "res-1", 1000)))
 
 	var run entity.Run
-	require.NoError(t, runSvc.GetByCond(model.NewCond().EqStrict("triggerRef", "77").Dest(&run)))
+	require.NoError(t, runSvc.GetByCond(ctx, model.NewCond().EqStrict("triggerRef", "77").Dest(&run)))
 	require.Equal(t, tk.Name, run.Title)
 	require.Equal(t, "检查慢查询", run.Instruction)
 	require.Equal(t, headless.ProfileReviewer, run.ProfileId)
@@ -342,7 +342,7 @@ func TestDispatchWebhook(t *testing.T) {
 	require.Equal(t, "诊断外部事件", run.Instruction)
 	require.Equal(t, uint64(7), run.OwnerAccountId)
 
-	cnt, err := runSvc.CountByCond(model.NewCond().EqStrict("triggerRef", "ext-1"))
+	cnt, err := runSvc.CountByCond(ctx, model.NewCond().EqStrict("triggerRef", "ext-1"))
 	require.NoError(t, err)
 	require.Equal(t, int64(1), cnt)
 
@@ -375,7 +375,7 @@ func TestDispatchWebhookFallbackSourceRef(t *testing.T) {
 	// 同窗口内重复投递（无 sourceRef、无 occurredAt）被同一幂等键去重
 	_, err = svc.DispatchWebhook(ctx, token, map[string]any{"resourceType": "machine"})
 	require.NoError(t, err)
-	cnt, err := runSvc.CountByCond(model.NewCond().EqStrict("triggerRef", fallbackRef))
+	cnt, err := runSvc.CountByCond(ctx, model.NewCond().EqStrict("triggerRef", fallbackRef))
 	require.NoError(t, err)
 	require.Equal(t, int64(1), cnt, "同投递窗口内的重复推送须去重")
 
@@ -384,7 +384,7 @@ func TestDispatchWebhookFallbackSourceRef(t *testing.T) {
 	require.NoError(t, err)
 	_, err = svc.DispatchWebhook(ctx, token, map[string]any{"sourceRef": "evt-b"})
 	require.NoError(t, err)
-	cnt, err = runSvc.CountByCond(model.NewCond().EqStrict("triggerType", entity.TriggerTypeEvent))
+	cnt, err = runSvc.CountByCond(ctx, model.NewCond().EqStrict("triggerType", entity.TriggerTypeEvent))
 	require.NoError(t, err)
 	require.Equal(t, int64(3), cnt, "不同事件必须各自派生运行")
 }
@@ -404,7 +404,7 @@ func TestDispatchWebhookNoCooldownStillDispatchesOnSameSecond(t *testing.T) {
 		require.NotNil(t, run)
 		require.Equal(t, ref, run.TriggerRef)
 	}
-	cnt, err := runSvc.CountByCond(model.NewCond().EqStrict("triggerType", entity.TriggerTypeEvent))
+	cnt, err := runSvc.CountByCond(ctx, model.NewCond().EqStrict("triggerType", entity.TriggerTypeEvent))
 	require.NoError(t, err)
 	require.Equal(t, int64(3), cnt)
 }

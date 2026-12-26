@@ -6,6 +6,8 @@
  * - 类型名模式匹配
  * - 列级 DDL 构建辅助（类型长度、默认值格式化、列名新旧值解析）
  * - 默认索引预设
+ * - 建表/删表/改索引的默认 DDL（postgres/dm 直接继承，oracle 等差异方言覆写）
+ * - 数据类型映射与值包装的默认实现
  *
  * 各方言继承后仅覆写差异点（如 genColumnBasicSql 的自增表达、getDefaultValueSql 的类型判定等），
  * 新增 schema 型方言无需从零实现 DbDialect 全部方法——只需描述自身差异（开闭原则）。
@@ -28,7 +30,7 @@ import type {
     DataType,
     DuplicateStrategy,
 } from '../types';
-import { matchType as _matchType, buildSchemaTable, escapeSqlStringLiteral } from './utils';
+import { matchType as _matchType, buildSchemaTable, escapeSqlStringLiteral, extractSchema, getDefaultDataType, QuoteEscape, wrapValueDefault } from './utils';
 
 /**
  * Schema 型方言 DDL 共享基类。
@@ -39,7 +41,7 @@ import { matchType as _matchType, buildSchemaTable, escapeSqlStringLiteral } fro
  *
  * 子类须自行实现 getInfo / getCapabilities / getEditorCompletions 等元信息方法，
  * 以及 getDefaultSelectSql / getPageSql / getPreviewSql / getPageSnippet 等查询域方法，
- * 还有 getCreateTableSql / getModifyColumnSql 等方言差异较大的 DDL 方法。
+ * 还有 getModifyColumnSql 等方言差异较大的 DDL 方法。
  */
 export abstract class SchemaDialectBase implements DbDialect {
     // ==================== 公共辅助方法（子类及外部均可调用） ====================
@@ -190,6 +192,86 @@ export abstract class SchemaDialectBase implements DbDialect {
         return sql.join(';');
     }
 
+    /**
+     * 生成建表 SQL（含表/列注释）。
+     *
+     * 默认实现适用于 postgres/dm 等 schema 型方言；建表语法差异较大的方言
+     * （如 oracle 的 IDENTITY/序列）应覆写本方法。
+     */
+    getCreateTableSql(data: TableEditContext): string {
+        const dbTable = buildSchemaTable(this.quoteIdentifier, data.db, data.tableName);
+        const pks: string[] = [];
+        const fields: string[] = [];
+        let columCommentSql = '';
+        data.fields.res.forEach((item: ColumnDefinition) => {
+            item.name && fields.push(this.genColumnBasicSql(item));
+            if (item.isPrimaryKey) {
+                pks.push(this.quoteIdentifier(item.name));
+            }
+            if (item.comment) {
+                columCommentSql += `COMMENT ON COLUMN ${dbTable}.${this.quoteIdentifier(item.name)} IS '${QuoteEscape(item.comment)}';`;
+            }
+        });
+        // 建表（必须带 schema 限定，否则可能建到连接默认 schema 而非目标 schema）
+        const pkClause = pks.length > 0 ? `,\n  PRIMARY KEY (${pks.join(',')})` : '';
+        const createSql = `CREATE TABLE ${dbTable} (\n  ${fields.join(',\n  ')}${pkClause}\n);`;
+        const tableCommentSql = data.tableComment ? `COMMENT ON TABLE ${dbTable} IS '${QuoteEscape(data.tableComment)}';` : '';
+        return createSql + tableCommentSql + columCommentSql;
+    }
+
+    /** 生成删表 SQL（带 schema 限定，避免落到默认 schema 的同名表） */
+    getDropTableSql(db: string, table: string): string {
+        return `DROP TABLE ${buildSchemaTable(this.quoteIdentifier, db, table)}`;
+    }
+
+    /**
+     * 生成索引变更 SQL（不能直接修改索引名与字段，需先删后加）。
+     *
+     * 默认实现适用于 dm/oracle 等方言；需要索引注释或方言专属索引语法的方言（如 postgres）
+     * 应覆写本方法。
+     */
+    getModifyIndexSql(tableData: TableEditContext, tableName: string, changeData: ChangeDiff<IndexDefinition>): string {
+        const dbTable = buildSchemaTable(this.quoteIdentifier, tableData.db, tableName);
+        const schema = extractSchema(tableData.db);
+        const dropIndexNames: string[] = [];
+        const addIndexes: IndexDefinition[] = [];
+
+        changeData.upd.forEach((a) => {
+            dropIndexNames.push(a.indexName);
+            addIndexes.push(a);
+        });
+        changeData.del.forEach((a) => {
+            dropIndexNames.push(a.indexName);
+        });
+        changeData.add.forEach((a) => {
+            addIndexes.push(a);
+        });
+
+        if (dropIndexNames.length === 0 && addIndexes.length === 0) {
+            return '';
+        }
+        const sql: string[] = [];
+        dropIndexNames.forEach((a) => {
+            const idxRef = schema ? `${this.quoteIdentifier(schema)}.${this.quoteIdentifier(a)}` : this.quoteIdentifier(a);
+            sql.push(`DROP INDEX ${idxRef}`);
+        });
+        addIndexes.forEach((a) => {
+            const cols = a.columnNames.map((c: string) => this.quoteIdentifier(c)).join(',');
+            sql.push(`CREATE ${a.unique ? 'UNIQUE ' : ''}INDEX ${this.quoteIdentifier(a.indexName)} ON ${dbTable} (${cols})`);
+        });
+        return sql.join(';');
+    }
+
+    /** 通用数据类型映射（多数 schema 型方言一致；oracle 等日期语义不同的方言可覆写） */
+    getDataType(columnType: string): DataType {
+        return getDefaultDataType(columnType) as DataType;
+    }
+
+    /** 通用值包装（字符加引号并转义，数值/布尔原样返回；oracle 等日期格式不同的方言可覆写） */
+    wrapValue(columnType: string, value: unknown): string | number {
+        return wrapValueDefault(columnType, value) as string | number;
+    }
+
     // ==================== 以下方法为抽象要求，子类必须实现 ====================
 
     abstract getInfo(): DialectInfo;
@@ -200,12 +282,7 @@ export abstract class SchemaDialectBase implements DbDialect {
     abstract getPreviewSql(sql: string, limit?: number): string;
     abstract getPageSnippet(): SqlSnippetTemplate;
     abstract getDefaultColumns(): ColumnDefinition[];
-    abstract getCreateTableSql(tableData: TableEditContext): string;
-    abstract getDropTableSql(db: string, table: string): string;
     abstract getModifyColumnSql(tableData: TableEditContext, tableName: string, changeData: ChangeDiff<ColumnDefinition>): string;
-    abstract getModifyIndexSql(tableData: TableEditContext, tableName: string, changeData: ChangeDiff<IndexDefinition>): string;
     abstract getModifyTableInfoSql(tableData: TableInfoEditContext): string;
-    abstract getDataType(columnType: string): DataType;
-    abstract wrapValue(columnType: string, value: unknown): string | number | boolean | null;
     abstract getBatchInsertPreviewSql(tableName: string, columns: string[], duplicateStrategy: DuplicateStrategy): string;
 }

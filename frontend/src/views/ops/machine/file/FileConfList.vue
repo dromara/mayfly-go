@@ -18,7 +18,7 @@
         >
             <machine-file
                 :machine-code="machineCode ?? undefined"
-                :auth-cert-name="props.authCertName"
+                :auth-cert-code="props.authCertCode"
                 :file-id="fileDialog.fileId"
                 :path="fileDialog.path"
                 :variant="variant"
@@ -29,7 +29,7 @@
             :title="fileContent.title"
             v-model:visible="fileContent.contentVisible"
             :machine-code="machineCode ?? undefined"
-            :auth-cert-name="props.authCertName"
+            :auth-cert-code="props.authCertCode"
             :file-id="fileContent.fileId"
             :path="fileContent.path"
             :variant="variant"
@@ -48,7 +48,7 @@ const MachineFileContent = defineAsyncComponent(() => import('./MachineFileConte
 
 const props = defineProps({
     variant: { type: String, default: 'ssh' },
-    authCertName: { type: String },
+    authCertCode: { type: String },
     title: { type: String },
     openFileManager: { type: Boolean, default: true }, // true: 点击目录配置在本组件抽屉里打开文件管理器；false: 抛给父组件（tab 场景）
 });

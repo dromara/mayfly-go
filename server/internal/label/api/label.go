@@ -1,14 +1,13 @@
 package api
 
 import (
+	"mayfly-go/internal/label/api/form"
 	"mayfly-go/internal/label/application"
 	"mayfly-go/internal/label/domain/entity"
 	"mayfly-go/internal/label/imsg"
 	"mayfly-go/pkg/biz"
 	"mayfly-go/pkg/req"
 	"mayfly-go/pkg/utils/collx"
-
-	"github.com/spf13/cast"
 )
 
 type Label struct {
@@ -41,7 +40,7 @@ func (l *Label) ReqConfs() *req.Confs {
 
 func (l *Label) List(rc *req.Ctx) {
 	condition := rc.BindQuery[entity.LabelQuery]()
-	res, err := l.labelApp.GetLabelList(condition)
+	res, err := l.labelApp.GetLabelList(rc.MetaCtx, condition)
 	biz.ErrIsNil(err)
 	rc.ResData = res
 }
@@ -61,25 +60,29 @@ func (l *Label) ListValues(rc *req.Ctx) {
 
 func (l *Label) Autocomplete(rc *req.Ctx) {
 	labelKey := rc.Query("key")
-	items, err := l.labelApp.GetAutocomplete(labelKey)
+	items, err := l.labelApp.GetAutocomplete(rc.MetaCtx, labelKey)
 	biz.ErrIsNil(err)
 	rc.ResData = items
 }
 
 func (l *Label) Save(rc *req.Ctx) {
-	label := rc.BindJson[entity.Label]()
+	labelForm := rc.BindJson[form.LabelForm]()
+	label := &entity.Label{LabelKey: labelForm.LabelKey, LabelValue: labelForm.LabelValue}
+	label.Extra = labelForm.Extra
 	biz.ErrIsNil(l.labelApp.SaveLabel(rc.MetaCtx, label))
 	rc.ResData = label.Id
 }
 
 func (l *Label) Update(rc *req.Ctx) {
-	label := rc.BindJson[entity.Label]()
-	label.Id = cast.ToUint64(rc.PathParam("id"))
+	labelForm := rc.BindJson[form.LabelForm]()
+	label := &entity.Label{LabelKey: labelForm.LabelKey, LabelValue: labelForm.LabelValue}
+	label.Extra = labelForm.Extra
+	label.Id = rc.PathId("id", imsg.ErrLabelNotFound)
 	biz.ErrIsNil(l.labelApp.SaveLabel(rc.MetaCtx, label))
 }
 
 func (l *Label) Delete(rc *req.Ctx) {
-	id := cast.ToUint64(rc.PathParam("id"))
+	id := rc.PathId("id", imsg.ErrLabelNotFound)
 	rc.ReqParam = id
 	biz.ErrIsNil(l.labelApp.DeleteLabel(rc.MetaCtx, id))
 }
@@ -95,20 +98,24 @@ func (l *Label) ListBindings(rc *req.Ctx) {
 }
 
 func (l *Label) SaveBindings(rc *req.Ctx) {
-	bindings := rc.BindJson[[]entity.LabelBinding]()
-	// 转换为指针切片
-	ptrBindings := make([]*entity.LabelBinding, len(*bindings))
-	for i := range *bindings {
-		ptrBindings[i] = &(*bindings)[i]
+	forms := rc.BindJson[[]form.LabelBindingForm]()
+	// 按白名单重建绑定项：客户端传入的 id / 审计字段一律忽略
+	bindings := make([]*entity.LabelBinding, 0, len(*forms))
+	for _, f := range *forms {
+		bindings = append(bindings, &entity.LabelBinding{
+			LabelId:    f.LabelId,
+			TargetType: f.TargetType,
+			TargetCode: f.TargetCode,
+		})
 	}
-	if len(ptrBindings) > 0 {
-		rc.ReqParam = collx.Kvs("targetType", ptrBindings[0].TargetType, "targetCode", ptrBindings[0].TargetCode)
+	if len(bindings) > 0 {
+		rc.ReqParam = collx.Kvs("targetType", bindings[0].TargetType, "targetCode", bindings[0].TargetCode)
 	}
-	biz.ErrIsNil(l.labelBindingApp.SaveBindings(rc.MetaCtx, ptrBindings))
+	biz.ErrIsNil(l.labelBindingApp.SaveBindings(rc.MetaCtx, bindings))
 }
 
 func (l *Label) DeleteBinding(rc *req.Ctx) {
-	labelId := cast.ToUint64(rc.PathParam("labelId"))
+	labelId := rc.PathId("labelId", imsg.ErrLabelNotFound)
 	targetType := rc.PathParam("targetType")
 	targetCode := rc.PathParam("targetCode")
 	rc.ReqParam = collx.Kvs("labelId", labelId, "targetType", targetType, "targetCode", targetCode)
@@ -120,7 +127,7 @@ func (l *Label) DeleteBinding(rc *req.Ctx) {
 // 返回：map[targetCode]LabelBindingVO[]
 func (l *Label) FillBindings(rc *req.Ctx) {
 	type fillReq struct {
-		TargetType  string   `json:"targetType"`
+		TargetType  string   `json:"targetType" binding:"required,max=50" msg:"required=目标类型不能为空,max=目标类型长度不能超过50个字符"`
 		TargetCodes []string `json:"targetCodes"`
 	}
 	reqBody := rc.BindJson[fillReq]()

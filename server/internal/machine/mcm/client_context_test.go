@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/rsa"
+	"errors"
 	"io"
 	"net"
 	"testing"
@@ -53,6 +54,99 @@ func newExecTestClient(t *testing.T, addr string) *Cli {
 	conn := &sshConn{client: sshClient}
 	t.Cleanup(func() { _ = conn.Close() })
 	return &Cli{sshConn: conn, Info: new(MachineInfo)}
+}
+
+// TestGetMachineCliRetryUsesCurrentCallerCtx 建池失败后池对象仍在池组里且缓存为空，重试复用旧工厂；
+// 工厂回调必须吃本次取连接方的 ctx，不能吃建池首请求已被取消的 ctx（否则重试恒报 context canceled）。
+func TestGetMachineCliRetryUsesCurrentCallerCtx(t *testing.T) {
+	const code = "machine_cli_stale_ctx"
+	defer DeleteCli(code)
+
+	type ctxKey struct{}
+	firstCtx, cancelFirst := context.WithCancel(context.WithValue(context.Background(), ctxKey{}, "first"))
+	var seen []any
+	getMachine := func(ctx context.Context) (*MachineInfo, error) {
+		seen = append(seen, ctx.Value(ctxKey{}))
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		return nil, errors.New("ssh unreachable")
+	}
+
+	if _, err := GetMachineCli(firstCtx, code, "fp", getMachine); err == nil {
+		t.Fatal("首轮应失败")
+	}
+	poolKey := CliPoolKey(code, "fp")
+	firstPool, ok := poolGroup.Get(poolKey)
+	if !ok {
+		t.Fatal("首轮失败后连接池对象应留在池组中供重试复用")
+	}
+	cancelFirst()
+
+	retryCtx := context.WithValue(context.Background(), ctxKey{}, "retry")
+	_, err := GetMachineCli(retryCtx, code, "fp", getMachine)
+	if retryPool, ok := poolGroup.Get(poolKey); !ok || retryPool != firstPool {
+		t.Fatal("重试必须复用首轮建池的工厂实例，否则本用例未覆盖旧工厂路径")
+	}
+	if errors.Is(err, context.Canceled) {
+		t.Fatalf("重试吃到了首轮已取消的 ctx，报 context canceled 而非真实错误: %v", err)
+	}
+	if err == nil || err.Error() != "ssh unreachable" {
+		t.Fatalf("重试应返回真实建连错误，实际: %v", err)
+	}
+	if len(seen) != 2 || seen[0] != "first" || seen[1] != "retry" {
+		t.Fatalf("工厂回调应依次收到本次取连接方的 ctx，实际: %v", seen)
+	}
+	DeleteCli(code)
+	if _, ok := poolGroup.Get(poolKey); ok {
+		t.Fatal("DeleteCli 必须回收从未建成过连接的空池")
+	}
+}
+
+// TestGetSshTunnelMachineByCodeRetryUsesCurrentCallerCtx 同上，锁隧道池工厂的 ctx 透传。
+func TestGetSshTunnelMachineByCodeRetryUsesCurrentCallerCtx(t *testing.T) {
+	const code = "machine_tunnel_stale_ctx"
+	defer CloseSshTunnelMachineByCode(code)
+
+	type ctxKey struct{}
+	firstCtx, cancelFirst := context.WithCancel(context.WithValue(context.Background(), ctxKey{}, "first"))
+	var seen []any
+	getMachine := func(ctx context.Context) (*MachineInfo, error) {
+		seen = append(seen, ctx.Value(ctxKey{}))
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		return nil, errors.New("ssh tunnel unreachable")
+	}
+
+	if _, err := GetSshTunnelMachineByCode(firstCtx, code, "fp", getMachine); err == nil {
+		t.Fatal("首轮应失败")
+	}
+	poolKey := TunnelPoolKey(code, "fp")
+	firstPool, ok := tunnelPoolGroup.Get(poolKey)
+	if !ok {
+		t.Fatal("首轮失败后隧道池对象应留在池组中供重试复用")
+	}
+	cancelFirst()
+
+	retryCtx := context.WithValue(context.Background(), ctxKey{}, "retry")
+	_, err := GetSshTunnelMachineByCode(retryCtx, code, "fp", getMachine)
+	if retryPool, ok := tunnelPoolGroup.Get(poolKey); !ok || retryPool != firstPool {
+		t.Fatal("重试必须复用首轮建池的工厂实例，否则本用例未覆盖旧工厂路径")
+	}
+	if errors.Is(err, context.Canceled) {
+		t.Fatalf("重试吃到了首轮已取消的 ctx，报 context canceled 而非真实错误: %v", err)
+	}
+	if err == nil || err.Error() != "ssh tunnel unreachable" {
+		t.Fatalf("重试应返回真实建连错误，实际: %v", err)
+	}
+	if len(seen) != 2 || seen[0] != "first" || seen[1] != "retry" {
+		t.Fatalf("工厂回调应依次收到本次取连接方的 ctx，实际: %v", seen)
+	}
+	CloseSshTunnelMachineByCode(code)
+	if _, ok := tunnelPoolGroup.Get(poolKey); ok {
+		t.Fatal("CloseSshTunnelMachineByCode 必须回收从未建成过连接的空池")
+	}
 }
 
 func startExecSSHServer(t *testing.T, handle func(ssh.Channel, string)) string {

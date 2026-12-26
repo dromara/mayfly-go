@@ -39,7 +39,7 @@ func (f *File) GetFileByKeys(rc *req.Ctx) {
 	biz.NotEmpty(keysStr, "keys cannot be empty")
 
 	var files []vo.SimpleFile
-	biz.ErrIsNil(f.fileApp.ListByKeys(strings.Split(keysStr, ","), &files))
+	biz.ErrIsNil(f.fileApp.ListByKeys(rc.MetaCtx, strings.Split(keysStr, ","), &files))
 	rc.ResData = files
 }
 

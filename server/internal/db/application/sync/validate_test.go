@@ -44,7 +44,11 @@ func TestValidateDataSyncSQL(t *testing.T) {
 		{name: "invalid updField leading digit", dialect: pg, task: &entity.DataSyncTask{DataSQL: "select * from t", UpdField: "1abc"}, wantErr: true},
 		{name: "invalid updField space", dialect: pg, task: &entity.DataSyncTask{DataSQL: "select * from t", UpdField: "id desc"}, wantErr: true},
 		{name: "invalid updFieldSrc", dialect: pg, task: &entity.DataSyncTask{DataSQL: "select * from t", UpdFieldSrc: "a.id;delete"}, wantErr: true},
+		{name: "invalid updFieldSecondary", dialect: pg, task: &entity.DataSyncTask{DataSQL: "select * from t", UpdFieldSecondary: "seq;drop"}, wantErr: true},
+		{name: "invalid softDeleteField", dialect: pg, task: &entity.DataSyncTask{DataSQL: "select * from t", SoftDeleteField: "del_flag desc"}, wantErr: true},
+		{name: "invalid biDirTimestampField", dialect: pg, task: &entity.DataSyncTask{DataSQL: "select * from t", BiDirTimestampField: "updated_at;drop"}, wantErr: true},
 		{name: "valid updField qualified", dialect: pg, task: &entity.DataSyncTask{DataSQL: "select * from t", UpdField: "a.id"}, wantErr: false},
+		{name: "valid qualified incremental auxiliaries", dialect: pg, task: &entity.DataSyncTask{DataSQL: "select * from t", UpdFieldSecondary: "t.seq", SoftDeleteField: "a.del_flag", BiDirTimestampField: "t.updated_at"}, wantErr: false},
 		{name: "valid updField underscore", dialect: pg, task: &entity.DataSyncTask{DataSQL: "select * from t", UpdField: "_created_time"}, wantErr: false},
 	}
 

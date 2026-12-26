@@ -8,7 +8,7 @@ import (
 )
 
 type Oauth2 interface {
-	GetOAuthAccount(condition *entity.Oauth2Account, cols ...string) error
+	GetOAuthAccount(ctx context.Context, condition *entity.Oauth2Account, cols ...string) error
 
 	// BindOAuthAccount 绑定第三方身份。
 	//
@@ -26,8 +26,8 @@ type oauth2AppImpl struct {
 
 var _ Oauth2 = (*oauth2AppImpl)(nil)
 
-func (a *oauth2AppImpl) GetOAuthAccount(condition *entity.Oauth2Account, cols ...string) error {
-	return a.oauth2AccountRepo.GetByCond(model.NewModelCond(condition).Columns(cols...))
+func (a *oauth2AppImpl) GetOAuthAccount(ctx context.Context, condition *entity.Oauth2Account, cols ...string) error {
+	return a.oauth2AccountRepo.GetByCond(ctx, model.NewModelCond(condition).Columns(cols...))
 }
 
 func (a *oauth2AppImpl) BindOAuthAccount(ctx context.Context, e *entity.Oauth2Account) error {

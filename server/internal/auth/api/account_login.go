@@ -52,7 +52,7 @@ func (a *AccountLogin) Login(rc *req.Ctx) {
 	loginForm := rc.BindJson[form.LoginForm]()
 	ctx := rc.MetaCtx
 
-	accountLoginSecurity := config.GetAccountLoginSecurity()
+	accountLoginSecurity := config.GetAccountLoginSecurity(rc.MetaCtx)
 	// 判断是否有开启登录验证码校验
 	if accountLoginSecurity.UseCaptcha {
 		// 校验验证码
@@ -68,7 +68,7 @@ func (a *AccountLogin) Login(rc *req.Ctx) {
 	biz.ErrIsNilAppendErr(err, "decryption password error: %s")
 
 	account := &sysentity.Account{Username: username}
-	err = a.accountApp.GetByCond(model.NewModelCond(account).Columns("Id", "Name", "Username", "Password", "Status", "LastLoginTime", "LastLoginIp", "OtpSecret"))
+	err = a.accountApp.GetByCond(rc.MetaCtx, model.NewModelCond(account).Columns("Id", "Name", "Username", "Password", "Status", "LastLoginTime", "LastLoginIp", "OtpSecret"))
 
 	failCountKey := fmt.Sprintf("account:login:failcount:%s", username)
 	nowFailCount := cache.GetInt(failCountKey)

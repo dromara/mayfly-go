@@ -54,7 +54,7 @@ func (r *Run) GetPageList(rc *req.Ctx) {
 	// 收窄必须发生在查询前：绑定进来的 ownerAccountId 由这里覆写，非授权者无法借查询参数读到他人运行
 	scopeRunsToCaller(rc, cond)
 
-	pageRes, err := r.runApp.GetPageList(cond, pageParam, "id desc")
+	pageRes, err := r.runApp.GetPageList(rc.MetaCtx, cond, pageParam, "id desc")
 	biz.ErrIsNil(err)
 
 	rc.ResData = model.PageResultConv[*entity.Run, *vo.RunVO](pageRes)
@@ -75,7 +75,7 @@ func (r *Run) GetById(rc *req.Ctx) {
 // 条件更新只认 run id——知道 id 就能掐断他人正在跑的变更、改写他人反馈、以他人身份重放其提示词。
 // 越权统一按不存在处理，不用错误码差异泄露资源存在性
 func (r *Run) mustGetVisible(rc *req.Ctx, id uint64) *entity.Run {
-	run, err := r.runApp.GetById(id)
+	run, err := r.runApp.GetById(rc.MetaCtx, id)
 	biz.ErrIsNil(err)
 	biz.IsTrue(canQueryAllRuns(rc) || run.OwnerAccountId == runCallerId(rc), "run not found")
 	return run

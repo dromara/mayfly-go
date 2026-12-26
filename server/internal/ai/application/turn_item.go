@@ -44,7 +44,7 @@ func (t *turnItemAppImpl) SelectByTurnId(ctx context.Context, conversationId uin
 // UpdateResumedToolCallItem 恢复路径更新挂起的 tool_call item 至真实终态
 func (t *turnItemAppImpl) UpdateResumedToolCallItem(ctx context.Context, conversationId uint64, item *entity.TurnItem, resume *protocol.InterruptResume) error {
 	row := &entity.TurnItem{ConversationId: conversationId, ItemId: item.ItemId}
-	if err := t.turnItemRepo.GetByCond(row); err != nil {
+	if err := t.turnItemRepo.GetByCond(ctx, row); err != nil {
 		return err
 	}
 	if row.Id == 0 {

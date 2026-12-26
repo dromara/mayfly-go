@@ -39,7 +39,7 @@ func (d *DbSQL) SaveSQL(rc *req.Ctx) {
 	// 获取用于是否有该dbsql的保存记录，有则更改，否则新增
 	dbSQL := &entity.DbSQL{Type: dbSQLForm.Type, DbCode: dbCode, Name: dbSQLForm.Name, Db: dbSQLForm.Db}
 	dbSQL.CreatorId = account.Id
-	e := d.dbSQLApp.GetByCond(dbSQL)
+	e := d.dbSQLApp.GetByCond(rc.MetaCtx, dbSQL)
 
 	// 更新sql信息：写入失败必须上抛，否则界面提示保存成功而 SQL 实际未落库（静默丢用户数据）
 	dbSQL.SQL = dbSQLForm.SQL
@@ -57,7 +57,7 @@ func (d *DbSQL) GetSQLNames(rc *req.Ctx) {
 	// 获取用于是否有该dbsql的保存记录，有则更改，否则新增
 	dbSQL := &entity.DbSQL{Type: 1, DbCode: dbCode, Db: dbName}
 	dbSQL.CreatorId = rc.GetLoginAccount().Id
-	sqls, err := d.dbSQLApp.ListByCond(model.NewModelCond(dbSQL).Columns("id", "name"))
+	sqls, err := d.dbSQLApp.ListByCond(rc.MetaCtx, model.NewModelCond(dbSQL).Columns("id", "name"))
 	biz.ErrIsNil(err)
 
 	rc.ResData = sqls
@@ -82,7 +82,7 @@ func (d *DbSQL) GetSQL(rc *req.Ctx) {
 	dbSQL.CreatorId = rc.GetLoginAccount().Id
 	dbSQL.Name = rc.Query("name")
 
-	e := d.dbSQLApp.GetByCond(dbSQL)
+	e := d.dbSQLApp.GetByCond(rc.MetaCtx, dbSQL)
 	if e != nil {
 		return
 	}

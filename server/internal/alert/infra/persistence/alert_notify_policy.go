@@ -28,11 +28,11 @@ func (r *alertNotifyPolicyRepoImpl) UpdateAllColumns(ctx context.Context, policy
 	return r.UpdateById(ctx, policy, alertNotifyPolicyColumns...)
 }
 
-func (r *alertNotifyPolicyRepoImpl) GetAlertNotifyPolicyList(condition *entity.AlertNotifyPolicyQuery, orderBy ...string) (*model.PageResult[*entity.AlertNotifyPolicy], error) {
+func (r *alertNotifyPolicyRepoImpl) GetAlertNotifyPolicyList(ctx context.Context, condition *entity.AlertNotifyPolicyQuery, orderBy ...string) (*model.PageResult[*entity.AlertNotifyPolicy], error) {
 	qd := alertListCond(condition.Name, condition.Status, condition.Keyword)
-	return r.PageByCond(qd, condition.PageParam)
+	return r.PageByCond(ctx, qd, condition.PageParam)
 }
 
-func (r *alertNotifyPolicyRepoImpl) ListEnabled() ([]*entity.AlertNotifyPolicy, error) {
-	return r.SelectByCond(model.NewCond().Eq("status", entity.AlertNotifyPolicyStatusEnable))
+func (r *alertNotifyPolicyRepoImpl) ListEnabled(ctx context.Context) ([]*entity.AlertNotifyPolicy, error) {
+	return r.SelectByCond(ctx, model.NewCond().Eq("status", entity.AlertNotifyPolicyStatusEnable))
 }

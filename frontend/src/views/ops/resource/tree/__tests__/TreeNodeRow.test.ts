@@ -37,7 +37,7 @@ describe('tree/TreeNodeRow 通用行组件', () => {
         });
         registerContributor({ kind: 'row-test', labelRenderer: Custom });
 
-        const w = mountRow({ key: 'k', kind: 'row-test', label: 'a/b', params: {}, hasChildren: false });
+        const w = mountRow({ key: 'k', kind: 'row-test', label: 'a/b', params: {}, hasChildren: false, path: [] });
         expect(w.find('.custom-label').exists()).toBe(true);
         expect(w.text()).toContain('a/b');
     });
@@ -45,7 +45,7 @@ describe('tree/TreeNodeRow 通用行组件', () => {
     it('未声明 labelRenderer 的 kind 用默认 i18n 文本渲染', () => {
         registerContributor({ kind: 'row-plain' });
 
-        const w = mountRow({ key: 'k', kind: 'row-plain', label: 'plain.label', params: {}, hasChildren: false });
+        const w = mountRow({ key: 'k', kind: 'row-plain', label: 'plain.label', params: {}, hasChildren: false, path: [] });
         expect(w.find('.custom-label').exists()).toBe(false);
         expect(w.text()).toContain('plain.label');
     });
@@ -54,7 +54,7 @@ describe('tree/TreeNodeRow 通用行组件', () => {
         registerContributor({ kind: 'row-hit' });
 
         const w = mountRow(
-            { key: 'k', kind: 'row-hit', label: 'username', params: {}, hasChildren: false },
+            { key: 'k', kind: 'row-hit', label: 'username', params: {}, hasChildren: false, path: [] },
             false,
             { [TreeFilterQueryKey as symbol]: computed(() => 'uname') }
         );
@@ -65,11 +65,11 @@ describe('tree/TreeNodeRow 通用行组件', () => {
     it('无查找上下文（选择器场景未 provide）与零命中都不产生标色节点', () => {
         registerContributor({ kind: 'row-nosearch' });
 
-        const noQuery = mountRow({ key: 'k', kind: 'row-nosearch', label: 'username', params: {}, hasChildren: false });
+        const noQuery = mountRow({ key: 'k', kind: 'row-nosearch', label: 'username', params: {}, hasChildren: false, path: [] });
         expect(noQuery.findAll('.tree-label-hit')).toHaveLength(0);
 
         const noHit = mountRow(
-            { key: 'k', kind: 'row-nosearch', label: 'username', params: {}, hasChildren: false },
+            { key: 'k', kind: 'row-nosearch', label: 'username', params: {}, hasChildren: false, path: [] },
             false,
             { [TreeFilterQueryKey as symbol]: computed(() => 'zzz') }
         );
@@ -83,7 +83,7 @@ describe('tree/TreeNodeRow 通用行组件', () => {
         registerCommand({ id: 'row-park.cmd', txt: 'cmd', handler: vi.fn() });
         registerMenu({ command: 'row-park.cmd', kinds: ['row-park'] });
 
-        const w = mountRow({ key: 'k', kind: 'row-park', label: 'x', params: {}, hasChildren: false }, true);
+        const w = mountRow({ key: 'k', kind: 'row-park', label: 'x', params: {}, hasChildren: false, path: [] }, true);
 
         // 悬浮即时：未驻留，不出现
         await w.trigger('mouseenter');

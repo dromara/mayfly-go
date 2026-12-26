@@ -19,9 +19,9 @@ func newMachineProbeRepo() repository.MachineProbe {
 	return &machineProbeRepoImpl{}
 }
 
-func (m *machineProbeRepoImpl) GetPageList(condition *entity.MachineProbe, pageParam model.PageParam, orderBy ...string) (*model.PageResult[*entity.MachineProbe], error) {
+func (m *machineProbeRepoImpl) GetPageList(ctx context.Context, condition *entity.MachineProbe, pageParam model.PageParam, orderBy ...string) (*model.PageResult[*entity.MachineProbe], error) {
 	qd := model.NewCond().Like("name", condition.Name).Eq("machine_code", condition.MachineCode).Eq("type", condition.Type).Eq("enabled", condition.Enabled).OrderBy(orderBy...)
-	return m.PageByCond(qd, pageParam)
+	return m.PageByCond(ctx, qd, pageParam)
 }
 
 func (m *machineProbeRepoImpl) ListDue(ctx context.Context, now time.Time) ([]*entity.MachineProbe, error) {
@@ -44,9 +44,9 @@ func newMachineProbeCheckRepo() repository.MachineProbeCheck {
 	return &machineProbeCheckRepoImpl{}
 }
 
-func (m *machineProbeCheckRepoImpl) GetPageList(condition *entity.MachineProbeCheck, pageParam model.PageParam, orderBy ...string) (*model.PageResult[*entity.MachineProbeCheck], error) {
+func (m *machineProbeCheckRepoImpl) GetPageList(ctx context.Context, condition *entity.MachineProbeCheck, pageParam model.PageParam, orderBy ...string) (*model.PageResult[*entity.MachineProbeCheck], error) {
 	qd := model.NewCond().Eq("probe_id", condition.ProbeId).Eq("success", condition.Success).OrderBy(orderBy...)
-	return m.PageByCond(qd, pageParam)
+	return m.PageByCond(ctx, qd, pageParam)
 }
 
 func (m *machineProbeCheckRepoImpl) DeleteBefore(ctx context.Context, cutoff time.Time) error {

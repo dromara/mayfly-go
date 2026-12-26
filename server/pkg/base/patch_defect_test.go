@@ -186,7 +186,7 @@ func TestCursorUsesPrimaryKeyKeyset(t *testing.T) {
 	}
 
 	var visited []string
-	if err := app.CursorByCond(model.NewCond(), func(entity *ReviewEntity) error {
+	if err := app.CursorByCond(ctx, model.NewCond(), func(entity *ReviewEntity) error {
 		visited = append(visited, entity.Name)
 		return nil
 	}); err != nil {
@@ -197,7 +197,7 @@ func TestCursorUsesPrimaryKeyKeyset(t *testing.T) {
 	}
 
 	// 自定义排序与主键游标语义冲突，必须报错而不是偷偷改写排序
-	if err := app.CursorByCond(model.NewCond().OrderByAsc("name"), func(*ReviewEntity) error { return nil }); !errors.Is(err, ErrCursorOrder) {
+	if err := app.CursorByCond(ctx, model.NewCond().OrderByAsc("name"), func(*ReviewEntity) error { return nil }); !errors.Is(err, ErrCursorOrder) {
 		t.Errorf("error = %v, want ErrCursorOrder", err)
 	}
 }

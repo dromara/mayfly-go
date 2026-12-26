@@ -304,15 +304,18 @@ func machineCodePaths(ctx context.Context, machineCode string) ([]string, error)
 		return nil, err
 	}
 
-	tagTreeApp := ioc.Get[tagapp.TagTree]()
-	codePaths := tagTreeApp.ListTagPathByTypeAndCode(consts.ResourceTypeMachine, machine.Code)
+	tagTreeApp := ioc.Get[tagapp.TagTreeReader]()
+	codePaths, err := tagTreeApp.ListTagPathByTypeAndCode(ctx, consts.ResourceTypeMachine, machine.Code)
+	if err != nil {
+		return nil, err
+	}
 	machinePaths := append([]string(nil), codePaths...)
 	for _, machinePath := range machinePaths {
 		if machinePath == "" {
 			continue
 		}
 		var children []*tagentity.TagTree
-		if err := tagTreeApp.ListByQuery(&tagentity.TagTreeQuery{CodePathLikes: collx.AsArray(machinePath)}, &children); err != nil {
+		if err := tagTreeApp.ListByQuery(ctx, &tagentity.TagTreeQuery{CodePathPrefixes: collx.AsArray(machinePath)}, &children); err != nil {
 			// 后代路径只是补充口径：查不到不阻断试算，机器节点路径本身仍然可用
 			continue
 		}

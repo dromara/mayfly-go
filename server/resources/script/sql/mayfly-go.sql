@@ -40,7 +40,7 @@ CREATE TABLE `t_db` (
   `database` varchar(1000) COLLATE utf8mb4_bin DEFAULT NULL,
   `remark` varchar(191) COLLATE utf8mb4_bin DEFAULT NULL,
   `instance_id` bigint unsigned NOT NULL,
-  `auth_cert_name` varchar(36) NULL COMMENT '授权凭证名',
+  `auth_cert_code` varchar(36) NULL COMMENT '授权凭证编码',
   `create_time` datetime DEFAULT NULL,
   `creator_id` bigint DEFAULT NULL,
   `creator` varchar(191) COLLATE utf8mb4_bin DEFAULT NULL,
@@ -1041,7 +1041,7 @@ DROP TABLE IF EXISTS `t_resource_auth_cert`;
 -- 资源授权凭证
 CREATE TABLE `t_resource_auth_cert` (
     `id` bigint unsigned NOT NULL AUTO_INCREMENT,
-    `name` varchar(100) DEFAULT NULL COMMENT '账号名称',
+    `code` varchar(100) DEFAULT NULL COMMENT '凭证编码',
     `resource_code` varchar(36) DEFAULT NULL COMMENT '资源编码',
     `resource_type` tinyint NOT NULL COMMENT '资源类型',
     `type` tinyint DEFAULT NULL COMMENT '凭证类型',
@@ -1060,7 +1060,7 @@ CREATE TABLE `t_resource_auth_cert` (
     `delete_time` datetime DEFAULT NULL,
     PRIMARY KEY (`id`),
     KEY `idx_resource_code` (`resource_code`) USING BTREE,
-    KEY `idx_name` (`name`) USING BTREE
+    KEY `idx_auth_cert_code` (`code`) USING BTREE
 ) COMMENT='资源授权凭证表';
 
 DROP TABLE IF EXISTS `t_resource_op_log`;

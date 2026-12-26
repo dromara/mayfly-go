@@ -25,7 +25,7 @@ var poolGroup = pool.NewPoolGroup[*esi.EsConn]()
 
 type instanceAppImpl struct {
 	resourceApp         resourceapp.Resource    `inject:"T"`
-	tagApp              tagapp.TagTreeService   `inject:"T"`
+	tagApp              tagapp.TagTreeReader    `inject:"T"`
 	accessApp           accessapp.Access        `inject:"T"`
 	resourceAuthCertApp tagapp.ResourceAuthCert `inject:"T"`
 }
@@ -45,7 +45,7 @@ func (app *instanceAppImpl) DoConn(ctx context.Context, code string, fn func(*es
 	if err != nil {
 		return err
 	}
-	ac, err := app.resourceAuthCertApp.FindResourceAuthCert(tagentity.TagTypeEsInstance, code)
+	ac, err := app.resourceAuthCertApp.FindResourceAuthCert(ctx, tagentity.TagTypeEsInstance, code)
 	if err != nil {
 		return err
 	}
@@ -76,7 +76,11 @@ func (app *instanceAppImpl) createConn(ctx context.Context, snap *resentity.Reso
 		return nil, err
 	}
 	ei.Fingerprint = fp
-	ei.CodePath = app.tagApp.ListTagPathByTypeAndCode(consts.ResourceTypeEsInstance, instance.Code)
+	codePaths, err := app.tagApp.ListTagPathByTypeAndCode(ctx, consts.ResourceTypeEsInstance, instance.Code)
+	if err != nil {
+		return nil, err
+	}
+	ei.CodePath = codePaths
 
 	conn, _, err := ei.Conn(ctx)
 	if err != nil {

@@ -61,7 +61,7 @@ func TestDbSQLExecScopeIsFailClosed(t *testing.T) {
 	page := model.PageParam{PageNum: 1, PageSize: 10}
 
 	// 未注入范围：必须空页，不能退化成「全平台可见」
-	unscoped, err := repo.GetPageList(&entity.DbSQLExecQuery{PageParam: page})
+	unscoped, err := repo.GetPageList(ctx, &entity.DbSQLExecQuery{PageParam: page})
 	if err != nil {
 		t.Fatalf("query without scope: %v", err)
 	}
@@ -70,7 +70,7 @@ func TestDbSQLExecScopeIsFailClosed(t *testing.T) {
 	}
 
 	// 注入单个库：只返回该库的记录
-	scoped, err := repo.GetPageList(&entity.DbSQLExecQuery{PageParam: page, ScopeDbCodes: []string{"db_1"}})
+	scoped, err := repo.GetPageList(ctx, &entity.DbSQLExecQuery{PageParam: page, ScopeDbCodes: []string{"db_1"}})
 	if err != nil {
 		t.Fatalf("query with scope: %v", err)
 	}
@@ -79,7 +79,7 @@ func TestDbSQLExecScopeIsFailClosed(t *testing.T) {
 	}
 
 	// 显式指定他人库：范围与条件取交集后为空，不因为「传了 dbId」而绕过范围
-	denied, err := repo.GetPageList(&entity.DbSQLExecQuery{PageParam: page, DbCode: "db_2", ScopeDbCodes: []string{"db_1"}})
+	denied, err := repo.GetPageList(ctx, &entity.DbSQLExecQuery{PageParam: page, DbCode: "db_2", ScopeDbCodes: []string{"db_1"}})
 	if err != nil {
 		t.Fatalf("query with foreign db id: %v", err)
 	}
@@ -114,7 +114,7 @@ func TestDbSQLExecDeniedTablesFilteredBeforePagination(t *testing.T) {
 	}
 
 	for pageNum := 1; pageNum <= 2; pageNum++ {
-		page, err := repo.GetPageList(&entity.DbSQLExecQuery{
+		page, err := repo.GetPageList(ctx, &entity.DbSQLExecQuery{
 			PageParam:    model.PageParam{PageNum: pageNum, PageSize: 1},
 			ScopeDbCodes: []string{"db_1"},
 			DeniedTables: map[string][]string{"db_1": {"secret"}},
@@ -149,7 +149,7 @@ func TestDbSQLExecCreatorFilterBoundFromQuery(t *testing.T) {
 		}
 	}
 
-	res, err := repo.GetPageList(&entity.DbSQLExecQuery{
+	res, err := repo.GetPageList(ctx, &entity.DbSQLExecQuery{
 		PageParam:    model.PageParam{PageNum: 1, PageSize: 10},
 		ScopeDbCodes: []string{"db_1"},
 		CreatorId:    7,

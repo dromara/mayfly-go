@@ -15,7 +15,7 @@ import (
 // 命令替换等组合。判定复用 mcm.CmdAnalyzer（与工具体审批白名单同源），此处锁住接线正确性
 func TestMachineCommandExecContentCapability(t *testing.T) {
 	capOf := func(cmd string) tools.Capability {
-		return tools.CapabilityForArgs(tools.ToolNameMachineCommandExec, `{"command":`+jsonStr(cmd)+`,"authCertName":"x","remark":"r"}`)
+		return tools.CapabilityForArgs(tools.ToolNameMachineCommandExec, `{"command":`+jsonStr(cmd)+`,"authCertCode":"x","remark":"r"}`)
 	}
 
 	// —— 只读：单命令、管道、绝对路径都应放行（Read）——
@@ -58,7 +58,7 @@ func TestMachineCommandExecContentCapability(t *testing.T) {
 // TestMachineCommandExecContentCapabilityFailClosed 入参异常时不得放行（fail-closed）
 func TestMachineCommandExecContentCapabilityFailClosed(t *testing.T) {
 	// 非法 JSON、缺 command、空 command 全部按 Dangerous，绝不因解析不了就当作只读放行
-	for _, args := range []string{"not-json", `{}`, `{"command":""}`, `{"authCertName":"x"}`} {
+	for _, args := range []string{"not-json", `{}`, `{"command":""}`, `{"authCertCode":"x"}`} {
 		require.Equal(t, tools.CapabilityDangerous,
 			tools.CapabilityForArgs(tools.ToolNameMachineCommandExec, args), "异常入参须 fail-closed: %s", args)
 	}

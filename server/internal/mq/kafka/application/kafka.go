@@ -42,7 +42,7 @@ func (d *kafkaAppImpl) GetKafkaConn(ctx context.Context, code string) (*kfm.Kafk
 	if err != nil {
 		return nil, err
 	}
-	ac, err := d.resourceAuthCertApp.FindResourceAuthCert(tagentity.TagTypeMqKafka, code)
+	ac, err := d.resourceAuthCertApp.FindResourceAuthCert(ctx, tagentity.TagTypeMqKafka, code)
 	if err != nil {
 		return nil, err
 	}

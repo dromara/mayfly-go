@@ -15,7 +15,7 @@ type Db struct {
 	Database        string            `json:"database" gorm:"size:2000;"`
 	Remark          string            `json:"remark" gorm:"size:255;"`
 	InstanceCode    string            `json:"instanceCode" gorm:"size:32;not null;default:'';index:idx_db_instance_code"`
-	AuthCertName    string            `json:"authCertName" gorm:"size:255;"`
+	AuthCertCode    string            `json:"authCertCode" gorm:"size:255;"`
 }
 
 type DbGetDatabaseMode int8

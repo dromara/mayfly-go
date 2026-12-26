@@ -36,7 +36,7 @@ type Machine struct {
 	machineAccess       application.MachineAccess    `inject:"T"`
 	machineTermOpApp    application.MachineTermOp    `inject:"T"`
 	machineBatchExecApp application.MachineBatchExec `inject:"T"`
-	tagTreeApp          tagapp.TagTreeService        `inject:"T"`
+	tagTreeApp          tagapp.TagTreeReader         `inject:"T"`
 }
 
 func (m *Machine) ReqConfs() *req.Confs {
@@ -77,7 +77,7 @@ func (m *Machine) SimpleMachieInfo(rc *req.Ctx) {
 	biz.NotEmpty(machineCodesStr, "codes cannot be empty")
 
 	requestedCodes := collx.ArrayDeduplicate(strings.Split(machineCodesStr, ","))
-	accessibleCodes := m.tagTreeApp.GetAccountResourceCodes(rc.GetLoginAccount().Id, "", tagentity.TagTypeMachine)
+	accessibleCodes := m.tagTreeApp.GetAccountResourceCodes(rc.MetaCtx, rc.GetLoginAccount().Id, "", tagentity.TagTypeMachine)
 	allowed := make(map[string]struct{}, len(accessibleCodes))
 	for _, code := range accessibleCodes {
 		allowed[code] = struct{}{}
@@ -109,11 +109,29 @@ func (m *Machine) SimpleMachieInfo(rc *req.Ctx) {
 	rc.ResData = vos
 }
 
-func (m *Machine) MachineStats(rc *req.Ctx) {
+// getCheckedCli 校验路径机器 code 的默认访问权限并返回已连接的客户端
+func (m *Machine) getCheckedCli(rc *req.Ctx) *mcm.Cli {
 	machineCode := GetMachineCode(rc)
 	biz.ErrIsNil(m.machineAccess.CheckDefaultByCode(rc.MetaCtx, machineCode))
 	cli, err := m.machineApp.GetCliByCode(rc.MetaCtx, machineCode)
 	biz.ErrIsNilAppendErr(err, "connection error: %s")
+	return cli
+}
+
+// queryByShell 校验命令安全策略后执行机器查询并写回响应（users/groups 等 shell 查询共用）
+func (m *Machine) queryByShell(rc *req.Ctx, shell string, query func(cli *mcm.Cli) (any, error)) {
+	cli := m.getCheckedCli(rc)
+	if _, cmdErr := application.CheckMachineCmd(rc.MetaCtx, cli.Info.CodePath, shell); cmdErr != nil {
+		biz.ErrIsNilAppendErr(cmdErr, "%s")
+		return
+	}
+	res, err := query(cli)
+	biz.ErrIsNil(err)
+	rc.ResData = res
+}
+
+func (m *Machine) MachineStats(rc *req.Ctx) {
+	cli := m.getCheckedCli(rc)
 
 	if _, cmdErr := application.CheckMachineCmd(rc.MetaCtx, cli.Info.CodePath, mcm.StatsShell); cmdErr != nil {
 		biz.ErrIsNilAppendErr(cmdErr, "%s")
@@ -149,10 +167,7 @@ func (m *Machine) GetProcess(rc *req.Ctx) {
 	count := rc.QueryIntDefault("count", 10)
 	cmd += "| head -n " + fmt.Sprintf("%d", count)
 
-	machineCode := GetMachineCode(rc)
-	biz.ErrIsNil(m.machineAccess.CheckDefaultByCode(rc.MetaCtx, machineCode))
-	cli, err := m.machineApp.GetCliByCode(rc.MetaCtx, machineCode)
-	biz.ErrIsNilAppendErr(err, "connection error: %s")
+	cli := m.getCheckedCli(rc)
 
 	if _, cmdErr := application.CheckMachineCmd(rc.MetaCtx, cli.Info.CodePath, cmd); cmdErr != nil {
 		biz.ErrIsNilAppendErr(cmdErr, "%s")
@@ -171,10 +186,7 @@ func (m *Machine) KillProcess(rc *req.Ctx) {
 	pidNum, pidErr := strconv.Atoi(pid)
 	biz.IsTrue(pidErr == nil && pidNum > 0, "invalid pid")
 
-	machineCode := GetMachineCode(rc)
-	biz.ErrIsNil(m.machineAccess.CheckDefaultByCode(rc.MetaCtx, machineCode))
-	cli, err := m.machineApp.GetCliByCode(rc.MetaCtx, machineCode)
-	biz.ErrIsNilAppendErr(err, "connection error: %s")
+	cli := m.getCheckedCli(rc)
 
 	cmd := fmt.Sprintf("sudo kill -9 %d", pidNum)
 	if _, err := application.CheckMachineCmd(rc.MetaCtx, cli.Info.CodePath, cmd); err != nil {
@@ -185,33 +197,11 @@ func (m *Machine) KillProcess(rc *req.Ctx) {
 }
 
 func (m *Machine) GetUsers(rc *req.Ctx) {
-	machineCode := GetMachineCode(rc)
-	biz.ErrIsNil(m.machineAccess.CheckDefaultByCode(rc.MetaCtx, machineCode))
-	cli, err := m.machineApp.GetCliByCode(rc.MetaCtx, machineCode)
-	biz.ErrIsNilAppendErr(err, "connection error: %s")
-
-	if _, cmdErr := application.CheckMachineCmd(rc.MetaCtx, cli.Info.CodePath, mcm.UsersShell); cmdErr != nil {
-		biz.ErrIsNilAppendErr(cmdErr, "%s")
-		return
-	}
-	res, err := cli.GetUsers()
-	biz.ErrIsNil(err)
-	rc.ResData = res
+	m.queryByShell(rc, mcm.UsersShell, func(cli *mcm.Cli) (any, error) { return cli.GetUsers() })
 }
 
 func (m *Machine) GetGroups(rc *req.Ctx) {
-	machineCode := GetMachineCode(rc)
-	biz.ErrIsNil(m.machineAccess.CheckDefaultByCode(rc.MetaCtx, machineCode))
-	cli, err := m.machineApp.GetCliByCode(rc.MetaCtx, machineCode)
-	biz.ErrIsNilAppendErr(err, "connection error: %s")
-
-	if _, cmdErr := application.CheckMachineCmd(rc.MetaCtx, cli.Info.CodePath, mcm.GroupsShell); cmdErr != nil {
-		biz.ErrIsNilAppendErr(cmdErr, "%s")
-		return
-	}
-	res, err := cli.GetGroups()
-	biz.ErrIsNil(err)
-	rc.ResData = res
+	m.queryByShell(rc, mcm.GroupsShell, func(cli *mcm.Cli) (any, error) { return cli.GetGroups() })
 }
 
 func (m *Machine) WsSSH(rc *req.Ctx) {
@@ -253,7 +243,7 @@ func (m *Machine) WsSSH(rc *req.Ctx) {
 func (m *Machine) MachineTermOpRecords(rc *req.Ctx) {
 	machineCode := GetMachineCode(rc)
 	biz.ErrIsNil(m.machineAccess.CheckByCode(rc.MetaCtx, machineCode))
-	res, err := m.machineTermOpApp.GetPageList(&entity.MachineTermOp{MachineCode: machineCode}, rc.GetPageParam())
+	res, err := m.machineTermOpApp.GetPageList(rc.MetaCtx, &entity.MachineTermOp{MachineCode: machineCode}, rc.GetPageParam())
 	biz.ErrIsNil(err)
 	rc.ResData = res
 }
@@ -338,7 +328,7 @@ func (m *Machine) WsGuacamole(rc *req.Ctx) {
 		}
 	}
 
-	tunnel, err := guac.DoConnect(request.URL.Query(), params, rc.GetLoginAccount().Username)
+	tunnel, err := guac.DoConnect(rc.MetaCtx, request.URL.Query(), params, rc.GetLoginAccount().Username)
 	if err != nil {
 		return
 	}
@@ -359,9 +349,9 @@ func (m *Machine) WsGuacamole(rc *req.Ctx) {
 	defer tunnel.ReleaseReader()
 
 	gox.Go(func() {
-		guac.WsToGuacd(wsConn, tunnel, writer)
+		guac.WsToGuacd(rc.MetaCtx, wsConn, tunnel, writer)
 	})
-	guac.GuacdToWs(wsConn, tunnel, reader)
+	guac.GuacdToWs(rc.MetaCtx, wsConn, tunnel, reader)
 
 	//OnConnect
 	//OnDisconnect
@@ -376,7 +366,7 @@ func GetMachineCode(rc *req.Ctx) string {
 
 func GetMachineAc(rc *req.Ctx) string {
 	ac := rc.PathParam("ac")
-	biz.IsTrue(ac != "", "authCertName error")
+	biz.IsTrue(ac != "", "authCertCode error")
 	return ac
 }
 

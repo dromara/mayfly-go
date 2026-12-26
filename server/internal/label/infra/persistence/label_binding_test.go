@@ -68,7 +68,7 @@ func TestLabelBindingRepoQueriesByTargetCode(t *testing.T) {
 		}
 	}
 
-	byTarget, err := repo.ListByTarget(entity.LabelTargetResource, "machine_abc")
+	byTarget, err := repo.ListByTarget(ctx, entity.LabelTargetResource, "machine_abc")
 	if err != nil {
 		t.Fatalf("ListByTarget failed: %v", err)
 	}
@@ -81,7 +81,7 @@ func TestLabelBindingRepoQueriesByTargetCode(t *testing.T) {
 		}
 	}
 
-	batch, err := repo.ListByTargetCodes(entity.LabelTargetResource, []string{"machine_abc", "db_xyz"})
+	batch, err := repo.ListByTargetCodes(ctx, entity.LabelTargetResource, []string{"machine_abc", "db_xyz"})
 	if err != nil {
 		t.Fatalf("ListByTargetCodes failed: %v", err)
 	}
@@ -108,7 +108,7 @@ func TestLabelBindingRepoQueriesByTargetCode(t *testing.T) {
 	if err := repo.DeleteByLabelId(ctx, 2); err != nil {
 		t.Fatalf("DeleteByLabelId failed: %v", err)
 	}
-	remaining, err := repo.ListByTarget(entity.LabelTargetResource, "db_xyz")
+	remaining, err := repo.ListByTarget(ctx, entity.LabelTargetResource, "db_xyz")
 	if err != nil {
 		t.Fatalf("ListByTarget after delete failed: %v", err)
 	}
@@ -149,7 +149,7 @@ func TestLabelBindingListDeletedLabelIds(t *testing.T) {
 		In("label_id", []uint64{2})); err != nil {
 		t.Fatalf("restore failed: %v", err)
 	}
-	restored, err := repo.ListByTarget(entity.LabelTargetResource, "redis_1")
+	restored, err := repo.ListByTarget(ctx, entity.LabelTargetResource, "redis_1")
 	if err != nil {
 		t.Fatalf("ListByTarget after restore failed: %v", err)
 	}

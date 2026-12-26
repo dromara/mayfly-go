@@ -9,7 +9,7 @@ import "context"
 // publisher 传 nil，只收集落库而不推送，卡片发不出去也没人看。
 //
 // 参数补全那一类此前没有这个判定，真机后果是：一次事件触发的诊断运行里模型提交了
-// `MachineCommandExec{authCertName:""}`（只读命令，护栏按入参放行），工具体随即发起补全中断，
+// `MachineCommandExec{authCertCode:""}`（只读命令，护栏按入参放行），工具体随即发起补全中断，
 // 于是整轮停在 interrupted、运行被记成 failed，摘要就是那句「缺少机器信息，请完善参数」——
 // 7139 tokens 花完，一条诊断结论都没产出。而 ListResources 那一步其实已经把凭证名返回给模型了，
 // 只差一次「你漏了参数，可选值是这些」的回传。

@@ -1,7 +1,7 @@
 <template>
     <div class="w-full py-1">
         <!-- 路径行：统一走 NotificationPathRow（auto-fold + 裁切兜底），长路径不得把通知面板撑出横向滚动条 -->
-        <NotificationPathRow :code="progress.authCertName" />
+        <NotificationPathRow :code="progress.authCertCode" />
 
         <!-- 文件路径 -->
         <div v-if="progress.path" class="mb-3 px-1">
@@ -86,7 +86,7 @@ interface Props {
 
 const props = withDefaults(defineProps<Props>(), {
     progress: () => ({
-        authCertName: '',
+        authCertCode: '',
         path: '',
         filename: '',
         uploadedSize: 0,

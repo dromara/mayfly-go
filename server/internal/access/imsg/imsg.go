@@ -62,4 +62,7 @@ const (
 	// ErrPolicyGroupSharedRecord 记录粒度入口试图改写挂多个作用域的同组规则：
 	// 组内字段必须整组一致，只能走规则粒度入口整体编辑
 	ErrPolicyGroupSharedRecord
+	// ErrPolicyRuleTooLarge 规则按「作用域 × 模式」展开后的记录数超过上限：
+	// 判定路径逐行匹配、保存路径逐行落库，超限规则会放大授权面与写入成本
+	ErrPolicyRuleTooLarge
 )

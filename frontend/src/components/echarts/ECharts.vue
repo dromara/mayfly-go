@@ -26,7 +26,11 @@ const props = withDefaults(defineProps<Props>(), {
 
 const toCssSize = (value?: number | string): string | undefined => {
     if (value === undefined || value === null || value === '') return undefined;
-    return typeof value === 'number' ? `${value}px` : value;
+    if (typeof value === 'number') return `${value}px`;
+    // 模板静态属性（如 height="200"）落下来是纯数字字符串，同样按像素处理；
+    // 带单位或百分比的字符串（如 '100%'）按 CSS 原样输出，避免拼出 '100%px'
+    const text = value.trim();
+    return /^-?\d+(\.\d+)?$/.test(text) ? `${text}px` : value;
 };
 
 const echartsStyle = computed(() => {

@@ -38,7 +38,7 @@ export interface ResourceTestConnReq {
     secrets?: Record<string, string>;
     secretsClear?: string[];
     authCerts?: ResourceAuthCert[];
-    authCertName?: string;
+    authCertCode?: string;
 }
 
 /** ResourceQuery（请求，源自 QueryReq） */

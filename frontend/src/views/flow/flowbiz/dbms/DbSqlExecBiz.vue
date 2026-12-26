@@ -60,17 +60,17 @@
 </template>
 
 <script lang="ts" setup>
-import { toRefs, reactive, watch, onMounted } from 'vue';
+import { toRefs, reactive } from 'vue';
 import { dbApi } from '@/views/ops/db/api';
 import MonacoEditor from '@/components/monaco/MonacoEditor.vue';
 import SqlPlanList from '@/views/ops/db/sql-editor/SqlPlanList.vue';
 import type { SqlExplainPlan } from '@/views/ops/db/types';
 import { getDbDialect } from '@/views/ops/db/dialect';
-import { tagApi } from '@/views/ops/tag/api';
 import { TagResourceTypeEnum } from '@/common/commonEnum';
 import { TagCodePath } from '@/views/ops/component/ui';
 import SvgIcon from '@/components/svg-icon/index.vue';
 import { DbInst } from '@/views/ops/db/db';
+import { fillResourceCodePaths, parseProcinstJson, watchProcinstBiz } from '../procinstBiz';
 
 const props = defineProps({
     procinst: {
@@ -94,26 +94,15 @@ const state = reactive({
 
 const { db, dbName, sql, plans, runRes } = toRefs(state);
 
-const parseJson = (raw: unknown): any => {
-    if (typeof raw !== 'string' || !raw.trim()) {
-        return null;
-    }
-    try {
-        return JSON.parse(raw);
-    } catch {
-        return null;
-    }
-};
-
 // 工单切换/重载并发时，只允许最新一次解析结果回写面板
 let loadSeq = 0;
 
 const parseBizForm = async (bizFormStr?: string | null, bizHandleRes?: string | null) => {
     const seq = ++loadSeq;
-    const handleRes = parseJson(bizHandleRes ?? props.procinst?.bizHandleRes);
+    const handleRes = parseProcinstJson(bizHandleRes ?? props.procinst?.bizHandleRes);
     state.runRes = Array.isArray(handleRes) ? handleRes : [];
 
-    const bizForm = parseJson(bizFormStr) ?? {};
+    const bizForm = parseProcinstJson(bizFormStr) ?? {};
     state.sql = typeof bizForm.sql === 'string' ? bizForm.sql : '';
     state.dbName = typeof bizForm.dbName === 'string' ? bizForm.dbName : '';
     state.plans = Array.isArray(bizForm.plans) ? bizForm.plans : [];
@@ -130,27 +119,13 @@ const parseBizForm = async (bizFormStr?: string | null, bizHandleRes?: string | 
         return;
     }
 
-    tagApi.listByQuery
-        .request({ type: TagResourceTypeEnum.Db.value, codes: state.db.code })
-        .then((tags) => {
-            if (seq !== loadSeq || !state.db) {
-                return;
-            }
-            state.db.codePaths = (tags ?? []).map((item: any) => item.codePath);
-        })
-        .catch(() => {
-            // 标签路径只是补充信息，失败不阻断面板
-        });
+    fillResourceCodePaths(state.db, TagResourceTypeEnum.Db.value, () => seq !== loadSeq);
 };
 
-onMounted(() => {
-    parseBizForm(props.procinst?.bizForm ?? '', props.procinst?.bizHandleRes ?? '');
-});
-
-watch(
-    () => [props.procinst?.bizForm, props.procinst?.bizHandleRes],
-    ([bizForm, bizHandleRes]) => {
-        parseBizForm((bizForm as string) ?? '', (bizHandleRes as string) ?? '');
+watchProcinstBiz(
+    () => props.procinst,
+    (bizForm, bizHandleRes) => {
+        void parseBizForm(bizForm, bizHandleRes);
     }
 );
 </script>

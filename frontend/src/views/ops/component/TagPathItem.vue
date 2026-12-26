@@ -1,5 +1,5 @@
 <template>
-    <span v-for="(item, idx) in path" :key="`${item.code}-${idx}`">
+    <span v-for="(item, idx) in path" :key="`${item.code}-${idx}`" :class="['tag-path-segment', { 'tag-path-segment-end': item.isEnd }]">
         <SvgIcon
             :name="EnumValue.getEnumByValue(TagResourceTypeEnum, item.type)?.extra.icon"
             :color="EnumValue.getEnumByValue(TagResourceTypeEnum, item.type)?.extra.iconColor"

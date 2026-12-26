@@ -1,6 +1,8 @@
 package repository
 
 import (
+	"context"
+
 	"mayfly-go/internal/tag/domain/entity"
 	"mayfly-go/pkg/base"
 )
@@ -8,6 +10,6 @@ import (
 type TagTree interface {
 	base.Repo[*entity.TagTree]
 
-	// 根据条件查询
-	SelectByCondition(condition *entity.TagTreeQuery, toEntity any, orderBy ...string) error
+	// SelectByCondition 根据条件查询
+	SelectByCondition(ctx context.Context, condition *entity.TagTreeQuery, toEntity any) error
 }

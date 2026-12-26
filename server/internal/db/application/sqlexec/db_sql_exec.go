@@ -125,13 +125,13 @@ type DbSQLExec interface {
 	DeleteBy(ctx context.Context, condition *entity.DbSQLExec) error
 
 	// 分页获取
-	GetPageList(condition *entity.DbSQLExecQuery, orderBy ...string) (*model.PageResult[*entity.DbSQLExec], error)
+	GetPageList(ctx context.Context, condition *entity.DbSQLExecQuery, orderBy ...string) (*model.PageResult[*entity.DbSQLExec], error)
 
 	// ListAuditTables 取审计记录涉及的表清单，供 API 在分页前计算表级 ACL。
 	ListAuditTables(ctx context.Context, dbCodes []string) ([]*entity.DbSQLExec, error)
 
 	// TimerDeleteExpired 按保留期清理执行记录（未配置保留期则永久保留）
-	TimerDeleteExpired()
+	TimerDeleteExpired(ctx context.Context)
 }
 
 type DbSQLExecAppImpl struct {
@@ -621,8 +621,8 @@ func (d *DbSQLExecAppImpl) DeleteBy(ctx context.Context, condition *entity.DbSQL
 	return d.dbSQLExecRepo.DeleteByCond(ctx, condition)
 }
 
-func (d *DbSQLExecAppImpl) GetPageList(condition *entity.DbSQLExecQuery, orderBy ...string) (*model.PageResult[*entity.DbSQLExec], error) {
-	return d.dbSQLExecRepo.GetPageList(condition, orderBy...)
+func (d *DbSQLExecAppImpl) GetPageList(ctx context.Context, condition *entity.DbSQLExecQuery, orderBy ...string) (*model.PageResult[*entity.DbSQLExec], error) {
+	return d.dbSQLExecRepo.GetPageList(ctx, condition, orderBy...)
 }
 
 func (d *DbSQLExecAppImpl) ListAuditTables(ctx context.Context, dbCodes []string) ([]*entity.DbSQLExec, error) {
@@ -633,9 +633,9 @@ func (d *DbSQLExecAppImpl) ListAuditTables(ctx context.Context, dbCodes []string
 //
 // 默认（sqlExecSaveDays<=0）不清理：到期自动删除审计记录在合规语境里是「销毁证据」，
 // 必须由管理员显式配置天数后才会发生。多实例部署靠分布式锁保证同一时刻只有一个实例在删。
-func (d *DbSQLExecAppImpl) TimerDeleteExpired() {
+func (d *DbSQLExecAppImpl) TimerDeleteExpired(ctx context.Context) {
 	_ = taskx.BindCronTaskWithLock("db-sql-exec-cleanup", "@every 6h", 30*time.Minute, true, func() {
-		days := config.GetDbms().SQLExecSaveDays
+		days := config.GetDbms(ctx).SQLExecSaveDays
 		if days <= 0 {
 			return
 		}
@@ -662,7 +662,7 @@ func (d *DbSQLExecAppImpl) saveSQLExecLog(ctx context.Context, dbSQLExecRecord *
 		return nil
 	}
 
-	if config.GetDbms().QuerySQLSave {
+	if config.GetDbms(ctx).QuerySQLSave {
 		dbSQLExecRecord.Table = "-"
 		dbSQLExecRecord.OldValue = "-"
 		dbSQLExecRecord.Type = entity.DbSQLExecTypeQuery
@@ -674,7 +674,7 @@ func (d *DbSQLExecAppImpl) saveSQLExecLog(ctx context.Context, dbSQLExecRecord *
 }
 
 func (d *DbSQLExecAppImpl) doSelect(ctx context.Context, sqlExecParam *sqlExecParam) (*dto.DbSQLExecRes, error) {
-	maxCount := config.GetDbms().MaxResultSet
+	maxCount := config.GetDbms(ctx).MaxResultSet
 	sqlExecParam.SQLExecRecord.Type = entity.DbSQLExecTypeQuery
 
 	if err := d.checkSQLTrigger(ctx, sqlExecParam, "select"); err != nil {
@@ -693,7 +693,7 @@ func (d *DbSQLExecAppImpl) doOtherRead(ctx context.Context, sqlExecParam *sqlExe
 
 	// 与 doSelect 同受 maxResultSet 约束：SHOW/PROCESSLIST 等 Other 类只读语句同样可能返回大量行，
 	// 固定 0（不限制）会让结果集上限只对 SELECT 生效，形成一处静默的无界内存入口
-	return d.doQuery(ctx, sqlExecParam, config.GetDbms().MaxResultSet)
+	return d.doQuery(ctx, sqlExecParam, config.GetDbms(ctx).MaxResultSet)
 }
 
 // doOtherWrite 执行「未结构化建模但可能写数据」的语句（CALL/LOAD DATA/COPY FROM/未知动词）。
@@ -978,7 +978,7 @@ func (d *DbSQLExecAppImpl) doQuery(ctx context.Context, sqlExecParam *sqlExecPar
 	sql := sqlExecParam.SQL
 
 	// 查询结果脱敏开关（服务端强制执行，fail-close模式下构建失败阻断查询）
-	maskEnabled := d.maskEngine != nil && config.GetDbms().MaskEnabled
+	maskEnabled := d.maskEngine != nil && config.GetDbms(ctx).MaskEnabled
 
 	res := make([]map[string]any, 0, 16)
 	nowRows := 0

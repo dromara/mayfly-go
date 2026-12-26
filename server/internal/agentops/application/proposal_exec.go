@@ -119,9 +119,10 @@ func (g *proposalGatewayImpl) execWorker() {
 // processApproved 处理一条已领取的提案：任何 panic 都必须落终态，否则提案永久停在 approved（无驱动路径）
 func (g *proposalGatewayImpl) processApproved(proposalId uint64) {
 	var panicErr error
+	ctx := contextx.WithTraceId(context.Background())
 	func() {
 		defer gox.Recover(func(e error) { panicErr = e })
-		proposal, err := g.GetById(proposalId)
+		proposal, err := g.GetById(ctx, proposalId)
 		if err != nil || proposal == nil {
 			logx.Errorf("[agentops-proposal] queued proposal not found before execution: proposalId=%d", proposalId)
 			return
@@ -131,7 +132,6 @@ func (g *proposalGatewayImpl) processApproved(proposalId uint64) {
 	if panicErr == nil {
 		return
 	}
-	ctx := contextx.WithTraceId(context.Background())
 	logx.ErrorfContext(ctx, "[agentops-proposal] execution panicked (recovered, proposal marked failed): proposalId=%d, err=%v", proposalId, panicErr)
 	if rows, err := g.GetRepo().UpdateColsByCond(ctx,
 		base.NewPatch().
@@ -316,7 +316,7 @@ func (g *proposalGatewayImpl) resolveExecConfig(ctx context.Context, proposal *e
 	if proposal.RunId == 0 {
 		return
 	}
-	srcRun, err := g.runService.GetById(proposal.RunId)
+	srcRun, err := g.runService.GetById(ctx, proposal.RunId)
 	if err != nil || srcRun == nil {
 		return
 	}

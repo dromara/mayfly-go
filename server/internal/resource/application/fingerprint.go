@@ -70,13 +70,13 @@ func Fingerprint(snap *entity.ResourceSnapshot, certs ...*tagentity.ResourceAuth
 			}
 		}
 		sort.SliceStable(sorted, func(i, j int) bool {
-			if sorted[i].Name != sorted[j].Name {
-				return sorted[i].Name < sorted[j].Name
+			if sorted[i].Code != sorted[j].Code {
+				return sorted[i].Code < sorted[j].Code
 			}
 			return sorted[i].Username < sorted[j].Username
 		})
 		for _, c := range sorted {
-			write(c.Name)
+			write(c.Code)
 			write(c.Username)
 			write(c.Ciphertext)
 			write(strconv.Itoa(int(c.CiphertextType)))

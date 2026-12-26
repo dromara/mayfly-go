@@ -84,9 +84,9 @@ type fakeGovernance struct {
 
 var _ Governance = (*fakeGovernance)(nil)
 
-func (f *fakeGovernance) KillSwitch() bool { return f.engaged }
+func (f *fakeGovernance) KillSwitch(ctx context.Context) bool { return f.engaged }
 
-func (f *fakeGovernance) GuardDispatch() error {
+func (f *fakeGovernance) GuardDispatch(ctx context.Context) error {
 	if f.engaged {
 		return ErrKillSwitchEngaged
 	}
@@ -164,7 +164,7 @@ func TestRunByKeyEnqueues(t *testing.T) {
 	taskSvc.RunByKey(tk.Key)
 
 	var run entity.Run
-	require.NoError(t, runSvc.GetByCond(model.NewCond().EqStrict("triggerRef", tk.Key).Dest(&run)))
+	require.NoError(t, runSvc.GetByCond(ctx, model.NewCond().EqStrict("triggerRef", tk.Key).Dest(&run)))
 	require.Equal(t, entity.TriggerTypeCron, run.TriggerType)
 	require.Equal(t, entity.RunStatusQueued, run.Status, "工作池未启动，运行应保持 queued")
 	require.Equal(t, tk.Name, run.Title)
@@ -182,7 +182,7 @@ func TestRunByKeyEnqueues(t *testing.T) {
 	require.Equal(t, "tmpl-x", run.NotifyTmplCode)
 
 	// 触发后记录 LastFireTime（misfire 判定基线）
-	reloaded, err := taskSvc.GetById(tk.Id)
+	reloaded, err := taskSvc.GetById(ctx, tk.Id)
 	require.NoError(t, err)
 	require.NotNil(t, reloaded.LastFireTime)
 }
@@ -194,7 +194,7 @@ func TestRunByKeySkipsWhenMissingOrDisabled(t *testing.T) {
 	ctx := runTestCtx()
 
 	taskSvc.RunByKey("nonexistent-key") // 不得 panic
-	cnt, err := runSvc.CountByCond(&entity.Run{})
+	cnt, err := runSvc.CountByCond(ctx, &entity.Run{})
 	require.NoError(t, err)
 	require.Equal(t, int64(0), cnt)
 
@@ -203,7 +203,7 @@ func TestRunByKeySkipsWhenMissingOrDisabled(t *testing.T) {
 	require.NoError(t, taskSvc.SaveTask(ctx, disabled))
 	taskSvc.RunByKey(disabled.Key)
 
-	cnt, err = runSvc.CountByCond(&entity.Run{})
+	cnt, err = runSvc.CountByCond(ctx, &entity.Run{})
 	require.NoError(t, err)
 	require.Equal(t, int64(0), cnt, "禁用任务触发不得入队")
 }
@@ -220,7 +220,7 @@ func TestRunByKeyOverlapProtection(t *testing.T) {
 	taskSvc.RunByKey(tk.Key) // 第一次入队（queued，非终态）
 	taskSvc.RunByKey(tk.Key) // 第二次：上一次仍 queued → 跳过
 
-	cnt, err := runSvc.CountByCond(model.NewCond().EqStrict("triggerRef", tk.Key))
+	cnt, err := runSvc.CountByCond(ctx, model.NewCond().EqStrict("triggerRef", tk.Key))
 	require.NoError(t, err)
 	require.Equal(t, int64(1), cnt, "重叠触发必须被跳过，只入队一次")
 }
@@ -255,7 +255,7 @@ func TestHandleMisfire(t *testing.T) {
 	now := time.Now()
 
 	countRuns := func(key string) int64 {
-		c, err := runSvc.CountByCond(model.NewCond().EqStrict("triggerRef", key))
+		c, err := runSvc.CountByCond(ctx, model.NewCond().EqStrict("triggerRef", key))
 		require.NoError(t, err)
 		return c
 	}
@@ -307,7 +307,7 @@ func TestHandleMisfireRespectsGuardAndDedups(t *testing.T) {
 	// 1) 急停拉起：不得补跑（治理契约明确承诺所有派发入口拒绝产出新 Run）
 	taskSvc.governance = &fakeGovernance{engaged: true}
 	taskSvc.handleMisfire(ctx, missed)
-	cnt, err := runSvc.CountByCond(model.NewCond().EqStrict("triggerRef", missed.Key))
+	cnt, err := runSvc.CountByCond(ctx, model.NewCond().EqStrict("triggerRef", missed.Key))
 	require.NoError(t, err)
 	require.Equal(t, int64(0), cnt, "急停期间不得补跑")
 
@@ -317,11 +317,11 @@ func TestHandleMisfireRespectsGuardAndDedups(t *testing.T) {
 	missed.LastFireTime = &twoYearsAgo // 回推基线，模拟第二个实例算出同一个本应触发时间
 	taskSvc.handleMisfire(ctx, missed)
 
-	cnt, err = runSvc.CountByCond(model.NewCond().EqStrict("triggerRef", missed.Key))
+	cnt, err = runSvc.CountByCond(ctx, model.NewCond().EqStrict("triggerRef", missed.Key))
 	require.NoError(t, err)
 	require.Equal(t, int64(1), cnt, "同一次错过跨实例/跨重启只补跑一次")
 
-	runs, err := runSvc.ListByCond(model.NewCond().EqStrict("triggerRef", missed.Key))
+	runs, err := runSvc.ListByCond(ctx, model.NewCond().EqStrict("triggerRef", missed.Key))
 	require.NoError(t, err)
 	require.Len(t, runs, 1)
 	require.True(t, strings.HasPrefix(runs[0].IdempotencyKey, "misfire:"), "补跑必须带确定性幂等键")
@@ -352,7 +352,7 @@ func TestSaveTaskPersistsZeroValues(t *testing.T) {
 	task.MaxStep = 0
 	require.NoError(t, taskSvc.SaveTask(ctx, task))
 
-	got, err := taskSvc.GetById(task.Id)
+	got, err := taskSvc.GetById(ctx, task.Id)
 	require.NoError(t, err)
 	require.False(t, got.DryRun, "关影子模式必须落库（旧写法结构体更新会跳过 false）")
 	require.Equal(t, entity.MisfirePolicySkip, got.MisfirePolicy, "改回跳过必须落库")
@@ -378,13 +378,13 @@ func TestSaveTaskUpdatesAuditColumns(t *testing.T) {
 
 	task := validTask()
 	require.NoError(t, taskSvc.SaveTask(as(7, "alice"), task))
-	created, err := taskSvc.GetById(task.Id)
+	created, err := taskSvc.GetById(context.Background(), task.Id)
 	require.NoError(t, err)
 	require.Equal(t, "alice", created.Modifier)
 
 	task.Instruction = "changed instruction"
 	require.NoError(t, taskSvc.SaveTask(as(9, "bob"), task))
-	got, err := taskSvc.GetById(task.Id)
+	got, err := taskSvc.GetById(context.Background(), task.Id)
 	require.NoError(t, err)
 	require.Equal(t, "bob", got.Modifier, "更新必须记录修改人")
 	require.Equal(t, uint64(9), got.ModifierId)
@@ -403,7 +403,7 @@ func TestSaveTaskDisplayFieldsRoundTripThroughExtra(t *testing.T) {
 	task.Remark = "内置模板"
 	require.NoError(t, taskSvc.SaveTask(ctx, task))
 
-	got, err := taskSvc.GetById(task.Id)
+	got, err := taskSvc.GetById(ctx, task.Id)
 	require.NoError(t, err)
 	require.Equal(t, "ops", got.OwnerUsername, "负责人账号名必须随 extra 落库并在读回时还原")
 	require.Equal(t, "内置模板", got.Remark)
@@ -420,7 +420,7 @@ func TestSaveTaskDisplayFieldsRoundTripThroughExtra(t *testing.T) {
 	task.Remark = ""
 	require.NoError(t, taskSvc.SaveTask(ctx, task))
 
-	got, err = taskSvc.GetById(task.Id)
+	got, err = taskSvc.GetById(ctx, task.Id)
 	require.NoError(t, err)
 	require.Equal(t, "dba", got.OwnerUsername, "改后的负责人必须落库")
 	require.Empty(t, got.Remark, "清空备注必须真落库（空值走删键，不是跳过）")
@@ -462,7 +462,7 @@ func TestSaveTaskPersistsInstructionSegments(t *testing.T) {
 	}
 	require.NoError(t, taskSvc.SaveTask(ctx, task))
 
-	got, err := taskSvc.GetById(task.Id)
+	got, err := taskSvc.GetById(ctx, task.Id)
 	require.NoError(t, err)
 	require.Len(t, got.InstructionSegments, 3)
 	resource := got.InstructionSegments[1]

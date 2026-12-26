@@ -4,11 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"mayfly-go/pkg/contextx"
 	"mayfly-go/pkg/model"
 	"mayfly-go/pkg/utils/collx"
-	"reflect"
-	"strings"
 	"time"
 
 	"gorm.io/gorm"
@@ -17,6 +14,9 @@ import (
 
 // ErrIdsRequired 按主键删除/更新时必须给出至少一个主键
 var ErrIdsRequired = errors.New("ids cannot be empty")
+
+// ErrNilModel 实体指针为空：继续解引用会 panic，基座入口直接拒绝
+var ErrNilModel = errors.New("model must not be nil")
 
 // ErrUpdateValues 更新值形态非法：只接受实体或 map
 var ErrUpdateValues = errors.New("invalid update values, must be a model struct pointer or map")
@@ -30,9 +30,21 @@ var ErrConflictColumnsRequired = errors.New("insert if absent requires conflict 
 // 出来的文案说不清是调用方漏传了条件。能不能整表操作应该是基座的显式策略
 var ErrCondRequired = errors.New("destructive operation requires at least one caller-declared condition")
 
-// requireConds 破坏性操作的入口卡点
+// ErrUpdatePrimaryKey 更新值不得改写主键：主键是行身份，实体形态会清主键、补丁形态显式拒绝，
+// map 形态同样必须拦下，否则一次条件更新就能把行搬到别的 id 上
+var ErrUpdatePrimaryKey = errors.New("update values must not change the primary key")
+
+// ErrDuplicateUpdateColumn 同一列以不同键名重复给出（如 updateTime 与 update_time）：
+// 归一化后无法判定该取哪个值，静默取其一都会造成「改的不是我写的值」
+var ErrDuplicateUpdateColumn = errors.New("update values contain duplicate columns")
+
+// requireConds 破坏性操作的入口卡点：条件不得带构造期错误，且必须带调用方声明的过滤条件
 func requireConds(cond *model.QueryCond) error {
-	if !toCond(cond).HasConds() {
+	cond = toCond(cond)
+	if err := cond.GetErr(); err != nil {
+		return err
+	}
+	if !cond.HasConds() {
 		return ErrCondRequired
 	}
 	return nil
@@ -47,43 +59,37 @@ const DefaultBatchSize = 500
 // 根据id获取实体对象。model需为指针类型（需要将查询出来的值赋值给model）
 //
 // 若记录不存在，返回包装了 model.ErrNotFound 的错误（对 gorm.ErrRecordNotFound 仍成立）
+// 读走 ctx 绑定连接：事务内能读到本事务尚未提交的写入
 //   - dbModel  数据库映射实体模型
-func GetById(dbModel model.ModelI, id uint64, cols ...string) error {
-	return translateNotFound(NewQuery(dbModel, model.NewCond().Columns(cols...).EqStrict(model.IdColumn, id)).GenGdb().First(dbModel).Error)
+func GetById(ctx context.Context, dbModel model.ModelI, id uint64, cols ...string) error {
+	return translateNotFound(NewQuery(dbModel, model.NewCond().Columns(cols...).EqStrict(model.IdColumn, id)).GenGdb(ctx).First(dbModel).Error)
 }
 
 // 根据model获取单个实体对象
 //
-// 若 error不为nil，则为不存在该记录
+// 若 error不为nil，则为不存在该记录。读走 ctx 绑定连接
 //   - cond  查询条件
-func GetByCond(dbModel model.ModelI, cond *model.QueryCond) error {
+func GetByCond(ctx context.Context, dbModel model.ModelI, cond *model.QueryCond) error {
 	dest, err := condDest(cond)
 	if err != nil {
 		return err
 	}
-	return translateNotFound(NewQuery(dbModel, cond).GenGdb().First(dest).Error)
+	return translateNotFound(NewQuery(dbModel, cond).GenGdb(ctx).First(dest).Error)
 }
 
 // CountByCond 根据条件cond获取指定model表统计数量。
 //
 // 必须回报错误：表不存在、条件生成失败等 SQL 错误若被吞掉，返回值 0 与「确实没有数据」
-// 就无法区分，而统计值常被用于「为 0 则新建」这类幂等判断，把 SQL 错误当成 0 会直接写坏数据
-func CountByCond(dbModel model.ModelI, cond *model.QueryCond) (int64, error) {
-	var count int64
-	gdb := NewQuery(dbModel, toCond(cond)).GenGdb()
-	if gdb.Error != nil {
-		return 0, gdb.Error
-	}
-	if err := gdb.Count(&count).Error; err != nil {
-		return 0, err
-	}
-	return count, nil
+// 就无法区分，而统计值常被用于「为 0 则新建」这类幂等判断，把 SQL 错误当成 0 会直接写坏数据。
+// 读走 ctx 绑定连接：事务内统计自己刚写入的行不会读成事务开始前的旧值
+func CountByCond(ctx context.Context, dbModel model.ModelI, cond *model.QueryCond) (int64, error) {
+	return countOn(DB(ctx), dbModel, cond)
 }
 
 // Exists 判断是否存在满足条件的数据。
 //
-// ctx 里绑定了事务时使用事务连接，因此可以在事务内看到自己尚未提交的写入——按「先查重再插入」
-// 的入口做存在性判断必须用它，而不是用 COUNT(*)：后者既读不到事务内的未提交数据，也比 LIMIT 1 贵
+// 与其它读入口一样走 ctx 绑定连接：事务内传事务 ctx 能读到本事务尚未提交的写入。
+// 做「先查重再插入」的存在性判断优先用它：LIMIT 1 比 count(*) 便宜，口径也明确
 func Exists(ctx context.Context, dbModel model.ModelI, cond *model.QueryCond) (bool, error) {
 	cond = toCond(cond)
 	// 条件在构造期就带了非法片段（如 OrderBy 注入）时必须报错，而不是静默忽略：
@@ -105,17 +111,16 @@ func Exists(ctx context.Context, dbModel model.ModelI, cond *model.QueryCond) (b
 	return len(ids) > 0, nil
 }
 
-// CountByCondCtx 同 CountByCond，但使用 ctx 里绑定的事务连接。
+// countOn 统计满足条件的行数。
 //
-// 事务内统计自己刚写入的行必须用它：非事务连接读不到未提交数据，会读成事务开始前的旧值。
-// 典型受害者是「已完成票数」这类派生计数——写了自己的完成行却统计不到，完成条件恒不满足，
-// 节点会静默卡在待审批（不报错、无提示）。
-func CountByCondCtx(ctx context.Context, dbModel model.ModelI, cond *model.QueryCond) (int64, error) {
+// 列投影不参与计数：列表与分页常复用同一条件对象，而 GORM 对单列投影会生成 COUNT(该列)，
+// 列中为 NULL 的行会被少计，页尾数据随之被静默截断。
+func countOn(gdb *gorm.DB, dbModel model.ModelI, cond *model.QueryCond) (int64, error) {
 	cond = toCond(cond)
 	if err := cond.GetErr(); err != nil {
 		return 0, err
 	}
-	gdb := DB(ctx).Model(dbModel)
+	gdb = gdb.Model(dbModel)
 	if err := gdb.Error; err != nil {
 		return 0, err
 	}
@@ -129,13 +134,9 @@ func CountByCondCtx(ctx context.Context, dbModel model.ModelI, cond *model.Query
 }
 
 // PageQuery 根据查询条件分页查询数据。若未指定查询列，则查询列以 toModels 字段为准；
-// 软删过滤由语句生成时按模型支持性与调用方声明自动判定，无需调用方关心
-func (q *Query) PageQuery[T any](pageParam model.PageParam, toModels []T) (*model.PageResult[T], error) {
-	return q.pageQueryOn(q.GenGdb, pageParam, toModels)
-}
-
-// PageQueryCtx 同 PageQuery，但使用 ctx 绑定的事务连接（事务内分页必须用它）
-func (q *Query) PageQueryCtx[T any](ctx context.Context, pageParam model.PageParam, toModels []T) (*model.PageResult[T], error) {
+// 软删过滤由语句生成时按模型支持性与调用方声明自动判定，无需调用方关心。
+// 读走 ctx 绑定连接：事务内分页能看到本事务尚未提交的写入
+func (q *Query) PageQuery[T any](ctx context.Context, pageParam model.PageParam, toModels []T) (*model.PageResult[T], error) {
 	return q.pageQueryOn(func() *gorm.DB { return q.genGdbOn(DB(ctx)) }, pageParam, toModels)
 }
 
@@ -160,13 +161,13 @@ func (q *Query) pageQueryOn[T any](gen func() *gorm.DB, pageParam model.PagePara
 		return &model.PageResult[T]{Total: 0, List: []T{}, PageNum: pageNum, PageSize: pageSize}, nil
 	}
 
-	// 偏移必须在 int64 内算：页码由请求直接传入，(pageNum-1)*pageSize 在 int 上先乘会在
-	// 极大页码时溢出为负数，绕过越界判断并给 SQL 一个负 OFFSET
-	offset := int64(pageNum-1) * int64(pageSize)
-	if offset >= count {
-		// 页码越界：总数照常回报，列表为空
+	// 越界判断用除法而非乘法：页码由请求直接传入，极大页码下 (pageNum-1)*pageSize 会在 int64 上
+	// 溢出为负，而 GORM 会直接忽略负 OFFSET，越界请求因此静默返回第一页数据而不是空页
+	pageIndex := int64(pageNum - 1)
+	if pageIndex > (count-1)/int64(pageSize) {
 		return &model.PageResult[T]{Total: count, List: []T{}, PageNum: pageNum, PageSize: pageSize}, nil
 	}
+	offset := pageIndex * int64(pageSize)
 
 	listGdb := gen()
 	if listGdb.Error != nil {
@@ -178,23 +179,18 @@ func (q *Query) pageQueryOn[T any](gen func() *gorm.DB, pageParam model.PagePara
 	return &model.PageResult[T]{Total: count, List: toModels, PageNum: pageNum, PageSize: pageSize}, nil
 }
 
-// PageByCond 根据指定查询条件分页查询数据
-func PageByCond[T any](dbModel model.ModelI, cond *model.QueryCond, pageParam model.PageParam, toModels []T) (*model.PageResult[T], error) {
-	return NewQuery(dbModel, cond).PageQuery(pageParam, toModels)
+// PageByCond 根据指定查询条件分页查询数据，读取走 ctx 绑定连接
+func PageByCond[T any](ctx context.Context, dbModel model.ModelI, cond *model.QueryCond, pageParam model.PageParam, toModels []T) (*model.PageResult[T], error) {
+	return NewQuery(dbModel, cond).PageQuery(ctx, pageParam, toModels)
 }
 
-// PageByCondCtx 同 PageByCond，但使用 ctx 绑定的事务连接（语义见 GetByCondCtx）
-func PageByCondCtx[T any](ctx context.Context, dbModel model.ModelI, cond *model.QueryCond, pageParam model.PageParam, toModels []T) (*model.PageResult[T], error) {
-	return NewQuery(dbModel, cond).PageQueryCtx(ctx, pageParam, toModels)
-}
-
-// SelectByCond 根据条件查询结果集
-func SelectByCond(dbModel model.ModelI, cond *model.QueryCond) error {
+// SelectByCond 根据条件查询结果集，读取走 ctx 绑定连接
+func SelectByCond(ctx context.Context, dbModel model.ModelI, cond *model.QueryCond) error {
 	dest, err := condDest(cond)
 	if err != nil {
 		return err
 	}
-	return NewQuery(dbModel, cond).GenGdb().Find(dest).Error
+	return NewQuery(dbModel, cond).GenGdb(ctx).Find(dest).Error
 }
 
 // SelectBySQL 根据sql查询数据。
@@ -216,6 +212,9 @@ func ExecSQL(ctx context.Context, sql string, params ...any) (int64, error) {
 // Insert 插入model
 //   - model  数据库映射实体模型
 func Insert(ctx context.Context, model model.ModelI) error {
+	if isNilModel(model) {
+		return ErrNilModel
+	}
 	return DB(ctx).Create(model).Error
 }
 
@@ -226,6 +225,9 @@ func Insert(ctx context.Context, model model.ModelI) error {
 func InsertIfAbsent(ctx context.Context, entity model.ModelI, conflictColumns ...string) error {
 	if len(conflictColumns) == 0 {
 		return ErrConflictColumnsRequired
+	}
+	if isNilModel(entity) {
+		return ErrNilModel
 	}
 	columns := make([]clause.Column, 0, len(conflictColumns))
 	for _, column := range conflictColumns {
@@ -242,6 +244,11 @@ func BatchInsert[T model.ModelI](ctx context.Context, models []T) error {
 	if total == 0 {
 		return nil
 	}
+	for _, m := range models {
+		if isNilModel(m) {
+			return ErrNilModel
+		}
+	}
 	gdb := DB(ctx)
 	for start := 0; start < total; start += DefaultBatchSize {
 		end := min(start+DefaultBatchSize, total)
@@ -254,25 +261,60 @@ func BatchInsert[T model.ModelI](ctx context.Context, models []T) error {
 
 // UpdateById 根据id更新model，更新字段为model中不为空的值，即int类型不为0，ptr类型不为nil这类字段值
 //   - model  数据库映射实体模型
-func UpdateById(ctx context.Context, model model.ModelI, columns ...string) error {
-	return DB(ctx).Model(model).Select(columns).Updates(model).Error
+//
+// 主键必须非零；逻辑删除模型的更新自动限定在未删除行上（与读路径的软删过滤一致）。
+// 显式 columns 时，实体上非零的修改审计列（update_time/modifier/modifier_id）会自动补入列清单：
+// 否则「只更新这几个业务列」会把上层 fillBaseInfo 刚填好的修改审计静默丢掉。
+func UpdateById(ctx context.Context, dbModel model.ModelI, columns ...string) error {
+	if isNilModel(dbModel) {
+		return ErrNilModel
+	}
+	if dbModel.GetId() == 0 {
+		return ErrIdsRequired
+	}
+	gdb := DB(ctx).Model(dbModel)
+	if dbModel.LogicDelete() {
+		gdb = gdb.Where(model.DeletedColumn, model.ModelUndeleted)
+	}
+	if len(columns) > 0 {
+		withAudit, err := withUpdateAuditColumns(ctx, gdb, dbModel, columns)
+		if err != nil {
+			return err
+		}
+		gdb = gdb.Select(withAudit)
+	}
+	return gdb.Updates(dbModel).Error
 }
 
 // UpdateByCond 更新满足条件的数据并回报真正被改动的行数，见 docOfUpdateByCond
 func UpdateByCond(ctx context.Context, dbModel model.ModelI, values any, cond *model.QueryCond) (int64, error) {
+	if isNilModel(dbModel) {
+		return 0, ErrNilModel
+	}
+	cond = toCond(cond)
 	if err := requireConds(cond); err != nil {
 		return 0, err
 	}
 	// 更新列白名单只来自 values，不再取自 cond：cond 的 selectColumns 语义是「读哪些列」，
-	// 复用成「写哪些列」会让读侧的任何列处理（如自动并入主键）变成写侧的主键改写
-	gormDb := DB(ctx).Model(dbModel)
-	setGdbWhere(gormDb, toCond(cond))
+	// 复用成「写哪些列」会让读侧的任何列处理（如自动并入主键）变成写侧的主键改写。
+	// Model 使用同类型零值新实例：GORM 会把 SET 的值回写进 Statement.Model，
+	// 直接传仓储共享的模型模板会污染模板（并产生并发写），模板主键一旦非零还会让后续操作
+	// 静默带上那个主键条件
+	gormDb := DB(ctx).Model(freshModel(dbModel))
+	setGdbWhere(gormDb, cond)
+	// 与读路径同口径：逻辑删除模型的更新只作用于未删除行；调用方显式声明
+	// IncludeDeleted 或自行就 is_deleted 表达条件时不再附加
+	applyDeletedFilter(gormDb, dbModel, cond)
 
 	// map 形态没有实体钩子可挂，修改审计统一在这里补齐；实体形态由调用方的 fillBaseInfo 负责。
 	// 先归一成副本再补：addUpdateAuditColumns 会就地增删键，直接改调用方的 map 会让复用于重试或
 	// 多次提交的同一份参数被污染。两条路都必须按实体真实拥有的列过滤：CreateModelNLD 没有
 	// update_time、DeletedModel 没有修改人，无条件写入会生成不存在的列名直接报错
-	if valueMap, isMap := toUpdateMap(values); isMap {
+	valueMap, isMap, err := toUpdateMap(values)
+	if err != nil {
+		return 0, err
+	}
+	if isMap {
 		values = valueMap
 		if err := addUpdateAuditColumns(ctx, gormDb, dbModel, valueMap); err != nil {
 			return 0, err
@@ -285,8 +327,13 @@ func UpdateByCond(ctx context.Context, dbModel model.ModelI, values any, cond *m
 	return result.RowsAffected, result.Error
 }
 
-// toUpdateMap 将 map 形态的更新值归一成 map[string]any 副本；不是 map 形态时回报 false
-func toUpdateMap(values any) (map[string]any, bool) {
+// toUpdateMap 将 map 形态的更新值归一成「物理列名 -> 值」的副本；不是 map 形态时回报 false。
+//
+// 键名统一归一到物理列名：GORM 同时认识字段名与列名两种键，updateTime 与基座补的 update_time
+// 会被它当成同一列生成两条赋值（PostgreSQL 直接报错，MySQL 后者覆盖前者），也会让
+// 「不覆盖调用方显式写明的审计列」这条约定在驼峰键上失效。
+// 主键不允许通过 map 改写：实体形态会清主键、补丁形态显式拒绝，map 形态必须同样拦下。
+func toUpdateMap(values any) (map[string]any, bool, error) {
 	var source map[string]any
 	switch m := values.(type) {
 	case map[string]any:
@@ -294,13 +341,20 @@ func toUpdateMap(values any) (map[string]any, bool) {
 	case collx.M:
 		source = map[string]any(m)
 	default:
-		return nil, false
+		return nil, false, nil
 	}
 	copied := make(map[string]any, len(source))
-	for k, v := range source {
-		copied[k] = v
+	for key, value := range source {
+		column := normalizeColumnRef(key)
+		if column == model.IdColumn {
+			return nil, true, fmt.Errorf("%w: %s", ErrUpdatePrimaryKey, key)
+		}
+		if _, exists := copied[column]; exists {
+			return nil, true, fmt.Errorf("%w: %s", ErrDuplicateUpdateColumn, column)
+		}
+		copied[column] = value
 	}
-	return copied, true
+	return copied, true, nil
 }
 
 // 根据id删除model
@@ -316,15 +370,24 @@ func DeleteById(ctx context.Context, model_ model.ModelI, id ...uint64) (int64, 
 //
 //   - dbModel  数据库映射实体模型
 //   - cond  条件
+//
+// 逻辑删除只作用于未删除行（与读路径的软删过滤一致）：重复删除不得再改写已删除行的
+// delete_time 与操作人；确需命中已删除行时在条件下声明 IncludeDeleted 或显式 is_deleted 条件。
 func DeleteByCond(ctx context.Context, dbModel model.ModelI, cond *model.QueryCond) (int64, error) {
+	if isNilModel(dbModel) {
+		return 0, ErrNilModel
+	}
+	cond = toCond(cond)
 	if err := requireConds(cond); err != nil {
 		return 0, err
 	}
-	gdb := setGdbWhere(DB(ctx).Model(dbModel), toCond(cond))
+	fresh := freshModel(dbModel)
+	gdb := setGdbWhere(DB(ctx).Model(fresh), cond)
 	if !dbModel.LogicDelete() {
-		result := gdb.Delete(dbModel)
+		result := gdb.Delete(fresh)
 		return result.RowsAffected, result.Error
 	}
+	applyDeletedFilter(gdb, dbModel, cond)
 
 	// 逻辑删除同样必须留下可归因的修改记录：只写 is_deleted/delete_time 时，界面上「谁删的」
 	// 会显示成最后一次修改人（或创建人），审计链在删除这一步断掉
@@ -337,116 +400,6 @@ func DeleteByCond(ctx context.Context, dbModel model.ModelI, cond *model.QueryCo
 	}
 	result := gdb.Updates(values)
 	return result.RowsAffected, result.Error
-}
-
-// addUpdateAuditColumns 为 map 形态的更新补齐修改审计。
-//
-// 与 addAuditColumns 的区别是这里**不覆盖调用方已显式给出的列**：更新补丁里写明的
-// update_time/修改人有业务含义（如回填历史操作的执行时间），基座无权改写
-func addUpdateAuditColumns(ctx context.Context, gdb *gorm.DB, dbModel model.ModelI, values map[string]any) error {
-	if _, ok := values[model.UpdateTimeColumn]; !ok {
-		values[model.UpdateTimeColumn] = time.Now()
-	}
-	if account := contextx.GetLoginAccount(ctx); account != nil {
-		if _, ok := values[model.ModifierColumn]; !ok {
-			values[model.ModifierColumn] = account.Username
-		}
-		if _, ok := values[model.ModifierIdColumn]; !ok {
-			values[model.ModifierIdColumn] = account.Id
-		}
-	}
-	return dropMissingAuditColumns(gdb, dbModel, values)
-}
-
-// addAuditColumns 补上更新时间与修改人，且只写该表真实存在的审计列。
-//
-// 审计列有无是实体选型的结果（DeletedModel 就没有 update_time/modifier），无条件写入会生成
-// 不存在的列名直接报错。与 addUpdateAuditColumns 不同，这里会覆盖既有值：删除/恢复的归因必须
-// 是本次操作人
-func addAuditColumns(ctx context.Context, gdb *gorm.DB, dbModel model.ModelI, values map[string]any) error {
-	values[model.UpdateTimeColumn] = time.Now()
-	// 无登录账号时回落系统账号，与实体审计填充口径一致：留着上一次的修改人，会让这次
-	// 删除/恢复看起来是「最后编辑这行的人干的」，审计归因因此失真
-	account := contextx.GetLoginAccount(ctx)
-	if account == nil {
-		account = model.SysAccount
-	}
-	values[model.ModifierColumn] = account.Username
-	values[model.ModifierIdColumn] = account.Id
-	return dropMissingAuditColumns(gdb, dbModel, values)
-}
-
-// dropMissingAuditColumns 删除实体表不存在的审计列。
-//
-// 直接查 schema 的字段表而不是构建整表列集合：审计列只需逐个确认存在性。
-// schema 解析走 GORM 的类型级缓存，同类型重复解析无额外开销；解析失败时如实报错
-// 而不是猜：拿不到 schema 事实就静默丢审计列，与静默写不存在的列同样是数据完整性事故
-func dropMissingAuditColumns(gdb *gorm.DB, dbModel model.ModelI, values map[string]any) error {
-	statement := &gorm.Statement{DB: gdb}
-	if err := statement.Parse(dbModel); err != nil {
-		return fmt.Errorf("parse %T schema: %w", dbModel, err)
-	}
-	for _, column := range []string{model.UpdateTimeColumn, model.ModifierColumn, model.ModifierIdColumn} {
-		if _, ok := statement.Schema.FieldsByDBName[column]; !ok {
-			delete(values, column)
-		}
-	}
-	return nil
-}
-
-// ErrUnknownColumn 更新里出现了该表不存在的列。
-//
-// 列名写错不能被静默接受：GORM 会把 map 里查不到对应字段的键当作物理列名直接拼进 SET 子句，
-// 于是「写错的列名」变成「运行期 SQL 报错」或更糟——写进了另一个名字相近的合法列
-var ErrUnknownColumn = errors.New("unknown column for this model")
-
-// ValidateColumns 校验给定的列名是否都是该实体表真实存在的列
-func ValidateColumns(dbModel model.ModelI, columns []string) error {
-	if len(columns) == 0 {
-		return nil
-	}
-	statement := &gorm.Statement{DB: DB(context.Background())}
-	if err := statement.Parse(dbModel); err != nil {
-		// schema 解析失败即实体定义错误，报错而非放行：放行会让列校验空转，
-		// 「列不存在」的拦截因此静默失效
-		return fmt.Errorf("parse %T schema: %w", dbModel, err)
-	}
-	for _, column := range columns {
-		// 表限定列（t.status）只校验列名部分
-		name := column
-		if _, suffix, hasAlias := strings.Cut(column, "."); hasAlias {
-			name = suffix
-		}
-		if _, ok := statement.Schema.FieldsByDBName[name]; !ok {
-			return fmt.Errorf("%w: %s on table %s", ErrUnknownColumn, name, statement.Schema.Table)
-		}
-	}
-	return nil
-}
-
-// isValidUpdateValues 校验实体形态的更新值。
-//
-// 形态不对时绝不能原样交给 GORM：values 与 Model 不是同一对象时，GORM 会把主键当普通列放进
-// SET 子句，等于允许调用方搬动主键
-func isValidUpdateValues(values any, dbModel model.ModelI) bool {
-	// 实体形态要求与目标模型同为一种实体，避免拿 A 实体去更新 B 表
-	valuesType, modelType := indirectType(values), indirectType(dbModel)
-	return valuesType != nil && modelType != nil && valuesType == modelType
-}
-
-// indirectType 取掉指针后的结构体类型，非结构体返回 nil
-func indirectType(v any) reflect.Type {
-	if v == nil {
-		return nil
-	}
-	rt := reflect.TypeOf(v)
-	for rt != nil && rt.Kind() == reflect.Pointer {
-		rt = rt.Elem()
-	}
-	if rt == nil || rt.Kind() != reflect.Struct {
-		return nil
-	}
-	return rt
 }
 
 // condDest 取得结果集绑定目标；没有绑定则返回错误而不是 panic，
@@ -477,6 +430,11 @@ func translateNotFound(err error) error {
 	return fmt.Errorf("%w: %w", model.ErrNotFound, err)
 }
 
+// TranslateNotFound 把驱动层的「未找到记录」翻译成基座哨兵 model.ErrNotFound（保留原错误链）。
+//
+// 导出给「自带仓储、不走 base.RepoImpl」的模块复用，避免各模块再写一份同义实现。
+func TranslateNotFound(err error) error { return translateNotFound(err) }
+
 // ErrNotSoftDeletable 该实体不是逻辑删除模型，没有「已删除」状态可撤销
 var ErrNotSoftDeletable = errors.New("model does not use logical deletion")
 
@@ -485,18 +443,22 @@ var ErrNotSoftDeletable = errors.New("model does not use logical deletion")
 // 删除有 DeleteByCond，撤销删除必须有对称入口：否则「回收站恢复」「重新启用同名记录」这类需求
 // 只能靠手写 UPDATE is_deleted=0 绕开基座，且必然漏掉审计列
 func Restore(ctx context.Context, dbModel model.ModelI, cond *model.QueryCond) (int64, error) {
+	if isNilModel(dbModel) {
+		return 0, ErrNilModel
+	}
 	if !dbModel.LogicDelete() {
 		return 0, ErrNotSoftDeletable
 	}
+	cond = toCond(cond)
 	if err := requireConds(cond); err != nil {
 		return 0, err
 	}
 	// 未声明包含已删除数据时，基座会自动附加 is_deleted = 0，这条「恢复」更新就永远匹配不到
 	// 任何行并静默返回 0 行，因此这里要求调用方显式声明范围
-	if needDeletedFilter(dbModel, toCond(cond)) {
+	if needDeletedFilter(dbModel, cond) {
 		return 0, ErrRestoreNeedsIncludeDeleted
 	}
-	gdb := setGdbWhere(DB(ctx).Model(dbModel), toCond(cond))
+	gdb := setGdbWhere(DB(ctx).Model(freshModel(dbModel)), cond)
 	values := map[string]any{
 		model.DeletedColumn:    model.ModelUndeleted,
 		model.DeleteTimeColumn: nil,

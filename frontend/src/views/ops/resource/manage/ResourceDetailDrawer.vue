@@ -53,8 +53,9 @@ import { formatDate } from '@/common/utils/format';
 import { TagCodePath } from '@/views/ops/component/ui';
 import SvgIcon from '@/components/svg-icon/index.vue';
 import { resourceApi } from '../api';
+import { authCertDisplayName, resolvePublicAuthCertMap } from '@/views/ops/tag/authCertDisplay';
 import { addrTextOf, compileResourceSchema, fieldLabelOf, formatFieldValue, groupLabelKey, groupOfField, groupWeight, resolveListValue, variantTextOf } from '../model/schema';
-import { toParentTagPaths } from '../edit/tagPaths';
+import { toParentTagPaths } from '@/views/ops/tag/codePath';
 import { getResourceTypeDesc } from '../model/useResourceTypes';
 import { variantIconOf } from '../model/variantIcon';
 import type { ResourceVO } from '../types';
@@ -74,6 +75,8 @@ const emit = defineEmits<{ edit: [vo: ResourceVO] }>();
 const { t } = useI18n();
 const vo = ref<ResourceVO | null>(null);
 const loading = ref(false);
+/** 隧道机器名称（详情 VO 只带编码，按编码补查名称展示） */
+const tunnelName = ref('');
 
 const desc = computed(() => (vo.value ? getResourceTypeDesc(vo.value.type) : undefined));
 const title = computed(() => (vo.value ? t('common.detailTitle', { name: vo.value.name }) : t('common.detail')));
@@ -96,7 +99,6 @@ const sections = computed<{ title: string; rows: Row[] }[]>(() => {
     // 子类型图标与列表/筛选条/编辑表单同一注册表（按资源类型解析），扩展新类型无需改这里
     const vt = variantTextOf(row, desc.value, t);
     const basicRows: Row[] = [
-        { label: t('common.code'), value: row.code },
         { label: t('common.name'), value: row.name },
         { label: t('common.type'), value: desc.value ? t(desc.value.label) : String(row.type) },
         ...(vt !== '-' ? [{ label: t('resource.variantFilter'), value: vt, icon: variantIconOf(row.type, row.variant) }] : []),
@@ -112,8 +114,8 @@ const sections = computed<{ title: string; rows: Row[] }[]>(() => {
     if (row.host) {
         conn.push({ label: t('resource.address'), value: addrTextOf(row), full: true });
     }
-    if (row.sshTunnelMachineCode) {
-        conn.push({ label: t('resource.detailTunnel'), value: row.sshTunnelMachineCode, full: true });
+    if (tunnelName.value) {
+        conn.push({ label: t('resource.detailTunnel'), value: tunnelName.value, full: true });
     }
     if (conn.length) {
         out.push({ title: t('resource.detailConn'), rows: conn });
@@ -146,8 +148,12 @@ const sections = computed<{ title: string; rows: Row[] }[]>(() => {
 
     const cert: Row[] = [];
     if (row.authCerts?.length) {
-        // 凭证 name 是后端生成的随机标识，展示优先用可读的 username
-        cert.push({ label: t('resource.tabAuthCert'), value: row.authCerts.map((c) => c.username || c.name).join(', '), full: true });
+        // 展示可读的 username 与备注（公共引用行解析被引用公共凭证），不展示内部凭证编码
+        cert.push({
+            label: t('resource.tabAuthCert'),
+            value: row.authCerts.map((c) => authCertDisplayName(c) || '-').join(', '),
+            full: true,
+        });
     }
     if (row.secretsConfigured?.length) {
         cert.push({ label: t('resource.detailSecrets'), value: row.secretsConfigured.join(', '), full: true });
@@ -181,21 +187,41 @@ const load = async () => {
     const seq = ++loadSeq;
     if (!props.code) {
         vo.value = null;
+        tunnelName.value = '';
         loading.value = false;
         return;
     }
     loading.value = true;
     // 换目标先清旧内容：加载期间与失败时都不展示上一个资源的详情（避免把 A 的信息当成 B）
     vo.value = null;
+    tunnelName.value = '';
     try {
         const res = await resourceApi.detail.request({ code: props.code });
-        if (seq === loadSeq) {
-            vo.value = res;
+        if (seq !== loadSeq) {
+            return;
         }
+        vo.value = res;
+        if (res.sshTunnelMachineCode) {
+            void loadTunnelName(seq, res.sshTunnelMachineCode);
+        }
+        // 公共引用行按共享索引翻译可读名（响应式：刷新后 sections 自动重算）
+        await resolvePublicAuthCertMap(res.authCerts ?? []);
     } finally {
         if (seq === loadSeq) {
             loading.value = false;
         }
+    }
+};
+
+/** 隧道信息展示机器名称而非资源编号：按编码补查名称（查不到/无权限时省略该行，不回退展示编码） */
+const loadTunnelName = async (seq: number, code: string) => {
+    try {
+        const tunnel = await resourceApi.detail.request({ code }, { silentError: true });
+        if (seq === loadSeq) {
+            tunnelName.value = tunnel?.name || '';
+        }
+    } catch {
+        // 静默失败：不展示无法解析名称的隧道行
     }
 };
 

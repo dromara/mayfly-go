@@ -5,7 +5,7 @@
 import { defineAsyncComponent } from 'vue';
 
 import { ResourceTypeEnum } from '@/common/commonEnum';
-import { createResourceOpTab, allResourceOpTabs, activeResourceOpTabKey, getResourceOpTab } from '@/views/ops/resource';
+import { appendNodePathKey, createResourceOpTab, allResourceOpTabs, activeResourceOpTabKey, encodeNodePath, getResourceOpTab } from '@/views/ops/resource';
 import type { TreeNode } from '@/views/ops/resource';
 import { getDbDialect } from '../dialect/index';
 import type { DbTreeNodeData, TreeNodeCallbackData, DbNodeParams, DbTableNodeParams, DbObjectNodeParams } from '../types';
@@ -62,8 +62,9 @@ export const DbTableEmptyKind = 'db-table-empty';
 export const DB_TABLE_SEARCH_THRESHOLD = 500;
 // 单页表数量上限：首屏/续载/搜索共用同一页宽（满页即认为还有下一页，短页即到底）
 export const DB_TABLE_PAGE_SIZE = 200;
-// 表搜索结果容器节点 key（由表菜单 key 派生）：contributors 建节点与搜索框组件定位结果节点共用，避免 key 后缀字面量散落两处
-export const tableResultsKey = (menuKey: string | number): string => `${menuKey}.table-results`;
+// 表搜索结果容器节点 key（由表菜单 key 按 path 追加 results 段派生）：contributors 建节点与搜索框组件定位结果节点共用
+export const tableResultsKey = (menuKey: string | number): string =>
+    appendNodePathKey(String(menuKey), { kind: DbTableResultsKind, code: 'results' });
 
 export const ObjectIcon = { name: 'List', color: '#e6a23c' };
 
@@ -78,12 +79,12 @@ export const ObjectKind = {
 
 // 后端能力位（SupportedFeatures 输出的对象类 feature 名，与 dbi.ObjectKindFeatures 命名对齐）→ 资源树分类节点。
 // 新增对象类别只需后端加 feature + 此处加一行，树渲染零改动（数据驱动、开闭原则）。
-export const DB_OBJECT_KINDS: { feature: string; kind: string; label: string }[] = [
-    { feature: 'view', kind: ObjectKind.View, label: 'db.view' },
-    { feature: 'sequence', kind: ObjectKind.Sequence, label: 'db.sequence' },
-    { feature: 'procedure', kind: ObjectKind.Procedure, label: 'db.procedure' },
-    { feature: 'function', kind: ObjectKind.Function, label: 'db.function' },
-    { feature: 'trigger', kind: ObjectKind.Trigger, label: 'db.trigger' },
+export const DB_OBJECT_KINDS: { feature: string; kind: string; labelKey: string }[] = [
+    { feature: 'view', kind: ObjectKind.View, labelKey: 'db.view' },
+    { feature: 'sequence', kind: ObjectKind.Sequence, labelKey: 'db.sequence' },
+    { feature: 'procedure', kind: ObjectKind.Procedure, labelKey: 'db.procedure' },
+    { feature: 'function', kind: ObjectKind.Function, labelKey: 'db.function' },
+    { feature: 'trigger', kind: ObjectKind.Trigger, labelKey: 'db.trigger' },
 ];
 
 // ---------------------------------- 树节点 params 收窄 ----------------------------------
@@ -106,14 +107,53 @@ export interface NodeParamsBearer {
     params?: Record<string, unknown>;
 }
 
-/** 数据库资源节点 key：实例 code + 库资源 code。 */
-export const buildDbResourceNodeKey = (instanceCode: string, dbCode: string) => `${instanceCode}.${dbCode}`;
+/** 数据库实例节点 key：path = [实例]（唯一编码真源，替代实例 code 裸串）。 */
+export const buildDbInstNodeKey = (instanceCode: string) => encodeNodePath([{ kind: DbInstKind, code: instanceCode }]);
 
-/** 物理库/schema 节点 key：与 contributors 的真实树节点生成规则保持同源。 */
-export const buildDbNodeKey = (instanceCode: string, dbCode: string, dbName: string) => `${buildDbResourceNodeKey(instanceCode, dbCode)}.${dbName}`;
+/** 数据库资源（库配置）节点 key：path = [实例, 库配置]。 */
+export const buildDbResourceNodeKey = (instanceCode: string, dbCode: string) =>
+    encodeNodePath([
+        { kind: DbInstKind, code: instanceCode },
+        { kind: DbDbsKind, code: dbCode },
+    ]);
+
+/** 物理库节点 key：path = [实例, 库配置, 物理库]。 */
+export const buildDbNodeKey = (instanceCode: string, dbCode: string, dbName: string) =>
+    encodeNodePath([
+        { kind: DbInstKind, code: instanceCode },
+        { kind: DbDbsKind, code: dbCode },
+        { kind: DbKind, code: dbName },
+    ]);
+
+/** schema 节点 key：path = [实例, 库配置, 物理库, schema]。 */
+export const buildDbSchemaNodeKey = (instanceCode: string, dbCode: string, dbName: string, schema: string) =>
+    encodeNodePath([
+        { kind: DbInstKind, code: instanceCode },
+        { kind: DbDbsKind, code: dbCode },
+        { kind: DbKind, code: dbName },
+        { kind: DbSchemaKind, code: schema },
+    ]);
+
+/**
+ * SQL 菜单节点 key：按 dbOpTabKey 同规则从 db locator 剥出纯库名并还原 schema 段，
+ * path = [实例, 库配置, 物理库, (schema), SQL 菜单]。
+ */
+export const buildDbSqlMenuNodeKey = (args: { instCode: string; dbCode: string; db: string; schema?: string }) => {
+    const schema = args.schema ?? '';
+    const locator = args.db ?? '';
+    const dbName = schema && locator.endsWith(`/${schema}`) ? locator.slice(0, -(`/${schema}`.length)) : locator;
+    const path = [
+        { kind: DbInstKind, code: args.instCode },
+        { kind: DbDbsKind, code: args.dbCode },
+        { kind: DbKind, code: dbName },
+        ...(schema ? [{ kind: DbSchemaKind, code: schema }] : []),
+        { kind: DbSqlMenuKind, code: 'sql-menu' },
+    ];
+    return encodeNodePath(path);
+};
 
 /** 读取库粒度节点 params（DbKind / DbSchemaKind / DbTableMenuKind / DbSqlMenuKind / DbSqlKind） */
-export const dbNodeParams = <T extends DbNodeParams = DbNodeParams>(node: NodeParamsBearer): T => (node.params ?? {}) as T;
+export const dbNodeParams = <T extends Record<string, unknown> = DbNodeParams>(node: NodeParamsBearer): T => (node.params ?? {}) as T;
 
 /** 读取表粒度节点 params（DbTableKind 及其菜单节点） */
 export const dbTableNodeParams = <T extends DbTableNodeParams = DbTableNodeParams>(node: NodeParamsBearer): T => (node.params ?? {}) as T;
@@ -130,6 +170,7 @@ export const dbObjectNodeParams = <T extends DbObjectNodeParams = DbObjectNodePa
 export const toTableCallbackData = (node: TreeNode): TreeNodeCallbackData => ({
     params: dbTableNodeParams(node),
     key: node.key,
+    parentKey: node.parentKey,
     label: node.label,
 });
 
@@ -231,9 +272,10 @@ const getDbOpTab = async (params: Record<string, unknown>, nodeKey?: string | nu
                 type: params.type,
                 tagPath: params.tagPath,
                 databases: params.dbs,
-                // 透传实例/库 code：DbDataOp 据此重建 sql-menu 等树节点 key（须与 contributors 生成的节点 key 完全一致）
+                // 透传实例/库 code 与 schema：DbDataOp 据此重建 sql-menu 等树节点 key（须与 contributors 生成的节点 key 完全一致）
                 instCode: params.instCode as string,
                 dbCode: params.dbCode as string,
+                schema: params.schema as string | undefined,
             },
             db: params.db,
         },

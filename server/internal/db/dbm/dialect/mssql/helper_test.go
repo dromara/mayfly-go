@@ -12,7 +12,7 @@ import (
 // 仅含自增列的表才输出set identity_insert on，否则mssql报
 // "does not have the identity property"错误
 func TestDumpTxnWrapper_BeforeInsertSQL(t *testing.T) {
-	helper := &DumpTxnWrapper{}
+	helper := (&MssqlDialect{}).GetDumpTxnWrapper()
 
 	// 无自增列不输出
 	assert.Equal(t, "", helper.BeforeInsertSQL("t1", []dbi.Column{
@@ -27,7 +27,7 @@ func TestDumpTxnWrapper_BeforeInsertSQL(t *testing.T) {
 // AfterInsert必须与BeforeInsertSQL成对：自增表输出off语句，
 // 否则会话保持on状态，后续其他含自增表的on语句报"already ON for table"错误
 func TestDumpTxnWrapper_AfterInsert(t *testing.T) {
-	helper := &DumpTxnWrapper{}
+	helper := (&MssqlDialect{}).GetDumpTxnWrapper()
 
 	// 无自增列不输出
 	buf := &bytes.Buffer{}
@@ -45,6 +45,6 @@ func TestDumpTxnWrapper_AfterInsert(t *testing.T) {
 // BeforeInsert不输出BEGIN包装（mssql批量导入不支持begin/commit语句）
 func TestDumpTxnWrapper_BeforeInsert(t *testing.T) {
 	buf := &bytes.Buffer{}
-	assert.NoError(t, (&DumpTxnWrapper{}).BeforeInsert(buf, "t1"))
+	assert.NoError(t, (&MssqlDialect{}).GetDumpTxnWrapper().BeforeInsert(buf, "t1"))
 	assert.Equal(t, "", buf.String())
 }

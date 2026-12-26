@@ -11,4 +11,9 @@ var En = map[i18n.MsgId]string{
 	ErrLabelDuplicate:       "label [{{.key}}:{{.value}}] already exists",
 	ErrLabelInUse:           "label [{{.key}}:{{.value}}] is bound to {{.count}} resource(s) and cannot be deleted, please unbind first",
 	ErrLabelKeyValueChanged: "label key and value cannot be modified after creation, please delete and recreate if changes are needed",
+
+	ErrLabelNotFound:               "label not found",
+	ErrLabelBindingTargetRequired:  "target type and target code are required",
+	ErrLabelBindingLabelIdRequired: "label ID is required",
+	ErrLabelBindingTargetMismatch:  "all bindings must share the same target type and target code",
 }

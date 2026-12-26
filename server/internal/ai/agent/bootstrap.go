@@ -64,7 +64,7 @@ func AssembleDefault(ctx context.Context) (*DefaultRuntime, error) {
 }
 
 func assembleDefault(ctx context.Context) (*DefaultRuntime, error) {
-	agentConf := aiconfig.GetAgentConfig()
+	agentConf := aiconfig.GetAgentConfig(ctx)
 
 	// 会话存储（未显式注入时使用本地 JSONL 存储，目录可配置）
 	var sessionStore session.Store

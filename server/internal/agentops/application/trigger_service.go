@@ -58,7 +58,7 @@ type TriggerService interface {
 	base.App[*entity.Trigger]
 
 	// GetPageList 分页查询触发器
-	GetPageList(condition *entity.Trigger, pageParam model.PageParam, orderBy ...string) (*model.PageResult[*entity.Trigger], error)
+	GetPageList(ctx context.Context, condition *entity.Trigger, pageParam model.PageParam, orderBy ...string) (*model.PageResult[*entity.Trigger], error)
 
 	// SaveTrigger 保存触发器（校验来源/运行配置/匹配条件 + webhook 令牌服务端治理 + 落库）
 	SaveTrigger(ctx context.Context, t *entity.Trigger) error
@@ -98,8 +98,8 @@ type triggerServiceAppImpl struct {
 var _ TriggerService = (*triggerServiceAppImpl)(nil)
 
 // GetPageList 分页查询触发器
-func (t *triggerServiceAppImpl) GetPageList(condition *entity.Trigger, pageParam model.PageParam, orderBy ...string) (*model.PageResult[*entity.Trigger], error) {
-	return t.GetRepo().GetPageList(condition, pageParam, orderBy...)
+func (t *triggerServiceAppImpl) GetPageList(ctx context.Context, condition *entity.Trigger, pageParam model.PageParam, orderBy ...string) (*model.PageResult[*entity.Trigger], error) {
+	return t.GetRepo().GetPageList(ctx, condition, pageParam, orderBy...)
 }
 
 // SaveTrigger 保存触发器：先校验（来源已注册、运行配置二选一齐备、内联结果通知可用、匹配条件合法），
@@ -139,7 +139,7 @@ func (t *triggerServiceAppImpl) SaveTrigger(ctx context.Context, tr *entity.Trig
 	} else {
 		// 保存期就校验绑定任务存在：否则只有派发时才报 `bound task not found`，而那时
 		// 每次事件命中都会先吃掉一个冷却窗口再失败，日志里只留下「in cooldown」，运维查不到根因
-		task, err := t.agentTaskApp.GetById(tr.TaskId)
+		task, err := t.agentTaskApp.GetById(ctx, tr.TaskId)
 		if err != nil {
 			return errorx.NewBizI(ctx, imsg.ErrTriggerTaskNotFound, "id", tr.TaskId)
 		}
@@ -191,7 +191,7 @@ func (t *triggerServiceAppImpl) resolveWebhookToken(ctx context.Context, tr *ent
 		tr.WebhookToken = token
 		return t.ensureWebhookTokenUnique(ctx, tr.WebhookToken, tr.Id)
 	}
-	old, err := t.GetById(tr.Id)
+	old, err := t.GetById(ctx, tr.Id)
 	if err != nil {
 		return errorx.NewBizI(ctx, imsg.ErrTriggerNotFound)
 	}
@@ -241,7 +241,7 @@ func (t *triggerServiceAppImpl) saveEntity(ctx context.Context, tr *entity.Trigg
 	}
 	// 继承库中现值 Extra：展示字段（owner 账号名/备注）随 extra 整列写回，不先合并会丢掉
 	// 本次表单不携带的键（与 AgentTask 同源问题）
-	old, err := t.GetById(tr.Id)
+	old, err := t.GetById(ctx, tr.Id)
 	if err != nil {
 		return errorx.NewBizI(ctx, imsg.ErrTriggerNotFound)
 	}
@@ -251,7 +251,7 @@ func (t *triggerServiceAppImpl) saveEntity(ctx context.Context, tr *entity.Trigg
 
 // RotateWebhookToken 显式轮换推送令牌（仅 webhook 来源）。只改令牌列，不触碰其余配置
 func (t *triggerServiceAppImpl) RotateWebhookToken(ctx context.Context, id uint64) (string, error) {
-	tr, err := t.GetById(id)
+	tr, err := t.GetById(ctx, id)
 	if err != nil {
 		return "", errorx.NewBizI(ctx, imsg.ErrTriggerNotFound)
 	}
@@ -289,7 +289,7 @@ func (t *triggerServiceAppImpl) RotateWebhookToken(ctx context.Context, id uint6
 
 // Delete 删除触发器
 func (t *triggerServiceAppImpl) Delete(ctx context.Context, id uint64) error {
-	if _, err := t.GetById(id); err != nil {
+	if _, err := t.GetById(ctx, id); err != nil {
 		return errorx.NewBizI(ctx, imsg.ErrTriggerNotFound)
 	}
 	return t.DeleteById(ctx, id)
@@ -306,7 +306,7 @@ func (t *triggerServiceAppImpl) Dispatch(ctx context.Context, evt *event.OpsTrig
 	}
 	// 急停守护：开关拉起时整批跳过派发（事件照常消费不积压）。这是同一谓词的「前置整批拒」，
 	// 为了避开风暴下无谓的查库与逐条失败日志；真正的结构收口点在 RunService.Enqueue
-	if err := guardDispatch(t.governance); err != nil {
+	if err := guardDispatch(ctx, t.governance); err != nil {
 		logx.InfofContext(ctx, "[agentops-trigger] dispatch paused by guard: source=%s", evt.Source)
 		return nil
 	}
@@ -315,7 +315,7 @@ func (t *triggerServiceAppImpl) Dispatch(ctx context.Context, evt *event.OpsTrig
 		logx.WarnfContext(ctx, "[agentops-trigger] no source registered for type=%s, skip dispatch", evt.Source)
 		return nil
 	}
-	triggers, err := t.GetRepo().ListEnabledBySource(evt.Source)
+	triggers, err := t.GetRepo().ListEnabledBySource(ctx, evt.Source)
 	if err != nil {
 		return err
 	}
@@ -351,7 +351,7 @@ func (t *triggerServiceAppImpl) DispatchWebhook(ctx context.Context, token strin
 	if strings.TrimSpace(token) == "" {
 		return nil, errorx.NewBizI(ctx, imsg.ErrWebhookTokenRequired)
 	}
-	tr, err := t.GetRepo().GetByWebhookToken(token)
+	tr, err := t.GetRepo().GetByWebhookToken(ctx, token)
 	if err != nil {
 		return nil, errorx.NewBizI(ctx, imsg.ErrWebhookTokenInvalid)
 	}
@@ -485,7 +485,7 @@ func (t *triggerServiceAppImpl) resolveRunConfig(ctx context.Context, tr *entity
 		notifyTmplCode: tr.NotifyTmplCode,
 	}
 	if tr.TaskId > 0 {
-		task, err := t.agentTaskApp.GetById(tr.TaskId)
+		task, err := t.agentTaskApp.GetById(ctx, tr.TaskId)
 		if err != nil {
 			return nil, errorx.NewBizI(ctx, imsg.ErrTriggerTaskNotFound, "id", tr.TaskId)
 		}

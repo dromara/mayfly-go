@@ -1,6 +1,7 @@
 import { ResourceTypeEnum } from '@/common/commonEnum';
 import { defineResourceConfig } from '@/views/ops/resource';
 import { registerCommand, registerContributor, registerMenu, type TreeCommandCtx, type TreeNodeData } from '@/views/ops/resource';
+import { encodeNodePath } from '@/views/ops/resource';
 import { createResourceOpTab, showResourceOpOverlay } from '@/views/ops/resource';
 import { listSortedResourcesByTag } from '@/views/ops/resource';
 import type { ResourceAction, ResourceTarget } from '@/views/ops/resource';
@@ -33,6 +34,18 @@ export const MongoKind = 'mongo';
 export const MongoDbKind = 'mongo-db';
 export const MongoCollMenuKind = 'mongo-coll-menu';
 export const MongoCollKind = 'mongo-coll';
+
+/** mongo 实例根节点 path 段 */
+export const mongoNodePath = (code: string) => [{ kind: MongoKind, code }];
+
+/** mongo 实例根节点 key（path 编码） */
+export const mongoNodeKey = (code: string) => encodeNodePath(mongoNodePath(code));
+
+/** mongo 数据库节点 path：实例段后追加库名段 */
+export const mongoDbNodePath = (instCode: string, database: string) => [...mongoNodePath(instCode), { kind: MongoDbKind, code: database }];
+
+/** mongo 数据库节点 key（path 编码） */
+export const mongoDbNodeKey = (instCode: string, database: string) => encodeNodePath(mongoDbNodePath(instCode, database));
 
 /**
  * 打开 mongo 操作 tab 所需的实例定位信息（统一资源模型：实例身份统一使用 code）。
@@ -180,29 +193,43 @@ registerContributor({
     loadRoots: async (tagPath) => {
         const list = await listSortedResourcesByTag(ResourceTypeEnum.Mongo.value, tagPath ?? '');
         return list.map((x) => ({
-            key: `${x.code}`,
+            key: mongoNodeKey(x.code),
+            path: mongoNodePath(x.code),
             kind: MongoKind,
             label: x.name,
-            params: { ...x, tagPath: tagPath ?? '' },
+            params: {
+                code: x.code,
+                name: x.name,
+                host: x.host,
+                port: x.port,
+                variant: x.variant,
+                status: x.status,
+                remark: x.remark,
+                tagPath: tagPath ?? '',
+            },
         }));
     },
     loadChildren: async (node) => {
         const inst = node.params as { code: string; name: string };
         // 点击mongo -> 加载mongo数据库列表
         const databases = await mongoApi.databases.request({ code: inst.code });
-        return (databases ?? []).map((database): TreeNodeData => ({
-            key: `${node.key}.${database.name}`,
-            kind: MongoDbKind,
-            label: database.name,
-            icon: DbIcon,
-            params: {
-                // code 一路透传：所有层级的入口最终都要落到同一个操作面板
-                code: inst.code,
-                instName: inst.name,
-                database: database.name,
-                size: database.sizeOnDisk,
-            },
-        }));
+        return (databases ?? []).map((database): TreeNodeData => {
+            const path = [...node.path, { kind: MongoDbKind, code: database.name }];
+            return {
+                key: encodeNodePath(path),
+                path,
+                kind: MongoDbKind,
+                label: database.name,
+                icon: DbIcon,
+                params: {
+                    // code 一路透传：所有层级的入口最终都要落到同一个操作面板
+                    code: inst.code,
+                    instName: inst.name,
+                    database: database.name,
+                    size: database.sizeOnDisk,
+                },
+            };
+        });
     },
 });
 
@@ -214,15 +241,21 @@ registerContributor({
     renderer: NodeMongoDb,
     // 外部跳转要能定位到具体库：按 params.database 匹配（与 mongoDbTargets 的 child.code 同源）
     locateCode: (node) => node.params.database as string,
-    loadChildren: async (node) => [
-        {
-            key: `${node.key}.mongo-coll`,
-            kind: MongoCollMenuKind,
-            label: 'mongo.coll',
-            icon: CollIcon,
-            params: { ...node.params },
-        },
-    ],
+    loadChildren: async (node) => {
+        const p = node.params as { code?: string; instName?: string; database?: string; size?: number };
+        const path = [...node.path, { kind: MongoCollMenuKind, code: 'mongo-coll' }];
+        return [
+            {
+                key: encodeNodePath(path),
+                path,
+                kind: MongoCollMenuKind,
+                label: '',
+                labelKey: 'mongo.coll',
+                icon: CollIcon,
+                params: { code: p.code, instName: p.instName, database: p.database, size: p.size },
+            },
+        ];
+    },
 });
 
 // 集合菜单节点：展开加载集合列表（集合数可能上千，折叠释放子树回收内存，再展开重新拉取）
@@ -235,21 +268,25 @@ registerContributor({
         const { code, database, instName } = node.params as { code: string; database: string; instName: string };
         // 点击数据库集合节点 -> 加载集合列表
         const colls = await mongoApi.collections.request({ code, database });
-        return (colls ?? []).map((coll): TreeNodeData => ({
-            key: `${node.key}.${coll.name}`,
-            kind: MongoCollKind,
-            // 视图与集合在树上必须能看出来：视图不可写，只读图标提示比点开报错便宜
-            label: coll.type && coll.type !== 'collection' ? `${coll.name} (${coll.type})` : coll.name,
-            icon: CollIcon,
-            params: {
-                code,
-                instName,
-                database,
-                collection: coll.name,
-                // 视图不可写：把判据带到操作视图，写入口就地收敛
-                readOnly: coll.readOnly,
-            },
-        }));
+        return (colls ?? []).map((coll): TreeNodeData => {
+            const path = [...node.path, { kind: MongoCollKind, code: coll.name }];
+            return {
+                key: encodeNodePath(path),
+                path,
+                kind: MongoCollKind,
+                // 视图与集合在树上必须能看出来：视图不可写，只读图标提示比点开报错便宜
+                label: coll.type && coll.type !== 'collection' ? `${coll.name} (${coll.type})` : coll.name,
+                icon: CollIcon,
+                params: {
+                    code,
+                    instName,
+                    database,
+                    collection: coll.name,
+                    // 视图不可写：把判据带到操作视图，写入口就地收敛
+                    readOnly: coll.readOnly,
+                },
+            };
+        });
     },
 });
 

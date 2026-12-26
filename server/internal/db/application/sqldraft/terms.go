@@ -53,11 +53,11 @@ type TermsAppImpl struct {
 
 var _ Terms = (*TermsAppImpl)(nil)
 
-func (t *TermsAppImpl) ListByDb(_ context.Context, dbCode string) ([]*entity.DbAiTerm, error) {
+func (t *TermsAppImpl) ListByDb(ctx context.Context, dbCode string) ([]*entity.DbAiTerm, error) {
 	if dbCode == "" {
 		return []*entity.DbAiTerm{}, nil
 	}
-	return t.termRepo.ListByDb(dbCode)
+	return t.termRepo.ListByDb(ctx, dbCode)
 }
 
 func (t *TermsAppImpl) ListForSchema(ctx context.Context, dbCode string, schema string) ([]*entity.DbAiTerm, error) {
@@ -80,7 +80,7 @@ func (t *TermsAppImpl) GetTerm(ctx context.Context, id uint64) (*entity.DbAiTerm
 	if id == 0 {
 		return nil, errorx.NewBizI(ctx, imsg.ErrAiTermNotFound)
 	}
-	exist, err := t.termRepo.GetById(id)
+	exist, err := t.termRepo.GetById(ctx, id)
 	if err != nil {
 		return nil, err
 	}
@@ -104,7 +104,7 @@ func (t *TermsAppImpl) SaveTerm(ctx context.Context, term *entity.DbAiTerm) erro
 	if term.Id > 0 {
 		return t.termRepo.UpdateById(ctx, term, append([]string{"schema_name", "term", "table_names", "details"}, termAuditColumns...)...)
 	}
-	terms, err := t.termRepo.ListByDb(term.DbCode)
+	terms, err := t.termRepo.ListByDb(ctx, term.DbCode)
 	if err != nil {
 		return err
 	}
@@ -125,7 +125,7 @@ func (t *TermsAppImpl) SaveTerm(ctx context.Context, term *entity.DbAiTerm) erro
 }
 
 func (t *TermsAppImpl) DeleteTerm(ctx context.Context, dbCode string, id uint64) error {
-	exist, err := t.termRepo.GetById(id)
+	exist, err := t.termRepo.GetById(ctx, id)
 	if err != nil {
 		return err
 	}

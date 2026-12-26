@@ -67,7 +67,7 @@ func TestAfterCommitCanRead(t *testing.T) {
 			return err
 		}
 		return AfterCommit(txCtx, func(runCtx context.Context) error {
-			list, err := app.ListByCond(model.NewCond().Eq("name", "committed"))
+			list, err := app.ListByCond(runCtx, model.NewCond().Eq("name", "committed"))
 			if err != nil {
 				return err
 			}

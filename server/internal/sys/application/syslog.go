@@ -35,21 +35,21 @@ type AppendLogReq struct {
 }
 
 type Syslog interface {
-	GetPageList(condition *entity.SysLogQuery, orderBy ...string) (*model.PageResult[*entity.SysLog], error)
+	GetPageList(ctx context.Context, condition *entity.SysLogQuery, orderBy ...string) (*model.PageResult[*entity.SysLog], error)
 
 	// 从请求上下文的参数保存系统日志
 	SaveFromReq(req *req.Ctx)
 
-	GetLogDetail(logId uint64) *entity.SysLog
+	GetLogDetail(ctx context.Context, logId uint64) *entity.SysLog
 
 	// CreateLog 创建日志信息
 	CreateLog(ctx context.Context, log *CreateLogReq) (uint64, error)
 
 	// AppendLog 追加日志信息
-	AppendLog(logId uint64, appendLog *AppendLogReq)
+	AppendLog(ctx context.Context, logId uint64, appendLog *AppendLogReq)
 
 	// SetExtra 设置指定日志的extra信息, val为空则移除该key
-	SetExtra(logId uint64, key string, val any)
+	SetExtra(ctx context.Context, logId uint64, key string, val any)
 
 	// Flush 实时追加的日志到数据库里
 	Flush(logId uint64, clearExtra bool)
@@ -63,8 +63,8 @@ type syslogAppImpl struct {
 
 var _ Syslog = (*syslogAppImpl)(nil)
 
-func (m *syslogAppImpl) GetPageList(condition *entity.SysLogQuery, orderBy ...string) (*model.PageResult[*entity.SysLog], error) {
-	return m.syslogRepo.GetPageList(condition, orderBy...)
+func (m *syslogAppImpl) GetPageList(ctx context.Context, condition *entity.SysLogQuery, orderBy ...string) (*model.PageResult[*entity.SysLog], error) {
+	return m.syslogRepo.GetPageList(ctx, condition, orderBy...)
 }
 
 func (m *syslogAppImpl) SaveFromReq(req *req.Ctx) {
@@ -123,12 +123,12 @@ func (m *syslogAppImpl) SaveFromReq(req *req.Ctx) {
 	}
 }
 
-func (m *syslogAppImpl) GetLogDetail(logId uint64) *entity.SysLog {
+func (m *syslogAppImpl) GetLogDetail(ctx context.Context, logId uint64) *entity.SysLog {
 	syslog := m.GetCacheLog(logId)
 	if syslog != nil {
 		return syslog
 	}
-	syslog, err := m.syslogRepo.GetById(logId)
+	syslog, err := m.syslogRepo.GetById(ctx, logId)
 	if err != nil {
 		return nil
 	}
@@ -150,10 +150,10 @@ func (m *syslogAppImpl) CreateLog(ctx context.Context, log *CreateLogReq) (uint6
 	return syslog.Id, nil
 }
 
-func (m *syslogAppImpl) AppendLog(logId uint64, appendLog *AppendLogReq) {
+func (m *syslogAppImpl) AppendLog(ctx context.Context, logId uint64, appendLog *AppendLogReq) {
 	syslog := m.GetCacheLog(logId)
 	if syslog == nil {
-		sl, err := m.syslogRepo.GetById(logId)
+		sl, err := m.syslogRepo.GetById(ctx, logId)
 		if err != nil {
 			logx.Warnf("追加日志不存在: %d", logId)
 			return
@@ -172,10 +172,10 @@ func (m *syslogAppImpl) AppendLog(logId uint64, appendLog *AppendLogReq) {
 	m.SetCacheLog(logId, syslog)
 }
 
-func (m *syslogAppImpl) SetExtra(logId uint64, key string, val any) {
+func (m *syslogAppImpl) SetExtra(ctx context.Context, logId uint64, key string, val any) {
 	syslog := m.GetCacheLog(logId)
 	if syslog == nil {
-		sl, err := m.syslogRepo.GetById(logId)
+		sl, err := m.syslogRepo.GetById(ctx, logId)
 		if err != nil {
 			logx.Warnf("追加日志不存在: %d", logId)
 			return

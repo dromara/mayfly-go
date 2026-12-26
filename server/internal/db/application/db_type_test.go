@@ -26,12 +26,12 @@ type stubDbRepo struct {
 	*base.RepoImpl[*entity.Db]
 }
 
-func (s *stubDbRepo) GetPageList(*entity.DbQuery, ...string) (*model.PageResult[*entity.DbListPO], error) {
+func (s *stubDbRepo) GetPageList(context.Context, *entity.DbQuery, ...string) (*model.PageResult[*entity.DbListPO], error) {
 	return nil, nil
 }
 
-func (s *stubDbRepo) GetByCode(code string) (*entity.Db, error) {
-	dbs, err := s.SelectByCond(model.NewCond().Eq("code", code))
+func (s *stubDbRepo) GetByCode(ctx context.Context, code string) (*entity.Db, error) {
+	dbs, err := s.SelectByCond(context.Background(), model.NewCond().Eq("code", code))
 	if err != nil || len(dbs) == 0 {
 		return nil, err
 	}

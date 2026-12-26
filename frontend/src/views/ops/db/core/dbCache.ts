@@ -116,5 +116,5 @@ export async function getDbNames(db: DbNamesParam): Promise<string[]> {
         // 指定库名空格分隔；未配置时返回空列表（避免 undefined 崩溃或产出 ['']）
         return (db.database ?? '').split(' ').filter(Boolean);
     }
-    return await dbApi.getDbNamesByAc.request({ authCertName: db.authCertName ?? '' });
+    return await dbApi.getDbNamesByAc.request({ authCertCode: db.authCertCode ?? '' });
 }

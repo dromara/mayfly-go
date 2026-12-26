@@ -41,7 +41,7 @@ beforeEach(async () => {
 describe('机器单文件上传进度通知', () => {
     it('创建通知时必须带上已知的总大小，首帧不得是 NaN', () => {
         createUploadFileNotification('upload-1', {
-            authCertName: 'ac1',
+            authCertCode: 'ac1',
             path: '/tmp',
             filename: 'a.txt',
             uploadedSize: 0,
@@ -59,7 +59,7 @@ describe('机器单文件上传进度通知', () => {
 
     it('ws 进度消息推进已上传字节数', () => {
         createUploadFileNotification('upload-2', {
-            authCertName: 'ac1',
+            authCertCode: 'ac1',
             path: '/tmp',
             filename: 'a.txt',
             uploadedSize: 0,
@@ -77,7 +77,7 @@ describe('机器单文件上传进度通知', () => {
 
     it('ws 终态消息落地终态并关闭通知', () => {
         createUploadFileNotification('upload-3', {
-            authCertName: 'ac1',
+            authCertCode: 'ac1',
             path: '/tmp',
             filename: 'a.txt',
             uploadedSize: 0,
@@ -96,7 +96,7 @@ describe('机器单文件上传进度通知', () => {
 
     it('http 兜底收尾：ws 终态消息丢失时也能结束通知', () => {
         createUploadFileNotification('upload-4', {
-            authCertName: 'ac1',
+            authCertCode: 'ac1',
             path: '/tmp',
             filename: 'a.txt',
             uploadedSize: 0,
@@ -113,7 +113,7 @@ describe('机器单文件上传进度通知', () => {
 
     it('终态幂等：迟到的终态不得把失败翻转成成功', () => {
         createUploadFileNotification('upload-5', {
-            authCertName: 'ac1',
+            authCertCode: 'ac1',
             path: '/tmp',
             filename: 'a.txt',
             uploadedSize: 0,
@@ -131,7 +131,7 @@ describe('机器单文件上传进度通知', () => {
 
     it('终态之后到达的中间进度被忽略', () => {
         createUploadFileNotification('upload-6', {
-            authCertName: 'ac1',
+            authCertCode: 'ac1',
             path: '/tmp',
             filename: 'a.txt',
             uploadedSize: 0,
@@ -150,7 +150,7 @@ describe('机器单文件上传进度通知', () => {
 
     it('后端推送非法字节数（-1 / NaN）时不得污染状态', () => {
         createUploadFileNotification('upload-7', {
-            authCertName: 'ac1',
+            authCertCode: 'ac1',
             path: '/tmp',
             filename: 'a.txt',
             uploadedSize: 0,
@@ -172,7 +172,7 @@ describe('机器单文件上传进度通知', () => {
 
     it('本地进度（浏览器上报）也能推进已上传字节数', () => {
         createUploadFileNotification('upload-8', {
-            authCertName: 'ac1',
+            authCertCode: 'ac1',
             path: '/tmp',
             filename: 'a.txt',
             uploadedSize: 0,
@@ -194,7 +194,7 @@ describe('机器单文件上传进度通知', () => {
 
     it('本地进度封顶 99%：完成只能由终态事件宣布', () => {
         createUploadFileNotification('upload-10', {
-            authCertName: 'ac1',
+            authCertCode: 'ac1',
             path: '/tmp',
             filename: 'a.txt',
             uploadedSize: 0,
@@ -210,7 +210,7 @@ describe('机器单文件上传进度通知', () => {
 
     it('服务端进度已就绪后，本地进度让位（避免虚高）', () => {
         createUploadFileNotification('upload-11', {
-            authCertName: 'ac1',
+            authCertCode: 'ac1',
             path: '/tmp',
             filename: 'a.txt',
             uploadedSize: 0,
@@ -231,7 +231,7 @@ describe('机器单文件上传进度通知', () => {
         try {
             vi.setSystemTime(new Date(2026, 0, 1, 0, 0, 0));
             createUploadFileNotification('upload-12', {
-                authCertName: 'ac1',
+                authCertCode: 'ac1',
                 path: '/tmp',
                 filename: 'a.txt',
                 uploadedSize: 0,
@@ -264,7 +264,7 @@ describe('机器单文件上传进度通知', () => {
 
     it('终态之后本地进度也不得把状态改回去', () => {
         createUploadFileNotification('upload-9', {
-            authCertName: 'ac1',
+            authCertCode: 'ac1',
             path: '/tmp',
             filename: 'a.txt',
             uploadedSize: 0,

@@ -58,15 +58,15 @@ func (a *milvusAppImpl) GetMilvusConn(rc *req.Ctx) (*mvm.MilvusConn, error) {
 	}
 
 	// 读取 ac（授权凭证名），未指定则使用默认授权凭证
-	acName := rc.Query("ac")
+	acCode := rc.Query("ac")
 	var ac *tagentity.ResourceAuthCert
-	if acName != "" {
-		ac, err = a.resourceAuthCertApp.GetAuthCert(acName)
+	if acCode != "" {
+		ac, err = a.resourceAuthCertApp.GetAuthCert(acCode)
 		if err != nil {
-			return nil, errorx.NewBizf("auth cert [%s] not found", acName)
+			return nil, errorx.NewBizf("auth cert [%s] not found", acCode)
 		}
 	} else {
-		ac, err = a.resourceAuthCertApp.GetResourceAuthCert(tagentity.TagTypeMilvus, code)
+		ac, err = a.resourceAuthCertApp.GetResourceAuthCert(rc.MetaCtx, tagentity.TagTypeMilvus, code)
 		if err != nil {
 			return nil, err
 		}

@@ -13,10 +13,10 @@ type MaskRule interface {
 	base.Repo[*entity.DbMaskRule]
 
 	// GetPageList 分页获取规则
-	GetPageList(condition *entity.DbMaskRuleQuery, orderBy ...string) (*model.PageResult[*entity.DbMaskRule], error)
+	GetPageList(ctx context.Context, condition *entity.DbMaskRuleQuery, orderBy ...string) (*model.PageResult[*entity.DbMaskRule], error)
 
 	// ListEnabled 获取所有启用的规则
-	ListEnabled() ([]*entity.DbMaskRule, error)
+	ListEnabled(ctx context.Context) ([]*entity.DbMaskRule, error)
 
 	// SaveAllColumns 整表单覆盖式保存：新建插入，更新时显式点名全部业务列。
 	//
@@ -31,10 +31,10 @@ type MaskColumn interface {
 	base.Repo[*entity.DbMaskColumn]
 
 	// GetPageList 分页获取列标签
-	GetPageList(condition *entity.DbMaskColumnQuery, orderBy ...string) (*model.PageResult[*entity.DbMaskColumn], error)
+	GetPageList(ctx context.Context, condition *entity.DbMaskColumnQuery, orderBy ...string) (*model.PageResult[*entity.DbMaskColumn], error)
 
 	// ListByInstance 获取指定实例的所有列标签
-	ListByInstance(instanceCode string) ([]*entity.DbMaskColumn, error)
+	ListByInstance(ctx context.Context, instanceCode string) ([]*entity.DbMaskColumn, error)
 
 	// SaveAllColumns 整表单覆盖式保存，语义与 MaskRule.SaveAllColumns 一致。
 	//

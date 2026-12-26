@@ -4,6 +4,7 @@
  * 授权流程：页面 window.open 打开后端 /auth/oauth2/{login,bind} → 跳转第三方授权页（如飞书）
  * → 回调落在前端 /oauth2/callback，由 Oauth2Callback.vue 通过 postMessage 把结果回传给 opener。
  */
+import { Msg } from '@/hooks/useI18n';
 
 /** 登录回调消息的 action 标识，与后端 oauth2_login.go 写入的 res["action"] 保持一致 */
 export const OAUTH2_LOGIN_ACTION = 'oauthLogin';
@@ -49,6 +50,24 @@ export interface OAuth2PopupMessageOptions<T, E = OAuth2ErrorMessage> {
     origin?: string;
     /** 轮询弹窗是否被用户关闭的间隔（ms），默认 1000；传 0 关闭轮询 */
     closedPollInterval?: number;
+}
+
+/**
+ * 打开 OAuth2 授权弹窗（登录与账号绑定共用尺寸与拦截提示）。
+ *
+ * 弹窗被浏览器拦截时 window.open 返回 null，不提示会让用户以为按钮失效；提示后返回 null，
+ * 调用方直接 return 即可。
+ */
+export function openOAuth2Popup(url: string): Window | null {
+    const width = 700;
+    const height = 500;
+    const top = (window.screen.height - 30 - height) / 2;
+    const left = (window.screen.width - 10 - width) / 2;
+    const popup = window.open(url, 'oauth2', `height=${height},width=${width},top=${top},left=${left},location=no`);
+    if (!popup) {
+        Msg.error('system.oauth.popupBlocked');
+    }
+    return popup;
 }
 
 /**

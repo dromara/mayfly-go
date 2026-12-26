@@ -21,6 +21,7 @@
 <script lang="ts" setup>
 import { onMounted, ref, type PropType } from 'vue';
 import { hasPerm } from '@/components/auth/auth';
+import { useFocusSelect } from '@/hooks/useFocusSelect';
 import { tmplApi } from '../api';
 import type { MsgTemplate } from '@/views/system/msg/types';
 
@@ -57,15 +58,7 @@ const loading = ref(false);
 
 const canReadTmpl = hasPerm(TMPL_READ_PERM);
 
-const focusSelect = (el: unknown) => {
-    if (!props.focus || !el) {
-        return;
-    }
-    const select = el as { focus?: () => void };
-    if (typeof select.focus === 'function') {
-        select.focus();
-    }
-};
+const focusSelect = useFocusSelect(() => props.focus);
 
 /**
  * 按关键字拉取候选模板（编码模糊匹配）

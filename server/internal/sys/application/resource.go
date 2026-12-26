@@ -29,7 +29,7 @@ type Resource interface {
 
 	GetAccountResources(ctx context.Context, accountId uint64, toEntity any) error
 
-	GetResourceRoles(resourceId uint64) ([]*dto.ResourceRole, error)
+	GetResourceRoles(ctx context.Context, resourceId uint64) ([]*dto.ResourceRole, error)
 }
 
 type resourceAppImpl struct {
@@ -45,7 +45,7 @@ func (r *resourceAppImpl) Save(ctx context.Context, resource *entity.Resource) e
 	// 更新操作
 	if resource.Id != 0 {
 		if resource.Code != "" {
-			oldRes, err := r.GetById(resource.Id, "Code")
+			oldRes, err := r.GetById(ctx, resource.Id, "Code")
 			if err != nil {
 				return errorx.NewBiz("Resource does not exist")
 			}
@@ -62,7 +62,7 @@ func (r *resourceAppImpl) Save(ctx context.Context, resource *entity.Resource) e
 	// 生成随机八位唯一标识符
 	ui := stringx.Rand(8)
 	if pid := resource.Pid; pid != 0 {
-		pResource, err := r.GetById(uint64(pid))
+		pResource, err := r.GetById(ctx, uint64(pid))
 		if err != nil {
 			return errorx.NewBiz("pid does not exist")
 		}
@@ -82,7 +82,7 @@ func (r *resourceAppImpl) Save(ctx context.Context, resource *entity.Resource) e
 }
 
 func (r *resourceAppImpl) ChangeStatus(ctx context.Context, resourceId uint64, status int8) error {
-	resource, err := r.GetById(resourceId)
+	resource, err := r.GetById(ctx, resourceId)
 	if err != nil {
 		return errorx.NewBiz("Resource does not exist")
 	}
@@ -91,7 +91,7 @@ func (r *resourceAppImpl) ChangeStatus(ctx context.Context, resourceId uint64, s
 }
 
 func (r *resourceAppImpl) Sort(ctx context.Context, sortResource *entity.Resource) error {
-	resource, err := r.GetById(sortResource.Id)
+	resource, err := r.GetById(ctx, sortResource.Id)
 	if err != nil {
 		return errorx.NewBiz("Resource does not exist")
 	}
@@ -117,7 +117,7 @@ func (r *resourceAppImpl) Sort(ctx context.Context, sortResource *entity.Resourc
 
 	newParentResourceUiPath := ""
 	if sortResource.Pid != 0 {
-		newParentResource, err := r.GetById(uint64(sortResource.Pid))
+		newParentResource, err := r.GetById(ctx, uint64(sortResource.Pid))
 		if err != nil {
 			return errorx.NewBiz("pid does not exist")
 		}
@@ -172,7 +172,7 @@ func (r *resourceAppImpl) checkCode(ctx context.Context, code string) error {
 }
 
 func (r *resourceAppImpl) Delete(ctx context.Context, id uint64) error {
-	resource, err := r.GetById(id)
+	resource, err := r.GetById(ctx, id)
 	if err != nil {
 		return errorx.NewBiz("Resource does not exist")
 	}
@@ -202,21 +202,21 @@ func (r *resourceAppImpl) GetAccountResources(ctx context.Context, accountId uin
 		cond := &entity.Resource{
 			Status: entity.ResourceStatusEnable,
 		}
-		return r.ListByCondToAny(model.NewModelCond(cond).OrderByAsc("pid").OrderByAsc("weight"), toEntity)
+		return r.ListByCondToAny(ctx, model.NewModelCond(cond).OrderByAsc("pid").OrderByAsc("weight"), toEntity)
 	}
 
 	return r.GetRepo().GetAccountResources(ctx, accountId, toEntity)
 }
 
-func (r *resourceAppImpl) GetResourceRoles(resourceId uint64) ([]*dto.ResourceRole, error) {
-	rr, err := r.roleApp.GetResourceRoles(resourceId)
+func (r *resourceAppImpl) GetResourceRoles(ctx context.Context, resourceId uint64) ([]*dto.ResourceRole, error) {
+	rr, err := r.roleApp.GetResourceRoles(ctx, resourceId)
 	if err != nil {
 		return nil, err
 	}
 	roleId2Rr := collx.ArrayToMap[*entity.RoleResource, uint64](rr, func(val *entity.RoleResource) uint64 { return val.RoleId })
 
 	roleIds := collx.MapKeys(roleId2Rr)
-	roles, err := r.roleApp.GetByIds(roleIds)
+	roles, err := r.roleApp.GetByIds(ctx, roleIds)
 	if err != nil {
 		return nil, err
 	}

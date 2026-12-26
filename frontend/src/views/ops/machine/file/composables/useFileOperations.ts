@@ -16,7 +16,7 @@ export const isFile = (file: MachineFileInfo) => file.type === FILE_TYPE;
 
 export interface UseFileOperationsOptions {
     machineCode: () => string | undefined;
-    authCertName: () => string | undefined;
+    authCertCode: () => string | undefined;
     fileId: () => number;
     variant: () => string;
     nowPath: () => string;
@@ -87,7 +87,7 @@ export function useFileOperations(options: UseFileOperationsOptions) {
             await api.request({
                 machineCode: options.machineCode() as string,
                 fileId: options.fileId(),
-                authCertName: options.authCertName() as string,
+                authCertCode: options.authCertCode() as string,
                 paths: copyOrMvFile.paths,
                 toPath: options.nowPath(),
                 variant: options.variant(),
@@ -110,7 +110,7 @@ export function useFileOperations(options: UseFileOperationsOptions) {
         notBlank(row.name, t('machine.newFileNameNotEmpty'));
         await machineApi.renameFile.request({
             machineCode: options.machineCode() as string,
-            authCertName: options.authCertName() as string,
+            authCertCode: options.authCertCode() as string,
             fileId: options.fileId(),
             path: options.nowPath() + PATH_SEP + oldname,
             newname: options.nowPath() + PATH_SEP + row.name,
@@ -138,7 +138,7 @@ export function useFileOperations(options: UseFileOperationsOptions) {
                 fileId: options.fileId(),
                 paths: files.map((x: MachineFileInfo) => x.path),
                 machineCode: options.machineCode() as string,
-                authCertName: options.authCertName() as string,
+                authCertCode: options.authCertCode() as string,
                 variant: options.variant(),
             });
             Msg.deleteSuccess();
@@ -164,7 +164,7 @@ export function useFileOperations(options: UseFileOperationsOptions) {
         const path = options.nowPath() + PATH_SEP + name;
         await machineApi.createFile.request({
             machineCode: options.machineCode() as string,
-            authCertName: options.authCertName() as string,
+            authCertCode: options.authCertCode() as string,
             fileId: options.fileId(),
             variant: options.variant(),
             path,
@@ -186,7 +186,7 @@ export function useFileOperations(options: UseFileOperationsOptions) {
                 machineCode: options.machineCode() as string,
                 fileId: options.fileId(),
                 path: data.path,
-                authCertName: options.authCertName(),
+                authCertCode: options.authCertCode(),
                 variant: options.variant(),
             })
         );
@@ -200,7 +200,7 @@ export function useFileOperations(options: UseFileOperationsOptions) {
                 fileId: options.fileId(),
                 path: data.path,
                 variant: options.variant(),
-                authCertName: options.authCertName() as string,
+                authCertCode: options.authCertCode() as string,
             });
             data.dirSize = res;
         } catch {
@@ -221,7 +221,7 @@ export function useFileOperations(options: UseFileOperationsOptions) {
                 fileId: options.fileId(),
                 path: data.path,
                 variant: options.variant(),
-                authCertName: options.authCertName() as string,
+                authCertCode: options.authCertCode() as string,
             });
             data.stat = res;
         } catch {
@@ -252,7 +252,7 @@ export function useFileOperations(options: UseFileOperationsOptions) {
             file,
             {
                 machineCode: options.machineCode() as string,
-                authCertName: options.authCertName() as string,
+                authCertCode: options.authCertCode() as string,
                 variant: options.variant(),
                 fileId: options.fileId(),
                 path: path,
@@ -288,7 +288,7 @@ export function useFileOperations(options: UseFileOperationsOptions) {
             files,
             {
                 machineCode: options.machineCode() as string,
-                authCertName: options.authCertName() as string,
+                authCertCode: options.authCertCode() as string,
                 variant: options.variant(),
                 fileId: options.fileId(),
                 path: options.nowPath(),

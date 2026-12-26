@@ -31,7 +31,7 @@ func TestAttrRebuildResumesFromCheckpoint(t *testing.T) {
 	codes := make([]string, 0, 4)
 	for i, e := range []string{"c1", "c2", "c3", "c4"} {
 		vo, err := env.app.Save(ctx, &dto.SaveReq{
-			Type: 7, Name: "r-" + e, Host: "10.7.7." + e[1:2], Port: 6400 + i, Variant: "standalone",
+			Type: 7, Name: "r-" + e, Host: "10.7.7." + e[1:2], Port: 6400 + i, Variant: "standalone", Tags: []string{"tag/"},
 			Extra: map[string]any{"custom": map[string]any{"env": e}},
 		})
 		if err != nil {
@@ -117,7 +117,7 @@ func TestAttrRebuildCapabilityChangeResetsCheckpoint(t *testing.T) {
 	// 两条重复值（无 unique 时允许）
 	for i, host := range []string{"10.8.8.1", "10.8.8.2"} {
 		if _, err := env.app.Save(ctx, &dto.SaveReq{
-			Type: 7, Name: host, Host: host, Port: 6500 + i, Variant: "standalone",
+			Type: 7, Name: host, Host: host, Port: 6500 + i, Variant: "standalone", Tags: []string{"tag/"},
 			Extra: map[string]any{"custom": map[string]any{"env": "same"}},
 		}); err != nil {
 			t.Fatalf("create %s: %v", host, err)

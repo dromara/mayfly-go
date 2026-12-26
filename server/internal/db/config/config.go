@@ -2,6 +2,7 @@ package config
 
 import (
 	"cmp"
+	"context"
 	sysapp "mayfly-go/internal/sys/application"
 	"strings"
 
@@ -36,8 +37,8 @@ type Dbms struct {
 	MaskFailClosed    bool     // 脱敏计划构建失败时是否阻断查询：false降级为不脱敏（fail-open），true返回错误阻断查询（fail-close，安全敏感部署建议开启）
 }
 
-func GetDbms() *Dbms {
-	c := sysapp.GetConfigApp().GetConfig(ConfigKeyDbms)
+func GetDbms(ctx context.Context) *Dbms {
+	c := sysapp.GetConfigApp().GetConfig(ctx, ConfigKeyDbms)
 	jm := c.GetJsonM()
 
 	dbmsConf := new(Dbms)

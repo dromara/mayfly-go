@@ -15,7 +15,6 @@ const (
 	ExtraKeyTLSServerName  = "tlsServerName"  // 覆盖 SNI 与主机名校验（默认取原始 host）
 	ExtraKeyTLSUseSystemCA = "tlsUseSystemCA" // 使用系统根证书（pg 的 verify-* 无自签 CA 时）
 	ExtraKeyTLSFingerprint = "tlsFingerprint" // 当前材料指纹（展示 + 轮换判定）
-	ExtraKeyNetwork        = "network"        // 连接网络协议（缺省 tcp）
 	ExtraKeyParams         = "params"         // 其他连接参数
 	ExtraKeySid            = "sid"            // oracle SID
 	ExtraKeyServiceName    = "serviceName"    // oracle service name
@@ -26,7 +25,6 @@ const SecretKeyTLSMaterial = "tlsMaterial"
 
 // DbInstanceSpec 数据库实例的内置扩展属性（extra 顶层键）。
 type DbInstanceSpec struct {
-	Network        string `json:"network,omitempty"`
 	Params         string `json:"params,omitempty"`
 	TLSMode        string `json:"tlsMode,omitempty"`
 	TLSServerName  string `json:"tlsServerName,omitempty"`
@@ -71,7 +69,6 @@ func (d *DbInstance) ToDbInfo(authCert *tagentity.ResourceAuthCert, database, fi
 		Type:                 dbi.DbType(d.Variant),
 		Host:                 d.Host,
 		Port:                 d.Port,
-		Network:              d.Spec.Network,
 		Params:               d.Spec.Params,
 		Fingerprint:          fingerprint,
 		CodePath:             tagPath,

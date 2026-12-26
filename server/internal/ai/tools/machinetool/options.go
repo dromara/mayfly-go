@@ -18,7 +18,7 @@ func queryMachineOptions(ctx context.Context) []tools.CompletionOption {
 	})
 }
 
-// resolveUniqueAuthCert 模型把机器名 / ip:port / 机器 code 当成 authCertName 传入时，
+// resolveUniqueAuthCert 模型把机器名 / ip:port / 机器 code 当成 authCertCode 传入时，
 // 按「该机器唯一可操作凭证」确定性纠正。
 //
 // 为什么必须做：实测模型首轮不会去查 ListResources，而是直接拿机器名（如 "aliyun"）当凭证名传，
@@ -54,7 +54,7 @@ func pickUniqueCert(resources []*resource.Resource, input string) (string, bool)
 		if r == nil {
 			continue
 		}
-		if cert, _ := r.Extra[resource.ExtraKeyAuthCertName].(string); cert != "" && cert == input {
+		if cert, _ := r.Extra[resource.ExtraKeyAuthCertCode].(string); cert != "" && strings.EqualFold(cert, input) {
 			return "", false
 		}
 	}
@@ -69,7 +69,7 @@ func pickUniqueCert(resources []*resource.Resource, input string) (string, bool)
 			r.Detail[resource.ExtraKeyIp] != input {
 			continue
 		}
-		cert, _ := r.Extra[resource.ExtraKeyAuthCertName].(string)
+		cert, _ := r.Extra[resource.ExtraKeyAuthCertCode].(string)
 		if cert == "" || cert == input {
 			// 传入值本身已是凭证名时不自指纠正：否则会走一条无意义的替换路径
 			continue
@@ -100,12 +100,12 @@ func listMachineOptions(ctx context.Context) []tools.CompletionOption {
 		// 这里以前写 r.Code：机器 code 与凭证 name 是两个不同的值，用户在补全卡片里选好
 		// 之后照样 ac not found——选项本身就是错的。单凭证时这个脏值被执行侧兜底解析掩盖了，
 		// 但多凭证机器兜底不猜，选中即失败；且脏值会留在卡片 payload 里被其它消费方拿到
-		authCertName, _ := r.Extra[resource.ExtraKeyAuthCertName].(string)
-		if authCertName == "" {
+		authCertCode, _ := r.Extra[resource.ExtraKeyAuthCertCode].(string)
+		if authCertCode == "" {
 			continue
 		}
 		payload := map[string]any{
-			"authCertName": authCertName,
+			"authCertCode": authCertCode,
 		}
 		valueBytes, err := json.Marshal(payload)
 		if err != nil {
@@ -116,7 +116,7 @@ func listMachineOptions(ctx context.Context) []tools.CompletionOption {
 			label += " (" + r.Description + ")"
 		}
 		// 一台机器挂多张凭证时展开成多条资源，仅靠机器名与地址无法区分；带上凭证名
-		label += " · " + authCertName
+		label += " · " + authCertCode
 		options = append(options, tools.CompletionOption{
 			Label: label,
 			Value: string(valueBytes),

@@ -58,7 +58,7 @@ import { useI18nFormValidate, useI18nPleaseInput } from '@/hooks/useI18n';
 import { Rules } from '@/common/rule';
 import LogicFlow from '@logicflow/core';
 import { getCustomNode } from '.';
-import { notEmpty } from '@/common/assert';
+import { notBlank } from '@/common/assert';
 import { FLOW_DRAWER } from '@/views/flow/drawerSize';
 
 const { t } = useI18n();
@@ -124,7 +124,7 @@ const onConfirm = async () => {
         // 名称必填会让存量未命名连线永远保存不了条件修改（点确定只报「请输入名称」）
         const isEdge = !!props.node && 'sourceNodeId' in props.node;
         if (!isEdge) {
-            notEmpty(name.value, useI18nPleaseInput('common.name'));
+            notBlank(name.value, useI18nPleaseInput('common.name'));
         }
         if (formItemsRef.value?.confirm) {
             formItemsRef.value.confirm();

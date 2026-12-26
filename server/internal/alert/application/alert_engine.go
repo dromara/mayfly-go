@@ -58,7 +58,7 @@ type pendingGroup struct {
 }
 
 type AlertEngine interface {
-	StartEvalLoop()
+	StartEvalLoop(ctx context.Context)
 	Stop()
 }
 
@@ -71,7 +71,7 @@ type alertEngineAppImpl struct {
 	notifyPolicyApp  AlertNotifyPolicy          `inject:"T"`
 	notifier         service.AlertNotifier      `inject:"T"`
 	tagTreeRelateApp tagapp.TagTreeRelate       `inject:"T"`
-	tagTreeApp       tagapp.TagTree             `inject:"T"`
+	tagTreeApp       tagapp.TagTreeReader       `inject:"T"`
 	breachTracker    service.BreachTracker      `inject:"T"`
 	counter          service.ConsecutiveCounter `inject:"T"`
 
@@ -112,7 +112,7 @@ const policyCacheTTL = 60 * time.Second
 
 var _ AlertEngine = (*alertEngineAppImpl)(nil)
 
-func (a *alertEngineAppImpl) StartEvalLoop() {
+func (a *alertEngineAppImpl) StartEvalLoop(ctx context.Context) {
 	logx.Info("[alert] start alert evaluation loop")
 	a.pendingGroups = make(map[groupKey]*pendingGroup)
 	a.lastEvalTime = make(map[uint64]time.Time)
@@ -121,7 +121,7 @@ func (a *alertEngineAppImpl) StartEvalLoop() {
 	// 使用分布式锁调度，多实例部署时只有一个实例执行评估
 	_ = taskx.BindCronTaskWithLock("alert-eval", evalTickCron, evalTickLockDuration, true, func() {
 		defer gox.Recover()
-		a.evaluateAll()
+		a.evaluateAll(ctx)
 	})
 
 	// 分组刷新循环：使用分布式锁，每10秒检查一次待发送的分组
@@ -156,7 +156,7 @@ func (a *alertEngineAppImpl) Stop() {
 	})
 }
 
-func (a *alertEngineAppImpl) evaluateAll() {
+func (a *alertEngineAppImpl) evaluateAll(ctx context.Context) {
 	// 上一轮未跑完就跳过本轮：到期的规则不会丢，下一轮（一个调度粒度之后）仍会被 shouldEvaluate 放行
 	if !a.evalRunning.CompareAndSwap(false, true) {
 		logx.Debugf("[alert] evaluateAll skipped: previous round still running")
@@ -164,7 +164,7 @@ func (a *alertEngineAppImpl) evaluateAll() {
 	}
 	defer a.evalRunning.Store(false)
 
-	rules, err := a.ruleApp.ListEnabled()
+	rules, err := a.ruleApp.ListEnabled(ctx)
 	if err != nil {
 		logx.Errorf("[alert] list enabled rules error: %s", err.Error())
 		return
@@ -311,9 +311,9 @@ func (a *alertEngineAppImpl) handleEvalResult(ctx context.Context, rule *entity.
 				if err := a.eventApp.TouchActiveEvent(ctx, created, metric, currentValue); err != nil {
 					logx.Errorf("[alert] touch active event error: %s", err.Error())
 				}
-				a.addToGroup(rule, created)
+				a.addToGroup(ctx, rule, created)
 			} else if created != nil {
-				a.addToGroup(rule, created)
+				a.addToGroup(ctx, rule, created)
 			}
 		} else {
 			// 资源名为后补字段，历史活跃事件可能为空：在触摸更新前回填，复用同一次写库
@@ -328,7 +328,7 @@ func (a *alertEngineAppImpl) handleEvalResult(ctx context.Context, rule *entity.
 			// 重复告警通知从此静默停摆（真机实测：规则配了 repeatInterval/groupInterval=300，
 			// 事件持续越界 50 分钟、trigger_count 从 19 跑到 33，notify_count 始终为 1）。
 			// 重复节奏由已持久化的 LastNotifyTime 播种（见 addToGroup），因此补入组不会造成重启即轰炸
-			a.addToGroup(rule, active)
+			a.addToGroup(ctx, rule, active)
 		}
 	} else {
 		// 未越界：重置越界计数器和 Duration 追踪
@@ -367,8 +367,8 @@ func (a *alertEngineAppImpl) handleEvalResult(ctx context.Context, rule *entity.
 // checkInhibition 检查事件是否被其他活跃告警抑制（P2）
 // 遍历所有活跃告警事件，检查是否存在抑制关系。
 // 使用评估周期级缓存（60s TTL），避免同一周期内重复查 DB。
-func (a *alertEngineAppImpl) checkInhibition(event *entity.AlertEvent) bool {
-	activeEvents := a.getActiveFiringEvents()
+func (a *alertEngineAppImpl) checkInhibition(ctx context.Context, event *entity.AlertEvent) bool {
+	activeEvents := a.getActiveFiringEvents(ctx)
 	if len(activeEvents) == 0 {
 		return false
 	}
@@ -377,7 +377,7 @@ func (a *alertEngineAppImpl) checkInhibition(event *entity.AlertEvent) bool {
 		if sourceEvent.Id == event.Id {
 			continue
 		}
-		if a.inhibitionApp.IsInhibited(sourceEvent, event) {
+		if a.inhibitionApp.IsInhibited(ctx, sourceEvent, event) {
 			logx.Infof("[alert] event[%d] inhibited by event[%d] rule[%d]", event.Id, sourceEvent.Id, sourceEvent.RuleId)
 			return true
 		}
@@ -386,7 +386,7 @@ func (a *alertEngineAppImpl) checkInhibition(event *entity.AlertEvent) bool {
 }
 
 // getActiveFiringEvents 获取活跃告警事件列表（带 60s TTL 缓存）
-func (a *alertEngineAppImpl) getActiveFiringEvents() []*entity.AlertEvent {
+func (a *alertEngineAppImpl) getActiveFiringEvents(ctx context.Context) []*entity.AlertEvent {
 	a.activeEventsMu.Lock()
 	defer a.activeEventsMu.Unlock()
 
@@ -394,7 +394,7 @@ func (a *alertEngineAppImpl) getActiveFiringEvents() []*entity.AlertEvent {
 		return a.activeEventsCache
 	}
 
-	events, err := a.eventApp.ListActiveFiring()
+	events, err := a.eventApp.ListActiveFiring(ctx)
 	if err != nil {
 		logx.Errorf("[alert] list active firing events error: %s", err.Error())
 		return nil
@@ -405,9 +405,9 @@ func (a *alertEngineAppImpl) getActiveFiringEvents() []*entity.AlertEvent {
 }
 
 // addToGroup 将告警事件加入分组缓冲（按事件 ID 去重，避免同一事件被重复通知）
-func (a *alertEngineAppImpl) addToGroup(rule *entity.AlertRule, event *entity.AlertEvent) {
+func (a *alertEngineAppImpl) addToGroup(ctx context.Context, rule *entity.AlertRule, event *entity.AlertEvent) {
 	// 抑制检查（P2）：如果事件被其他活跃告警抑制，则不加入分组
-	if a.checkInhibition(event) {
+	if a.checkInhibition(ctx, event) {
 		logx.Infof("[alert] event[%d] rule[%d] suppressed by inhibition rule, skip notify", event.Id, rule.Id)
 		return
 	}

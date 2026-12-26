@@ -2,7 +2,7 @@ import { ref } from 'vue';
 import { TagResourceTypeEnum } from '@/common/commonEnum';
 import { reportDuplicateRegistration } from '@/common/utils/devRegistration';
 import type { AutoFormItem } from '@/components/auto-form';
-import { buildCodePath } from '../op/locateResource';
+import { buildCodePath } from '@/views/ops/tag/codePath';
 import type { ResourceTarget } from '../contracts';
 import type { ResourceVO } from '../types';
 
@@ -16,8 +16,8 @@ import type { ResourceVO } from '../types';
 export function authCertTargets(row: ResourceVO): ResourceTarget[] {
     const tagPath = row.tags?.[0] ?? '';
     return (row.authCerts ?? []).map((ac) => ({
-        value: ac.name,
-        codePath: buildCodePath(tagPath, [{ type: TagResourceTypeEnum.AuthCert.value, code: ac.name }]),
+        value: ac.code,
+        codePath: buildCodePath(tagPath, [{ type: TagResourceTypeEnum.AuthCert.value, code: ac.code }]),
     }));
 }
 

@@ -25,16 +25,21 @@ func AddInitFunc(initFunc InitFunc) {
 	initFuncs = append(initFuncs, initFunc)
 }
 
-// 系统启动时，调用各个模块的初始化函数
-func initOther() error {
-	// 调用各个模块ioc组件注册初始化，优先调用ioc初始化注册函数和注入函数（可能在后续的InitFunc中需要用到依赖实例）
+// InitIoc 执行各模块登记的 IOC 注册并完成依赖注入；启动主流程与全模块装配测试共用。
+func InitIoc() error {
+	// 调用各个模块ioc组件注册初始化，优先调用ioc初始化注册函数和注入函数（ 可能在后续的InitFunc中需要用到依赖实例）
 	for _, initIocFunc := range initIocFuncs {
 		initIocFunc()
 	}
 	initIocFuncs = nil
 
 	// 为所有注册的实例注入其依赖的其他组件实例
-	if err := ioc.InjectComponents(); err != nil {
+	return ioc.InjectComponents()
+}
+
+// 系统启动时，调用各个模块的初始化函数
+func initOther() error {
+	if err := InitIoc(); err != nil {
 		return err
 	}
 

@@ -59,8 +59,7 @@ func (d *Image) GetImages(rc *req.Ctx) {
 }
 
 func (d *Image) ImageRemove(rc *req.Ctx) {
-	imageOp := &form.ImageOp{}
-	biz.ErrIsNil(rc.BindJSON(imageOp))
+	imageOp := rc.BindJson[form.ImageOp]()
 
 	rc.ReqParam = collx.Kvs("imageId", imageOp.ImageId)
 	cli := GetCli(rc)

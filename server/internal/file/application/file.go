@@ -82,7 +82,7 @@ type File interface {
 	//
 	// 元数据查询不设访问模式门槛：界面统一经本方法回显文件名与大小（私有产物同样回显）。访问模式只在获取文件内容时生效：public 走匿名内容路由，
 	// private 必须经所属模块带权限码的下载入口。
-	ListByKeys(keys []string, res any) error
+	ListByKeys(ctx context.Context, keys []string, res any) error
 
 	// GetReader 获取文件读取器
 	//
@@ -152,7 +152,7 @@ func (f *fileAppImpl) newFileWriter(ctx context.Context, canEmptyFileKey string,
 		file.FileKey = canEmptyFileKey
 	} else {
 		file.FileKey = canEmptyFileKey
-		err := f.GetByCond(file)
+		err := f.GetByCond(ctx, file)
 		if err == nil {
 			oldPath, oldStorageType, oldBucket = file.Path, file.StorageType, file.GetExtraString("bucket")
 		} else if !model.IsNotFound(err) {
@@ -166,7 +166,7 @@ func (f *fileAppImpl) newFileWriter(ctx context.Context, canEmptyFileKey string,
 	file.AccessMode = accessMode
 
 	// 记录文件所属存储介质及元信息（s3记录bucket），保证介质/桶切换后仍能按原介质访问或给出明确错误
-	info := f.storageResolver.CurrentInfo()
+	info := f.storageResolver.CurrentInfo(ctx)
 	file.StorageType = info.Type
 	if info.Bucket != "" {
 		file.SetExtraValue("bucket", info.Bucket)
@@ -255,11 +255,11 @@ func (f *fileAppImpl) CanAnonymousRead(ctx context.Context, fileKey string) erro
 }
 
 // ListByKeys 不按访问模式过滤：访问控制只约束内容获取，元数据查询由端点自身的登录校验兜底（见接口注释）。
-func (f *fileAppImpl) ListByKeys(keys []string, res any) error {
+func (f *fileAppImpl) ListByKeys(ctx context.Context, keys []string, res any) error {
 	if len(keys) == 0 {
 		return nil
 	}
-	return f.ListByCondToAny(model.NewCond().In("file_key", keys), res)
+	return f.ListByCondToAny(ctx, model.NewCond().In("file_key", keys), res)
 }
 
 func (f *fileAppImpl) GetReader(ctx context.Context, fileKey string) (string, io.ReadCloser, error) {
@@ -278,7 +278,7 @@ func (f *fileAppImpl) GetReader(ctx context.Context, fileKey string) (string, io
 // getByKey 按 fileKey 取文件记录，单点收敛「不存在即业务错误」的口径（GetReader 与访问判定共用）。
 func (f *fileAppImpl) getByKey(ctx context.Context, fileKey string) (*entity.File, error) {
 	file := &entity.File{FileKey: fileKey}
-	if err := f.GetByCond(file); err != nil {
+	if err := f.GetByCond(ctx, file); err != nil {
 		if model.IsNotFound(err) {
 			return nil, errorx.NewBizI(ctx, imsg.ErrFileNotFound)
 		}
@@ -289,7 +289,7 @@ func (f *fileAppImpl) getByKey(ctx context.Context, fileKey string) (*entity.Fil
 
 func (f *fileAppImpl) Remove(ctx context.Context, fileKey string) error {
 	file := &entity.File{FileKey: fileKey}
-	if err := f.GetByCond(file); err != nil {
+	if err := f.GetByCond(ctx, file); err != nil {
 		if model.IsNotFound(err) {
 			return errorx.NewBizI(ctx, imsg.ErrFileNotFound)
 		}

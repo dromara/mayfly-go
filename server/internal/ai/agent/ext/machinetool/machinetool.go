@@ -13,23 +13,9 @@ import (
 	"github.com/cloudwego/eino/components/tool"
 )
 
-// MachineToolsExtension 机器工具扩展
-type MachineToolsExtension struct{}
-
-// NewExtension 创建机器工具扩展
-func NewExtension() *MachineToolsExtension {
-	return &MachineToolsExtension{}
-}
-
-var _ contributor.ToolContributor = (*MachineToolsExtension)(nil)
-
-func (e *MachineToolsExtension) Id() string { return "machine_tools" }
-
-func (e *MachineToolsExtension) Tools(ctx context.Context, tc *contributor.ToolContributionContext) ([]tool.BaseTool, error) {
-	return machinetool.Tools()
-}
-
-// Install 注册扩展到 Builder
+// Install 注册机器工具扩展到 Builder
 func Install(b *contributor.Builder) {
-	b.RegisterTool(NewExtension())
+	b.RegisterTool(contributor.NewStaticToolContributor("machine_tools", func(context.Context, *contributor.ToolContributionContext) ([]tool.BaseTool, error) {
+		return machinetool.Tools()
+	}))
 }

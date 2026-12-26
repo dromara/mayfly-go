@@ -39,13 +39,13 @@ type Machine interface {
 	ListAll(ctx context.Context) ([]*entity.Machine, error)
 
 	// 新建机器客户端连接（需手动调用Close）
-	NewCli(ctx context.Context, authCertName string) (*mcm.Cli, error)
+	NewCli(ctx context.Context, authCertCode string) (*mcm.Cli, error)
 
 	// 获取已缓存的机器连接，若不存在则新建客户端连接并缓存，主要用于定时获取状态等（避免频繁创建连接）
 	GetCliByCode(ctx context.Context, machineCode string) (*mcm.Cli, error)
 
 	// 根据授权凭证获取客户端连接
-	GetCliByAc(ctx context.Context, authCertName string) (*mcm.Cli, error)
+	GetCliByAc(ctx context.Context, authCertCode string) (*mcm.Cli, error)
 
 	// 按机器 code 获取ssh隧道机器连接（统一资源模型口径）
 	GetSshTunnelMachineByCode(ctx context.Context, machineCode string) (*mcm.SshTunnelMachine, error)
@@ -56,8 +56,8 @@ type Machine interface {
 	// 获取机器运行时状态信息
 	GetMachineStats(machineCode string) (*mcm.Stats, error)
 
-	// ToMachineInfoByAc 根据授权凭证名生成机器连接信息
-	ToMachineInfoByAc(ctx context.Context, authCertName string) (*mcm.MachineInfo, error)
+	// ToMachineInfoByAc 根据授权凭证编码生成机器连接信息
+	ToMachineInfoByAc(ctx context.Context, authCertCode string) (*mcm.MachineInfo, error)
 
 	// ToMachineInfoByCode 按机器资源 code 生成机器连接信息
 	ToMachineInfoByCode(ctx context.Context, machineCode string) (*mcm.MachineInfo, error)
@@ -65,7 +65,7 @@ type Machine interface {
 
 type machineAppImpl struct {
 	resourceApp         resourceapp.Resource    `inject:"T"`
-	tagApp              tagapp.TagTreeService   `inject:"T"`
+	tagApp              tagapp.TagTreeReader    `inject:"T"`
 	resourceAuthCertApp tagapp.ResourceAuthCert `inject:"T"`
 	hostKeyApp          MachineHostKey          `inject:"T"`
 }
@@ -143,16 +143,16 @@ func (m *machineAppImpl) ListAll(ctx context.Context) ([]*entity.Machine, error)
 	return out, nil
 }
 
-func (m *machineAppImpl) NewCli(ctx context.Context, authCertName string) (*mcm.Cli, error) {
-	mi, err := m.ToMachineInfoByAc(ctx, authCertName)
+func (m *machineAppImpl) NewCli(ctx context.Context, authCertCode string) (*mcm.Cli, error) {
+	mi, err := m.ToMachineInfoByAc(ctx, authCertCode)
 	if err != nil {
 		return nil, err
 	}
 	return mi.Conn(ctx)
 }
 
-func (m *machineAppImpl) GetCliByAc(ctx context.Context, authCertName string) (*mcm.Cli, error) {
-	authCert, err := m.machineAuthCert(authCertName)
+func (m *machineAppImpl) GetCliByAc(ctx context.Context, authCertCode string) (*mcm.Cli, error) {
+	authCert, err := m.machineAuthCert(authCertCode)
 	if err != nil {
 		return nil, err
 	}
@@ -183,14 +183,14 @@ func (m *machineAppImpl) GetSshTunnelMachineByCode(ctx context.Context, machineC
 	if err != nil {
 		return nil, err
 	}
-	return mcm.GetSshTunnelMachineByCode(ctx, snap.Code, resourceapp.Fingerprint(snap, authCert), func() (*mcm.MachineInfo, error) {
-		return m.buildMachineInfoBySnapshot(ctx, snap, authCert)
+	return mcm.GetSshTunnelMachineByCode(ctx, snap.Code, resourceapp.Fingerprint(snap, authCert), func(opCtx context.Context) (*mcm.MachineInfo, error) {
+		return m.buildMachineInfoBySnapshot(opCtx, snap, authCert)
 	})
 }
 
-// machineAuthCert 按授权凭证名读取凭证并校验其归属机器资源
-func (m *machineAppImpl) machineAuthCert(authCertName string) (*tagentity.ResourceAuthCert, error) {
-	authCert, err := m.resourceAuthCertApp.GetAuthCert(authCertName)
+// machineAuthCert 按授权凭证编码读取凭证并校验其归属机器资源
+func (m *machineAppImpl) machineAuthCert(authCertCode string) (*tagentity.ResourceAuthCert, error) {
+	authCert, err := m.resourceAuthCertApp.GetAuthCert(authCertCode)
 	if err != nil {
 		return nil, err
 	}
@@ -207,7 +207,7 @@ func (m *machineAppImpl) machineCliSource(ctx context.Context, machineCode strin
 	if err != nil {
 		return nil, nil, machineLookupErr(ctx, machineCode, err)
 	}
-	authCert, err := m.resourceAuthCertApp.GetResourceAuthCert(tagentity.TagTypeMachine, machineCode)
+	authCert, err := m.resourceAuthCertApp.GetResourceAuthCert(ctx, tagentity.TagTypeMachine, machineCode)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -216,8 +216,8 @@ func (m *machineAppImpl) machineCliSource(ctx context.Context, machineCode strin
 
 // getCachedCli 以（资源快照 + 凭证）指纹为池键取缓存连接；缓存命中不触发完整装配
 func (m *machineAppImpl) getCachedCli(ctx context.Context, snap *resentity.ResourceSnapshot, authCert *tagentity.ResourceAuthCert) (*mcm.Cli, error) {
-	return mcm.GetMachineCli(ctx, snap.Code, resourceapp.Fingerprint(snap, authCert), func() (*mcm.MachineInfo, error) {
-		return m.buildMachineInfoBySnapshot(ctx, snap, authCert)
+	return mcm.GetMachineCli(ctx, snap.Code, resourceapp.Fingerprint(snap, authCert), func(opCtx context.Context) (*mcm.MachineInfo, error) {
+		return m.buildMachineInfoBySnapshot(opCtx, snap, authCert)
 	})
 }
 
@@ -308,8 +308,8 @@ func (m *machineAppImpl) GetMachineStats(machineCode string) (*mcm.Stats, error)
 }
 
 // ToMachineInfoByAc 根据授权凭证生成机器连接信息
-func (m *machineAppImpl) ToMachineInfoByAc(ctx context.Context, authCertName string) (*mcm.MachineInfo, error) {
-	authCert, err := m.machineAuthCert(authCertName)
+func (m *machineAppImpl) ToMachineInfoByAc(ctx context.Context, authCertCode string) (*mcm.MachineInfo, error) {
+	authCert, err := m.machineAuthCert(authCertCode)
 	if err != nil {
 		return nil, err
 	}
@@ -321,7 +321,7 @@ func (m *machineAppImpl) ToMachineInfoByCode(ctx context.Context, machineCode st
 	if strings.TrimSpace(machineCode) == "" {
 		return nil, errorx.NewBiz("machine code is empty")
 	}
-	authCert, err := m.resourceAuthCertApp.GetResourceAuthCert(tagentity.TagTypeMachine, machineCode)
+	authCert, err := m.resourceAuthCertApp.GetResourceAuthCert(ctx, tagentity.TagTypeMachine, machineCode)
 	if err != nil {
 		return nil, err
 	}
@@ -339,7 +339,7 @@ func (m *machineAppImpl) toMachineInfoByCode(ctx context.Context, machineCode st
 // machineInfoDeps 组装连接信息所需的外部依赖（测试连接与运行期共用，便于单测注入）
 type machineInfoDeps struct {
 	hostKey MachineHostKey
-	tagApp  tagapp.TagTreeService
+	tagApp  tagapp.TagTreeReader
 	tunnel  func(ctx context.Context, machineCode string) (*mcm.MachineInfo, error)
 }
 
@@ -362,10 +362,14 @@ func buildMachineInfo(ctx context.Context, me *entity.Machine, authCert *tagenti
 	mi.Fingerprint = resourceapp.Fingerprint(&me.ResourceSnapshot, authCert)
 	mi.EnableRecorder = me.Spec.EnableRecorder
 	if deps.tagApp != nil {
-		mi.CodePath = deps.tagApp.ListTagPathByTypeAndCode(int8(tagentity.TagTypeAuthCert), authCert.Name)
+		codePaths, err := deps.tagApp.ListTagPathByTypeAndCode(ctx, int8(tagentity.TagTypeAuthCert), authCert.Code)
+		if err != nil {
+			return nil, err
+		}
+		mi.CodePath = codePaths
 	}
 
-	mi.AuthCertName = authCert.Name
+	mi.AuthCertCode = authCert.Code
 	mi.Username = authCert.Username
 	mi.Password = authCert.Ciphertext
 	mi.Passphrase = authCert.GetExtraString(tagentity.ExtraKeyPassphrase)
@@ -373,7 +377,7 @@ func buildMachineInfo(ctx context.Context, me *entity.Machine, authCert *tagenti
 
 	// 装配主机公钥信任策略（首次信任/指纹比对/失配拒绝），未装配的连接会被连接层拒绝
 	if deps.hostKey != nil {
-		mi.HostKeyCallback = deps.hostKey.VerifyCallback(mi)
+		mi.HostKeyCallback = deps.hostKey.VerifyCallback(ctx, mi)
 	}
 
 	proxyDialer, err := resolveMachineProxy(me, secrets)

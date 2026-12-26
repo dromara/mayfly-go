@@ -2,6 +2,7 @@ package application
 
 import (
 	"context"
+	"errors"
 	"mayfly-go/internal/pkg/consts"
 	"mayfly-go/internal/tag/application/dto"
 	"mayfly-go/internal/tag/domain/entity"
@@ -10,14 +11,11 @@ import (
 	"mayfly-go/pkg/base"
 	"mayfly-go/pkg/contextx"
 	"mayfly-go/pkg/errorx"
+	"mayfly-go/pkg/gormx"
 	"mayfly-go/pkg/logx"
 	"mayfly-go/pkg/model"
 	"mayfly-go/pkg/utils/collx"
-	"mayfly-go/pkg/utils/stringx"
-	"slices"
 	"strings"
-
-	"github.com/spf13/cast"
 )
 
 type TagTree interface {
@@ -27,8 +25,9 @@ type TagTree interface {
 	TagTreeChecker
 	TagTreeManager
 
-	// ListTagByAccountId 根据账号id获取其可访问标签信息（tag 域内部使用）
-	ListTagByAccountId(accountId uint64) []string
+	// ListVisibleByQuery 按当前登录账号的标签可见性过滤查询结果：普通账号仅返回其授权路径链上的节点
+	// （授权路径本身及其祖先/后代），管理员与无登录账号(系统内部调用)不裁剪
+	ListVisibleByQuery(ctx context.Context, condition *entity.TagTreeQuery) ([]entity.TagTree, error)
 }
 
 // TagTreeReader 标签树读侧接口：查询账号可访问标签、资源标签路径等
@@ -37,13 +36,15 @@ type TagTreeReader interface {
 	// GetAccountTags 获取指定账号有权限操作的标签列表
 	//  -  accountId 账号id
 	//  -  query 查询条件
-	GetAccountTags(accountId uint64, query *entity.TagTreeQuery) dto.SimpleTagTrees
+	GetAccountTags(ctx context.Context, accountId uint64, query *entity.TagTreeQuery) dto.SimpleTagTrees
 
 	// ListByQuery 根据条件查询标签
-	ListByQuery(condition *entity.TagTreeQuery, toEntity any) error
+	ListByQuery(ctx context.Context, condition *entity.TagTreeQuery, toEntity any) error
 
-	// 根据标签类型和标签code获取对应的标签路径列表
-	ListTagPathByTypeAndCode(resourceType int8, resourceCode string) []string
+	// ListTagPathByTypeAndCode 根据标签类型和标签code获取对应的标签路径列表（走 ctx 绑定连接）；
+	// 缓存未命中时查询失败返回错误（调用方据此失败关闭，不得把读失败当成无标签路径），
+	// 事务内不读共享缓存（可能读到未提交前的旧值）
+	ListTagPathByTypeAndCode(ctx context.Context, resourceType int8, resourceCode string) ([]string, error)
 
 	// ListTagPathsByResources 批量获取多个资源（资源类型 -> code 集合）的标签路径；查询失败按 fail-closed 返回空分组
 	ListTagPathsByResources(ctx context.Context, resources map[int8][]string) map[int8]map[string][]string
@@ -51,13 +52,18 @@ type TagTreeReader interface {
 	// GetAccountResourceCodes 获取账号可操作的指定类型资源code集合
 	//   - tagPath 标签路径过滤条件，可为空
 	//   - types 资源类型路径，如 [TagTypeMachine, TagTypeAuthCert]，返回首个类型的资源code
-	GetAccountResourceCodes(accountId uint64, tagPath string, types ...entity.TagType) []string
+	GetAccountResourceCodes(ctx context.Context, accountId uint64, tagPath string, types ...entity.TagType) []string
+
+	// GetVisibleAuthCertHosts 提取账号可见的授权凭证作用域：凭证编码 -> 宿主资源编码列表（均小写、去重、升序）。
+	// resourceTypes 为空时按全类型凭证节点查询；传入时按 [resourceTypes..., AuthCert] 类型链查询，
+	// 用于限定某类资源下可达的凭证（资源列表凭证裁剪 / 凭证可见性判定共用同一口径）。
+	GetVisibleAuthCertHosts(ctx context.Context, accountId uint64, resourceTypes ...entity.TagType) map[string][]string
 }
 
 // TagTreeChecker 标签权限校验接口：资源模块鉴权的最小依赖面
 type TagTreeChecker interface {
-	// CanAccess 账号是否有权限访问该标签关联的资源信息
-	CanAccess(accountId uint64, tagPath ...string) error
+	// CanAccess 账号是否有权限访问该标签关联的资源信息（任一 tagPath 命中即放行；无登录账号的系统任务放行）
+	CanAccess(ctx context.Context, accountId uint64, tagPath ...string) error
 
 	// CanAccessByCode 根据资源类型与资源编号校验当前登录账号是否有权操作该资源
 	// 未获取到登录账号(系统内部任务调用)或管理员账号时不校验
@@ -68,34 +74,20 @@ type TagTreeChecker interface {
 	CanAccessBranchByCode(ctx context.Context, resourceType int8, resourceCode string) error
 }
 
-// TagTreeManager 标签管理接口：标签及资源标签的保存/更新/删除/关联
+// TagTreeManager 普通标签管理接口：标签管理只能维护普通标签（TypeTag），
+// 资源节点及其子树由资源标签投影器独占维护，不经本接口暴露任何写入口
 type TagTreeManager interface {
-	SaveTag(ctx context.Context, pid uint64, tt *entity.TagTree) error
-
-	// SaveResourceTag 保存资源类型标签
-	SaveResourceTag(ctx context.Context, param *dto.SaveResourceTag) error
-
-	// RelateTagsByCodeAndType 将指定标签数组关联至满足指定标签类型和标签code的标签下
-	RelateTagsByCodeAndType(ctx context.Context, param *dto.RelateTagsByCodeAndType) error
-
-	// UpdateTagName 根据标签类型与code更新对应标签名
-	UpdateTagName(ctx context.Context, tagType entity.TagType, tagCode string, tagName string) error
-
-	// ChangeParentTag 变更指定类型标签的父标签
-	ChangeParentTag(ctx context.Context, tagType entity.TagType, tagCode string, parentTagType entity.TagType, newParentCode string) error
-
-	// DeleteTagByParam 删除标签，会删除该标签下所有子标签信息以及团队关联的标签信息
-	DeleteTagByParam(ctx context.Context, param *dto.DelResourceTag) error
+	SaveTag(ctx context.Context, parentCodePath string, tt *entity.TagTree) error
 
 	Delete(ctx context.Context, id uint64) error
 }
 
-// TagTreeService 资源应用层常用组合接口：读 + 权限校验 + 资源标签管理，
-// 仍窄于聚合接口（不含 base.App 的通用 CRUD 能力）
-type TagTreeService interface {
-	TagTreeReader
-	TagTreeChecker
-	TagTreeManager
+// ResourceTagWriter 资源标签树投影写入口：全系统唯一调用方是资源标签投影器，
+// 其他模块不得直接调用，只能按资源身份经投影器对账。
+type ResourceTagWriter interface {
+	// SaveResourceTag 按整棵期望子树对账资源标签：补缺量、删多量、同步既有节点名称，
+	// 换分组（父标签变更）的节点按相对路径原地改写 code_path 复用既有行
+	SaveResourceTag(ctx context.Context, param *dto.SaveResourceTag) error
 }
 
 type tagTreeAppImpl struct {
@@ -105,317 +97,207 @@ type tagTreeAppImpl struct {
 }
 
 var _ TagTree = (*tagTreeAppImpl)(nil)
-
-func (p *tagTreeAppImpl) SaveTag(ctx context.Context, pid uint64, tag *entity.TagTree) error {
-	// 名称必填不能只靠前端 required：直连接口传空 body 会在资源树上落出一个无名的标签树/团队，
-	// 既污染所有人的树，又因为没名字而无法判定它属于谁
-	if strings.TrimSpace(tag.Name) == "" {
-		return errorx.NewBizI(ctx, imsg.ErrTagNameEmpty)
-	}
-
-	// 新建资源树节点信息
-	if tag.Id == 0 {
-		tag.Code = stringx.RandLower(12)
-		if pid != 0 {
-			parentTag, err := p.GetById(pid)
-			if err != nil {
-				return errorx.NewBiz("parent tag not found")
-			}
-
-			tag.CodePath = parentTag.CodePath + tag.Code + entity.CodePathSeparator
-
-			account := contextx.GetLoginAccount(ctx)
-			if account == nil {
-				return errorx.NewBiz("login account not found")
-			}
-			if p.CanAccess(account.Id, tag.CodePath) != nil {
-				return errorx.NewBizI(ctx, imsg.ErrNoPermissionCreateTag)
-			}
-		} else {
-			tag.CodePath = tag.Code + entity.CodePathSeparator
-		}
-
-		// 普通标签类型
-		tag.Type = entity.TagTypeTag
-		return p.Insert(ctx, tag)
-	}
-
-	// 防止误传导致被更新
-	tag.Code = ""
-	tag.CodePath = ""
-	return p.UpdateById(ctx, tag)
-}
+var _ ResourceTagWriter = (*tagTreeAppImpl)(nil)
 
 func (p *tagTreeAppImpl) SaveResourceTag(ctx context.Context, param *dto.SaveResourceTag) error {
-	code := param.ResourceTag.Code
+	if param == nil || param.ResourceTag == nil {
+		return errorx.NewBizI(ctx, imsg.ErrResourceTagParamNil)
+	}
+	code := strings.ToLower(strings.TrimSpace(param.ResourceTag.Code))
 	tagType := param.ResourceTag.Type
-	parentTagCodePaths := param.ParentTagCodePaths
+	parentTagCodePaths := normalizeTagCodePaths(param.ParentTagCodePaths)
 
 	if code == "" {
-		return errorx.NewBiz("save resource tag failed: resource code can not be empty")
+		return errorx.NewBizI(ctx, imsg.ErrResourceTagCodeEmpty)
 	}
-	if tagType == 0 {
-		return errorx.NewBiz("save resource tag failed: resource type can not be empty")
-	}
-
-	// 如果tagIds为空数组，则为删除该资源标签
-	if len(parentTagCodePaths) == 0 {
-		return p.DeleteTagByParam(ctx, &dto.DelResourceTag{
-			ResourceType: tagType,
-			ResourceCode: code,
-		})
+	if tagType <= 0 {
+		return errorx.NewBizI(ctx, imsg.ErrResourceTagTypeInvalid, "type", tagType)
 	}
 
-	// 校验当前操作者是否拥有待关联的标签路径，防止越权将资源挂载至他人标签路径下
-	if err := p.checkTagPathOwner(ctx, parentTagCodePaths...); err != nil {
-		return err
-	}
-
-	// 获取所有关联的父标签
-	parentTags, err := p.ListByCond(model.NewCond().In("code_path", parentTagCodePaths))
-	if err != nil {
-		return err
-	}
-	if len(parentTags) == 0 || len(parentTags) != len(parentTagCodePaths) {
-		// 存在错误的关联标签
-		return errorx.NewBiz("save resource tag failed: There is an incorrect relate tag")
-	}
-
-	newTags := p.toTags(parentTags, param.ResourceTag)
-
-	oldParentTagTree, err := p.ListByCond(&entity.TagTree{Type: tagType, Code: code})
-	if err != nil {
-		return err
-	}
-
-	// 该资源对应的旧资源标签信息
-	var oldChildrenTags []*entity.TagTree
-	if len(oldParentTagTree) > 0 {
-		// 获取所有旧的子标签
-		if err := p.ListByQuery(&entity.TagTreeQuery{
-			CodePathLikes: collx.ArrayMap(oldParentTagTree, func(val *entity.TagTree) string {
-				return val.CodePath
-			}),
-		}, &oldChildrenTags); err != nil {
-			return err
-		}
-	}
-	// 旧的codePath -> tag
-	oldCodePath2Tag := collx.ArrayToMap(oldChildrenTags, func(val *entity.TagTree) string { return val.CodePath })
-	// 新的codePath -> tag
-	newCodePath2Tag := collx.ArrayToMap(newTags, func(val *entity.TagTree) string { return val.CodePath })
-
-	var addCodePaths, delCodePaths []string
-	addCodePaths, delCodePaths, _ = collx.ArrayCompare(collx.MapKeys(newCodePath2Tag), collx.MapKeys(oldCodePath2Tag))
-
-	if len(addCodePaths) == 0 && len(delCodePaths) == 0 {
-		return nil
-	}
-
-	// 增删在同一事务中执行，避免部分成功导致资源标签重复挂载等脏数据
-	return p.Tx(ctx, func(ctx context.Context) error {
-		if len(addCodePaths) > 0 {
-			logx.DebugfContext(ctx, "SaveResourceTag - add tag[%v]", addCodePaths)
-			addTags := make([]*entity.TagTree, 0)
-			for _, addCodePath := range addCodePaths {
-				addTags = append(addTags, newCodePath2Tag[addCodePath])
-			}
-			if err := p.BatchInsert(ctx, addTags); err != nil {
-				return err
-			}
+	return p.Tx(ctx, func(txCtx context.Context) error {
+		// 如果tagIds为空数组，则为删除该资源标签
+		if len(parentTagCodePaths) == 0 {
+			return p.deleteTagByParam(txCtx, &dto.DelResourceTag{
+				ResourceType: tagType,
+				ResourceCode: code,
+			})
 		}
 
-		if len(delCodePaths) > 0 {
-			logx.DebugfContext(ctx, "SaveResourceTag - delete tag[%v]", delCodePaths)
-
-			var delTagIds []uint64
-			for _, delCodePath := range delCodePaths {
-				delTag := oldCodePath2Tag[delCodePath]
-				if delTag != nil && delTag.Id != 0 {
-					delTagIds = append(delTagIds, delTag.Id)
-				}
-			}
-			if len(delTagIds) > 0 {
-				if err := p.DeleteById(ctx, delTagIds...); err != nil {
-					return err
-				}
-				// 删除与标签有关联信息的记录(如团队关联的标签等)
-				if err := p.tagTreeRelateApp.DeleteByCond(ctx, model.NewCond().In("tag_id", delTagIds)); err != nil {
-					return err
-				}
-			}
-		}
-
-		// 资源标签已变更，失效涉及资源的标签路径短缓存
-		for _, addCodePath := range addCodePaths {
-			if t := newCodePath2Tag[addCodePath]; t != nil {
-				delResourceTagPaths(int8(t.Type), t.Code)
-			}
-		}
-		for _, delCodePath := range delCodePaths {
-			if t := oldCodePath2Tag[delCodePath]; t != nil {
-				delResourceTagPaths(int8(t.Type), t.Code)
-			}
-		}
-		return nil
-	})
-}
-
-func (p *tagTreeAppImpl) RelateTagsByCodeAndType(ctx context.Context, param *dto.RelateTagsByCodeAndType) error {
-	parentTagCode := param.ParentTagCode
-	parentTagType := param.ParentTagType
-
-	// 获取满足指定编号与类型的所有标签信息
-	parentTags, err := p.ListByCond(&entity.TagTree{Type: parentTagType, Code: parentTagCode})
-	if err != nil {
-		return err
-	}
-	// 标签codePaths（相当于需要关联的标签数组的父tag）
-	parentTagCodePaths := collx.ArrayMap(parentTags, func(tag *entity.TagTree) string {
-		return tag.CodePath
-	})
-
-	if len(parentTagCodePaths) == 0 {
-		// 不满足满足条件的标签
-		return errorx.NewBizf("There is no tag that satisfies [type=%d, code=%s]", parentTagType, parentTagCode)
-	}
-
-	for _, tag := range param.Tags {
-		if err := (p.SaveResourceTag(ctx, &dto.SaveResourceTag{
-			ResourceTag:        tag,
-			ParentTagCodePaths: parentTagCodePaths,
-		})); err != nil {
-			return err
-		}
-	}
-
-	return nil
-}
-
-func (p *tagTreeAppImpl) UpdateTagName(ctx context.Context, tagType entity.TagType, tagCode string, tagName string) error {
-	return p.UpdateByCond(ctx, &entity.TagTree{Name: tagName}, &entity.TagTree{Type: tagType, Code: tagCode})
-}
-
-func (p *tagTreeAppImpl) ChangeParentTag(ctx context.Context, tagType entity.TagType, tagCode string, parentTagType entity.TagType, newParentCode string) error {
-	// 获取资源编号对应的资源标签信息
-	resourceTags, err := p.ListByCond(&entity.TagTree{Type: tagType, Code: tagCode})
-	if err != nil {
-		return err
-	}
-	if len(resourceTags) == 0 {
-		logx.WarnfContext(ctx, "ChangeParentTag - [%d-%s] tag not found", tagType, tagCode)
-		return nil
-	}
-
-	exists, err := p.Exists(ctx, &entity.TagTree{Type: parentTagType, Code: newParentCode})
-	if err != nil {
-		return err
-	}
-	if !exists {
-		return errorx.NewBiz("parent tag not found")
-	}
-
-	// 获取该资源编号对应的所有子资源标签信息
-	var resourceChildrenTags []*entity.TagTree
-	if err := p.ListByQuery(&entity.TagTreeQuery{CodePathLikes: collx.ArrayMap(resourceTags, func(tag *entity.TagTree) string {
-		return tag.CodePath
-	})}, &resourceChildrenTags); err != nil {
-		return err
-	}
-
-	// 统一在事务中变更路径，避免部分更新成功导致路径不一致
-	return p.Tx(ctx, func(ctx context.Context) error {
-		for _, tag := range resourceChildrenTags {
-			pathSections := entity.CodePath(tag.CodePath).GetPathSections()
-			for i, ps := range pathSections {
-				if ps.Type == tagType && ps.Code == tagCode {
-					// 防御：资源段前必须存在父标签段，防止越界 panic
-					if i == 0 {
-						return errorx.NewBizf("tag[%s] has no parent tag to change", tag.CodePath)
-					}
-					// 将父标签编号修改为对应的新编号与类型
-					pathSections[i-1].Code = newParentCode
-					pathSections[i-1].Type = parentTagType
-				}
-			}
-
-			tag.CodePath = pathSections.ToCodePath()
-			if err := p.UpdateById(ctx, tag); err != nil {
-				return err
-			}
-			// 路径已变更，失效该资源的标签路径短缓存
-			delResourceTagPaths(int8(tag.Type), tag.Code)
-		}
-		return nil
-	})
-}
-
-func (p *tagTreeAppImpl) DeleteTagByParam(ctx context.Context, param *dto.DelResourceTag) error {
-	// 资源标签删除时校验操作者是否有权操作该资源，防止越权删除他人资源的标签关联信息
-	if param.ResourceType != 0 && param.ResourceCode != "" {
-		if err := p.CanAccessByCode(ctx, int8(param.ResourceType), param.ResourceCode); err != nil {
-			return err
-		}
-	}
-
-	// 获取资源编号对应的资源标签信息
-	cond := &entity.TagTree{Type: param.ResourceType, Code: param.ResourceCode}
-	cond.Id = param.Id
-	resourceTags, err := p.ListByCond(cond)
-	if err != nil {
-		return err
-	}
-
-	if len(resourceTags) == 0 {
-		logx.DebugfContext(ctx, "TagTreeApp.DeleteTagByParam[%d-%s] - There are no deletable tags", param.ResourceType, param.ResourceCode)
-		return nil
-	}
-
-	delTagType := param.ChildType
-	var childrenTagIds []uint64
-	// codePath -> 子标签列表（用于失效路径缓存）
-	childrenTagsCache := make(map[string][]*entity.TagTree, 0)
-	for _, resourceTag := range resourceTags {
-		// 获取所有关联的子标签
-		childrenTag, err := p.ListByCond(model.NewCond().RLike("code_path", resourceTag.CodePath).Eq("type", delTagType))
+		// 既有资源根行：既用于定位旧子树，也用于判断哪些父标签是既有挂载（保留原挂载无需再验归属）
+		oldParentTagTree, err := p.GetRepo().SelectByCond(txCtx, &entity.TagTree{Type: tagType, Code: code})
 		if err != nil {
 			return err
 		}
-		if len(childrenTag) == 0 {
-			continue
+
+		// 校验当前操作者是否拥有待关联的标签路径，防止越权将资源挂载至他人标签路径下
+		if err := p.checkTagPlacementOwner(txCtx, parentTagCodePaths, oldParentTagTree); err != nil {
+			return err
 		}
-		childrenTagsCache[resourceTag.CodePath] = childrenTag
 
-		childrenTagIds = append(childrenTagIds, collx.ArrayMap(childrenTag, func(item *entity.TagTree) uint64 {
-			return item.Id
-		})...)
-	}
-
-	if len(childrenTagIds) == 0 {
-		return nil
-	}
-	// 删除 code_path 下的所有子标签
-	if err := p.deleteByIds(ctx, collx.ArrayDeduplicate(childrenTagIds)); err != nil {
-		return err
-	}
-
-	// 失效被删除资源标签的路径短缓存（含子标签自身的类型与编码）
-	for _, resourceTag := range resourceTags {
-		delResourceTagPaths(int8(resourceTag.Type), resourceTag.Code)
-	}
-	for _, resourceTag := range resourceTags {
-		for _, child := range childrenTagsCache[resourceTag.CodePath] {
-			delResourceTagPaths(int8(child.Type), child.Code)
+		// 获取所有关联的父标签（走 ctx 读：本方法在资源保存等外层事务中执行，必须复用事务连接）
+		parentTags, err := p.GetRepo().SelectByCond(txCtx, model.NewCond().In("code_path", parentTagCodePaths).OrderByAsc("code_path"))
+		if err != nil {
+			return err
 		}
-	}
-	return nil
+		if len(parentTags) == 0 || len(parentTags) != len(parentTagCodePaths) {
+			// 存在错误的关联标签
+			return errorx.NewBizI(txCtx, imsg.ErrResourceTagParentNotExist)
+		}
+		// 资源根只能挂在普通标签下：父路径命中资源/凭证等投影节点时拒绝，避免把资源子树嵌到别的资源下
+		for _, parentTag := range parentTags {
+			if parentTag.Type != entity.TagTypeTag {
+				return errorx.NewBizI(txCtx, imsg.ErrResourceTagParentNotPlain, "codePath", parentTag.CodePath)
+			}
+		}
+
+		newTags := p.toTags(parentTags, param.ResourceTag)
+
+		// 该资源对应的旧资源标签信息（旧根及其全部后代）
+		var oldChildrenTags []*entity.TagTree
+		if len(oldParentTagTree) > 0 {
+			oldChildrenTags, err = p.listTagSubtree(txCtx, collx.ArrayMap(oldParentTagTree, func(val *entity.TagTree) string {
+				return val.CodePath
+			}))
+			if err != nil {
+				return err
+			}
+		}
+
+		// 整树对账：同路径节点原地改名，换分组节点按相对路径原地改写 code_path（复用旧行 id）
+		plan := buildResourceTagPlan(newTags, oldChildrenTags, oldParentTagTree, parentTags, tagType, code)
+		if plan.isEmpty() {
+			return nil
+		}
+		return p.applyResourceTagPlan(txCtx, plan)
+	})
 }
 
-func (p *tagTreeAppImpl) ListByQuery(condition *entity.TagTreeQuery, toEntity any) error {
-	return p.GetRepo().SelectByCondition(condition, toEntity)
+// listTagSubtree 按 codePath 前缀读取子树（包含根节点自身），走 ctx 事务连接；
+// 复用 TagTreeQuery 的字面前缀 OR 查询，避免重复拼装 LIKE 条件
+func (p *tagTreeAppImpl) listTagSubtree(ctx context.Context, codePathPrefixes []string) ([]*entity.TagTree, error) {
+	prefixes := collx.ArrayRemoveBlank(codePathPrefixes)
+	if len(prefixes) == 0 {
+		return nil, nil
+	}
+	var tags []*entity.TagTree
+	if err := p.ListByQuery(ctx, &entity.TagTreeQuery{CodePathPrefixes: prefixes}, &tags); err != nil {
+		return nil, err
+	}
+	return tags, nil
 }
 
-func (p *tagTreeAppImpl) GetAccountTags(accountId uint64, query *entity.TagTreeQuery) dto.SimpleTagTrees {
+func (p *tagTreeAppImpl) deleteTagByParam(ctx context.Context, param *dto.DelResourceTag) error {
+	return p.Tx(ctx, func(txCtx context.Context) error {
+		// 获取资源编号对应的资源标签信息
+		resourceCode := strings.ToLower(strings.TrimSpace(param.ResourceCode))
+		cond := &entity.TagTree{Type: param.ResourceType, Code: resourceCode}
+		cond.Id = param.Id
+		resourceTags, err := p.GetRepo().SelectByCond(txCtx, cond)
+		if err != nil {
+			return err
+		}
+		if len(resourceTags) == 0 {
+			return nil
+		}
+
+		// 删除资源标签前校验操作权限；无标签可删时已提前返回，保持整树移除幂等
+		if param.ResourceType != 0 && resourceCode != "" {
+			if err := p.CanAccessByCode(txCtx, int8(param.ResourceType), resourceCode); err != nil {
+				return err
+			}
+		}
+
+		// 一次前缀 OR 查询拉出全部待删除子树（前缀查询包含自身，通配符按字面匹配）
+		rootPrefixes := make([]string, 0, len(resourceTags))
+		for _, resourceTag := range resourceTags {
+			if resourceTag != nil && resourceTag.CodePath != "" {
+				rootPrefixes = append(rootPrefixes, resourceTag.CodePath)
+			}
+		}
+		subtreeTags, err := p.listTagSubtree(txCtx, rootPrefixes)
+		if err != nil {
+			return err
+		}
+		deleteIds := make([]uint64, 0, len(subtreeTags))
+		for _, item := range subtreeTags {
+			if item != nil && item.Id != 0 {
+				deleteIds = append(deleteIds, item.Id)
+			}
+		}
+		if len(deleteIds) == 0 {
+			return nil
+		}
+		deleteIds = collx.ArrayDeduplicate(deleteIds)
+
+		// 删除前先在同一事务内反查受影响团队成员（删除后关联即被清理），提交后统一失效缓存
+		affectedAccountIds, err := p.tagTreeRelateApp.GetTeamAccountIdsByTagIds(txCtx, deleteIds)
+		if err != nil {
+			return err
+		}
+		if err := p.deleteByIds(txCtx, deleteIds); err != nil {
+			return err
+		}
+		deletedTags := append(append([]*entity.TagTree{}, resourceTags...), subtreeTags...)
+		return base.AfterCommit(txCtx, func(context.Context) error {
+			seen := make(map[tagResourceKey]struct{}, len(deletedTags))
+			for _, t := range deletedTags {
+				if t == nil {
+					continue
+				}
+				key := tagResourceKey{tagType: t.Type, code: t.Code}
+				if _, ok := seen[key]; ok {
+					continue
+				}
+				seen[key] = struct{}{}
+				delResourceTagPaths(int8(t.Type), t.Code)
+			}
+			for _, accountId := range affectedAccountIds {
+				delAccountTagPaths(accountId)
+			}
+			return nil
+		})
+	})
+}
+
+func (p *tagTreeAppImpl) ListByQuery(ctx context.Context, condition *entity.TagTreeQuery, toEntity any) error {
+	return p.GetRepo().SelectByCondition(ctx, condition, toEntity)
+}
+
+// ListVisibleByQuery 按当前登录账号的标签可见性过滤查询结果：普通账号仅返回其授权路径链上的节点
+// （授权路径本身及其祖先/后代），管理员与无登录账号(系统内部调用)不裁剪。
+func (p *tagTreeAppImpl) ListVisibleByQuery(ctx context.Context, condition *entity.TagTreeQuery) ([]entity.TagTree, error) {
+	la := contextx.GetLoginAccount(ctx)
+	if la == nil || la.Id == consts.AdminId {
+		var tagTrees []entity.TagTree
+		if err := p.ListByQuery(ctx, condition, &tagTrees); err != nil {
+			return nil, err
+		}
+		return tagTrees, nil
+	}
+	accountPaths, err := p.listTagByAccountId(ctx, la.Id)
+	if err != nil {
+		return nil, err
+	}
+	if len(accountPaths) == 0 {
+		return []entity.TagTree{}, nil
+	}
+	// 可见性条件下推到 SQL，避免先拉全量再在内存逐行过滤
+	query := entity.TagTreeQuery{}
+	if condition != nil {
+		query = *condition
+	}
+	query.VisibleChainPaths = minimalTagCodePaths(accountPaths)
+	var visible []entity.TagTree
+	if err := p.ListByQuery(ctx, &query, &visible); err != nil {
+		return nil, err
+	}
+	return visible, nil
+}
+
+func (p *tagTreeAppImpl) GetAccountTags(ctx context.Context, accountId uint64, query *entity.TagTreeQuery) dto.SimpleTagTrees {
+	if query == nil {
+		query = &entity.TagTreeQuery{}
+	}
 	types := query.Types
 	tagResourceQuery := &entity.TagTreeQuery{
 		Types: types,
@@ -426,7 +308,7 @@ func (p *tagTreeAppImpl) GetAccountTags(accountId uint64, query *entity.TagTreeQ
 
 	if accountId == consts.AdminId {
 		// admin账号，获取所有root tag进行查找过滤
-		tagTypeTags, err := p.ListByCond(&entity.TagTree{Type: entity.TagTypeTag}, "code_path")
+		tagTypeTags, err := p.ListByCond(ctx, &entity.TagTree{Type: entity.TagTypeTag}, "code_path")
 		if err != nil {
 			// 查询失败时按无可操作数据返回(fail-closed)，避免越权数据被展示
 			logx.Errorf("GetAccountTags - query admin root tags error: %v", err)
@@ -435,43 +317,51 @@ func (p *tagTreeAppImpl) GetAccountTags(accountId uint64, query *entity.TagTreeQ
 		accountTagPaths = collx.ArrayFilter(collx.ArrayMap(tagTypeTags, func(item *entity.TagTree) string {
 			return item.CodePath
 		}), func(path string) bool {
-			return len(entity.CodePath(path).GetPathSections()) == 1
+			return entity.CodePath(path).IsRoot()
 		})
 	} else {
 		// 获取账号有权限操作的标签路径列表
-		accountTagPaths = p.ListTagByAccountId(accountId)
+		paths, err := p.listTagByAccountId(context.Background(), accountId)
+		if err != nil {
+			logx.Errorf("GetAccountTags - query account tag paths error: %v", err)
+			return tagResources
+		}
+		accountTagPaths = paths
 	}
 
 	if len(accountTagPaths) == 0 {
 		return tagResources
 	}
 
-	// 去除空字符串标签
-	tagPaths := collx.ArrayRemoveBlank(query.CodePathLikes)
-	// 如果需要查询指定标签下的资源标签，则需要与用户拥有的权限进行过滤，避免越权
-	if len(tagPaths) > 0 {
-		accountTagPaths = filterCodePaths(accountTagPaths, tagPaths)
+	// 去除空字符串标签前缀；CodePathPrefixes 为字面前缀，需要与用户拥有的权限进行过滤，避免越权
+	tagPrefixes := collx.ArrayMap(collx.ArrayRemoveBlank(query.CodePathPrefixes), strings.ToLower)
+	if len(tagPrefixes) > 0 {
+		accountTagPaths = filterCodePaths(accountTagPaths, tagPrefixes)
 	}
 
-	codePathLikes := accountTagPaths
+	codePathPatterns := accountTagPaths
 	needFilterAccountTagPaths := make(map[string][]string, 0)
 	typePaths := query.TypePaths
 	if len(typePaths) > 0 {
 		var appendTypes []entity.TagType
-		codePathLikes, needFilterAccountTagPaths, appendTypes = buildTypePathFilter(accountTagPaths, typePaths, query.GetAllChildren)
+		codePathPatterns, needFilterAccountTagPaths, appendTypes = buildTypePathFilter(accountTagPaths, typePaths, query.GetAllChildren)
 		if !query.GetAllChildren {
 			tagResourceQuery.Types = append(tagResourceQuery.Types, appendTypes...)
 		}
 	}
 
 	// 账号权限经过处理为空，则说明没有用户可以操作的标签，直接返回即可
-	if len(codePathLikes) == 0 {
+	if len(codePathPatterns) == 0 {
 		return tagResources
 	}
 
 	tagResourceQuery.Codes = query.Codes
-	tagResourceQuery.CodePathLikes = codePathLikes
-	if err := p.ListByQuery(tagResourceQuery, &tagResources); err != nil {
+	if len(typePaths) > 0 {
+		tagResourceQuery.CodePathLikes = codePathPatterns
+	} else {
+		tagResourceQuery.CodePathPrefixes = accountTagPaths
+	}
+	if err := p.ListByQuery(ctx, tagResourceQuery, &tagResources); err != nil {
 		// 查询失败时按无可操作数据返回(fail-closed)，避免越权数据被展示
 		logx.Errorf("GetAccountTags - query resource tags error: %v", err)
 		return nil
@@ -479,64 +369,81 @@ func (p *tagTreeAppImpl) GetAccountTags(accountId uint64, query *entity.TagTreeQ
 
 	// 获取所有子节点，并且存在需要过滤的路径，则进行过滤处理
 	if query.GetAllChildren && len(needFilterAccountTagPaths) > 0 {
-		tagResources = collx.ArrayFilter(tagResources, func(tr *dto.SimpleTagTree) bool {
-			for codePathLike, accountTags := range needFilterAccountTagPaths {
-				if strings.HasPrefix(tr.CodePath, codePathLike) {
-					return slices.ContainsFunc(accountTags, func(accountTag string) bool {
-						return entity.CodePath(accountTag).CanAccess(tr.CodePath)
-					})
-				}
-			}
-			return true
-		})
+		tagResources = filterByNeedFilter(tagResources, needFilterAccountTagPaths)
 	}
 
 	return tagResources
 }
 
-func (p *tagTreeAppImpl) ListTagPathByTypeAndCode(resourceType int8, resourceCode string) []string {
-	// 该方法在每次资源操作鉴权（CanAccessByCode）时都会调用，加短 TTL 缓存减少 DB 往返，
-	// 资源标签变更时已主动失效
-	if paths, err := getResourceTagPaths(resourceType, resourceCode); err == nil {
-		return paths
+// GetVisibleAuthCertHosts 提取账号可见的授权凭证作用域（凭证编码 -> 宿主资源编码列表），
+// 供凭证列表/详情可见性判定与资源 VO 凭证裁剪复用同一口径。
+func (p *tagTreeAppImpl) GetVisibleAuthCertHosts(ctx context.Context, accountId uint64, resourceTypes ...entity.TagType) map[string][]string {
+	types := make([]entity.TagType, 0, len(resourceTypes)+1)
+	types = append(types, resourceTypes...)
+	types = append(types, entity.TagTypeAuthCert)
+	tags := p.GetAccountTags(ctx, accountId, &entity.TagTreeQuery{
+		TypePaths: []entity.TypePath{entity.NewTypePaths(types...)},
+	})
+	return tags.GetAuthCertHosts()
+}
+
+// ListTagPathByTypeAndCode 走 ctx 绑定连接，缓存未命中时保留查询错误；
+// 事务内不读共享缓存（可能读到未提交前的旧值），也不在提交前写入缓存
+func (p *tagTreeAppImpl) ListTagPathByTypeAndCode(ctx context.Context, resourceType int8, resourceCode string) ([]string, error) {
+	resourceCode = strings.ToLower(strings.TrimSpace(resourceCode))
+	if !gormx.InTx(ctx) {
+		if paths, ok := getResourceTagPaths(resourceType, resourceCode); ok {
+			return paths, nil
+		}
 	}
-	trs, err := p.ListByCond(&entity.TagTree{Type: entity.TagType(resourceType), Code: resourceCode})
+	trs, err := p.GetRepo().SelectByCond(ctx, &entity.TagTree{Type: entity.TagType(resourceType), Code: resourceCode})
 	if err != nil {
-		// 查询失败时返回空(fail-closed)，避免将无标签路径的资源判定为可访问
 		logx.Errorf("ListTagPathByTypeAndCode[%d-%s] error: %v", resourceType, resourceCode, err)
-		return nil
+		return nil, err
 	}
 	paths := collx.ArrayMap(trs, func(tr *entity.TagTree) string {
 		return tr.CodePath
 	})
-	if err := saveResourceTagPaths(resourceType, resourceCode, paths); err != nil {
-		logx.Errorf("ListTagPathByTypeAndCode[%d-%s] save cache error: %v", resourceType, resourceCode, err)
+	// 事务内查询到的是未提交状态：缓存写入延后到提交成功，避免把随后回滚的数据写进短缓存
+	if err := base.AfterCommit(ctx, func(context.Context) error {
+		if saveErr := saveResourceTagPaths(resourceType, resourceCode, paths); saveErr != nil {
+			logx.Errorf("ListTagPathByTypeAndCode[%d-%s] save cache error: %v", resourceType, resourceCode, saveErr)
+		}
+		return nil
+	}); err != nil {
+		logx.Errorf("ListTagPathByTypeAndCode[%d-%s] defer cache write error: %v", resourceType, resourceCode, err)
 	}
-	return paths
+	return paths, nil
 }
 
-func (p *tagTreeAppImpl) ListTagByAccountId(accountId uint64) []string {
-	tagPaths, err := getAccountTagPaths(accountId)
+// listTagByAccountId 查询账号可访问的标签 codePath：事务内走 ctx 连接且不读写共享缓存，
+// 事务外先读短缓存、未命中回源后写缓存；查询失败向上返回错误，由调用方决定失败关闭
+func (p *tagTreeAppImpl) listTagByAccountId(ctx context.Context, accountId uint64) ([]string, error) {
+	if !gormx.InTx(ctx) {
+		if tagPaths, ok := getAccountTagPaths(accountId); ok {
+			return tagPaths, nil
+		}
+	}
+	tagPaths, err := p.tagTreeRelateApp.GetTagPathsByAccountId(ctx, accountId)
 	if err != nil {
-		tagPaths, err = p.tagTreeRelateApp.GetTagPathsByAccountId(accountId)
-		if err != nil {
-			// 查询失败按「该账号无可见标签」处理并留日志：CanAccess 对空标签路径一律拒绝，
-			// 所以这里是失败关闭而不是失败放开；真正的问题是把它静默当成空集且不留任何痕迹
-			logx.Errorf("failed to list accessible tag paths for account %d: %v", accountId, err)
-			return nil
-		}
+		return nil, err
+	}
+	if !gormx.InTx(ctx) {
 		if err := saveAccountTagPaths(accountId, tagPaths); err != nil {
-			logx.Warnf("ListTagByAccountId[%d] save cache error: %v", accountId, err)
+			logx.Warnf("listTagByAccountId[%d] save cache error: %v", accountId, err)
 		}
 	}
-	return tagPaths
+	return tagPaths, nil
 }
 
-func (p *tagTreeAppImpl) CanAccess(accountId uint64, tagPath ...string) error {
-	if accountId == consts.AdminId {
+func (p *tagTreeAppImpl) CanAccess(ctx context.Context, accountId uint64, tagPath ...string) error {
+	if accountId == consts.AdminId || (accountId == 0 && contextx.GetLoginAccount(ctx) == nil) {
 		return nil
 	}
-	tagPaths := p.ListTagByAccountId(accountId)
+	tagPaths, err := p.listTagByAccountId(ctx, accountId)
+	if err != nil {
+		return err
+	}
 	// 判断该资源标签是否为该账号拥有的标签或其子标签
 	for _, v := range tagPaths {
 		accountTagCodePath := entity.CodePath(v)
@@ -547,24 +454,42 @@ func (p *tagTreeAppImpl) CanAccess(accountId uint64, tagPath ...string) error {
 		}
 	}
 
-	return errorx.NewBizI(context.Background(), imsg.ErrNoPermissionOpResource)
+	return errorx.NewBizI(ctx, imsg.ErrNoPermissionOpResource)
 }
 
 func (p *tagTreeAppImpl) Delete(ctx context.Context, id uint64) error {
 	la := contextx.GetLoginAccount(ctx)
 	if la == nil {
-		return errorx.NewBiz("login account not found")
+		return errorx.NewBizI(ctx, imsg.ErrLoginAccountNotFound)
 	}
-	tag, err := p.GetById(id)
-	if err != nil {
-		return errorx.NewBiz("tag not found")
-	}
-	if err := p.CanAccess(la.Id, tag.CodePath); err != nil {
-		return errorx.NewBizI(ctx, imsg.ErrNoPermissionDeleteTag)
-	}
+	return p.Tx(ctx, func(txCtx context.Context) error {
+		tag, err := p.GetRepo().GetById(txCtx, id)
+		if err != nil {
+			if errors.Is(err, model.ErrNotFound) {
+				return errorx.NewBizI(txCtx, imsg.ErrTagNotFound)
+			}
+			return err
+		}
+		// 资源节点由投影器维护，标签管理只允许删除普通标签（先于权限判定，避免把受保护节点误报为无权限）
+		if tag.Type != entity.TagTypeTag {
+			return errorx.NewBizI(txCtx, imsg.ErrResourceTagProtected)
+		}
+		if err := p.CanAccess(txCtx, la.Id, tag.CodePath); err != nil {
+			return mapPermissionError(txCtx, err, imsg.ErrNoPermissionDeleteTag)
+		}
+		// 存在子节点（普通子标签或资源投影节点）时不允许删除：级联删除会绕开资源投影器清掉资源标签子树，
+		// 让资源丢失标签关联；需先清空子树（与标签管理页面的删除菜单约束一致）
+		hasChild, err := p.GetRepo().Exists(txCtx, codePathPrefixCond(tag.CodePath).Ne(model.IdColumn, tag.Id))
+		if err != nil {
+			return err
+		}
+		if hasChild {
+			return errorx.NewBizI(txCtx, imsg.ErrTagHasChildren)
+		}
 
-	return p.DeleteTagByParam(ctx, &dto.DelResourceTag{
-		Id: id,
+		return p.deleteTagByParam(txCtx, &dto.DelResourceTag{
+			Id: id,
+		})
 	})
 }
 
@@ -579,16 +504,17 @@ func (p *tagTreeAppImpl) toTags(parentTags []*entity.TagTree, param *dto.Resourc
 		}
 
 		tagType := resourceTagParam.Type
-		tagCode := resourceTagParam.Code
+		tagCode := strings.ToLower(resourceTagParam.Code)
 		tagName := resourceTagParam.Name
 		if tagName == "" {
 			tagName = tagCode
 		}
 
+		codePath := string(entity.CodePath(parentTag.CodePath).AppendResource(tagType, tagCode))
 		tag := &entity.TagTree{
 			Code: tagCode,
 			// 统一走领域方法构建资源段，避免协议格式散落
-			CodePath: string(entity.CodePath(parentTag.CodePath).AppendResource(tagType, tagCode)),
+			CodePath: codePath,
 			Type:     tagType,
 			Name:     tagName,
 		}
@@ -610,131 +536,11 @@ func (p *tagTreeAppImpl) toTags(parentTags []*entity.TagTree, param *dto.Resourc
 }
 
 func (p *tagTreeAppImpl) deleteByIds(ctx context.Context, tagIds []uint64) error {
-	return p.Tx(ctx, func(ctx context.Context) error {
-		return p.DeleteById(ctx, tagIds...)
-	}, func(ctx context.Context) error {
-		// 删除与标签有关联信息的记录(如团队关联的标签等)
-		return p.tagTreeRelateApp.DeleteByCond(ctx, model.NewCond().In("tag_id", tagIds))
-	})
-}
-
-// filterCodePaths 根据账号拥有的标签路径以及指定的标签路径，过滤出符合查询条件的标签路径
-func filterCodePaths(accountTagPaths []string, tagPaths []string) []string {
-	var res []string
-	queryPaths := collx.ArrayFilter(tagPaths, func(tagPath string) bool {
-		for _, acPath := range accountTagPaths {
-			// 查询条件： a/b/  有权的：a/  查询结果应该是: a/b/
-			if strings.HasPrefix(tagPath, acPath) {
-				return true
-			}
-		}
-		return false
-	})
-
-	acPaths := collx.ArrayFilter(accountTagPaths, func(acPath string) bool {
-		for _, tagPath := range tagPaths {
-			// 查询条件： a/  有权的：a/b/  查询结果应该是: a/b/，如果以a/去查可能会查出无权的 a/c/相关联的数据
-			if strings.HasPrefix(acPath, tagPath) {
-				return true
-			}
-		}
-		return false
-	})
-
-	res = append(queryPaths, acPaths...)
-	return collx.ArrayDeduplicate(res)
-}
-
-// hasConflictPath 判断标签路径中是否存在冲突路径，如不能同时存在tag1/tag2/tag3  tag1/  tag1/tag2等，因为拥有父级标签则拥有所有子标签资源等信息
-// 与路径顺序无关，任意两条路径存在祖先/后代(或重复)关系均判定为冲突
-func hasConflictPath(codePaths []string) bool {
-	if len(codePaths) == 0 {
-		return false
+	if err := p.DeleteById(ctx, tagIds...); err != nil {
+		return err
 	}
-	for i, str := range codePaths {
-		for j, other := range codePaths {
-			if i == j {
-				continue
-			}
-			if strings.HasPrefix(other, str) {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-// buildTypePathFilter 根据账号拥有的标签路径与待查询的资源类型路径，构建资源标签的codePath模糊查询条件
-// 返回值：
-//   - codePathLikes: 资源标签codePath模糊匹配条件
-//   - needFilter:    GetAllChildren模式下需对查询结果进行二次过滤的映射(实际匹配codePath -> 账号拥有的标签路径)
-//   - appendTypes:   需要追加至查询条件中的资源类型(即各类型路径的最后一段类型)，GetAllChildren时为空
-func buildTypePathFilter(accountTagPaths []string, typePaths []entity.TypePath, getAllChildren bool) ([]string, map[string][]string, []entity.TagType) {
-	codePathLikes := make([]string, 0)
-	needFilter := make(map[string][]string, 0)
-	var appendTypes []entity.TagType
-
-	for _, typePath := range typePaths {
-		childOrderTypes := typePath.ToTagTypes()
-		// 如果不是获取所有子节点，则需要追加Type进行过滤
-		if !getAllChildren {
-			appendTypes = append(appendTypes, childOrderTypes[len(childOrderTypes)-1])
-		}
-
-		// 资源类型模糊匹配，若childTypes = [machineType, authcertType]  => machineType|%/authcertType|%/
-		// 标签加上路径即可过滤出需要的标签，-> tag1/tag2/machineType|%/authcertType|%/
-		childOrderTypesMatch := strings.Join(collx.ArrayMap(childOrderTypes, func(tt entity.TagType) string {
-			return cast.ToString(int8(tt)) + entity.CodePathResourceSeparator + "%"
-		}), entity.CodePathSeparator) + entity.CodePathSeparator
-
-		// 根据用户拥有的标签路径，赋值要过滤匹配的标签类型路径
-		for _, accountTag := range accountTagPaths {
-			accountTagCodePath := entity.CodePath(accountTag)
-			// 标签路径，不包含资源段，如tag1/tag2/1|xxx => tag1/tag2/
-			tagPath := accountTagCodePath.GetTag()
-			// 纯纯的标签类型(不包含资源段)，则直接在该标签路径上补上对应的子资源类型匹配表达式
-			if tagPath == accountTagCodePath {
-				// 查询标签类型为标签时，特殊处理
-				if len(childOrderTypes) == 1 && childOrderTypes[0] == entity.TagTypeTag {
-					codePathLikes = append(codePathLikes, accountTag)
-					continue
-				}
-
-				// 纯标签可能还有其他子标签的纯标签，故需要多加一个匹配，如tagPath = tag1/，而系统还有 tag1/tag2/  tag1/tag2/tag3等，故需要多一个tag模糊匹配，即tag1/%/xxx
-				codePathLikes = append(codePathLikes, accountTag+childOrderTypesMatch, accountTag+"%"+entity.CodePathSeparator+childOrderTypesMatch)
-				continue
-			}
-
-			// 将用户有权限操作的标签如  tag1/tag2/type|code 替换为tag1/tag2/type|%，并与需要查询的资源类型进行匹配
-			accountTagCodePathSections := accountTagCodePath.GetPathSections()
-			for _, section := range accountTagCodePathSections {
-				if section.Type == entity.TagTypeTag {
-					continue
-				}
-				section.Code = "%"
-			}
-
-			// tag1/tag2/type1|%/type2|%/
-			codePathLike := string(tagPath) + childOrderTypesMatch
-			accountMatchPath := accountTagCodePathSections.ToCodePath()
-			// 用户有权限操作该标签则直接添加即可
-			if entity.CodePath(accountMatchPath).CanAccess(codePathLike) {
-				codePathLikes = append(codePathLikes, accountTag)
-				continue
-			}
-
-			// 如用户分配了: "default/type1|code1/type2|code2/type3|code3/",即accountMathPath=default/type1|%/type2|%/type3/%/, 需要查询的codePathLike为: default/type1|%/type2|%/，即用户分配的标签路径是查询的子节点。
-			// 则codePathLike 使用default/type1|code1/type2|code2/去查
-			if strings.HasPrefix(accountMatchPath, codePathLike) {
-				actualMatchCodePath := accountTagCodePathSections[len(entity.CodePath(codePathLike).GetPathSections())-1].Path
-				needFilter[actualMatchCodePath] = append(needFilter[actualMatchCodePath], accountTag)
-				codePathLikes = append(codePathLikes, actualMatchCodePath)
-			}
-		}
-	}
-
-	// 去重处理
-	return collx.ArrayDeduplicate(codePathLikes), needFilter, appendTypes
+	// 删除与标签有关联信息的记录(如团队关联的标签等)
+	return p.tagTreeRelateApp.DeleteByCond(ctx, model.NewCond().In("tag_id", tagIds))
 }
 
 // CanAccessByCode 根据资源类型与资源编号校验当前登录账号是否有权操作该资源
@@ -744,7 +550,15 @@ func (p *tagTreeAppImpl) CanAccessByCode(ctx context.Context, resourceType int8,
 	if la == nil || la.Id == consts.AdminId {
 		return nil
 	}
-	return p.CanAccess(la.Id, p.ListTagPathByTypeAndCode(resourceType, resourceCode)...)
+	// 走 ctx 事务连接且保留错误：事务内要看到未提交的标签变更，查询失败必须失败关闭而非当作无路径
+	resourcePaths, err := p.ListTagPathByTypeAndCode(ctx, resourceType, resourceCode)
+	if err != nil {
+		return err
+	}
+	if len(resourcePaths) == 0 {
+		return errorx.NewBizI(ctx, imsg.ErrNoPermissionOpResource)
+	}
+	return p.CanAccess(ctx, la.Id, resourcePaths...)
 }
 
 // CanAccessBranchByCode 浏览型鉴权：账号拥有的授权路径与该资源路径**互为前缀**即放行。
@@ -764,11 +578,18 @@ func (p *tagTreeAppImpl) CanAccessBranchByCode(ctx context.Context, resourceType
 	if la == nil || la.Id == consts.AdminId {
 		return nil
 	}
-	resourcePaths := p.ListTagPathByTypeAndCode(resourceType, resourceCode)
+	resourcePaths, err := p.ListTagPathByTypeAndCode(ctx, resourceType, resourceCode)
+	if err != nil {
+		return err
+	}
 	if len(resourcePaths) == 0 {
 		return errorx.NewBizI(ctx, imsg.ErrNoPermissionOpResource)
 	}
-	if !codePathBranchMatched(p.ListTagByAccountId(la.Id), resourcePaths) {
+	accountPaths, err := p.listTagByAccountId(ctx, la.Id)
+	if err != nil {
+		return err
+	}
+	if !codePathBranchMatched(accountPaths, resourcePaths) {
 		return errorx.NewBizI(ctx, imsg.ErrNoPermissionOpResource)
 	}
 	return nil
@@ -780,36 +601,34 @@ func (p *tagTreeAppImpl) CanAccessBranchByCode(ctx context.Context, resourceType
 // 只判反向则任何拿到一个库授权的人都能向上枚举整个实例。相似前缀（tag1/ 与 tag12/）
 // 不会误命中，因为路径段以 / 结尾
 func codePathBranchMatched(accountPaths, resourcePaths []string) bool {
-	for _, accountPath := range accountPaths {
-		for _, resourcePath := range resourcePaths {
-			if entity.CodePath(accountPath).CanAccess(resourcePath) || entity.CodePath(resourcePath).CanAccess(accountPath) {
-				return true
-			}
+	for _, resourcePath := range resourcePaths {
+		if codePathVisibleToAccount(accountPaths, resourcePath) {
+			return true
 		}
 	}
 	return false
 }
 
-// checkTagPathOwner 校验当前登录账号是否拥有指定标签路径的操作权限
-// 未获取到登录账号(系统内部任务调用)或管理员账号时不校验
-func (p *tagTreeAppImpl) checkTagPathOwner(ctx context.Context, tagCodePaths ...string) error {
-	la := contextx.GetLoginAccount(ctx)
-	if la == nil || la.Id == consts.AdminId {
-		return nil
+// codePathVisibleToAccount 单个标签路径是否位于账号授权路径链上：授权路径本身、其祖先或后代
+func codePathVisibleToAccount(accountPaths []string, codePath string) bool {
+	for _, accountPath := range accountPaths {
+		if entity.CodePath(accountPath).CanAccess(codePath) || entity.CodePath(codePath).CanAccess(accountPath) {
+			return true
+		}
 	}
-	return p.CanAccess(la.Id, tagCodePaths...)
+	return false
 }
 
 // GetAccountResourceCodes 获取账号可操作的指定类型资源code集合
 //   - tagPath 标签路径过滤条件，可为空
 //   - types 资源类型路径，如 [TagTypeMachine, TagTypeAuthCert]，返回首个类型的资源code
-func (p *tagTreeAppImpl) GetAccountResourceCodes(accountId uint64, tagPath string, types ...entity.TagType) []string {
+func (p *tagTreeAppImpl) GetAccountResourceCodes(ctx context.Context, accountId uint64, tagPath string, types ...entity.TagType) []string {
 	if len(types) == 0 {
 		return nil
 	}
-	tags := p.GetAccountTags(accountId, &entity.TagTreeQuery{
-		TypePaths:     collx.AsArray(entity.NewTypePaths(types...)),
-		CodePathLikes: collx.AsArray(tagPath),
+	tags := p.GetAccountTags(ctx, accountId, &entity.TagTreeQuery{
+		TypePaths:        collx.AsArray(entity.NewTypePaths(types...)),
+		CodePathPrefixes: collx.AsArray(tagPath),
 	})
 	if len(tags) == 0 {
 		return nil

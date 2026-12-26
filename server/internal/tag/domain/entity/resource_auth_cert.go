@@ -17,7 +17,7 @@ type ResourceAuthCert struct {
 	model.Model
 	model.ExtraData
 
-	Name string `json:"name" gorm:"size:50;comment:账号名称"` // 名称（全局唯一）
+	Code string `json:"code" form:"code" binding:"max=50" msg:"max=授权凭证编码长度不能超过50个字符" gorm:"size:50;index:idx_auth_cert_code;comment:凭证编码"` // 凭证编码（全局唯一，codePath 凭证段）
 
 	ResourceCode   string                 `json:"resourceCode" gorm:"size:36;index:idx_auth_cert_resource,priority:1;comment:资源编码"`  // 资源编号
 	ResourceType   int8                   `json:"resourceType" gorm:"not null;index:idx_auth_cert_resource,priority:2;comment:资源类型"` // 资源类型
@@ -26,6 +26,17 @@ type ResourceAuthCert struct {
 	Ciphertext     string                 `json:"ciphertext" gorm:"size:5000;comment:密文内容"`                                          // 密文
 	CiphertextType AuthCertCiphertextType `json:"ciphertextType" gorm:"not null;comment:密文类型（-1.公共授权凭证 1.密码 2.秘钥）"`                  // 密文类型
 	Remark         string                 `json:"remark" gorm:"size:255;comment:备注"`                                                 // 备注
+}
+
+// ApplyCreateDefaults 新增凭证时统一补齐缺省枚举值（凭证类型、密文类型）：
+// 调用方未显式传值时落库为普通私有凭证 + 密码密文，不依赖前端/导入口/内部调用传值。
+func (m *ResourceAuthCert) ApplyCreateDefaults() {
+	if m.Type == 0 {
+		m.Type = AuthCertTypePrivate
+	}
+	if m.CiphertextType == 0 {
+		m.CiphertextType = AuthCertCiphertextTypePassword
+	}
 }
 
 // CiphertextEncrypt 密文加密
@@ -57,6 +68,9 @@ func (m *ResourceAuthCert) applyCiphertext(transform func(string) (string, error
 			}
 			m.SetExtraValue(ExtraKeyPassphrase, passphrase)
 		}
+	} else {
+		// 非私钥类型不携带私钥口令：避免密文类型切换后残留的明文/密文口令落库
+		m.SetExtraValue(ExtraKeyPassphrase, "")
 	}
 
 	// 处理 redis 哨兵节点口令（扩展敏感字段与密文同口径处理，避免明文落库）
@@ -97,39 +111,3 @@ const (
 	AuthCertTypePrivateDefault AuthCertType = 12 // 默认私有凭证
 	AuthCertTypePublic         AuthCertType = 2  // 公共凭证（可多个资源共享该授权凭证）
 )
-
-// 授权凭证接口，填充资源授权凭证信息
-type IAuthCert interface {
-	// 获取资源code
-	GetCode() string
-
-	// 设置授权信息
-	SetAuthCert(ac AuthCert)
-}
-
-// 资源关联的标签信息
-type AuthCert struct {
-	Name           string                 `json:"name" gorm:"-"`           // 名称
-	Username       string                 `json:"username" gorm:"-"`       // 用户名
-	CiphertextType AuthCertCiphertextType `json:"ciphertextType" gorm:"-"` // 密文类型
-	Type           AuthCertType           `json:"type" gorm:"-"`           // 凭证类型
-}
-
-func (r *AuthCert) SetAuthCert(ac AuthCert) {
-	r.Name = ac.Name
-	r.Username = ac.Username
-	r.Type = ac.Type
-	r.CiphertextType = ac.CiphertextType
-}
-
-// 资源标签列表
-type AuthCerts struct {
-	AuthCerts []AuthCert `json:"authCerts" gorm:"-"`
-}
-
-func (r *AuthCerts) SetAuthCert(rt AuthCert) {
-	if r.AuthCerts == nil {
-		r.AuthCerts = make([]AuthCert, 0)
-	}
-	r.AuthCerts = append(r.AuthCerts, rt)
-}

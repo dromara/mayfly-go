@@ -17,7 +17,7 @@ type Msg interface {
 
 	base.App[*entity.Msg]
 
-	GetPageList(condition *entity.Msg, pageParam model.PageParam, orderBy ...string) (*model.PageResult[*entity.Msg], error)
+	GetPageList(ctx context.Context, condition *entity.Msg, pageParam model.PageParam, orderBy ...string) (*model.PageResult[*entity.Msg], error)
 }
 
 var _ (Msg) = (*msgAppImpl)(nil)
@@ -30,8 +30,8 @@ type msgAppImpl struct {
 
 var _ Msg = (*msgAppImpl)(nil)
 
-func (a *msgAppImpl) GetPageList(condition *entity.Msg, pageParam model.PageParam, orderBy ...string) (*model.PageResult[*entity.Msg], error) {
-	return a.msgRepo.GetPageList(condition, pageParam)
+func (a *msgAppImpl) GetPageList(ctx context.Context, condition *entity.Msg, pageParam model.PageParam, orderBy ...string) (*model.PageResult[*entity.Msg], error) {
+	return a.msgRepo.GetPageList(ctx, condition, pageParam)
 }
 
 func (a *msgAppImpl) Send(ctx context.Context, channel *msgx.Channel, msg *msgx.Msg) error {

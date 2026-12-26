@@ -14,12 +14,12 @@ import (
 func TestApprovedForBindsParams(t *testing.T) {
 	grant := &RunGrant{
 		AllowedToolNames: []string{"MachineCommandExec"},
-		ApprovedTools:    map[string]string{"MachineCommandExec": `{"command":"true","authCertName":"tVUcRFKwOC"}`},
+		ApprovedTools:    map[string]string{"MachineCommandExec": `{"command":"true","authCertCode":"tVUcRFKwOC"}`},
 	}
 
-	match := map[string]any{"authCertName": "tVUcRFKwOC", "command": "true"} // 键序与批准时不同
-	tampered := map[string]any{"authCertName": "tVUcRFKwOC", "command": "rm -rf /"}
-	extraKey := map[string]any{"authCertName": "tVUcRFKwOC", "command": "true", "remark": "顺手多带一个"}
+	match := map[string]any{"authCertCode": "tVUcRFKwOC", "command": "true"} // 键序与批准时不同
+	tampered := map[string]any{"authCertCode": "tVUcRFKwOC", "command": "rm -rf /"}
+	extraKey := map[string]any{"authCertCode": "tVUcRFKwOC", "command": "true", "remark": "顺手多带一个"}
 
 	require.True(t, grant.ApprovedFor("MachineCommandExec", match), "同一组参数应放行（与 JSON 键序无关）")
 	require.False(t, grant.ApprovedFor("MachineCommandExec", tampered), "参数取值被换必须不放行")

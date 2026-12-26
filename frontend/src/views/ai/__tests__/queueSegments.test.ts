@@ -18,19 +18,19 @@ type ChatStore = ReturnType<typeof UseChatStore>;
 const machineSegment: ChipSegment = {
     type: 'resource',
     text: 'aliyun(root)',
-    extra: { resourceType: 'machine', id: '1', ip: '59.110.115.25', port: '22', authCertName: 'tVUcRFKwOC', username: 'root' },
+    extra: { resourceType: 'machine', id: '1', ip: '59.110.115.25', port: '22', authCertCode: 'tVUcRFKwOC', username: 'root' },
 };
 
 const skillSegment: ChipSegment = { type: 'skill', text: 'db-ops-guide', extra: { id: 'db-ops-guide' } };
 
-/** 段自身的 extra 必须逐字段活着：少一个 ip/authCertName，工具参数展开就会去猜或中断 */
+/** 段自身的 extra 必须逐字段活着：少一个 ip/authCertCode，工具参数展开就会去猜或中断 */
 const expectMachineExtra = (seg: ChipSegment | undefined) => {
     expect(seg?.extra).toMatchObject({
         resourceType: 'machine',
         id: '1',
         ip: '59.110.115.25',
         port: '22',
-        authCertName: 'tVUcRFKwOC',
+        authCertCode: 'tVUcRFKwOC',
         username: 'root',
     });
 };

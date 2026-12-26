@@ -66,7 +66,7 @@ type MaskRuleApp interface {
 	base.App[*entity.DbMaskRule]
 
 	// GetRulePageList 分页获取脱敏规则
-	GetRulePageList(condition *entity.DbMaskRuleQuery, orderBy ...string) (*model.PageResult[*entity.DbMaskRule], error)
+	GetRulePageList(ctx context.Context, condition *entity.DbMaskRuleQuery, orderBy ...string) (*model.PageResult[*entity.DbMaskRule], error)
 
 	// SaveRule 保存脱敏规则
 	SaveRule(ctx context.Context, rule *entity.DbMaskRule) error
@@ -75,10 +75,10 @@ type MaskRuleApp interface {
 	DeleteRule(ctx context.Context, id uint64) error
 
 	// GetTagPageList 分页获取列标签
-	GetTagPageList(condition *entity.DbMaskColumnQuery, orderBy ...string) (*model.PageResult[*entity.DbMaskColumn], error)
+	GetTagPageList(ctx context.Context, condition *entity.DbMaskColumnQuery, orderBy ...string) (*model.PageResult[*entity.DbMaskColumn], error)
 
 	// GetTagById 根据id获取列标签
-	GetTagById(id uint64) (*entity.DbMaskColumn, error)
+	GetTagById(ctx context.Context, id uint64) (*entity.DbMaskColumn, error)
 
 	// SaveTag 保存列标签
 	SaveTag(ctx context.Context, tag *entity.DbMaskColumn) error
@@ -149,7 +149,7 @@ func (m *MaskAppImpl) getPlan(ctx context.Context, instanceCode string) (*masksv
 		if errors.Is(err, errInvalidColumnTagIdentity) {
 			return nil, errorx.NewBizf("invalid mask column tag identity, query blocked: %s", err.Error())
 		}
-		if config.GetDbms().MaskFailClosed {
+		if config.GetDbms(ctx).MaskFailClosed {
 			return nil, errorx.NewBizf("mask plan build failed, query blocked by maskFailClosed: %s", err.Error())
 		}
 		logx.ErrorfContext(ctx, "build mask plan failed, masking disabled for instance %s: %s", instanceCode, err.Error())
@@ -182,11 +182,11 @@ func (m *MaskAppImpl) invalidate() {
 
 // buildPlan 加载规则与列标签并构建脱敏计划
 func (m *MaskAppImpl) buildPlan(ctx context.Context, instanceCode string) (*masksvc.Plan, error) {
-	ruleEntities, err := m.maskRuleRepo.ListEnabled()
+	ruleEntities, err := m.maskRuleRepo.ListEnabled(ctx)
 	if err != nil {
 		return nil, err
 	}
-	tags, err := m.maskColumnRepo.ListByInstance(instanceCode)
+	tags, err := m.maskColumnRepo.ListByInstance(ctx, instanceCode)
 	if err != nil {
 		return nil, err
 	}
@@ -274,7 +274,7 @@ func (m *MaskAppImpl) toMaskColumnTag(ctx context.Context, te *entity.DbMaskColu
 	if te.RuleId > 0 {
 		rule, ok := tagRules[te.RuleId]
 		if !ok {
-			re, err := m.maskRuleRepo.GetById(te.RuleId)
+			re, err := m.maskRuleRepo.GetById(ctx, te.RuleId)
 			if err != nil {
 				return nil, err
 			}
@@ -321,7 +321,7 @@ func parseMaskParams(paramsJson string) (masksvc.Params, error) {
 
 // isExemptAccount 判断当前登录账号是否命中脱敏豁免角色（正/负结果均缓存，避免高频查询反复查角色）
 func (m *MaskAppImpl) isExemptAccount(ctx context.Context, accountId uint64) bool {
-	exemptRoleIds := config.GetDbms().MaskExemptRoleIds
+	exemptRoleIds := config.GetDbms(ctx).MaskExemptRoleIds
 	if len(exemptRoleIds) == 0 || accountId == 0 {
 		return false
 	}
@@ -337,7 +337,7 @@ func (m *MaskAppImpl) isExemptAccount(ctx context.Context, accountId uint64) boo
 	}
 	m.planCache.mu.RUnlock()
 
-	accountRoles, err := m.roleApp.GetAccountRoles(accountId)
+	accountRoles, err := m.roleApp.GetAccountRoles(ctx, accountId)
 	if err != nil {
 		logx.ErrorfContext(ctx, "get account roles for mask exempt failed: %s", err.Error())
 		return false
@@ -418,7 +418,7 @@ func (m *MaskAppImpl) BuildTableColumnMasker(ctx context.Context, dbConn *dbi.Db
 // 调用方必须阻断当次操作（fail-close 口径与 config.MaskFailClosed 一致，由 getPlan 统一给出）。
 // 三个入口（stmt/query/table）共用此函数，避免任一入口漏掉豁免角色或降级判定
 func (m *MaskAppImpl) maskPlanForQuery(ctx context.Context, dbConn *dbi.DbConn) (*masksvc.Plan, error) {
-	if dbConn == nil || dbConn.Info == nil || !config.GetDbms().MaskEnabled {
+	if dbConn == nil || dbConn.Info == nil || !config.GetDbms(ctx).MaskEnabled {
 		return nil, nil
 	}
 
@@ -440,7 +440,7 @@ func (m *MaskAppImpl) maskPlanForQuery(ctx context.Context, dbConn *dbi.DbConn) 
 // MaskValue 对单个值执行脱敏（通用能力，任意模块可调用）。
 // 未启用脱敏/账号豁免/无规则命中时返回原值。
 func (m *MaskAppImpl) MaskValue(ctx context.Context, instanceCode string, dbCode, db, table, column string, value any) (any, error) {
-	if !config.GetDbms().MaskEnabled {
+	if !config.GetDbms(ctx).MaskEnabled {
 		return value, nil
 	}
 	if account := contextx.GetLoginAccount(ctx); account != nil && m.isExemptAccount(ctx, account.Id) {
@@ -459,7 +459,7 @@ func (m *MaskAppImpl) MaskValue(ctx context.Context, instanceCode string, dbCode
 // MaskRowMap 对map结构的一行数据执行脱敏（就地修改map中的值）。
 // 未启用脱敏/账号豁免时不做任何修改。
 func (m *MaskAppImpl) MaskRowMap(ctx context.Context, instanceCode string, dbCode, db, table string, row map[string]any) error {
-	if !config.GetDbms().MaskEnabled || len(row) == 0 {
+	if !config.GetDbms(ctx).MaskEnabled || len(row) == 0 {
 		return nil
 	}
 	if account := contextx.GetLoginAccount(ctx); account != nil && m.isExemptAccount(ctx, account.Id) {

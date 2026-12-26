@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"testing"
 
@@ -14,12 +15,12 @@ import (
 )
 
 type maskAccessibleTagStub struct {
-	tagapp.TagTreeService
+	tagapp.TagTreeReader
 	codes   []string
 	queries int
 }
 
-func (s *maskAccessibleTagStub) GetAccountResourceCodes(_ uint64, _ string, _ ...tagentity.TagType) []string {
+func (s *maskAccessibleTagStub) GetAccountResourceCodes(ctx context.Context, _ uint64, _ string, _ ...tagentity.TagType) []string {
 	s.queries++
 	return s.codes
 }
@@ -29,7 +30,7 @@ type maskDbLookupStub struct {
 	db *entity.Db
 }
 
-func (s *maskDbLookupStub) GetByCode(code string) (*entity.Db, error) {
+func (s *maskDbLookupStub) GetByCode(ctx context.Context, code string) (*entity.Db, error) {
 	if s.db != nil && s.db.Code == code {
 		return s.db, nil
 	}
@@ -40,7 +41,7 @@ func TestAccessibleInstanceCodesUsesAccountResourceCodes(t *testing.T) {
 	tags := &maskAccessibleTagStub{codes: []string{"inst-a", "inst-b", "inst-a"}}
 	api := &DbMask{tagApp: tags}
 
-	codes := api.accessibleInstanceCodes(9)
+	codes := api.accessibleInstanceCodes(context.Background(), 9)
 	assert.Equal(t, []string{"inst-a", "inst-b"}, codes)
 	assert.Equal(t, 1, tags.queries)
 }
@@ -55,7 +56,7 @@ func TestResolveColumnDbDerivesInstanceFromCode(t *testing.T) {
 	}}}
 	tag := &entity.DbMaskColumn{InstanceCode: "inst_999", DbCode: "db-a", DbName: "app"}
 
-	api.resolveColumnDb(tag)
+	api.resolveColumnDb(context.Background(), tag)
 	assert.Equal(t, "inst_7", tag.InstanceCode, "实例 code 必须由稳定库 code 派生，不能信任客户端传值")
 }
 
@@ -74,7 +75,7 @@ func TestAccessibleInstanceCodesWithoutCodesFailsClosed(t *testing.T) {
 	tags := &maskAccessibleTagStub{}
 	api := &DbMask{tagApp: tags}
 
-	codes := api.accessibleInstanceCodes(9)
+	codes := api.accessibleInstanceCodes(context.Background(), 9)
 	require.Empty(t, codes)
 	assert.Equal(t, 1, tags.queries)
 }

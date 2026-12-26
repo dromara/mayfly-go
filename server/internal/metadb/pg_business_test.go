@@ -120,7 +120,7 @@ func TestPostgresMetadataBusinessOperations(t *testing.T) {
 		require.NotZero(t, role.Id)
 
 		// 模糊检索跨方言统一不区分大小写（MySQL/SQLite 既有行为，PostgreSQL 也必须一致）
-		page, err := roleRepo.GetPageList(&sysentity.RoleQuery{
+		page, err := roleRepo.GetPageList(ctx, &sysentity.RoleQuery{
 			PageParam: model.PageParam{PageNum: 1, PageSize: 10},
 			Name:      "opsteam",
 		})
@@ -128,7 +128,7 @@ func TestPostgresMetadataBusinessOperations(t *testing.T) {
 		require.EqualValues(t, 1, page.Total)
 		require.Equal(t, role.Id, page.List[0].Id)
 
-		page, err = roleRepo.GetPageList(&sysentity.RoleQuery{
+		page, err = roleRepo.GetPageList(ctx, &sysentity.RoleQuery{
 			PageParam: model.PageParam{PageNum: 1, PageSize: 10},
 			Code:      "ops_",
 		})
@@ -140,7 +140,7 @@ func TestPostgresMetadataBusinessOperations(t *testing.T) {
 		}
 		account.FillBaseInfo(nil)
 		require.NoError(t, accountRepo.Insert(ctx, account))
-		accountPage, err := accountRepo.GetPageList(&sysentity.AccountQuery{
+		accountPage, err := accountRepo.GetPageList(ctx, &sysentity.AccountQuery{
 			PageParam: model.PageParam{PageNum: 1, PageSize: 10},
 			Username:  "pgtester",
 		})
@@ -154,7 +154,7 @@ func TestPostgresMetadataBusinessOperations(t *testing.T) {
 		}
 		accountRole.FillBaseInfo(nil)
 		require.NoError(t, accountRoleRepo.Insert(ctx, accountRole))
-		roleAccounts, err := accountRoleRepo.GetPageList(&sysentity.RoleAccountQuery{
+		roleAccounts, err := accountRoleRepo.GetPageList(ctx, &sysentity.RoleAccountQuery{
 			PageParam: model.PageParam{PageNum: 1, PageSize: 10},
 			RoleId:    role.Id,
 			Username:  "PGTEST",
@@ -166,7 +166,7 @@ func TestPostgresMetadataBusinessOperations(t *testing.T) {
 		require.Equal(t, sysentity.AccountEnable, roleAccounts.List[0].AccountStatus)
 
 		loginProbe := new(sysentity.Account)
-		require.NoError(t, accountRepo.GetByCond(model.NewModelCond(&sysentity.Account{Username: "admin"}).
+		require.NoError(t, accountRepo.GetByCond(ctx, model.NewModelCond(&sysentity.Account{Username: "admin"}).
 			Columns("Id", "Username", "Status").Dest(loginProbe)))
 		require.NotZero(t, loginProbe.Id)
 		require.Equal(t, "admin", loginProbe.Username)
@@ -187,7 +187,7 @@ func TestPostgresMetadataBusinessOperations(t *testing.T) {
 			Name: "Pg Test Config", Key: "PgCaseKey", Value: "v", Permission: "sys:config:edit,sys:config:query",
 		}
 		require.NoError(t, configRepo.Insert(ctx, cfg))
-		cfgPage, err := configRepo.GetPageList(&sysentity.Config{
+		cfgPage, err := configRepo.GetPageList(ctx, &sysentity.Config{
 			Key: "pgcase", Permission: "sys:config:edit",
 		}, model.PageParam{PageNum: 1, PageSize: 10})
 		require.NoError(t, err)
@@ -222,7 +222,7 @@ func TestPostgresMetadataBusinessOperations(t *testing.T) {
 
 		log := &sysentity.SysLog{Type: sysentity.SyslogTypeSuccess, Description: "PgStartedService", ReqParam: "{}", Resp: "ok"}
 		require.NoError(t, syslogRepo.Insert(ctx, log))
-		logPage, err := syslogRepo.GetPageList(&sysentity.SysLogQuery{
+		logPage, err := syslogRepo.GetPageList(ctx, &sysentity.SysLogQuery{
 			PageParam:   model.PageParam{PageNum: 1, PageSize: 10},
 			Description: "pgstarted",
 		})
@@ -263,7 +263,7 @@ func TestPostgresMetadataBusinessOperations(t *testing.T) {
 		require.NotNil(t, gotRule.NotifyConfig)
 		require.Equal(t, 30, gotRule.NotifyConfig.GroupWait)
 
-		rulePage, err := ruleRepo.GetAlertRuleList(&alertentity.AlertRuleQuery{
+		rulePage, err := ruleRepo.GetAlertRuleList(ctx, &alertentity.AlertRuleQuery{
 			PageParam: model.PageParam{PageNum: 1, PageSize: 10},
 			Keyword:   "cpu high",
 		})
@@ -287,7 +287,7 @@ func TestPostgresMetadataBusinessOperations(t *testing.T) {
 		require.NoError(t, db.First(gotPolicy, policy.Id).Error)
 		require.Equal(t, []uint64{1, 2}, gotPolicy.ChannelIds)
 		require.Equal(t, []int64{10, 20}, gotPolicy.ReceiverIds)
-		policyPage, err := notifyPolicyRepo.GetAlertNotifyPolicyList(&alertentity.AlertNotifyPolicyQuery{
+		policyPage, err := notifyPolicyRepo.GetAlertNotifyPolicyList(ctx, &alertentity.AlertNotifyPolicyQuery{
 			PageParam: model.PageParam{PageNum: 1, PageSize: 10},
 			Keyword:   "policy pg",
 		})
@@ -314,7 +314,7 @@ func TestPostgresMetadataBusinessOperations(t *testing.T) {
 		}
 		silence.FillBaseInfo(nil)
 		require.NoError(t, silenceRepo.Insert(ctx, silence))
-		activeSilences, err := silenceRepo.ListActive()
+		activeSilences, err := silenceRepo.ListActive(ctx)
 		require.NoError(t, err)
 		require.NotEmpty(t, activeSilences)
 
@@ -351,7 +351,7 @@ func TestPostgresMetadataBusinessOperations(t *testing.T) {
 		firing.FillBaseInfo(nil)
 		require.NoError(t, eventRepo.Insert(ctx, firing))
 
-		eventPage, err := eventRepo.GetAlertEventList(&alertentity.AlertEventQuery{
+		eventPage, err := eventRepo.GetAlertEventList(ctx, &alertentity.AlertEventQuery{
 			PageParam: model.PageParam{PageNum: 1, PageSize: 10},
 			Keyword:   "pg host",
 		}, "id asc")
@@ -359,7 +359,7 @@ func TestPostgresMetadataBusinessOperations(t *testing.T) {
 		require.EqualValues(t, 2, eventPage.Total)
 
 		p0 := alertentity.AlertPriorityCritical
-		eventPage, err = eventRepo.GetAlertEventList(&alertentity.AlertEventQuery{
+		eventPage, err = eventRepo.GetAlertEventList(ctx, &alertentity.AlertEventQuery{
 			PageParam: model.PageParam{PageNum: 1, PageSize: 10},
 			Priority:  &p0,
 		})
@@ -469,28 +469,28 @@ func TestPostgresMetadataBusinessOperations(t *testing.T) {
 		require.Equal(t, []accessentity.Action{"query", "export"}, got.Actions)
 		require.Equal(t, "t_order", got.Pattern["table"])
 
-		page, err := policyRepo.PageRules(&accessentity.PolicyQuery{
+		page, err := policyRepo.PageRules(ctx, &accessentity.PolicyQuery{
 			PageParam: model.PageParam{PageNum: 1, PageSize: 10},
 			Keyword:   "T_ORDER.GLOB",
 		})
 		require.NoError(t, err)
 		require.EqualValues(t, 0, page.Total, "模式值 t_order 与 phone 同时命中才匹配，大小写不敏感")
 
-		page, err = policyRepo.PageRules(&accessentity.PolicyQuery{
+		page, err = policyRepo.PageRules(ctx, &accessentity.PolicyQuery{
 			PageParam: model.PageParam{PageNum: 1, PageSize: 10},
 			Keyword:   "T_ORDER.PHONE",
 		})
 		require.NoError(t, err)
 		require.EqualValues(t, 1, page.Total)
 
-		page, err = policyRepo.PageRules(&accessentity.PolicyQuery{
+		page, err = policyRepo.PageRules(ctx, &accessentity.PolicyQuery{
 			PageParam: model.PageParam{PageNum: 1, PageSize: 10},
 			Keyword:   "敏感列",
 		})
 		require.NoError(t, err)
 		require.EqualValues(t, 1, page.Total)
 
-		candidates, err := policyRepo.ListCandidates(2, "table", []string{"db_pg_1"})
+		candidates, err := policyRepo.ListCandidates(ctx, 2, "table", []string{"db_pg_1"})
 		require.NoError(t, err)
 		require.Len(t, candidates, 1)
 	})

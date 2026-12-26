@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { i18n } from '@/i18n';
 import { addrTextOf, compileNestedItems, compileResourceSchema, controlNameOf, fieldLabelOf, fieldPropOf, formatFieldValue, groupOfField, isNestedField, isSecretField, needsSharedControl, orderGroupFields, resolveListValue, variantFilterOptions } from '../schema';
 import { registerVariantIconResolver } from '../variantIcon';
 import type { ResourceSchemaField, ResourceTypeDesc } from '../../types';
@@ -193,7 +194,14 @@ describe('资源 schema 编译层', () => {
             { value: 'b', label: 'B' },
         ]);
         expect(Array.isArray(mode.item.rules)).toBe(true);
-        expect((mode.item.rules as any[]).length).toBe(2);
+        const modeRules = mode.item.rules as { message: string | (() => string) }[];
+        expect(modeRules.length).toBe(2);
+        // 显式 message 作为原文/i18n key 延迟翻译；未声明时默认 key 也延迟翻译而不是裸 key
+        expect(modeRules.map((r) => (typeof r.message === 'function' ? r.message() : r.message))).toEqual(['bad', 'bad']);
+        const noMsg = compileResourceSchema(descOf([field({ prop: 'code', rules: { maxLength: 4 } })]));
+        const defaultRule = (noMsg.fields[0].item.rules as { message: () => string }[])[0];
+        expect(defaultRule.message()).toBe(i18n.global.t('common.lengthRuleMsg'));
+        expect(defaultRule.message()).not.toBe('common.lengthRuleMsg');
 
         const created = compiled.fields.find((f) => f.key === 'created')!;
         expect(created.item.props).toEqual({ valueFormat: 'YYYY-MM-DD' });

@@ -34,12 +34,34 @@ go run ./cmd/resourcegen -value <类型码> -key <key> -name <展示名> -module
   - 只需声明 `Type`、`ModelVersion`、类型专属 `AttrSets / Variants / Attrs / IdentityAttrs / Capabilities`；
   - 能力接口按需注册：`WithConnTester` / `WithDeleteGuard` / `WithValidator` / `WithNormalizer` /
     `WithChangeListener` / `WithPoolEvictListener` / `WithResourceDescriber` / `WithOperationTargetProvider` /
-    `WithFormHydrator` / `WithTagSubtreeBuilder`；
+    `WithFormHydrator` / `WithTagNodeProvider(key, order, factory)`；
   - 指标接入使用 `WithMetricProvider`（未注册则批量采样报 `ErrMetricProviderNotRegistered`）；
   - 特殊表单控件只认平台级白名单 `sharedControls`（`password` / `tlsMaterial` / `machineSelector`），
     前端同名白名单在 `edit/controls/registry.ts`；新控件两边各加一行即可，没有模块级控件注册通道；
   - 新增 `With*` 钩子必须至少有一个生产调用（`hook_usage_test.go` 会扫零消费者钩子并报红），
     确需预留必须在 `hookAllowlist` 写明理由。
+
+### 2.1 扩展资源子配置 / 子节点（三档接入）
+
+给已有资源类型挂载新的子节点或子配置时，先回答「是否需要独立权限 / 独立访问策略 / 进 `codePath`」
+「是否需要独立列表 / 独立权限码 / AI `@` 引用」，再按下表选档（完整步骤与示例见
+`docs/design/resource-tree-subnode-architecture-plan.md` §3、§4、§6）：
+
+| 档位 | 适用场景 | 核心做法 |
+| --- | --- | --- |
+| A 从属节点（借父权限） | 只在前端资源树展示，操作 API 按父资源可达校验（运行期节点，`path` 仅内存态，不进 `codePath`） | 在**子域**新建 `*/resource/childProviders.ts`，注册节点 contributor 与 `registerChildProvider({ id, parentKinds: [父 kind], order, childKinds, loadChildren })`（`loadChildren` 返回带完整 `path` 的节点，禁止自拼 key）；父模块与 `resourceModules.ts` 零改动。高基数节点用 `createPagedChildrenKit`；需要被选择器选到时在 provider 内声明 `selectable`。 |
+| B 授权对象型子资源 | 需要独立授权 / 访问策略 / 出现在 `codePath`（如 db 库配置 `22`） | 在 A 的基础上：`consts/resource_type_manifest.go` 登记非 Subject 类型并 `go run ./cmd/contractgen`；子域在 `RegisterType` 时挂 `WithTagNodeProvider(key, order, factory)`，provider 在 `BuildNodes` 中只读地组织 `TreeNodeDescriptor`（层级不限，`Children` 递归任意层：可在 `host.Root` 下追加，或用 `host.FindChild(tagType, code)` / `host.Root.FindDescendant(tagType, code)` 定位任意层父节点后追加；凭证节点由核心 `BuildCertNodeDescriptors` 预填）。节点必须满足投影守卫：`Type` 为 manifest 已登记类型且 `> 0`、`Code` 非空且不含 `/` `\|` 且 ≤ 50 字符、`Name`（空回落 `Code`）≤ 50 字符、同级 `(Type, Code)` 唯一、同一节点不得复用或成环（递归安全上限 256 层，仅防异常深链，不是业务层级限制）、最长父标签路径下 `codePath` ≤ 700 Unicode 字符。 |
+| C 受管资源 | 需要统一资源列表、独立权限码 `resource:<key>:save/del`、AI `@` 引用 | 在 B 的基础上：manifest 登记 Subject + Module + 权限码；子域注册 `TypeDef` + `RegisterType`（按需挂 `WithTagNodeProvider`）；新增前端 `ResourceConfig`（列表/表单/动作）并 `registerRefLeaf({ kind, rootResourceTypes: [...] })`；AI 工具面接入资源类型目录。 |
+
+> 标签树不设固定资源层数：权限判定按 `codePath` 前缀继承（祖先覆盖后代），新增更深层授权对象型节点即自动纳入权限模型；真实深度由 `code_path` 列宽（`TagTreeCodePathMaxLen = 700`，资源段最短 `1|a/` 4 字符）自然约束。若某层细粒度已由 access 策略承载（如 `db.table` / `db.column` / `db.row`），不要再重复投影进标签树。
+
+### 2.2 资源标签子树的单写者规则（强制）
+
+- **唯一写者**：`internal/resource/application/tag_projector.go` 的 `ResourceTagProjector`（`ReconcileResource` / `RemoveResource`），内部只经 `tag/application` 的 `ResourceTagWriter.SaveResourceTag` 做整树对账（补缺量、删多量、同步既有节点改名）；`TagTree` / `TagTreeManager` / `TagTreeService` 不再暴露任何资源标签写方法。旧入口 `RelateTagsByCodeAndType` / `UpdateTagName` / `ChangeParentTag` / `DeleteTagByParam` 已删除（`archguard.TestResourceTagTreeSingleWriter` 守卫）。
+- **只表达事实**：资源保存/删除由资源应用层投影；从属对象（凭证、库配置、`TagNodeProvider` 子节点等）在**同一事务**内先写/删自己的事实行，再经消费方窄端口 `tag/application.ResourceTagProjector.ReconcileResource(ctx, hostResourceType, hostResourceCode)`（实现为资源应用层 `*resourceAppImpl`）触发宿主整树重算。禁止自拼 `dto.ResourceTag` 或直调 `SaveResourceTag`。
+- **事务一致读**：投影重建路径上的读（`ListResourceAuthCerts(ctx,...)`、`TagTreeReader.ListTagPathByTypeAndCode(ctx,...)`、`TagNodeProvider.BuildNodes(ctx,...)` 内的 `SelectByCond` 等）必须使用传入 ctx，否则事务内读不到未提交的变更（SQLite 单连接会直接挂死）。
+- **标签管理边界**：`SaveTag` / `Delete` 只允许操作普通标签（`Type == TagTypeTag`）；挂到资源节点下、编辑或删除资源节点一律返回 `ErrResourceTagProtected`（资源节点只能由投影器整树对账维护）。
+- **改名/换挂**：资源名、凭证 `username`、库名等显示名变化随整树对账原地同步（`codePath` 与节点 id 稳定），不再有独立的改名/换挂写入口。
 
 ## 3. 前端模块入口
 

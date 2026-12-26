@@ -100,6 +100,41 @@ func tablePolicy(effect entity.Effect, subjects []entity.Subject) entity.Policy 
 	}
 }
 
+// TestDataPlaneSetChecksApplySubjectAllForSystemTask 无登录账号（系统任务）与 Decide 同口径：
+// 数据面集合判定以全员主体（SubjectAll）参与，SubjectAll 策略对系统任务同样生效，
+// 账号/团队/角色主体策略不命中。
+func TestDataPlaneSetChecksApplySubjectAllForSystemTask(t *testing.T) {
+	ensurePolicyTestKind()
+	scope := entity.Scope{Type: consts.ResourceTypeDbName, Ref: "db1"}
+	allSubjects := []entity.Subject{{Type: entity.SubjectAll}}
+	policies := []entity.Policy{
+		{Id: 1, Scope: scope, Kind: policyTestKind, Matcher: entity.MatchGlob, Pattern: "*", Subjects: allSubjects, Effect: entity.EffectDeny},
+		{Id: 2, Scope: scope, Kind: policyTestKind, Matcher: entity.MatchGlob, Pattern: "*", Subjects: allSubjects, Effect: entity.EffectAllow, Filter: "tenant_id = 2"},
+		{Id: 3, Scope: scope, Kind: policyTestKind, Matcher: entity.MatchGlob, Pattern: "*", Subjects: []entity.Subject{{Type: entity.SubjectAccount, Id: 7}}, Effect: entity.EffectDeny},
+	}
+	app := &accessAppImpl{scopeChecker: &fakeScopeChecker{}, policySource: &fakePolicySource{policies: policies}}
+	sysCtx := context.Background()
+	obj := entity.Object{Scope: scope, Kind: policyTestKind, Name: "secret", Action: "read"}
+	require.Equal(t, entity.ReasonPolicyDeny, app.Decide(sysCtx, obj).Reason, "系统任务应命中 SubjectAll 拒绝策略")
+
+	denied, err := app.DeniedNames(sysCtx, scope, policyTestKind, "read", []string{"t1"}, []string{"secret"})
+	require.NoError(t, err)
+	require.Contains(t, denied, "secret", "系统任务的名字集合判定应与 Decide 一致命中 SubjectAll 拒绝策略")
+	filters, err := app.RowFilters(sysCtx, scope, policyTestKind, "read", []string{"t1"})
+	require.NoError(t, err)
+	require.Equal(t, []string{"tenant_id = 2"}, filters["t1"])
+	has, err := app.HasPatternRules(sysCtx, scope, policyTestKind, "read", []string{"t1"})
+	require.NoError(t, err)
+	require.True(t, has)
+
+	// 仅账号主体的拒绝策略不命中系统任务
+	onlyAccount := &accessAppImpl{scopeChecker: &fakeScopeChecker{}, policySource: &fakePolicySource{policies: policies[2:3]}}
+	require.True(t, onlyAccount.Decide(sysCtx, obj).Allowed)
+	denied, err = onlyAccount.DeniedNames(sysCtx, scope, policyTestKind, "read", []string{"t1"}, []string{"secret"})
+	require.NoError(t, err)
+	require.NotContains(t, denied, "secret")
+}
+
 // TestParentIndependentPatternMatchesQualifiedObject 父无关模式（如裸列名 phone）
 // 必须对限定对象名（t_order.phone）生效，且单对象 Decide 与 DeniedNames 结论一致。
 func TestParentIndependentPatternMatchesQualifiedObject(t *testing.T) {
@@ -249,7 +284,9 @@ func TestSubjectResolverSkippedWithoutTeamPolicy(t *testing.T) {
 
 type fakeRoleResolver struct{ roleIds []uint64 }
 
-func (f *fakeRoleResolver) GetAccountRoleIds(uint64) ([]uint64, error) { return f.roleIds, nil }
+func (f *fakeRoleResolver) GetAccountRoleIds(context.Context, uint64) ([]uint64, error) {
+	return f.roleIds, nil
+}
 
 // TestHasPatternRulesMatchesQualifier 产物出口只需要回答「这些表上有没有受保护的列」：
 // 通配模式枚举不出列名，但限定符能否命中表必须判准（含表无关模式与 allow-list 作用域）。

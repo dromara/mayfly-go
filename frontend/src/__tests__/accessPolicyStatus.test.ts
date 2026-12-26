@@ -54,7 +54,7 @@ describe('列表页状态能力齐备', () => {
     it('搜索栏有状态筛选项（后端有过滤维度而界面无入口＝能力不可观测）', () => {
         expect(listSrc).toMatch(/SearchItem\.select\('status',\s*'common\.status'\)/);
         // 筛选选项与列共用一个枚举：两处各写一份取值就会在改动时静默错配
-        expect(listSrc).toMatch(/withOptions\(Object\.values\(AccessPolicyStatusEnum\)/);
+        expect(listSrc).toMatch(/SearchItem\.select\('status',\s*'common\.status'\)\.withEnum\(AccessPolicyStatusEnum\)/);
     });
 
     it('查询对象带 status（不填即不过滤）', () => {

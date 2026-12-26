@@ -29,7 +29,7 @@ var Zh_CN = map[i18n.MsgId]string{
 	ErrAttrRulesPatternInvalid:   "校验规则里的正则无法编译",
 	ErrAttrRulesNoStringRule:     "数据类型 {{.dataType}} 不支持 pattern/长度规则",
 	ErrAttrRulesNoNumericRule:    "数据类型 {{.dataType}} 不支持 min/max 规则",
-	ErrAttrRulesMinLenGtMaxLen:   "minLength 不能大于 maxLength",
+	ErrAttrRulesMinLenGtMaxLen:   "minLength/maxLength 不能为负数，且 minLength 不能大于 maxLength",
 	ErrAttrRulesMinGtMax:         "min 不能大于 max",
 	ErrAttrRulesPatternOnEnum:    "{{.dataType}} 的取值范围由枚举项决定，不能再配置正则",
 	ErrAttrRebuildCursorInvalid:  "索引重建检查点 {{.cursor}} 无法解析",
@@ -102,4 +102,5 @@ var Zh_CN = map[i18n.MsgId]string{
 	ErrResCodeImmutable:        "资源编码不可修改",
 	ErrResTypeMismatch:         "资源类型与已有资源不一致",
 	ErrConnTesterNotRegistered: "该资源类型暂不支持测试连接",
+	ErrAuthCertRefCodeEmpty:    "引用的公共授权凭证编码不能为空",
 }

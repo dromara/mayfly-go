@@ -27,7 +27,8 @@ import (
 // v1.12.3 批次在同目录 v1_12_3.go。
 // 应用版本未升级时，新增迁移收口在对应版本的批次文件（沿用当前版本前缀），不另建批次或大版本目录。
 // 所有迁移均幂等设计：重复执行安全（按 id / code / column 查重后跳过）。
-// 原生 SQL 只能用 MySQL 与 SQLite 的方言交集：时间一律 Go 侧传参，禁止 NOW()/CONCAT() 等单方言函数。
+// 原生 SQL 只能用 MySQL / PostgreSQL / SQLite 三方言交集：时间一律 Go 侧传参，禁止 NOW()/CONCAT() 等单方言函数；
+// 列存在性/删列/改名分别走 migrationx.ColumnExists / DropColumn / RenameColumn。
 func Migrations() []*gormigrate.Migration {
 	ms := []*gormigrate.Migration{
 
@@ -75,8 +76,8 @@ func Migrations() []*gormigrate.Migration {
 				if err := tx.AutoMigrate(&aientity.TurnItem{}); err != nil {
 					return err
 				}
-				if tx.Migrator().HasColumn(&aientity.TurnItem{}, "action_id") {
-					return tx.Migrator().DropColumn(&aientity.TurnItem{}, "action_id")
+				if migrationx.ModelHasColumn(tx, &aientity.TurnItem{}, "action_id") {
+					return migrationx.DropColumn(tx, "t_ai_turn_item", "action_id")
 				}
 				return nil
 			},
@@ -320,7 +321,7 @@ func Migrations() []*gormigrate.Migration {
 			// DB 迁移任务增强：并发度列 + 断点续传检查点表
 			ID: "v1.12.0-db-transfer-concurrency-checkpoint",
 			Migrate: func(tx *gorm.DB) error {
-				if !tx.Migrator().HasColumn(&migrationx.LegacyV112DbTransferTask{}, "concurrency") {
+				if !migrationx.ModelHasColumn(tx, &migrationx.LegacyV112DbTransferTask{}, "concurrency") {
 					if err := tx.Migrator().AddColumn(&migrationx.LegacyV112DbTransferTask{}, "concurrency"); err != nil {
 						return err
 					}
@@ -339,20 +340,18 @@ func Migrations() []*gormigrate.Migration {
 			// 列名与字段名一致后，查询条件体可直接传实体/查询dto，无需在仓储层手写列名
 			ID: "v1.12.0-db-transfer-cron-column-rename",
 			Migrate: func(tx *gorm.DB) error {
-				migrator := tx.Migrator()
-				if !migrator.HasColumn(&migrationx.LegacyV112DbTransferTask{}, "cron_able") {
+				if !migrationx.ModelHasColumn(tx, &migrationx.LegacyV112DbTransferTask{}, "cron_able") {
 					// 旧列不存在：全新库由 AutoMigrate 直接建出 cron_enabled，无需处理
 					return nil
 				}
 				// 两列并存（历史版本曾用别名映射过）：先搬运数据再删旧列，避免改名撞列报错
-				if migrator.HasColumn(&migrationx.LegacyV112DbTransferTask{}, "cron_enabled") {
+				if migrationx.ModelHasColumn(tx, &migrationx.LegacyV112DbTransferTask{}, "cron_enabled") {
 					if err := tx.Exec("UPDATE t_db_transfer_task SET cron_enabled = cron_able WHERE cron_able IS NOT NULL").Error; err != nil {
 						return err
 					}
-					// 不用 Migrator().DropColumn：sqlite 驱动走重建表流程且对该列静默无操作，DROP COLUMN 是 MySQL/SQLite 通用语法
-					return tx.Exec("ALTER TABLE t_db_transfer_task DROP COLUMN cron_able").Error
+					return migrationx.DropColumn(tx, "t_db_transfer_task", "cron_able")
 				}
-				return migrator.RenameColumn(&migrationx.LegacyV112DbTransferTask{}, "cron_able", "cron_enabled")
+				return migrationx.RenameColumn(tx, "t_db_transfer_task", "cron_able", "cron_enabled")
 			},
 			Rollback: migrationx.NoopRollback,
 		},
@@ -581,10 +580,7 @@ func Migrations() []*gormigrate.Migration {
 			// 按表名判列，表或列不存在时直接跳过，保持幂等
 			ID: "v1.12.0-machine-cmd-conf-drop-stratege",
 			Migrate: func(tx *gorm.DB) error {
-				if tx.Migrator().HasColumn("t_machine_cmd_conf", "stratege") {
-					return tx.Migrator().DropColumn("t_machine_cmd_conf", "stratege")
-				}
-				return nil
+				return migrationx.DropColumn(tx, "t_machine_cmd_conf", "stratege")
 			},
 			Rollback: migrationx.NoopRollback,
 		},
@@ -599,10 +595,7 @@ func Migrations() []*gormigrate.Migration {
 				if err := fillDefaultTriggerPolicy(tx); err != nil {
 					return err
 				}
-				if tx.Migrator().HasColumn(&flowentity.Procdef{}, "condition") {
-					return tx.Migrator().DropColumn(&flowentity.Procdef{}, "condition")
-				}
-				return nil
+				return migrationx.DropColumn(tx, "t_flow_procdef", "condition")
 			},
 			Rollback: migrationx.NoopRollback,
 		},
@@ -741,7 +734,7 @@ func Migrations() []*gormigrate.Migration {
 			// 流程实例增加「计划执行时间」列：审批通过后到点才回放业务（定时执行），幂等按列存在与否守卫
 			ID: "v1.12.1-flow-procinst-planned-exec-time",
 			Migrate: func(tx *gorm.DB) error {
-				if tx.Migrator().HasColumn(&flowentity.Procinst{}, "planned_exec_time") {
+				if migrationx.ModelHasColumn(tx, &flowentity.Procinst{}, "planned_exec_time") {
 					return nil
 				}
 				return tx.Migrator().AddColumn(&flowentity.Procinst{}, "planned_exec_time")
@@ -1091,7 +1084,7 @@ func migrateFormParamsToJsonSchema(tx *gorm.DB) error {
 	if err := tx.AutoMigrate(&sysentity.Config{}); err != nil {
 		return err
 	}
-	if tx.Migrator().HasTable("t_machine_script") && tx.Migrator().HasColumn("t_machine_script", "machine_id") {
+	if tx.Migrator().HasTable("t_machine_script") && migrationx.ColumnExists(tx, "t_machine_script", "machine_id") {
 		if err := tx.AutoMigrate(&migrationx.LegacyMachineScript{}); err != nil {
 			return err
 		}

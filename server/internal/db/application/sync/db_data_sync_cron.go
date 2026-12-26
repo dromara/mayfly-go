@@ -28,7 +28,7 @@ func (app *DataSyncAppImpl) InitCronJob() {
 		logx.ErrorfContext(ctx, "failed to reset running sync logs on startup: %s", err.Error())
 	}
 
-	if err := app.CursorByCond(&entity.DataSyncTaskQuery{Status: entity.DataSyncTaskStatusEnable}, func(dst *entity.DataSyncTask) error {
+	if err := app.CursorByCond(ctx, &entity.DataSyncTaskQuery{Status: entity.DataSyncTaskStatusEnable}, func(dst *entity.DataSyncTask) error {
 		app.addCronJob(ctx, dst)
 		return nil
 	}); err != nil {
@@ -37,7 +37,7 @@ func (app *DataSyncAppImpl) InitCronJob() {
 }
 
 func (app *DataSyncAppImpl) resetStaleRunningTasks(ctx context.Context) error {
-	return app.CursorByCond(&entity.DataSyncTask{RunningState: entity.DataSyncTaskRunStateRunning}, func(task *entity.DataSyncTask) error {
+	return app.CursorByCond(ctx, &entity.DataSyncTask{RunningState: entity.DataSyncTaskRunStateRunning}, func(task *entity.DataSyncTask) error {
 		running, err := app.runGuard.IsRunning(task.Id)
 		if err != nil {
 			logx.ErrorfContext(ctx, "cannot confirm data sync task [%d] ownership on startup, keep state: %s", task.Id, err.Error())

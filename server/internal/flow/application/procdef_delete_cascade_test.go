@@ -33,7 +33,7 @@ type deleteProcdefRepoStub struct {
 	deleted []uint64
 }
 
-func (s *deleteProcdefRepoStub) GetById(uint64, ...string) (*entity.Procdef, error) {
+func (s *deleteProcdefRepoStub) GetById(context.Context, uint64, ...string) (*entity.Procdef, error) {
 	return s.def, nil
 }
 

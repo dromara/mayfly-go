@@ -29,6 +29,7 @@
                 v-model:query-form="query"
                 v-model:selection-data="selection"
                 :show-selection="canDeleteAny"
+                :selectable="selectableRow"
                 :before-query-fn="beforeQueryFn"
                 :data-handler-fn="handleData"
                 :lazy="true"
@@ -113,9 +114,10 @@
                             </span>
                             <span class="ml-1 truncate" :title="data.name">{{ data.name }}</span>
                         </div>
-                        <!-- 分组路径是次要信息：外层 truncate 兜住，不让长标签链反过来决定名称列宽 -->
-                        <div v-if="parentPathsOf(data.code).length" class="mt-0.5 truncate text-(--app-text-meta)">
-                            <TagCodePath :path="parentPathsOf(data.code)" size="xs" />
+                        <!-- 分组路径是次要信息：按列宽自动折叠（前置段收进「…」，末段仍放不下时自身出省略号），
+                             不让长标签链反过来决定名称列宽，也不硬裁丢内容；悬浮可见完整路径 -->
+                        <div v-if="parentPathsOf(data.code).length" class="mt-0.5 min-w-0 overflow-hidden text-(--app-text-meta)">
+                            <TagCodePath :path="parentPathsOf(data.code)" size="xs" auto-fold />
                         </div>
                     </div>
                 </template>
@@ -289,8 +291,7 @@ const hasViewableTypes = computed(() => viewableTypes.value.length > 0);
 const currentTagPath = ref('');
 
 /**
- * 当前视图类型（0 = 全部类型），与「我的资源」树面板共享同一份工作上下文：
- * 这里选「机器」，切过去看到的树也只挂机器根，反之同理。
+ * 当前视图类型（0 = 全部类型），本页独立持有，与「我的资源」树面板互不影响。
  *
  * 刻意不放进搜索表单：类型决定「这张表有哪些列」（属性列、运行态列只在筛定单一类型后存在），
  * 属于视图选择而非筛选条件，点「重置」应该清掉关键字/属性条件，不该把人弹出当前类型视图。
@@ -331,7 +332,7 @@ const typeTabItems = computed(() =>
 
 /**
  * 选中类型已不在切换条可见项里（如计数归零被隐藏）时回落「全部类型」：
- * 否则页面是一张空列表、切换条上却看不到任何生效中的筛选（列表与树共享选中态，两边一起退出）。
+ * 否则页面是一张空列表、切换条上却看不到任何生效中的筛选。
  * 可见项直接复用 typeTabItems，与「哪些项可见」同源；计数未就绪/清单未加载时传 null 不判定。
  */
 const activeTypeGone = computed(() =>
@@ -376,6 +377,8 @@ const canDeleteType = (type: number): boolean => {
 };
 const canCreate = computed(() => viewableTypes.value.some((d) => canSaveType(d.type)));
 const canDeleteAny = computed(() => viewableTypes.value.some((d) => canDeleteType(d.type)));
+/** 批量选择只允许勾选当前账号有删除权限的类型行，避免勾完提交时整批被拒 */
+const selectableRow = (row: Record<string, unknown>): boolean => canDeleteType(Number(row.type));
 
 /** 变体（引擎/协议）图标：按「行的资源类型 + 子类型值」查解析注册表（与子类型下拉同一取源），未命中由模板退文字 */
 const variantIcon = (row: ResourceVO): string | undefined => variantIconOf(row.type, row.variant);

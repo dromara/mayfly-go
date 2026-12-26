@@ -22,7 +22,7 @@ import (
 type MsgTmpl interface {
 	base.App[*entity.MsgTmpl]
 
-	GetPageList(condition *entity.MsgTmpl, pageParam model.PageParam, orderBy ...string) (*model.PageResult[*entity.MsgTmpl], error)
+	GetPageList(ctx context.Context, condition *entity.MsgTmpl, pageParam model.PageParam, orderBy ...string) (*model.PageResult[*entity.MsgTmpl], error)
 
 	SaveTmpl(ctx context.Context, msgTmpl *dto.MsgTmplSave) error
 
@@ -67,10 +67,8 @@ type msgTmplAppImpl struct {
 
 var _ MsgTmpl = (*msgTmplAppImpl)(nil)
 
-var _ (MsgTmpl) = (*msgTmplAppImpl)(nil)
-
-func (m *msgTmplAppImpl) GetPageList(condition *entity.MsgTmpl, pageParam model.PageParam, orderBy ...string) (*model.PageResult[*entity.MsgTmpl], error) {
-	return m.Repo.GetPageList(condition, pageParam)
+func (m *msgTmplAppImpl) GetPageList(ctx context.Context, condition *entity.MsgTmpl, pageParam model.PageParam, orderBy ...string) (*model.PageResult[*entity.MsgTmpl], error) {
+	return m.Repo.GetPageList(ctx, condition, pageParam)
 }
 
 func (m *msgTmplAppImpl) SaveTmpl(ctx context.Context, msgTmpl *dto.MsgTmplSave) error {
@@ -80,7 +78,7 @@ func (m *msgTmplAppImpl) SaveTmpl(ctx context.Context, msgTmpl *dto.MsgTmplSave)
 	// 这里读的是已提交的旧状态，与本事务要写入的内容无依赖，因此提前读不改变结果
 	oldTemplChannelIds := []uint64{}
 	if msgTmpl.Id != 0 {
-		oldTemplChannels, err := m.msgTmplChannelRepo.SelectByCond(&entity.MsgTmplChannel{TmplId: msgTmpl.Id}, "channel_id")
+		oldTemplChannels, err := m.msgTmplChannelRepo.SelectByCond(ctx, &entity.MsgTmplChannel{TmplId: msgTmpl.Id}, "channel_id")
 		if err != nil {
 			return err
 		}
@@ -141,7 +139,7 @@ func (m *msgTmplAppImpl) DeleteTmpl(ctx context.Context, id uint64) error {
 }
 
 func (m *msgTmplAppImpl) GetTmplChannels(ctx context.Context, tmplId uint64) ([]*entity.MsgChannel, error) {
-	tmplChannels, err := m.msgTmplChannelRepo.SelectByCond(&entity.MsgTmplChannel{TmplId: tmplId}, "channel_id")
+	tmplChannels, err := m.msgTmplChannelRepo.SelectByCond(ctx, &entity.MsgTmplChannel{TmplId: tmplId}, "channel_id")
 	if err != nil {
 		return nil, err
 	}
@@ -149,7 +147,7 @@ func (m *msgTmplAppImpl) GetTmplChannels(ctx context.Context, tmplId uint64) ([]
 		return []*entity.MsgChannel{}, nil
 	}
 
-	return m.msgChannelApp.GetByIds(collx.ArrayMap(tmplChannels, func(c *entity.MsgTmplChannel) uint64 {
+	return m.msgChannelApp.GetByIds(ctx, collx.ArrayMap(tmplChannels, func(c *entity.MsgTmplChannel) uint64 {
 		return c.ChannelId
 	}))
 }
@@ -162,7 +160,7 @@ func (m *msgTmplAppImpl) CheckSendable(ctx context.Context, tmplCode string) err
 
 // CheckSendableById 见 MsgTmpl 接口说明：按 ID 取模板后走同一份 checkSendable 判据
 func (m *msgTmplAppImpl) CheckSendableById(ctx context.Context, tmplId uint64) error {
-	tmpl, err := m.GetById(tmplId)
+	tmpl, err := m.GetById(ctx, tmplId)
 	if err != nil {
 		return errorx.NewBizI(ctx, imsg.ErrMsgTmplIdNotExist, "id", tmplId)
 	}
@@ -173,7 +171,7 @@ func (m *msgTmplAppImpl) CheckSendableById(ctx context.Context, tmplId uint64) e
 // loadSendableTmpl 按编码取出「现在就能发」的模板及其关联渠道 id
 func (m *msgTmplAppImpl) loadSendableTmpl(ctx context.Context, tmplCode string) (*entity.MsgTmpl, []uint64, error) {
 	tmpl := &entity.MsgTmpl{Code: tmplCode}
-	if err := m.GetByCond(tmpl); err != nil {
+	if err := m.GetByCond(ctx, tmpl); err != nil {
 		return nil, nil, errorx.NewBizI(ctx, imsg.ErrMsgTmplNotExist, "code", tmplCode)
 	}
 
@@ -193,7 +191,7 @@ func (m *msgTmplAppImpl) checkSendable(ctx context.Context, tmpl *entity.MsgTmpl
 		return nil, errorx.NewBizI(ctx, imsg.ErrMsgTmplDisabled, "code", tmpl.Code)
 	}
 
-	tmplChannels, err := m.msgTmplChannelRepo.SelectByCond(&entity.MsgTmplChannel{TmplId: tmpl.Id}, "channel_id")
+	tmplChannels, err := m.msgTmplChannelRepo.SelectByCond(ctx, &entity.MsgTmplChannel{TmplId: tmpl.Id}, "channel_id")
 	if err != nil {
 		return nil, err
 	}
@@ -212,7 +210,7 @@ func (m *msgTmplAppImpl) Send(ctx context.Context, tmplCode string, params map[s
 		return err
 	}
 
-	channels, err := m.msgChannelApp.GetByIds(channelIds)
+	channels, err := m.msgChannelApp.GetByIds(ctx, channelIds)
 	if err != nil {
 		return err
 	}
@@ -235,7 +233,7 @@ func (m *msgTmplAppImpl) SendMsg(ctx context.Context, mts *dto.MsgTmplSend) erro
 		TmplExtra: tmpl.Extra,
 	}
 
-	accounts, err := m.accountApp.GetByIds(mts.ReceiverIds)
+	accounts, err := m.accountApp.GetByIds(ctx, mts.ReceiverIds)
 	if err != nil {
 		return err
 	}

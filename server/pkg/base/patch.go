@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"mayfly-go/pkg/model"
 	"mayfly-go/pkg/utils/stringx"
-	"regexp"
+	"mayfly-go/pkg/validatorx"
 	"slices"
 	"strings"
 
@@ -25,11 +25,6 @@ var (
 	// ErrReservedPatchColumn 主键与逻辑删除列由基座维护，不允许通过补丁改写
 	ErrReservedPatchColumn = errors.New("update patch touches a reserved column (primary key / soft delete)")
 )
-
-// patchIdentifierPattern 合法的列名标识符。
-//
-// Inc/Expr 无法用占位符表达列名（列名是标识符不是值），因此必须先过白名单再拼进 SQL 片段
-var patchIdentifierPattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)?$`)
 
 type patchKind int8
 
@@ -133,7 +128,8 @@ func (p Patch) append(op patchOp) Patch {
 // SET 子句里，因此所有变更统一校验，避免调用方把外部输入当成列名传进来
 func validatedOp(op patchOp) patchOp {
 	op.column = normalizePatchColumn(op.column)
-	if !patchIdentifierPattern.MatchString(op.column) {
+	// Inc/Expr 无法用占位符表达列名（列名是标识符不是值），必须先过统一白名单再拼进 SQL 片段
+	if !validatorx.IsQualifiedIdentifier(op.column) {
 		// 记为一条「非法列」变更而非静默丢弃：静默丢弃会让调用方以为更新成功了。
 		// 列名保留在变更里，落库拒绝时才指得出是哪一列非法
 		op = patchOp{kind: patchInvalid, column: op.column}

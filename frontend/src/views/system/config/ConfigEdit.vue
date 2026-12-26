@@ -38,7 +38,7 @@ import { computed, ref, watch, type PropType } from 'vue';
 import { configApi, accountApi } from '../api';
 import type { Account } from '../types';
 import { AutoFormDrawer, AutoFormSchemaEdit, defineFormItems } from '@/components/auto-form';
-import { isJsonFormSchema, type AutoFormJsonSchema } from '@/components/auto-form/json';
+import { parseJsonFormSchema, type AutoFormJsonSchema } from '@/components/auto-form/json';
 import { useAutoFormModel } from '@/hooks/useAutoFormModel';
 import type { SysConfig } from '../types';
 
@@ -107,16 +107,7 @@ watch(visible, () => {
         return;
     }
     const form = editRow.value;
-    if (form?.params) {
-        try {
-            const parsed = JSON.parse(form.params);
-            params.value = isJsonFormSchema(parsed) ? parsed : { version: 1, fields: [] };
-        } catch {
-            params.value = { version: 1, fields: [] };
-        }
-    } else {
-        params.value = { version: 1, fields: [] };
-    }
+    params.value = parseJsonFormSchema(form?.params);
 
     const permission = form?.permission ?? '';
     if (permission != 'all') {

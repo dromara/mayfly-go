@@ -9,7 +9,7 @@ trigger: always_on
 ```go
 type Db interface {
     base.App[*entity.Db]
-    GetPageList(condition *entity.DbQuery, orderBy ...string) (*model.PageResult[*entity.DbListPO], error)
+    GetPageList(ctx context.Context, condition *entity.DbQuery, orderBy ...string) (*model.PageResult[*entity.DbListPO], error)
     SaveDb(ctx context.Context, entity *entity.Db) error
 }
 
@@ -27,7 +27,7 @@ func (d *dbAppImpl) SaveDb(ctx context.Context, dbEntity *entity.Db) error {
     }
     // 2. 业务检查
     oldDb := &entity.Db{Name: dbEntity.Name, InstanceId: dbEntity.InstanceId}
-    if dbEntity.Id == 0 && d.GetByCond(oldDb) == nil {
+    if dbEntity.Id == 0 && d.GetByCond(ctx, oldDb) == nil {
         return errorx.NewBizI(ctx, imsg.ErrDbNameExist)
     }
     // 3. 持久化

@@ -55,7 +55,7 @@ import { useLabelFill } from '@/hooks/useLabelFill';
 const searchItems = computed(() => [
     SearchItem.input('name', 'alert.ruleName').withPlaceholder('common.keyword'),
     SearchItem.select('resourceType', 'alert.resourceType').withOptions(supportedResourceTypes.value),
-    SearchItem.select('status', 'alert.status').withOptions(Object.values(AlertRuleStatusEnum).map((e) => ({ value: e.value, label: e.label }))),
+    SearchItem.select('status', 'alert.status').withEnum(AlertRuleStatusEnum),
 ]);
 
 const { t } = useI18n();

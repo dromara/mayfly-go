@@ -16,14 +16,12 @@ func labelTargetCode(id uint64) string {
 	return strconv.FormatUint(id, 10)
 }
 
-// parseRuleLabels 解析规则 Labels JSON 为 map。
-// JSON 为空或解析失败时返回 nil（视为无标签）。
+// parseRuleLabels 宽松解析事件/规则标签 JSON：解析失败记录告警并视为无标签。
+// 空串/空白/"null"/"{}" 的归一化与严格校验统一复用 parseLabelBindingJSON，
+// 避免事件链路与配置链路各维护一套 JSON 解析口径。
 func parseRuleLabels(labelsJSON string) map[string]string {
-	if labelsJSON == "" {
-		return nil
-	}
-	var labels map[string]string
-	if err := json.Unmarshal([]byte(labelsJSON), &labels); err != nil {
+	labels, err := parseLabelBindingJSON(labelsJSON)
+	if err != nil {
 		logx.Warnf("[alert] parse rule labels[%s] error: %s", labelsJSON, err.Error())
 		return nil
 	}

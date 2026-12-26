@@ -16,7 +16,7 @@ type AlertEvent interface {
 	base.App[*entity.AlertEvent]
 
 	// GetAlertEventList 分页获取告警事件列表
-	GetAlertEventList(condition *entity.AlertEventQuery, orderBy ...string) (*model.PageResult[*entity.AlertEvent], error)
+	GetAlertEventList(ctx context.Context, condition *entity.AlertEventQuery, orderBy ...string) (*model.PageResult[*entity.AlertEvent], error)
 
 	// FindActive 查找活跃事件
 	FindActive(ctx context.Context, ruleId uint64, resourceCode string) (*entity.AlertEvent, error)
@@ -81,7 +81,7 @@ type AlertEvent interface {
 	GetTopByNotifyCount(ctx context.Context, limit int) ([]*entity.AlertEvent, error)
 
 	// ListActiveFiring 获取所有告警中的事件（用于抑制检查）
-	ListActiveFiring() ([]*entity.AlertEvent, error)
+	ListActiveFiring(ctx context.Context) ([]*entity.AlertEvent, error)
 }
 
 type alertEventAppImpl struct {
@@ -90,8 +90,8 @@ type alertEventAppImpl struct {
 
 var _ AlertEvent = (*alertEventAppImpl)(nil)
 
-func (a *alertEventAppImpl) GetAlertEventList(condition *entity.AlertEventQuery, orderBy ...string) (*model.PageResult[*entity.AlertEvent], error) {
-	return a.GetRepo().GetAlertEventList(condition, orderBy...)
+func (a *alertEventAppImpl) GetAlertEventList(ctx context.Context, condition *entity.AlertEventQuery, orderBy ...string) (*model.PageResult[*entity.AlertEvent], error) {
+	return a.GetRepo().GetAlertEventList(ctx, condition, orderBy...)
 }
 
 func (a *alertEventAppImpl) FindActive(ctx context.Context, ruleId uint64, resourceCode string) (*entity.AlertEvent, error) {
@@ -154,7 +154,7 @@ func (a *alertEventAppImpl) Recover(ctx context.Context, event *entity.AlertEven
 // 仅「告警中」事件可被确认：已恢复/已关闭事件若被置回「已确认」，
 // 会重新变成活跃事件并污染概览统计与升级扫描。
 func (a *alertEventAppImpl) Ack(ctx context.Context, eventId uint64, userId int64) error {
-	event, err := a.GetById(eventId)
+	event, err := a.GetById(ctx, eventId)
 	if err != nil {
 		return errorx.NewBizI(ctx, imsg.ErrEventNotFound)
 	}
@@ -171,7 +171,7 @@ func (a *alertEventAppImpl) Ack(ctx context.Context, eventId uint64, userId int6
 
 // Close 关闭告警事件，已关闭的事件幂等拒绝
 func (a *alertEventAppImpl) Close(ctx context.Context, eventId uint64) error {
-	event, err := a.GetById(eventId)
+	event, err := a.GetById(ctx, eventId)
 	if err != nil {
 		return errorx.NewBizI(ctx, imsg.ErrEventNotFound)
 	}
@@ -185,7 +185,7 @@ func (a *alertEventAppImpl) Close(ctx context.Context, eventId uint64) error {
 // DeleteEvent 删除已终结的事件。
 // 活跃事件（Firing/Acknowledged）不允许直接删除，避免丢失正在处理的告警。
 func (a *alertEventAppImpl) DeleteEvent(ctx context.Context, eventId uint64) error {
-	event, err := a.GetById(eventId)
+	event, err := a.GetById(ctx, eventId)
 	if err != nil {
 		return errorx.NewBizI(ctx, imsg.ErrEventNotFound)
 	}
@@ -259,6 +259,6 @@ func (a *alertEventAppImpl) GetTopByNotifyCount(ctx context.Context, limit int) 
 }
 
 // ListActiveFiring 获取所有告警中的事件（用于抑制检查）
-func (a *alertEventAppImpl) ListActiveFiring() ([]*entity.AlertEvent, error) {
-	return a.GetRepo().SelectByCond(model.NewCond().Eq("status", entity.AlertEventStatusFiring))
+func (a *alertEventAppImpl) ListActiveFiring(ctx context.Context) ([]*entity.AlertEvent, error) {
+	return a.GetRepo().SelectByCond(ctx, model.NewCond().Eq("status", entity.AlertEventStatusFiring))
 }

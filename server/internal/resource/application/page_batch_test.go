@@ -29,8 +29,8 @@ func seedBatchResources(t *testing.T, env *testEnv) []seededResource {
 	}
 	for i, host := range []string{"10.2.0.3:9092", "10.2.0.4:9092"} {
 		vo, err := env.app.Save(ctx, &dto.SaveReq{
-			Type: 8, Name: "k-" + host, Host: host,
-			AuthCerts: []*tagentity.ResourceAuthCert{{Name: "cert" + host, Username: "u", Ciphertext: "p", CiphertextType: tagentity.AuthCertCiphertextTypePassword}},
+			Type: 8, Name: "k-" + host, Host: host, Tags: []string{"tag/"},
+			AuthCerts: []*tagentity.ResourceAuthCert{{Code: "cert" + host, Username: "u", Ciphertext: "p", CiphertextType: tagentity.AuthCertCiphertextTypePassword}},
 		})
 		if err != nil {
 			t.Fatalf("create kafka %d: %v", i, err)
@@ -218,7 +218,7 @@ func TestReachableCodesByTypesExtractsOnlyOwnTypeRows(t *testing.T) {
 	}
 	resetBatchCounters(env)
 
-	got := env.app.reachableCodesByTypes(1, []int8{7, 7, 8}, "")
+	got := env.app.reachableCodesByTypes(context.Background(), 1, []int8{7, 7, 8}, "")
 	if env.tag.getAccountTagsCalls != 1 {
 		t.Fatalf("GetAccountTags calls = %d, want 1", env.tag.getAccountTagsCalls)
 	}

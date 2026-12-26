@@ -16,11 +16,11 @@ func TestRenderSegments_ResourceChip_FullIdentity(t *testing.T) {
 	got := RenderSegments([]ContentSegment{
 		{Type: ContentSegmentResource, Text: "aliyun", Extra: map[string]any{
 			"resourceType": "machine", "code": "c1", "ip": "10.0.0.1", "port": "22",
-			"authCertName": "cert1", "username": "root",
+			"authCertCode": "cert1", "username": "root",
 		}},
 		NewInputTextSegment(" 查进程"),
 	})
-	for _, want := range []string{"[引用资源] 机器: aliyun", "code=c1, ip=10.0.0.1, port=22", "authCertName=cert1, username=root", "查进程", "唯一目标"} {
+	for _, want := range []string{"[引用资源] 机器: aliyun", "code=c1, ip=10.0.0.1, port=22", "authCertCode=cert1, username=root", "查进程", "唯一目标"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("渲染结果缺少 %q, got:\n%s", want, got)
 		}
@@ -38,8 +38,8 @@ func TestRenderSegments_DbChip_NoCert(t *testing.T) {
 			t.Errorf("渲染结果缺少 %q, got:\n%s", want, got)
 		}
 	}
-	if strings.Contains(got, "authCertName") {
-		t.Errorf("未选凭证时不应注入 authCertName, got:\n%s", got)
+	if strings.Contains(got, "authCertCode") {
+		t.Errorf("未选凭证时不应注入 authCertCode, got:\n%s", got)
 	}
 }
 

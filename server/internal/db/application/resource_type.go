@@ -16,7 +16,6 @@ import (
 	"mayfly-go/internal/pkg/tlsx"
 	resourceapp "mayfly-go/internal/resource/application"
 	resentity "mayfly-go/internal/resource/domain/entity"
-	tagdto "mayfly-go/internal/tag/application/dto"
 	tagentity "mayfly-go/internal/tag/domain/entity"
 	"mayfly-go/pkg/ioc"
 	"mayfly-go/pkg/model"
@@ -32,7 +31,7 @@ import (
 func init() {
 	resourceapp.RegisterType(resourceapp.TypeDef{
 		Type:          consts.ResourceTypeDbInstance,
-		ModelVersion:  1,
+		ModelVersion:  2,
 		AttrSets:      []string{resourceapp.AttrSetHostPort, resourceapp.AttrSetVariant, resourceapp.AttrSetTunnel},
 		IdentityAttrs: []string{resourceapp.AttrHost, resourceapp.AttrPort, resourceapp.AttrSshTunnelMachineCode},
 		Variants: []resourceapp.VariantDef{
@@ -49,7 +48,6 @@ func init() {
 			{Value: "clickhouse", Label: "db.type.clickhouse"},
 		},
 		Attrs: []resourceapp.AttrDef{
-			{Key: entity.ExtraKeyNetwork, Label: "db.network", DataType: resentity.AttrTypeString, Group: "conn", Default: "tcp", MaxLen: 32},
 			{Key: entity.ExtraKeyParams, Label: "db.connParam", DataType: resentity.AttrTypeString, Group: "conn", MaxLen: 2000},
 			{Key: entity.ExtraKeySid, Label: "db.sid", DataType: resentity.AttrTypeString, Group: "conn", Variants: []string{"oracle"}, MaxLen: 128},
 			{Key: entity.ExtraKeyServiceName, Label: "db.serviceName", DataType: resentity.AttrTypeString, Group: "conn", Variants: []string{"oracle"}, MaxLen: 128},
@@ -73,10 +71,10 @@ func init() {
 	},
 		resourceapp.WithNormalizer(func() resourceapp.SaveNormalizer { return dbSaveNormalizer{} }),
 		resourceapp.WithValidator(func() resourceapp.SaveValidator { return dbSaveValidator{} }),
-		resourceapp.WithDeleteGuard(func() resourceapp.DeleteGuard { return dbDeleteGuard{} }),
+		resourceapp.WithDeleteCleaner(func() resourceapp.DeleteCleaner { return dbDeleteCleaner{} }),
 		resourceapp.WithConnTester(func() resourceapp.ConnTester { return dbConnTester{} }),
 		resourceapp.WithPoolEvictListener(closeInstanceConns),
-		resourceapp.WithTagSubtreeBuilder(func() resourceapp.TagSubtreeBuilder { return dbTagSubtreeBuilder{} }),
+		resourceapp.WithTagNodeProvider("db.dbs", 10, func() resourceapp.TagNodeProvider { return dbDbNodeProvider{} }),
 		resourceapp.WithResourceDescriber(func() resourceapp.ResourceDescriber { return dbDescriber{} }),
 		resourceapp.WithOperationTargetProvider(func() resourceapp.OperationTargetProvider { return dbTargetProvider{} }),
 		resourceapp.WithMetricProvider(func() resourceapp.MetricProvider { return dbMetricProvider{} }),
@@ -139,16 +137,11 @@ func resolveTLSFromSecrets(spec entity.DbInstanceSpec, secrets map[string]string
 type dbSaveNormalizer struct{}
 
 // NormalizeSave 归一化连接参数与 TLS 配置：
-//   - network 缺省 "tcp"；params/serverName 去空白，空串删键；
+//   - params/serverName 去空白，空串删键；
 //   - 档位为明文时清空证书材料与指纹，避免残留凭据被带走；
 //   - 档位要求加密时逐字段合并旧材料（只轮换 CA 不丢客户端证书/私钥），
 //     落回 secret_attrs.tlsMaterial 并计算 tlsFingerprint。
 func (dbSaveNormalizer) NormalizeSave(_ context.Context, old, nr *resentity.Resource, _ *resourceapp.SaveContext) error {
-	network := strings.TrimSpace(cast.ToString(nr.Extra[entity.ExtraKeyNetwork]))
-	if network == "" {
-		network = "tcp"
-	}
-	nr.Extra[entity.ExtraKeyNetwork] = network
 	if params := strings.TrimSpace(cast.ToString(nr.Extra[entity.ExtraKeyParams])); params == "" {
 		delete(nr.Extra, entity.ExtraKeyParams)
 	} else {
@@ -275,22 +268,51 @@ func (dbSaveValidator) ValidateSave(_ context.Context, _ *resentity.Resource, nr
 	return cfg.Validate()
 }
 
-// ---------- DeleteGuard ----------
+// ---------- DeleteCleaner ----------
 
-type dbDeleteGuard struct{}
+type dbDeleteCleaner struct{}
 
-// GuardDelete 实例下仍有数据库记录时拒绝删除：库资源以 instance_code 挂在实例上，
-// 先删实例会让库记录变成悬空引用（连接配置/标签子树全部失真）。
-func (dbDeleteGuard) GuardDelete(ctx context.Context, r *resentity.Resource) error {
-	count, err := dbRepo().CountByCondCtx(ctx, &entity.Db{InstanceCode: r.Code})
+// CleanupDelete 在实例删除事务内级联清理名下库配置（t_db）及其从属数据，
+// 等价于先逐个删除库配置再删实例，不再以「实例下仍有库」拒绝删除：
+//   - 已保存 SQL（t_db_sql）与执行记录（t_db_sql_exec）按库 code 清理，与删库配置同口径；
+//   - 脱敏列标签、结构漂移基线、指标采样按实例 code 清理，业务词典按库 code 清理，
+//     避免留下指向已删实例/库的悬空配置；
+//   - 库配置的标签节点是实例标签子树的后代，由资源核心随后的 RemoveResource 整树移除；
+//   - 名下连接池由 WithPoolEvictListener 在事务提交后按实例 code 统一回收。
+func (dbDeleteCleaner) CleanupDelete(ctx context.Context, r *resentity.Resource) error {
+	if r == nil || r.Code == "" {
+		return nil
+	}
+	dbs, err := dbRepo().SelectByCond(ctx, model.NewCond().Eq("instance_code", r.Code), "code")
 	if err != nil {
 		return err
 	}
-	if count > 0 {
-		return resourceapp.NewAttrErr(resourceapp.ErrInvalidAttr, imsg.ErrDbInstanceHasDatabases,
-			"the db instance still has databases configured")
+	if len(dbs) > 0 {
+		dbCodes := make([]string, 0, len(dbs))
+		for _, db := range dbs {
+			dbCodes = append(dbCodes, db.Code)
+		}
+		if err := ioc.Get[repository.DbSQL]().DeleteByCond(ctx, model.NewCond().In("db_code", dbCodes)); err != nil {
+			return err
+		}
+		if err := ioc.Get[repository.DbSQLExec]().DeleteByCond(ctx, model.NewCond().In("db_code", dbCodes)); err != nil {
+			return err
+		}
+		if err := ioc.Get[repository.DbAiTerm]().DeleteByCond(ctx, model.NewCond().In("db_code", dbCodes)); err != nil {
+			return err
+		}
+		// 按实例 code 删除而不是按上面查到的 code 集合：并发写入的库记录同样要收敛，不能留悬空行
+		if err := dbRepo().DeleteByCond(ctx, model.NewCond().Eq("instance_code", r.Code)); err != nil {
+			return err
+		}
 	}
-	return nil
+	if err := ioc.Get[repository.MaskColumn]().DeleteByCond(ctx, model.NewCond().Eq("instance_code", r.Code)); err != nil {
+		return err
+	}
+	if err := ioc.Get[repository.SchemaBaseline]().DeleteByCond(ctx, model.NewCond().Eq("instance_code", r.Code)); err != nil {
+		return err
+	}
+	return ioc.Get[repository.DbMetricSample]().DeleteByCond(ctx, model.NewCond().Eq("instance_code", r.Code))
 }
 
 // ---------- ConnTester ----------
@@ -367,34 +389,34 @@ func closeInstanceConns(instanceCode string) {
 	dbm.CloseInstanceConns(instanceCode)
 }
 
-// ---------- TagSubtreeBuilder ----------
+// ---------- TagNodeProvider ----------
 
-type dbTagSubtreeBuilder struct{}
-
-// BuildChildren 构建 db 实例的业务标签子树：实例 → 凭证 → 库。
+// dbDbNodeProvider 构建 db 实例的业务标签子树：实例 → 凭证 → 库。
 //
 // 修改凭证或修改标签时都必须按「有效凭证集合 + 当前库列表」重建完整子树，
 // 否则 SaveResourceTag 的整树 diff 会误删数据库子节点。
-func (dbTagSubtreeBuilder) BuildChildren(ctx context.Context, r *resentity.Resource, certs []*tagentity.ResourceAuthCert) ([]*tagdto.ResourceTag, error) {
-	// 凭证节点的口径（code=凭证名、显示名优先用户名）复用资源核心实现，类型之间不各写一份
-	out := resourceapp.BuildCertTags(certs)
+type dbDbNodeProvider struct{}
 
-	dbs, err := dbRepo().SelectByCond(model.NewCond().Eq("instance_code", r.Code))
+// BuildNodes 把当前实例下的库记录挂到 host 中对应凭证节点下（凭证节点由核心内置预填）。
+// 按库记录主键升序逐条追加，保证标签子树顺序稳定（不依赖数据库默认返回顺序）；凭证不在当前有效集合/为空时保持不挂载。
+func (dbDbNodeProvider) BuildNodes(ctx context.Context, r *resentity.Resource, host *resourceapp.TagNodeHost) error {
+	// 走 ctx 事务连接：投影在资源/凭证/库配置的保存事务内执行，必须读到未提交的库记录变更
+	dbs, err := dbRepo().SelectByCond(ctx, model.NewCond().Eq("instance_code", r.Code).OrderByAsc(model.IdColumn))
 	if err != nil {
-		return nil, err
+		return err
 	}
-	certNameToDbTags := make(map[string][]*tagdto.ResourceTag)
 	for _, db := range dbs {
-		certNameToDbTags[db.AuthCertName] = append(certNameToDbTags[db.AuthCertName], &tagdto.ResourceTag{
+		cert := host.FindChild(consts.ResourceTypeAuthCert, db.AuthCertCode)
+		if cert == nil {
+			continue
+		}
+		cert.Children = append(cert.Children, &resourceapp.TreeNodeDescriptor{
+			Type: consts.ResourceTypeDbName,
 			Code: db.Code,
 			Name: db.Name,
-			Type: tagentity.TagTypeDb,
 		})
 	}
-	for _, certTag := range out {
-		certTag.Children = certNameToDbTags[certTag.Code]
-	}
-	return out, nil
+	return nil
 }
 
 // dbRepo 取 db 库仓储（能力回调在请求期执行，IOC 已完成注入）。

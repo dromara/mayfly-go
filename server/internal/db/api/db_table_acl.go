@@ -32,7 +32,7 @@ type DbTableAcl struct {
 // 规则把他库直接锁成白名单模式。
 func assertDbAccess(rc *req.Ctx, dbApp application.Db, accessApp accessapp.Access, dbCode string) {
 	biz.NotEmpty(dbCode, "dbCode error")
-	db, err := dbApp.GetByCode(dbCode)
+	db, err := dbApp.GetByCode(rc.MetaCtx, dbCode)
 	biz.ErrIsNil(err)
 	biz.IsTrue(db != nil && db.Code != "", "db not found")
 	biz.ErrIsNilAppendErr(accessApp.CheckByCode(rc.MetaCtx, int8(tagentity.TagTypeDb), db.Code), "%s")

@@ -18,7 +18,7 @@ describe('资源引用叶子注册表', () => {
 
         registerRefLeaf({
             kind: 'ref-leaf-a',
-            rootResourceType: 91,
+            rootResourceTypes: [91],
             build: (m) => ({ resourceType: 'a', label: String(m.name ?? ''), extra: { code: String(m.code ?? '') } }),
         });
 
@@ -28,17 +28,18 @@ describe('资源引用叶子注册表', () => {
         expect(getRefLeaf()).toBeUndefined();
     });
 
-    it('根类型去重且按类型数值升序（合并顺序稳定，不随模块 import 先后漂移）', () => {
-        registerRefLeaf({ kind: 'ref-leaf-b', rootResourceType: 95, build: () => ({ resourceType: 'b', label: '', extra: {} }) });
-        registerRefLeaf({ kind: 'ref-leaf-c', rootResourceType: 91, build: () => ({ resourceType: 'c', label: '', extra: {} }) });
+    it('根类型取并集去重且按类型数值升序（多根声明与合并顺序稳定，不随 import 先后漂移）', () => {
+        registerRefLeaf({ kind: 'ref-leaf-b', rootResourceTypes: [95], build: () => ({ resourceType: 'b', label: '', extra: {} }) });
+        registerRefLeaf({ kind: 'ref-leaf-c', rootResourceTypes: [91], build: () => ({ resourceType: 'c', label: '', extra: {} }) });
+        registerRefLeaf({ kind: 'ref-leaf-c2', rootResourceTypes: [95, 88], build: () => ({ resourceType: 'c2', label: '', extra: {} }) });
 
-        expect(refLeafRootTypes()).toEqual([91, 95]);
+        expect(refLeafRootTypes()).toEqual([88, 91, 95]);
     });
 
     it('节点装饰按 kind 生效，未登记 kind 原样返回', () => {
         registerRefLeaf({
             kind: 'ref-leaf-d',
-            rootResourceType: 96,
+            rootResourceTypes: [96],
             transformNode: (node) => ({ ...node, hasChildren: false }),
             build: () => ({ resourceType: 'd', label: '', extra: {} }),
         });
@@ -51,18 +52,19 @@ describe('资源引用叶子注册表', () => {
     });
 
     it('重复登记覆盖并告警（不静默丢弃信号）', () => {
-        registerRefLeaf({ kind: 'ref-leaf-e', rootResourceType: 97, build: () => ({ resourceType: 'e1', label: '', extra: {} }) });
-        registerRefLeaf({ kind: 'ref-leaf-e', rootResourceType: 97, build: () => ({ resourceType: 'e2', label: '', extra: {} }) });
+        registerRefLeaf({ kind: 'ref-leaf-e', rootResourceTypes: [97], build: () => ({ resourceType: 'e1', label: '', extra: {} }) });
+        registerRefLeaf({ kind: 'ref-leaf-e', rootResourceTypes: [97], build: () => ({ resourceType: 'e2', label: '', extra: {} }) });
 
         expect(getRefLeaf('ref-leaf-e')!.build({}).resourceType).toBe('e2');
     });
 
-    it('缺少 kind 或 build 的登记直接抛错（启动期 fail-fast，不静默丢弃）', () => {
-        expect(() => registerRefLeaf({ kind: '', rootResourceType: 98, build: () => ({ resourceType: 'x', label: '', extra: {} }) })).toThrow(
-            /kind/
+    it('缺少 kind / build 或根类型为空数组的登记直接抛错（启动期 fail-fast，不静默丢弃）', () => {
+        expect(() => registerRefLeaf({ kind: '', rootResourceTypes: [98], build: () => ({ resourceType: 'x', label: '', extra: {} }) })).toThrow(/kind/);
+        expect(() => registerRefLeaf({ kind: 'ref-leaf-empty', rootResourceTypes: [], build: () => ({ resourceType: 'x', label: '', extra: {} }) })).toThrow(
+            /rootResourceTypes/
         );
         // @ts-expect-error 故意传入不完整定义，验证运行期 fail-fast
-        expect(() => registerRefLeaf({ kind: 'ref-leaf-f', rootResourceType: 99 })).toThrow(/build/);
+        expect(() => registerRefLeaf({ kind: 'ref-leaf-f', rootResourceTypes: [99] })).toThrow(/build/);
 
         expect(getRefLeaf('ref-leaf-f')).toBeUndefined();
         expect(refLeafRootTypes()).not.toContain(99);

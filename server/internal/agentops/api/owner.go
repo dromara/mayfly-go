@@ -1,11 +1,17 @@
 package api
 
 import (
+	"context"
+	"strings"
+
 	"mayfly-go/internal/agentops/imsg"
 	"mayfly-go/internal/pkg/consts"
 	sysapp "mayfly-go/internal/sys/application"
+	"mayfly-go/pkg/biz"
 	"mayfly-go/pkg/errorx"
 	"mayfly-go/pkg/req"
+
+	"github.com/spf13/cast"
 )
 
 // PermissionRunAsOwner 允许「以他人账号身份」派发 Agent 运行的权限点。
@@ -37,7 +43,7 @@ func resolveRunOwner(rc *req.Ctx, accountApp sysapp.Account, requestedAccountId 
 	if !mayRunAsOtherAccount(caller.Id) {
 		return nil, errorx.NewBizI(rc.MetaCtx, imsg.ErrNotPermittedImpersonate)
 	}
-	owner, err := accountApp.GetById(requestedAccountId)
+	owner, err := accountApp.GetById(rc.MetaCtx, requestedAccountId)
 	if err != nil {
 		return nil, errorx.NewBizI(rc.MetaCtx, imsg.ErrOwnerAccountNotFound)
 	}
@@ -78,4 +84,22 @@ func scopeOwnerToCaller(rc *req.Ctx, setOwner func(accountId uint64)) {
 		return
 	}
 	setOwner(caller)
+}
+
+// deleteOwnedBatch 批量删除（逗号分隔 ids）共用流程：跳过空段（批量末尾空串会变成 id=0
+// 的无意义查询），每个 id 先取实体断言归属再删除——否则任何持删除权限的账号都能抹掉他人的
+// 资源与审计痕迹。
+func deleteOwnedBatch[T any](rc *req.Ctx, get func(context.Context, uint64, ...string) (*T, error), ownerOf func(*T) uint64, del func(uint64) error) {
+	idsStr := rc.PathParam("ids")
+	rc.ReqParam = idsStr
+	for _, id := range strings.Split(idsStr, ",") {
+		if id == "" {
+			continue
+		}
+		entityId := cast.ToUint64(id)
+		item, err := get(rc.MetaCtx, entityId)
+		biz.ErrIsNil(err)
+		biz.ErrIsNil(assertResourceOwned(rc, ownerOf(item)))
+		biz.ErrIsNil(del(entityId))
+	}
 }

@@ -18,10 +18,10 @@ type cronBaselineRepo struct {
 	row *entity.DbSchemaBaseline
 }
 
-func (r cronBaselineRepo) ListDbKeys() ([]*entity.DbSchemaBaseline, error) {
+func (r cronBaselineRepo) ListDbKeys(ctx context.Context) ([]*entity.DbSchemaBaseline, error) {
 	return []*entity.DbSchemaBaseline{r.row}, nil
 }
-func (r cronBaselineRepo) ListByDb(string, string) ([]*entity.DbSchemaBaseline, error) {
+func (r cronBaselineRepo) ListByDb(context.Context, string, string) ([]*entity.DbSchemaBaseline, error) {
 	return []*entity.DbSchemaBaseline{r.row}, nil
 }
 func (cronBaselineRepo) Save(context.Context, *entity.DbSchemaBaseline) error  { return nil }

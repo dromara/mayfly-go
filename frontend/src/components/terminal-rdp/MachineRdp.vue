@@ -48,7 +48,7 @@
             >
                 <machine-file
                     :machine-code="state.filesystemDialog.machineCode"
-                    :auth-cert-name="state.filesystemDialog.authCertName"
+                    :auth-cert-code="state.filesystemDialog.authCertCode"
                     :variant="state.filesystemDialog.variant"
                     :file-id="state.filesystemDialog.fileId"
                     :path="state.filesystemDialog.path"
@@ -182,7 +182,7 @@ const state = reactive({
     },
     filesystemDialog: {
         visible: false,
-        authCertName: '',
+        authCertCode: '',
         machineCode: '',
         variant: 'rdp',
         title: '',
@@ -488,7 +488,7 @@ const onsubmitClipboard = (val: string) => {
 const openFilesystem = async () => {
     state.filesystemDialog.variant = props.variant;
     state.filesystemDialog.machineCode = props.machineCode;
-    state.filesystemDialog.authCertName = props.authCert;
+    state.filesystemDialog.authCertCode = props.authCert;
     state.filesystemDialog.fileId = 0;
     state.filesystemDialog.path = '/';
     state.filesystemDialog.title = t('machine.remoteFileDesktopManage');

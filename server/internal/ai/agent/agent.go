@@ -133,7 +133,7 @@ func NewAgent(ctx context.Context, opts ...option) (*Agent, error) {
 	// 避免大工具清单挤占上下文（未配置阈值时全量直注，行为不变）。
 	// 接线契约：ToolsConfig 须换用静态工具清单，DynamicTools 由中间件在
 	// BeforeAgent 阶段追加为可执行工具（避免 runCtx.Tools 重名重复注册）
-	tsMw, staticTools := buildToolSearchMiddleware(ctx, agent.tools, agent.deferredToolNames, aiconfig.GetAgentConfig().ToolSearchThreshold)
+	tsMw, staticTools := buildToolSearchMiddleware(ctx, agent.tools, agent.deferredToolNames, aiconfig.GetAgentConfig(ctx).ToolSearchThreshold)
 	if tsMw != nil {
 		agent.middlewares = append(agent.middlewares, tsMw)
 		agent.tools = staticTools

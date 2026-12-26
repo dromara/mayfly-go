@@ -82,7 +82,7 @@
                         :cmd="cmd"
                         :socket-url="socketUrl"
                         :machine-code="machineCode"
-                        :auth-cert-name="authCertName"
+                        :auth-cert-code="authCertCode"
                         :file-id="fileId"
                         :variant="variant"
                         :extra-menu-items="buildPaneMenuItems(pane.id)"
@@ -187,7 +187,7 @@ const props = withDefaults(
         /** 机器 code（用于文件传输） */
         machineCode?: string;
         /** 授权凭证名（用于文件传输） */
-        authCertName?: string;
+        authCertCode?: string;
         /** 文件ID（用于文件传输） */
         fileId?: number;
         /** 协议/方言标识（用于文件传输） */
@@ -195,7 +195,7 @@ const props = withDefaults(
         /** 最大窗格数 */
         maxPanes?: number;
     }>(),
-    { mountInit: true, cmd: '', socketUrl: '', machineCode: '', authCertName: '', fileId: 0, variant: 'ssh', maxPanes: 6 }
+    { mountInit: true, cmd: '', socketUrl: '', machineCode: '', authCertCode: '', fileId: 0, variant: 'ssh', maxPanes: 6 }
 );
 
 const emit = defineEmits<{ (e: 'statusChange', status: TerminalStatus): void }>();

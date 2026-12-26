@@ -195,6 +195,25 @@ describe('作用域 → 目标资源解析（祖先节点展开子树）', () =>
             { value: 't_order' },
         ]);
         expect(mocks.tableInfos).toHaveBeenCalledWith({ dbCode: 'RCAGmePZAg', db: 'mayfly_go', limit: 500, offset: 0 });
+        // 返回行数未达限量：表清单完整
+        expect(CANDIDATE_FETCHERS['db.tables'].complete(target)).toBe(true);
+    });
+
+    it('表清单达到候选限量时标记为不完整，避免 0 命中被误判为拼错', async () => {
+        const target = { key: 'RCAGmePZAg:mayfly_go', label: 'ds-mayfly-go.mayfly_go', dbCode: 'RCAGmePZAg', db: 'mayfly_go' };
+        mocks.tableInfos.mockResolvedValueOnce(Array.from({ length: 500 }, (_, i) => ({ tableName: `t_${i}`, tableComment: '' })));
+        await CANDIDATE_FETCHERS['db.tables'].list(target);
+        expect(CANDIDATE_FETCHERS['db.tables'].complete(target)).toBe(false);
+        mocks.tableInfos.mockResolvedValueOnce([{ tableName: 't_1', tableComment: '' }]);
+        await CANDIDATE_FETCHERS['db.tables'].list(target);
+        expect(CANDIDATE_FETCHERS['db.tables'].complete(target)).toBe(true);
+    });
+
+    it('mongo 目标解析失败不缓存失败结果，重试可恢复', async () => {
+        mocks.listResourcesByTag.mockRejectedValueOnce(new Error('mongo list down'));
+        await expect(CANDIDATE_FETCHERS['mongo.databases'].targets(['default/2|mongoInst/'])).rejects.toThrow('mongo list down');
+        const retry = await CANDIDATE_FETCHERS['mongo.databases'].targets(['default/2|mongoInst/']);
+        expect(retry).toEqual([{ key: 'MONGOCODE1', label: 'mongo-dev', mongoCode: 'MONGOCODE1' }]);
     });
 
     it('勾叶节点库路径：直接段命中，不与树展开重复取数', async () => {

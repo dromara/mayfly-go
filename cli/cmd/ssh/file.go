@@ -585,7 +585,7 @@ func init() {
 
 	addRequiredCodeFlag := func(c *cobra.Command) {
 		shared.AddResourceCodeFlags(c, "machine", i18n.T(i18n.MsgSshFlagId))
-		c.MarkFlagRequired(shared.FlagCode)
+		shared.MarkResourceCodeRequired(c)
 	}
 
 	// ssh ls

@@ -4,7 +4,6 @@
             <!-- 资源信息可能取不到：工单候选人不必是该资源的可见用户，实例也可能早已被删除 -->
             <template v-if="redis">
                 <el-descriptions-item :span="3" :label="$t('common.tag')"><TagCodePath :path="redis.codePaths" /></el-descriptions-item>
-                <el-descriptions-item :span="2" :label="$t('common.code')">{{ redis.code }}</el-descriptions-item>
                 <el-descriptions-item :span="1" :label="$t('common.name')">{{ redis.name }}</el-descriptions-item>
                 <el-descriptions-item :span="1" label="Host">{{ redis.host }}</el-descriptions-item>
                 <el-descriptions-item :span="1" label="mode">{{ redis.variant }}</el-descriptions-item>
@@ -31,11 +30,11 @@
 </template>
 
 <script lang="ts" setup>
-import { toRefs, reactive, watch, onMounted } from 'vue';
+import { toRefs, reactive } from 'vue';
 import { resourceApi } from '@/views/ops/resource';
 import { TagCodePath } from '@/views/ops/component/ui';
-import { tagApi } from '@/views/ops/tag/api';
 import { TagResourceTypeEnum } from '@/common/commonEnum';
+import { fillResourceCodePaths, parseProcinstJson, watchProcinstBiz } from '../procinstBiz';
 
 const props = defineProps({
     procinst: {
@@ -54,29 +53,18 @@ const state = reactive({
 
 const { cmd, redis, runRes } = toRefs(state);
 
-const parseJson = (raw: unknown): any => {
-    if (typeof raw !== 'string' || !raw.trim()) {
-        return null;
-    }
-    try {
-        return JSON.parse(raw);
-    } catch {
-        return null;
-    }
-};
-
 // 工单切换/重载并发时，只允许最新一次解析结果回写面板
 let loadSeq = 0;
 
 const parseRunCmdForm = async (bizFormStr?: string | null, bizHandleRes?: string | null) => {
     const seq = ++loadSeq;
-    const handleRes = parseJson(bizHandleRes ?? props.procinst?.bizHandleRes);
+    const handleRes = parseProcinstJson(bizHandleRes ?? props.procinst?.bizHandleRes);
     state.runRes = Array.isArray(handleRes) ? handleRes : [];
     state.cmd = '';
     state.db = 0;
     state.redis = null;
 
-    const bizForm = parseJson(bizFormStr);
+    const bizForm = parseProcinstJson(bizFormStr);
     if (!bizForm) {
         return;
     }
@@ -94,27 +82,13 @@ const parseRunCmdForm = async (bizFormStr?: string | null, bizHandleRes?: string
         return;
     }
 
-    tagApi.listByQuery
-        .request({ type: TagResourceTypeEnum.Redis.value, codes: state.redis.code })
-        .then((tags) => {
-            if (seq !== loadSeq || !state.redis) {
-                return;
-            }
-            state.redis.codePaths = (tags ?? []).map((item: any) => item.codePath);
-        })
-        .catch(() => {
-            // 标签路径只是补充信息，失败不阻断面板
-        });
+    fillResourceCodePaths(state.redis, TagResourceTypeEnum.Redis.value, () => seq !== loadSeq);
 };
 
-onMounted(() => {
-    parseRunCmdForm(props.procinst?.bizForm ?? '', props.procinst?.bizHandleRes ?? '');
-});
-
-watch(
-    () => [props.procinst?.bizForm, props.procinst?.bizHandleRes],
-    ([bizForm, bizHandleRes]) => {
-        parseRunCmdForm((bizForm as string) ?? '', (bizHandleRes as string) ?? '');
+watchProcinstBiz(
+    () => props.procinst,
+    (bizForm, bizHandleRes) => {
+        void parseRunCmdForm(bizForm, bizHandleRes);
     }
 );
 </script>

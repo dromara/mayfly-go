@@ -16,7 +16,7 @@ export interface DbInstInfo {
     databases?: string[];
     database?: string;
     getDatabaseMode?: number;
-    authCertName?: string;
+    authCertCode?: string;
 }
 
 /** 数据库资源实体 (对应 entity.Db；code 为 t_db 稳定业务身份) */
@@ -27,7 +27,7 @@ export interface Db extends BaseModel {
     database?: string;
     remark?: string;
     instanceCode?: string;
-    authCertName?: string;
+    authCertCode?: string;
     /** 以下字段仅列表 API 返回（后端 vo.DbListVO 关联实例信息填充） */
     type?: string;
     host?: string;
@@ -50,7 +50,7 @@ export type DbForm = Partial<Omit<Db, 'code' | 'name' | 'instanceCode'>> & {
 export type DbNamesParam = {
     getDatabaseMode?: number;
     database?: string;
-    authCertName?: string;
+    authCertCode?: string;
 };
 
 /** 数据库SQL实体 (对应 entity.DbSql；dbCode 为 t_db.code) */

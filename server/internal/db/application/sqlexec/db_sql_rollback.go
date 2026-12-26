@@ -42,7 +42,7 @@ const sqlExecAuditRows = 200
 //
 // 只读：不改任何数据，也不执行生成的语句
 func (d *DbSQLExecAppImpl) GenRollback(ctx context.Context, execRecordId uint64) (*dto.SqlRollback, error) {
-	record, err := d.dbSQLExecRepo.GetById(execRecordId)
+	record, err := d.dbSQLExecRepo.GetById(ctx, execRecordId)
 	if err != nil {
 		return nil, err
 	}

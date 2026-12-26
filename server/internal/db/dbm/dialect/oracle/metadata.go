@@ -88,10 +88,7 @@ func (od *OracleMetadata) GetDbNames() ([]string, error) {
 // tableInfoSQL 组装表元数据查询：ORACLE_TABLE_INFO 模板 + owner 谓词，tableNames 为名单过滤
 // （GetTables 用），like 为表名模糊下推（SearchTables 用），两者互不干扰、可同时为空即全量。
 func (od *OracleMetadata) tableInfoSQL(tableNames []string, like string) (string, error) {
-	dialect := od.di.GetDialect()
-	names := strings.Join(collx.ArrayMap[string, string](tableNames, func(val string) string {
-		return fmt.Sprintf("'%s'", dbi.QuoteEscape(dialect.Quoter().Trim(val)))
-	}), ",")
+	names := dbi.QuoteTableNames(od.di, tableNames, dbi.QuoteEscape)
 
 	// like 按「包含」语义两侧包 %，通配符经 EscapeLikeWildcards 转义为字面量（模板自带 ESCAPE 子句，
 	// oracle 的 LIKE 无默认转义符）；模板里两侧 UPPER 与回退路径 filterTablesByLike 的小写包含比较同口径，
@@ -201,27 +198,13 @@ func (od *OracleMetadata) oracleColumns(res []map[string]any) []dbi.Column {
 	return columns
 }
 
-// splitTableNames 把表名清单转为 IN 列表字面量（去引号后按 SQL 值转义）。
-func splitTableNames(di *dbi.DbInfo, tableNames []string) string {
-	dialect := di.GetDialect()
-	return strings.Join(collx.ArrayMap[string, string](tableNames, func(val string) string {
-		return fmt.Sprintf("'%s'", dbi.QuoteEscape(dialect.Quoter().Trim(val)))
-	}), ",")
-}
-
-// 获取列元信息, 如列名等
-func (od *OracleMetadata) GetColumns(tableNames ...string) ([]dbi.Column, error) {
-	tableName := splitTableNames(od.di, tableNames)
-
-	// 如果表数量超过了1000，需要分批查询
+// getColumns 按指定元数据模板执行列内省；表数量超过 1000 时按批查询（IN 列表上限）。
+func (od *OracleMetadata) getColumns(sqlKey string, tableNames ...string) ([]dbi.Column, error) {
 	if len(tableNames) > 1000 {
 		columns := make([]dbi.Column, 0)
 		for i := 0; i < len(tableNames); i += 1000 {
-			end := i + 1000
-			if end > len(tableNames) {
-				end = len(tableNames)
-			}
-			cols, err := od.GetColumns(tableNames[i:end]...)
+			end := min(i+1000, len(tableNames))
+			cols, err := od.getColumns(sqlKey, tableNames[i:end]...)
 			if err != nil {
 				return nil, err
 			}
@@ -229,12 +212,17 @@ func (od *OracleMetadata) GetColumns(tableNames ...string) ([]dbi.Column, error)
 		}
 		return columns, nil
 	}
-
-	_, res, err := od.di.Query(fmt.Sprintf(metaSQL.Get(ORACLE_COLUMN_MA_KEY), od.ownerExpr(), tableName))
+	tableName := dbi.QuoteTableNames(od.di, tableNames, dbi.QuoteEscape)
+	_, res, err := od.di.Query(fmt.Sprintf(metaSQL.Get(sqlKey), od.ownerExpr(), tableName))
 	if err != nil {
 		return nil, err
 	}
 	return od.oracleColumns(res), nil
+}
+
+// 获取列元信息, 如列名等
+func (od *OracleMetadata) GetColumns(tableNames ...string) ([]dbi.Column, error) {
+	return od.getColumns(ORACLE_COLUMN_MA_KEY, tableNames...)
 }
 
 func (od *OracleMetadata) GetPrimaryKeys(tablename string) ([]string, error) {

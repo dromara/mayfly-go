@@ -1,37 +1,7 @@
 <template>
     <el-tabs v-model="activeTabName">
         <el-tab-pane :name="approvalRecordTabName" v-if="hasApprovalRecord" :label="$t('flow.approvalRecord')">
-            <el-table :data="props.node?.properties?.tasks" stripe width="100%">
-                <el-table-column :label="$t('common.createTime')" min-width="135">
-                    <template #default="scope">
-                        {{ formatDate(scope.row.createTime) }}
-                    </template>
-                </el-table-column>
-
-                <el-table-column :label="$t('common.time')" min-width="135">
-                    <template #default="scope">
-                        {{ formatDate(scope.row.endTime) }}
-                    </template>
-                </el-table-column>
-
-                <el-table-column :label="$t('flow.approver')" min-width="100">
-                    <template #default="scope">
-                        <AccountInfo :username="scope.row.handler || ''" />
-                    </template>
-                </el-table-column>
-
-                <el-table-column :label="$t('flow.approveResult')" width="80">
-                    <template #default="scope">
-                        <EnumTag :enums="ProcinstTaskStatus" :value="scope.row.status" />
-                    </template>
-                </el-table-column>
-
-                <el-table-column :label="$t('flow.approvalRemark')" min-width="150">
-                    <template #default="scope">
-                        {{ scope.row.remark }}
-                    </template>
-                </el-table-column>
-            </el-table>
+            <ApprovalRecordTable :tasks="props.node?.properties?.tasks" />
         </el-tab-pane>
 
         <el-tab-pane :label="$t('common.basic')" :name="basicTabName">
@@ -90,13 +60,10 @@
     </el-tabs>
 </template>
 <script lang="ts" setup>
-import { isTrue, notEmpty } from '@/common/assert';
-import { formatDate } from '@/common/utils/format';
+import { isTrue, notBlank } from '@/common/assert';
 import EnumSelect from '@/components/enum-select/EnumSelect.vue';
-import EnumTag from '@/components/enum-tag/EnumTag.vue';
 import { useI18nPleaseSelect } from '@/hooks/useI18n';
-import { ProcinstTaskStatus, UserTaskCandidateType } from '@/views/flow/enums';
-import AccountInfo from '@/views/system/account/components/AccountInfo.vue';
+import { UserTaskCandidateType } from '@/views/flow/enums';
 import AccountSelectFormItem from '@/views/system/account/components/AccountSelectFormItem.vue';
 import RoleSelectFormItem from '@/views/system/role/components/RoleSelectFormItem.vue';
 import { computed, onMounted, ref, watch, type PropType } from 'vue';
@@ -106,6 +73,8 @@ import { FLOW_INSTANCE_BIZ_TYPE } from '@/views/flow/enums';
 import { procdefApi } from '@/views/flow/api';
 import FlowConditionEditor from '@/views/flow/components/FlowConditionEditor.vue';
 import type { FlowNode, NodeFormProps } from '@/views/flow/types';
+import ApprovalRecordTable from '../shared/ApprovalRecordTable.vue';
+import { useApprovalRecordTab } from '../shared/useApprovalRecordTab';
 
 interface CandidateRow {
     type: string;
@@ -148,21 +117,7 @@ const props = defineProps({
     },
 });
 
-const basicTabName = 'basic';
-const approvalRecordTabName = 'approvalRecord';
-
-// 页签可自由切换；tab 是否展示只看节点是否存在审批记录，不随当前页签隐藏
-const hasApprovalRecord = computed(() => (props.node?.properties?.tasks?.length ?? 0) > 0);
-const activeTabName = ref(basicTabName);
-
-watch(
-    () => props.node,
-    (node) => {
-        // 有审批记录时默认落在审批记录页签，方便回看上次处理结果
-        activeTabName.value = node?.properties?.tasks?.length ? approvalRecordTabName : basicTabName;
-    },
-    { immediate: true }
-);
+const { basicTabName, approvalRecordTabName, hasApprovalRecord, activeTabName } = useApprovalRecordTab(() => props.node);
 
 const form = defineModel<NodeFormProps>('modelValue', { required: true });
 
@@ -209,7 +164,7 @@ const onDeleteCandidate = (idx: number) => {
 };
 
 const confirm = () => {
-    notEmpty(taskCandidates.value, useI18nPleaseSelect('flow.taskCandidate'));
+    notBlank(taskCandidates.value, useI18nPleaseSelect('flow.taskCandidate'));
 
     // 完成条件缺失时旧实现会把任务永远停在「无人完成」或「第一人即完成」之间摇摆，
     // 后端保存流程时同样拒绝，这里提前挡住并定位到具体控件

@@ -18,7 +18,7 @@ type stalledRepoStub struct {
 }
 
 // SelectByCond 签名与 base.Repo 一致：`cond any` 而不是 *model.QueryCond
-func (s *stalledRepoStub) SelectByCond(_ any, _ ...string) ([]*entity.Proposal, error) {
+func (s *stalledRepoStub) SelectByCond(ctx context.Context, _ any, _ ...string) ([]*entity.Proposal, error) {
 	out := make([]*entity.Proposal, 0, s.n)
 	for i := 0; i < s.n; i++ {
 		out = append(out, &entity.Proposal{Id: uint64(i + 1)})

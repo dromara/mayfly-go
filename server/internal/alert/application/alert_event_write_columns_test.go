@@ -17,7 +17,7 @@ type captureEventRepo struct {
 	cols  []string
 }
 
-func (r *captureEventRepo) GetById(_ uint64, _ ...string) (*entity.AlertEvent, error) {
+func (r *captureEventRepo) GetById(ctx context.Context, _ uint64, _ ...string) (*entity.AlertEvent, error) {
 	return r.event, nil
 }
 

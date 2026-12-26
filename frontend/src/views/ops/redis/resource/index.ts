@@ -8,6 +8,9 @@ import type { ResourceAction, ResourceTarget } from '@/views/ops/resource';
 import type { ResourceVO } from '@/views/ops/resource';
 import { defineAsyncComponent } from 'vue';
 import { redisApi } from '../api';
+import { RedisDbKind, RedisKind, redisDbNodeKey, redisDbNodePath, redisNodeKey, redisNodePath } from './helpers';
+
+export { RedisDbKind, redisDbNodeKey, redisNodeKey, redisNodePath, RedisKind } from './helpers';
 
 // 凭证扩展字段：哨兵模式的节点口令存在凭证 extra 中（后端落库前加密、读取时解密）
 registerAuthCertFields(ResourceTypeEnum.Redis.value, [
@@ -29,12 +32,6 @@ const RedisInfoDialog = defineAsyncComponent(() => import('../Info.vue'));
 
 const NodeRedis = defineAsyncComponent(() => import('./NodeRedis.vue'));
 const NodeRedisDb = defineAsyncComponent(() => import('./NodeRedisDb.vue'));
-
-/**
- * redis 资源树节点 kind 常量
- */
-export const RedisKind = 'redis';
-export const RedisDbKind = 'redis-db';
 
 /**
  * RedisDataOp tab 组件对外方法契约（与 RedisDataOp.vue 的 defineExpose 通过 satisfies 双向校验）
@@ -119,8 +116,8 @@ registerCommand({
 // 实例信息接口无额外权限码（靠资源可达性控制），菜单挂基础权限码与 mongo 实例入口同口径
 registerMenu({ command: 'redis.info', kinds: [RedisKind], order: 1, permission: 'redis:base' });
 
+/** 资源列表 VO → redis 节点显式字段快照（禁止 `...x` 全量展开） */
 const toNodeParams = (x: ResourceVO, tagPath: string): RedisNodeParams => ({
-    ...x,
     code: x.code,
     name: x.name,
     host: x.host,
@@ -142,7 +139,8 @@ registerContributor({
     loadRoots: async (tagPath) => {
         const list = await listSortedResourcesByTag(ResourceTypeEnum.Redis.value, tagPath ?? '');
         return list.map((x) => ({
-            key: `${x.code}`,
+            key: redisNodeKey(x.code),
+            path: redisNodePath(x.code),
             kind: RedisKind,
             label: x.name,
             params: toNodeParams(x, tagPath ?? ''),
@@ -154,21 +152,26 @@ registerContributor({
         const dbs: TreeNodeData[] = String(redisInfo.db)
             .split(',')
             .filter((x) => x.trim() !== '')
-            .map((x: string) => ({
-                key: `${node.key}.${x.trim()}`,
-                kind: RedisDbKind,
-                label: `db${x.trim()}`,
-                params: {
-                    mode: redisInfo.mode ?? redisInfo.variant,
-                    tagPath: redisInfo.tagPath,
-                    redisName: redisInfo.name,
-                    code: redisInfo.code,
-                    db: Number(x.trim()),
-                    dbs: redisInfo.db,
-                    name: `db${x.trim()}`,
-                    keys: 0,
-                },
-            }));
+            .map((x: string) => {
+                const db = x.trim();
+                const path = redisDbNodePath(redisInfo.code, db);
+                return {
+                    key: redisDbNodeKey(redisInfo.code, db),
+                    path,
+                    kind: RedisDbKind,
+                    label: `db${db}`,
+                    params: {
+                        mode: redisInfo.mode ?? redisInfo.variant,
+                        tagPath: redisInfo.tagPath,
+                        redisName: redisInfo.name,
+                        code: redisInfo.code,
+                        db: Number(db),
+                        dbs: redisInfo.db,
+                        name: `db${db}`,
+                        keys: 0,
+                    },
+                };
+            });
 
         if (redisInfo.mode == 'cluster') {
             return dbs;

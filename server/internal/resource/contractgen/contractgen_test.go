@@ -58,7 +58,7 @@ func TestSpecsCoverKeyFields(t *testing.T) {
 		{"ResourceVO", "secretsConfigured"},
 		{"ResourceVO", "schemaVersion"},
 		{"ResourceSaveReq", "secretsClear"},
-		{"ResourceTestConnReq", "authCertName"},
+		{"ResourceTestConnReq", "authCertCode"},
 		{"ResourceQuery", "attrValue"},
 		{"ResourceChangeVO", "resourceCode"},
 		{"ResourceAttrDefSaveReq", "uniqueAttr"},

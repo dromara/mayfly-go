@@ -33,7 +33,7 @@ func readProposalGatewaySource(t *testing.T) string {
 // 必须拒绝下发受控执行许可，而不是批准后静默什么都执行不了。
 //
 // 真实数据形态：库里一条提案的 params 是 {"machineId":1,"cmd":"true"}，而
-// MachineCommandExec 收的是 authCertName/command/remark。不拦的后果是：提案能登记、
+// MachineCommandExec 收的是 authCertCode/command/remark。不拦的后果是：提案能登记、
 // 能被批准、run 被记 succeeded、提案被记 executed，而实际一次写操作都没发生且无报错。
 func TestAllowedToolsRejectsMismatchedProposalParams(t *testing.T) {
 	// 不在此重新声明形状：machinetool 的包初始化已把真声明写入注册表（本文件已 blank-import 它）。
@@ -44,7 +44,7 @@ func TestAllowedToolsRejectsMismatchedProposalParams(t *testing.T) {
 	require.Contains(t, err.Error(), "unknown parameter")
 
 	// 形状正确时正常下发「只允许这一个工具」的许可
-	allowed, err = allowedToolsForAction(context.Background(), "MachineCommandExec", `{"authCertName":"c1","command":"true","remark":"探活"}`)
+	allowed, err = allowedToolsForAction(context.Background(), "MachineCommandExec", `{"authCertCode":"c1","command":"true","remark":"探活"}`)
 	require.NoError(t, err)
 	require.Equal(t, []string{"MachineCommandExec"}, allowed)
 }
@@ -68,7 +68,7 @@ func TestAllowedToolsRejectsReadOnlyActions(t *testing.T) {
 		"登记侧必须同样拦住只读 action")
 	// 可变工具不受该闸门影响（参数形状另断于 TestAllowedToolsRejectsMismatchedProposalParams）
 	require.NoError(t, validateProposalAction(context.Background(), "MachineCommandExec",
-		`{"authCertName":"c1","command":"true","remark":"探活"}`))
+		`{"authCertCode":"c1","command":"true","remark":"探活"}`))
 }
 
 // TestProposalActionGateIsSingleSource action 准入判据必须只有一个定义点。
@@ -91,7 +91,7 @@ func TestProposalActionGateIsSingleSource(t *testing.T) {
 //
 // 曾经把声明写在 GetCommandExec() 里：下发受控执行许可（allowedToolsForAction 的参数校验）
 // 早于工具首次构造，那时 schema 表为空 → 校验走「未声明则跳过」分支静默放行。
-// 端到端实测到坏参数 {"machineId":1,"cmd":"true"} 一路漏到执行期，模型自己猜 authCertName
+// 端到端实测到坏参数 {"machineId":1,"cmd":"true"} 一路漏到执行期，模型自己猜 authCertCode
 // 猜错（ac not found）后退到不传 → 挂在参数补全中断上，白烧一次运行
 func TestBuiltinToolSchemasReadyAtPackageLoad(t *testing.T) {
 	for _, name := range []string{"MachineCommandExec", "ExecSql"} {
@@ -100,19 +100,19 @@ func TestBuiltinToolSchemasReadyAtPackageLoad(t *testing.T) {
 		require.NotEmpty(t, schema.Props)
 	}
 
-	// 提案参数规范化写回的键名必须落在工具声明的属性集内：两处各持一份 "authCertName" 字面量
+	// 提案参数规范化写回的键名必须落在工具声明的属性集内：两处各持一份 "authCertCode" 字面量
 	// （一份由反射 json tag 得出，一份是 tools.NormalizeActionParams 写回用的常量），
 	// 工具侧改了 tag 而那边没跟上，规范化就会写出一个非法键并被登记校验拒掉——这条把两者锁在一起
 	machineSchema, ok := tools.ParamSchemaOf("MachineCommandExec")
 	require.True(t, ok)
-	require.Contains(t, machineSchema.Props, "authCertName")
+	require.Contains(t, machineSchema.Props, "authCertCode")
 	require.Contains(t, machineSchema.Required, "remark", "remark 是必填：它是审批人理解执行目的的唯一来源")
 
 	// 端到端实测到的真实坏参数：必须在下发许可前就被拒
 	_, err := allowedToolsForAction(context.Background(), "MachineCommandExec", `{"machineId":1,"cmd":"true"}`)
 	require.Error(t, err, "真实坏参数必须被拦在许可下发前")
 	require.Contains(t, err.Error(), "unknown parameter")
-	require.Contains(t, err.Error(), "authCertName", "报错要列出合法属性名，否则模型/运维无从自纠")
+	require.Contains(t, err.Error(), "authCertCode", "报错要列出合法属性名，否则模型/运维无从自纠")
 }
 
 // TestAllowedToolsStillRejectsNonToolActions 原有的「action 必须是可调用工具名」守卫不受影响。

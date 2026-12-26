@@ -36,7 +36,7 @@ const props = defineProps({
     variant: { type: String, default: 'ssh' },
     title: { type: String, default: '' },
     machineCode: { type: String, default: '' },
-    authCertName: { type: String },
+    authCertCode: { type: String },
     fileId: { type: Number, default: 0 },
     path: { type: String, default: '' },
 });
@@ -77,7 +77,7 @@ const getFileContent = async () => {
             fileId: props.fileId,
             path: props.path,
             machineCode: props.machineCode,
-            authCertName: props.authCertName ?? '',
+            authCertCode: props.authCertCode ?? '',
             variant: props.variant,
         });
         if (seq !== contentSeq) return;
@@ -95,7 +95,7 @@ const getFileContent = async () => {
 
 // 重开同一路径（props 未变但 visible 由 false→true）也必须重新拉取内容
 watch(
-    [dialogVisible, () => props.fileId, () => props.path, () => props.machineCode, () => props.authCertName, () => props.variant],
+    [dialogVisible, () => props.fileId, () => props.path, () => props.machineCode, () => props.authCertCode, () => props.variant],
     ([visible]) => {
         if (visible) {
             void getFileContent();
@@ -130,7 +130,7 @@ const updateContent = async () => {
             fileId: props.fileId,
             path: props.path,
             machineCode: props.machineCode,
-            authCertName: props.authCertName ?? '',
+            authCertCode: props.authCertCode ?? '',
             variant: props.variant,
         });
         Msg.saveSuccess();

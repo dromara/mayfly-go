@@ -29,7 +29,7 @@ var En = map[i18n.MsgId]string{
 	ErrAttrRulesPatternInvalid:   "The pattern in validation rules cannot be compiled",
 	ErrAttrRulesNoStringRule:     "Data type {{.dataType}} does not support pattern/length rules",
 	ErrAttrRulesNoNumericRule:    "Data type {{.dataType}} does not support min/max rules",
-	ErrAttrRulesMinLenGtMaxLen:   "minLength cannot exceed maxLength",
+	ErrAttrRulesMinLenGtMaxLen:   "minLength and maxLength must be non-negative, and minLength cannot exceed maxLength",
 	ErrAttrRulesMinGtMax:         "min cannot exceed max",
 	ErrAttrRulesPatternOnEnum:    "The value range of {{.dataType}} is defined by options; pattern is not allowed",
 	ErrAttrRebuildCursorInvalid:  "Index rebuild checkpoint {{.cursor}} cannot be parsed",
@@ -102,4 +102,5 @@ var En = map[i18n.MsgId]string{
 	ErrResCodeImmutable:        "Resource code cannot be changed",
 	ErrResTypeMismatch:         "Resource type does not match the existing resource",
 	ErrConnTesterNotRegistered: "Connection testing is not supported for this resource type",
+	ErrAuthCertRefCodeEmpty:    "The code of the referenced public authorization credential cannot be empty",
 }

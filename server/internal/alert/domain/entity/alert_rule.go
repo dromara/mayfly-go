@@ -2,7 +2,6 @@ package entity
 
 import (
 	"database/sql/driver"
-	"encoding/json"
 	"fmt"
 	"mayfly-go/pkg/model"
 )
@@ -138,67 +137,19 @@ const (
 // ---- AlertCondition JSON 序列化支持 ----
 
 func (c AlertCondition) Value() (driver.Value, error) {
-	if c.Operator == "" && len(c.Items) == 0 {
-		return "{}", nil
-	}
-	b, err := json.Marshal(c)
-	if err != nil {
-		return nil, fmt.Errorf("marshal AlertCondition: %w", err)
-	}
-	return string(b), nil
+	return marshalJSONColumn(c, c.Operator == "" && len(c.Items) == 0, "{}", "AlertCondition")
 }
 
 func (c *AlertCondition) Scan(val interface{}) error {
-	if val == nil {
-		*c = AlertCondition{}
-		return nil
-	}
-	var b []byte
-	switch v := val.(type) {
-	case string:
-		b = []byte(v)
-	case []byte:
-		b = v
-	default:
-		return fmt.Errorf("unsupported AlertCondition scan type: %T", val)
-	}
-	if len(b) == 0 {
-		*c = AlertCondition{}
-		return nil
-	}
-	return json.Unmarshal(b, c)
+	return scanJSONColumn(val, c, "AlertCondition", func() { *c = AlertCondition{} })
 }
 
 // ---- AlertNotifyConfig JSON 序列化支持 ----
 
 func (n AlertNotifyConfig) Value() (driver.Value, error) {
-	if n.GroupWait == 0 && n.GroupInterval == 0 && n.RepeatInterval == 0 {
-		return "{}", nil
-	}
-	b, err := json.Marshal(n)
-	if err != nil {
-		return nil, fmt.Errorf("marshal AlertNotifyConfig: %w", err)
-	}
-	return string(b), nil
+	return marshalJSONColumn(n, n.GroupWait == 0 && n.GroupInterval == 0 && n.RepeatInterval == 0, "{}", "AlertNotifyConfig")
 }
 
 func (n *AlertNotifyConfig) Scan(val interface{}) error {
-	if val == nil {
-		*n = AlertNotifyConfig{}
-		return nil
-	}
-	var b []byte
-	switch v := val.(type) {
-	case string:
-		b = []byte(v)
-	case []byte:
-		b = v
-	default:
-		return fmt.Errorf("unsupported AlertNotifyConfig scan type: %T", val)
-	}
-	if len(b) == 0 {
-		*n = AlertNotifyConfig{}
-		return nil
-	}
-	return json.Unmarshal(b, n)
+	return scanJSONColumn(val, n, "AlertNotifyConfig", func() { *n = AlertNotifyConfig{} })
 }

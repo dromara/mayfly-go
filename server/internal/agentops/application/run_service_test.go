@@ -91,7 +91,7 @@ func waitStatus(t *testing.T, svc *runServiceAppImpl, runId uint64, want string)
 	t.Helper()
 	var got *entity.Run
 	require.Eventually(t, func() bool {
-		r, err := svc.GetById(runId)
+		r, err := svc.GetById(context.Background(), runId)
 		if err != nil {
 			return false
 		}
@@ -151,7 +151,7 @@ func TestEnqueueIdempotency(t *testing.T) {
 	run2 := enqueueOK(t, svc, r2)
 	require.Equal(t, run1.Id, run2.Id, "同幂等键必须命中既有运行")
 
-	cnt, err := svc.CountByCond(&entity.Run{IdempotencyKey: "alert:evt-100"})
+	cnt, err := svc.CountByCond(context.Background(), &entity.Run{IdempotencyKey: "alert:evt-100"})
 	require.NoError(t, err)
 	require.Equal(t, int64(1), cnt, "同幂等键只应落一行")
 
@@ -294,7 +294,7 @@ func TestRunCancel(t *testing.T) {
 	require.ErrorIs(t, svc.Cancel(runTestCtx(), run.Id), ErrRunNotCancelable)
 
 	// 已落库的取消原因不被覆写
-	again, gerr := svc.GetById(run.Id)
+	again, gerr := svc.GetById(context.Background(), run.Id)
 	require.NoError(t, gerr)
 	require.Equal(t, entity.RunStatusCanceled, again.Status)
 }
@@ -380,7 +380,7 @@ func TestFinishYieldsWhenTerminalWrittenElsewhere(t *testing.T) {
 	require.Equal(t, entity.RunStatusSucceeded, status, "计算出的终态仍回传供日志使用")
 	require.False(t, won, "没抢到终态写入时必须报告未抢到")
 
-	got, err := svc.GetById(run.Id)
+	got, err := svc.GetById(context.Background(), run.Id)
 	require.NoError(t, err)
 	require.Equal(t, entity.RunStatusCanceled, got.Status, "已取消的运行不被迟到的终态覆写")
 	require.Empty(t, got.Summary, "被取消的运行不得落入晚到的结果内容")
@@ -418,16 +418,16 @@ func TestSweepInterruptedRunsByLeaseExpiry(t *testing.T) {
 
 	require.NoError(t, svc.SweepInterruptedRuns(runTestCtx()))
 
-	gotMine, err := svc.GetById(mine.Id)
+	gotMine, err := svc.GetById(context.Background(), mine.Id)
 	require.NoError(t, err)
 	require.Equal(t, entity.RunStatusFailed, gotMine.Status, "本实例过期残留必须被收尾")
 	require.Contains(t, gotMine.Err, "lease expired")
 
-	gotTheirs, err := svc.GetById(theirs.Id)
+	gotTheirs, err := svc.GetById(context.Background(), theirs.Id)
 	require.NoError(t, err)
 	require.Equal(t, entity.RunStatusFailed, gotTheirs.Status, "其他实例的过期残留同样要收尾（按归属判定会永久漏掉）")
 
-	gotLive, err := svc.GetById(live.Id)
+	gotLive, err := svc.GetById(context.Background(), live.Id)
 	require.NoError(t, err)
 	require.Equal(t, entity.RunStatusRunning, gotLive.Status, "未超租约的运行不得被误杀")
 }
@@ -454,7 +454,7 @@ func TestSweepLeaseHonorsPerRunTimeout(t *testing.T) {
 
 	require.NoError(t, svc.SweepInterruptedRuns(runTestCtx()))
 
-	got, err := svc.GetById(short.Id)
+	got, err := svc.GetById(context.Background(), short.Id)
 	require.NoError(t, err)
 	require.Equal(t, entity.RunStatusFailed, got.Status, "租约必须用运行自身超时，而非服务默认值")
 }
@@ -599,7 +599,7 @@ func TestGetPageList(t *testing.T) {
 	manual.TriggerType = entity.TriggerTypeManual
 	enqueueOK(t, svc, manual)
 
-	page, err := svc.GetPageList(&entity.Run{TriggerType: entity.TriggerTypeCron}, model.PageParam{PageNum: 1, PageSize: 10})
+	page, err := svc.GetPageList(context.Background(), &entity.Run{TriggerType: entity.TriggerTypeCron}, model.PageParam{PageNum: 1, PageSize: 10})
 	require.NoError(t, err)
 	require.Equal(t, int64(1), page.Total)
 	require.Equal(t, "task-1", page.List[0].TriggerRef)
@@ -634,12 +634,12 @@ func TestGetPageListOwnerFilterIsStrict(t *testing.T) {
 		enqueueOK(t, svc, req)
 	}
 
-	own, err := svc.GetPageList(&entity.Run{OwnerAccountId: 8}, model.PageParam{PageNum: 1, PageSize: 20})
+	own, err := svc.GetPageList(context.Background(), &entity.Run{OwnerAccountId: 8}, model.PageParam{PageNum: 1, PageSize: 20})
 	require.NoError(t, err)
 	require.Equal(t, int64(1), own.Total, "按 owner=8 收窄只能拿到自己的运行")
 	require.Equal(t, uint64(8), own.List[0].OwnerAccountId)
 
-	other, err := svc.GetPageList(&entity.Run{OwnerAccountId: 7}, model.PageParam{PageNum: 1, PageSize: 20})
+	other, err := svc.GetPageList(context.Background(), &entity.Run{OwnerAccountId: 7}, model.PageParam{PageNum: 1, PageSize: 20})
 	require.NoError(t, err)
 	require.Equal(t, int64(2), other.Total, "owner=7 应有两条")
 	for _, run := range other.List {
@@ -647,7 +647,7 @@ func TestGetPageListOwnerFilterIsStrict(t *testing.T) {
 	}
 
 	// 零值 owner 不加过滤（基座语义）：这就是 api 层必须自己把无权限账号的 id 填进去的原因
-	all, err := svc.GetPageList(&entity.Run{}, model.PageParam{PageNum: 1, PageSize: 20})
+	all, err := svc.GetPageList(context.Background(), &entity.Run{}, model.PageParam{PageNum: 1, PageSize: 20})
 	require.NoError(t, err)
 	require.Equal(t, int64(3), all.Total, "owner 为零值时条件被忽略、返回全量（所以收窄不能依赖零值）")
 }
@@ -685,14 +685,14 @@ func TestGetPageListFiltersConversationAndParentRun(t *testing.T) {
 		require.NotZero(t, got.ConversationId, "前置条件不成立：会话 id 未回写，后面的按会话筛会退化成零值不过滤")
 	}
 
-	byConv, err := svc.GetPageList(&entity.Run{ConversationId: 9001}, model.PageParam{PageNum: 1, PageSize: 20})
+	byConv, err := svc.GetPageList(context.Background(), &entity.Run{ConversationId: 9001}, model.PageParam{PageNum: 1, PageSize: 20})
 	require.NoError(t, err)
 	require.Equal(t, int64(2), byConv.Total, "按会话筛运行应只拿到该会话产生的两条；拿到全量说明这个筛选维度是死的")
 	for _, run := range byConv.List {
 		require.Equal(t, uint64(9001), run.ConversationId, "结果里混进了别的会话的运行，等于没筛")
 	}
 
-	byParent, err := svc.GetPageList(&entity.Run{ParentRunId: 11}, model.PageParam{PageNum: 1, PageSize: 20})
+	byParent, err := svc.GetPageList(context.Background(), &entity.Run{ParentRunId: 11}, model.PageParam{PageNum: 1, PageSize: 20})
 	require.NoError(t, err)
 	require.Equal(t, int64(2), byParent.Total, "按父运行筛编排子运行应只拿到这次编排的两条；拿到全量说明声明了却不生效")
 	for _, run := range byParent.List {

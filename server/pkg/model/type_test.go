@@ -61,3 +61,19 @@ func TestExtraDataPresenceConsistency(t *testing.T) {
 	require.False(t, ok, "写 false 后键应消失（等价于未配置）")
 	require.False(t, e.GetExtraBool("skipValidation"))
 }
+
+// Slice.Scan 与 Map.Scan 同口径：兼容 []byte（MySQL 等）与 string（SQLite 等 TEXT 列）两种驱动返回形态。
+// 只认 []byte 会把 SQLite 上已有的 JSON 列表静默读成空切片。
+func TestSliceScanSupportsStringAndBytes(t *testing.T) {
+	var fromString Slice[string]
+	require.NoError(t, fromString.Scan(`["a","b"]`))
+	require.Equal(t, Slice[string]{"a", "b"}, fromString)
+
+	var fromBytes Slice[uint64]
+	require.NoError(t, fromBytes.Scan([]byte(`[1,2,3]`)))
+	require.Equal(t, Slice[uint64]{1, 2, 3}, fromBytes)
+
+	var empty Slice[string]
+	require.NoError(t, empty.Scan(""))
+	require.Empty(t, empty)
+}

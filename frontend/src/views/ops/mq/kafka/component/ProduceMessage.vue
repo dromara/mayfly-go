@@ -39,6 +39,7 @@ import { Msg } from '@/hooks/useI18n';
 import { AutoForm, type AutoFormItem } from '@/components/auto-form';
 import { defineAsyncComponent, reactive, ref, toRefs, watch } from 'vue';
 import { mqApi } from '../../api';
+import { KAFKA_CODEC_OPTIONS } from './kafkaCodecOptions';
 
 const MonacoEditor = defineAsyncComponent(() => import('@/components/monaco/MonacoEditor.vue'));
 
@@ -94,14 +95,7 @@ const produceItems: AutoFormItem[] = [
         span: 6,
         placeholder: 'mq.kafka.compressionPlaceholder',
         props: { teleported: false },
-        // 压缩算法是协议标识，不做 i18n 翻译（raw 避免撞到同名文案 key）
-        options: [
-            { label: 'none', value: '', raw: true },
-            { label: 'gzip', value: 'gzip', raw: true },
-            { label: 'lz4', value: 'lz4', raw: true },
-            { label: 'zstd', value: 'zstd', raw: true },
-            { label: 'snappy', value: 'snappy', raw: true },
-        ],
+        options: KAFKA_CODEC_OPTIONS,
     },
 ];
 

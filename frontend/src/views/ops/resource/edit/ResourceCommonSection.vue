@@ -29,9 +29,10 @@
             <el-tree-select
                 v-model="formData.tags"
                 :data="tagOptions"
+                :default-expanded-keys="expandedTagKeys"
                 multiple
-                check-strictly
                 show-checkbox
+                check-strictly
                 filterable
                 clearable
                 :loading="tagLoading"
@@ -69,6 +70,7 @@ import { TagResourceTypeEnum } from '@/common/commonEnum';
 import { relateTagItem } from '@/views/ops/component';
 import { getResourceTypeDesc, resourceTypeIcon } from '../model/useResourceTypes';
 import type { ResourceFormModel, ResourceTypeDesc } from '../types';
+import { toAncestorTagPaths } from '@/views/ops/tag/codePath';
 
 /**
  * 公共分组：资源类型（仅新增时展示，统一创建入口内选择）/ 名称 / 备注 / 标签 /
@@ -118,16 +120,21 @@ interface TagSelectOption {
 const tagOptions = ref<TagSelectOption[]>([]);
 const tagLoading = ref(false);
 
+// 选中分组的祖先路径默认展开（含多层），不依赖选项是否已异步加载；
+// 用签名稳定数组引用，勾选其它分组时不会把用户手动收起的祖先重新展开
+const expandedTagKeySig = computed(() => toAncestorTagPaths(form.value.tags).sort().join('\n'));
+const expandedTagKeys = computed(() => (expandedTagKeySig.value ? expandedTagKeySig.value.split('\n') : []));
+
 /** 分组选项：只保留标签节点；资源叶子的 codePath 含资源自身段（1|code/），
- *  被选中当成「分组」保存后会让后端把资源节点再追加一次，产生重复路径 */
-const flattenTags = (nodes: TagTreeNode[], prefix: string[] = []): TagSelectOption[] => {
+ *  被选中当成「分组」保存后会让后端把资源节点再追加一次，产生重复路径。
+ *  节点按树层级展示，label 只取自身名称，不拼接祖先路径 */
+const flattenTags = (nodes: TagTreeNode[]): TagSelectOption[] => {
     const out: TagSelectOption[] = [];
     for (const node of nodes ?? []) {
         if (node.type !== TagResourceTypeEnum.Tag.value) {
             continue;
         }
-        const path = [...prefix, node.name];
-        out.push({ value: node.codePath, label: path.join('/'), children: flattenTags(node.children ?? [], path) });
+        out.push({ value: node.codePath, label: node.name, children: flattenTags(node.children ?? []) });
     }
     return out;
 };
@@ -135,7 +142,7 @@ const flattenTags = (nodes: TagTreeNode[], prefix: string[] = []): TagSelectOpti
 onMounted(async () => {
     tagLoading.value = true;
     try {
-        const tags = await tagApi.getTagTrees.request({ flatten: '0' });
+        const tags = await tagApi.getTagTrees.request();
         tagOptions.value = flattenTags(tags ?? []);
     } catch {
         // 失败由统一请求层 toast；标签选项为空不阻塞表单其余字段

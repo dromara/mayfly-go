@@ -28,7 +28,7 @@ type DbTransferTask struct {
 	dbTransferTaskApp transfer.DbTransferTask `inject:"T"`
 	dbTransferFileApp transfer.DbTransferFile `inject:"T"`
 	dbApp             application.Db          `inject:"T"`
-	tagApp            tagapp.TagTreeService   `inject:"T"`
+	tagApp            tagapp.TagTreeReader    `inject:"T"`
 	accessApp         accessapp.Access        `inject:"T"`
 	dbSQLExecApp      sqlexec.DbSQLExec       `inject:"T"`
 	fileApp           fileapp.File            `inject:"T"`
@@ -86,7 +86,7 @@ func (d *DbTransferTask) Tasks(rc *req.Ctx) {
 		return
 	}
 
-	res, err := d.dbTransferTaskApp.GetPageList(queryCond)
+	res, err := d.dbTransferTaskApp.GetPageList(rc.MetaCtx, queryCond)
 	biz.ErrIsNil(err)
 	resVo := model.PageResultConv[*entity.DbTransferTask, *vo.DbTransferTaskListVO](res)
 
@@ -126,7 +126,7 @@ func (d *DbTransferTask) SaveTask(rc *req.Ctx) {
 	reqForm, task := rc.BindJsonAndCopyTo[form.DbTransferTaskForm, entity.DbTransferTask]()
 
 	if task.Id > 0 {
-		existing, err := d.dbTransferTaskApp.GetById(task.Id)
+		existing, err := d.dbTransferTaskApp.GetById(rc.MetaCtx, task.Id)
 		biz.ErrIsNil(err)
 		d.assertTaskAccess(rc, existing)
 	}
@@ -140,7 +140,7 @@ func (d *DbTransferTask) DeleteTask(rc *req.Ctx) {
 	rc.ReqParam = taskId
 
 	for _, id := range strings.Split(taskId, ",") {
-		task, err := d.dbTransferTaskApp.GetById(cast.ToUint64(id))
+		task, err := d.dbTransferTaskApp.GetById(rc.MetaCtx, cast.ToUint64(id))
 		biz.ErrIsNil(err)
 		d.assertTaskAccess(rc, task)
 		biz.ErrIsNil(d.dbTransferTaskApp.Delete(rc.MetaCtx, task.Id))
@@ -151,7 +151,7 @@ func (d *DbTransferTask) ChangeStatus(rc *req.Ctx) {
 	form := rc.BindJson[form.DbTransferTaskStatusForm]()
 	rc.ReqParam = form
 
-	task, err := d.dbTransferTaskApp.GetById(form.Id)
+	task, err := d.dbTransferTaskApp.GetById(rc.MetaCtx, form.Id)
 	biz.ErrIsNil(err)
 	d.assertTaskAccess(rc, task)
 	task.Status = form.Status
@@ -160,7 +160,7 @@ func (d *DbTransferTask) ChangeStatus(rc *req.Ctx) {
 
 func (d *DbTransferTask) Run(rc *req.Ctx) {
 	taskId := cast.ToUint64(rc.PathParam("taskId"))
-	task, err := d.dbTransferTaskApp.GetById(taskId)
+	task, err := d.dbTransferTaskApp.GetById(rc.MetaCtx, taskId)
 	biz.ErrIsNil(err)
 	d.assertTaskAccess(rc, task)
 	rc.ReqParam = taskId
@@ -172,7 +172,7 @@ func (d *DbTransferTask) Run(rc *req.Ctx) {
 
 func (d *DbTransferTask) Stop(rc *req.Ctx) {
 	taskId := cast.ToUint64(rc.PathParam("taskId"))
-	task, err := d.dbTransferTaskApp.GetById(taskId)
+	task, err := d.dbTransferTaskApp.GetById(rc.MetaCtx, taskId)
 	biz.ErrIsNil(err)
 	d.assertTaskAccess(rc, task)
 	biz.ErrIsNil(d.dbTransferTaskApp.Stop(rc.MetaCtx, taskId))
@@ -181,7 +181,7 @@ func (d *DbTransferTask) Stop(rc *req.Ctx) {
 // Verify 数据校验：异步执行，返回日志id（日志Resp中可查询校验报告）
 func (d *DbTransferTask) Verify(rc *req.Ctx) {
 	taskId := cast.ToUint64(rc.PathParam("taskId"))
-	task, err := d.dbTransferTaskApp.GetById(taskId)
+	task, err := d.dbTransferTaskApp.GetById(rc.MetaCtx, taskId)
 	biz.ErrIsNil(err)
 	d.assertTaskAccess(rc, task)
 	rc.ReqParam = taskId
@@ -193,13 +193,13 @@ func (d *DbTransferTask) Verify(rc *req.Ctx) {
 
 func (d *DbTransferTask) Files(rc *req.Ctx) {
 	taskId := cast.ToUint64(rc.PathParam("taskId"))
-	task, err := d.dbTransferTaskApp.GetById(taskId)
+	task, err := d.dbTransferTaskApp.GetById(rc.MetaCtx, taskId)
 	biz.ErrIsNil(err)
 	d.assertTaskAccess(rc, task)
 	queryCond := rc.BindQuery[entity.DbTransferFileQuery]()
 	queryCond.TaskId = taskId
 
-	res, err := d.dbTransferFileApp.GetPageList(queryCond)
+	res, err := d.dbTransferFileApp.GetPageList(rc.MetaCtx, queryCond)
 	biz.ErrIsNil(err)
 	rc.ResData = res
 }
@@ -209,7 +209,7 @@ func (d *DbTransferTask) Files(rc *req.Ctx) {
 // 导出文件（含整库明文数据）写入时声明为私有，通用文件路由 GET /sys/files/:key 会拒读它，
 // 因此本入口是唯一取流通道：权限码由框架在进 handler 前校验，下载行为本身必须留痕（数据外泄取证）
 func (d *DbTransferTask) FileContent(rc *req.Ctx) {
-	tFile, err := d.dbTransferFileApp.GetById(cast.ToUint64(rc.PathParam("fileId")))
+	tFile, err := d.dbTransferFileApp.GetById(rc.MetaCtx, cast.ToUint64(rc.PathParam("fileId")))
 	biz.IsTrue(tFile != nil && err == nil, "file not found")
 	d.assertFileTaskAccess(rc, tFile)
 	biz.NotEmpty(tFile.FileKey, "the export file is not available yet")
@@ -232,7 +232,7 @@ func (d *DbTransferTask) FileDel(rc *req.Ctx) {
 	fileId := rc.PathParam("fileId")
 	ids := parseFileIds(fileId)
 	for _, id := range ids {
-		file, err := d.dbTransferFileApp.GetById(id)
+		file, err := d.dbTransferFileApp.GetById(rc.MetaCtx, id)
 		biz.ErrIsNil(err)
 		biz.IsTrue(file != nil, "file not found")
 		d.assertFileTaskAccess(rc, file)
@@ -254,7 +254,7 @@ func (d *DbTransferTask) assertTaskAccess(rc *req.Ctx, task *entity.DbTransferTa
 
 func (d *DbTransferTask) assertFileTaskAccess(rc *req.Ctx, file *entity.DbTransferFile) {
 	biz.IsTrue(file != nil && file.TaskId > 0, "file not found")
-	task, err := d.dbTransferTaskApp.GetById(file.TaskId)
+	task, err := d.dbTransferTaskApp.GetById(rc.MetaCtx, file.TaskId)
 	biz.ErrIsNil(err)
 	d.assertTaskAccess(rc, task)
 }
@@ -276,7 +276,7 @@ func (d *DbTransferTask) FileRun(rc *req.Ctx) {
 
 	rc.ReqParam = fm
 
-	tFile, err := d.dbTransferFileApp.GetById(fm.Id)
+	tFile, err := d.dbTransferFileApp.GetById(rc.MetaCtx, fm.Id)
 	biz.IsTrue(tFile != nil && err == nil, "file not found")
 	d.assertFileTaskAccess(rc, tFile)
 
@@ -325,23 +325,23 @@ func (d *DbTransferTask) FileRun(rc *req.Ctx) {
 // 列表不返回运行日志内容，避免日志较多时单次响应体过大，运行日志由 LogRun 按日志 id 单条获取
 func (d *DbTransferTask) Logs(rc *req.Ctx) {
 	taskId := cast.ToUint64(rc.PathParam("taskId"))
-	task, err := d.dbTransferTaskApp.GetById(taskId)
+	task, err := d.dbTransferTaskApp.GetById(rc.MetaCtx, taskId)
 	biz.ErrIsNil(err)
 	d.assertTaskAccess(rc, task)
 	// 任务 id 以路径参数为准，覆盖 query 中可能传入的同名参数
 	queryCond := rc.BindQuery[entity.DbTransferLogQuery]()
 	queryCond.TaskId = cast.ToUint64(rc.PathParam("taskId"))
 
-	res, err := d.dbTransferTaskApp.GetLogPageList(queryCond, "create_time DESC")
+	res, err := d.dbTransferTaskApp.GetLogPageList(rc.MetaCtx, queryCond, "create_time DESC")
 	biz.ErrIsNil(err)
 	rc.ResData = model.PageResultConv[*entity.DbTransferLog, *vo.DbTransferLogListVO](res)
 }
 
 // LogRun 获取单条执行日志的运行日志内容（执行中的日志取缓存，保证实时视图看到最新内容）
 func (d *DbTransferTask) LogRun(rc *req.Ctx) {
-	log, err := d.dbTransferTaskApp.GetLogWithRunLog(cast.ToUint64(rc.PathParam("logId")))
+	log, err := d.dbTransferTaskApp.GetLogWithRunLog(rc.MetaCtx, cast.ToUint64(rc.PathParam("logId")))
 	biz.ErrIsNil(err)
-	task, err := d.dbTransferTaskApp.GetById(log.TaskId)
+	task, err := d.dbTransferTaskApp.GetById(rc.MetaCtx, log.TaskId)
 	biz.ErrIsNil(err)
 	d.assertTaskAccess(rc, task)
 	rc.ResData = &vo.DbTransferLogRunVO{Id: log.Id, Status: log.Status, RunLog: log.RunLog}

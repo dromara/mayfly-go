@@ -1,6 +1,7 @@
 package application
 
 import (
+	"fmt"
 	"sort"
 	"strings"
 
@@ -28,21 +29,46 @@ func hooksOf(rt *typeRuntime) []string {
 		{"normalizer", rt.normalizer.factory != nil},
 		{"validator", rt.validator.factory != nil},
 		{"deleteGuard", rt.guard.factory != nil},
+		{"deleteCleaner", rt.cleaner.factory != nil},
 		{"connTester", rt.tester.factory != nil},
 		{"changeListener", rt.listener.factory != nil},
-		{"tagSubtree", rt.subtreeBuilder.factory != nil},
 		{"describer", rt.describer.factory != nil},
 		{"hydrator", rt.hydrator.factory != nil},
 		{"targets", rt.targets.factory != nil},
 		{"metrics", rt.metrics.factory != nil},
 	}
-	hooks := make([]string, 0, len(candidates))
+	hooks := make([]string, 0, len(candidates)+1)
 	for _, c := range candidates {
 		if c.enabled {
 			hooks = append(hooks, c.name)
 		}
+		// tagNodes 固定排在 changeListener 之后、describer 之前
+		if c.name == "changeListener" {
+			hooks = append(hooks, tagNodesHook(rt)...)
+		}
 	}
 	return hooks
+}
+
+// tagNodesHook 渲染标签节点 provider 摘要：tagNodes(key@order,...)（按 (order, key) 升序）；
+// 无 provider 返回 nil（不列入 hooks）。
+func tagNodesHook(rt *typeRuntime) []string {
+	if len(rt.tagNodeProviders) == 0 {
+		return nil
+	}
+	regs := make([]*tagNodeProviderReg, 0, len(rt.tagNodeProviders))
+	regs = append(regs, rt.tagNodeProviders...)
+	sort.Slice(regs, func(i, j int) bool {
+		if regs[i].order != regs[j].order {
+			return regs[i].order < regs[j].order
+		}
+		return regs[i].key < regs[j].key
+	})
+	parts := make([]string, 0, len(regs))
+	for _, reg := range regs {
+		parts = append(parts, fmt.Sprintf("%s@%d", reg.key, reg.order))
+	}
+	return []string{"tagNodes(" + strings.Join(parts, ",") + ")"}
 }
 
 // RegistrySummary 汇总全部已注册类型的装配情况（按类型值升序）。

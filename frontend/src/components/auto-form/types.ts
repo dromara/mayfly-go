@@ -32,6 +32,7 @@ export type AutoFormItemType =
     | 'textarea' // 文本域
     | 'select' // 下拉选择（options）
     | 'enum' // 枚举下拉选择（enums，EnumValue 对象）
+    | 'multiEnum' // 多选枚举下拉（options，值为数组）
     | 'radio' // 单选组（enums）
     | 'switch' // 开关
     | 'date' // 日期选择
@@ -86,7 +87,7 @@ export interface AutoFormOptionConfig {
     options?: AutoFormSelectOption[] | ((form: AutoFormData) => Promise<AutoFormSelectOption[]>);
     /** 枚举对象或枚举子集数组（type='enum' 时使用，数组仅渲染传入的枚举项） */
     enums?: Record<string, EnumValue> | EnumValue[];
-    /** 是否多选（select / enum 类型） */
+    /** 是否多选（select / enum / multiEnum 类型） */
     multiple?: boolean;
     /** 从选项中剔除的值（如按场景隐藏某类凭证类型） */
     excludeValues?: unknown[];
@@ -273,6 +274,7 @@ export const CONTROL_REGISTRY: Record<AutoFormItemType, ControlDescriptor> = {
     textarea: { selectPrompt: false, jsonCompilable: true },
     select: { selectPrompt: true, jsonCompilable: true },
     enum: { selectPrompt: true, jsonCompilable: false },
+    multiEnum: { selectPrompt: true, jsonCompilable: false },
     radio: { selectPrompt: true, jsonCompilable: false },
     switch: { selectPrompt: false, jsonCompilable: true },
     date: { selectPrompt: true, jsonCompilable: true },

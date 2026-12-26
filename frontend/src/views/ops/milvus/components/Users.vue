@@ -8,13 +8,14 @@
         </data-table>
     </div>
 
-    <el-dialog v-model="createDialog.visible" :title="$t('milvus.createUser')" width="500px" :close-on-click-modal="false">
-        <auto-form ref="createFormRef" v-model="createForm" :items="createItems" label-width="auto" />
-        <template #footer>
-            <el-button :disabled="createLoading" @click="createDialog.visible = false">{{ $t('common.cancel') }}</el-button>
-            <el-button type="primary" @click="submitCreate" :loading="createLoading">{{ $t('common.confirm') }}</el-button>
-        </template>
-    </el-dialog>
+    <MilvusCreateDialog
+        v-model:visible="createDialog.visible"
+        v-model:form="createForm"
+        :title="$t('milvus.createUser')"
+        :items="createItems"
+        :loading="createLoading"
+        @confirm="submitCreate"
+    />
 
     <el-dialog v-model="passwordDialog.visible" :title="$t('login.changePassword')" width="500px" :close-on-click-modal="false">
         <auto-form ref="passwordFormRef" v-model="passwordForm" :items="passwordItems" label-width="auto" />
@@ -55,6 +56,7 @@ import { computed, onMounted, ref, useTemplateRef, watch } from 'vue';
 import { milvusApi, perms } from '../api';
 import type { IUser } from '../types';
 import { useMilvusCreateDialog } from './composables/useMilvusCreateDialog';
+import MilvusCreateDialog from './MilvusCreateDialog.vue';
 
 const props = defineProps<{
     milvusCode: string;
@@ -144,7 +146,7 @@ const loadList = async () => {
     }
 };
 
-const { createDialog, createFormRef, createLoading, createForm, handleCreate, submitCreate } = useMilvusCreateDialog({
+const { createDialog, createLoading, createForm, handleCreate, submitCreate } = useMilvusCreateDialog({
     initialForm: () => ({ username: '', password: '' }),
     submit: (form) => milvusApi.createUser(props.milvusCode, form),
     reload: () => loadList(),
@@ -230,7 +232,7 @@ onMounted(() => {
     void loadList();
 });
 
-watch([() => props.milvusCode, () => milvusStore.authCertName], () => {
+watch([() => props.milvusCode, () => milvusStore.authCertCode], () => {
     // 仅清空本面板数据；不清空共享 store（否则切到 Collections 等页签时库/集合状态丢失）
     list.value = [];
     void loadList();

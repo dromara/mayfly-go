@@ -9,6 +9,7 @@
 <script lang="ts" setup>
 import { computed, onMounted, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
+import { useFocusSelect } from '@/hooks/useFocusSelect';
 import { roleApi } from '../../api';
 import type { SysRole } from '../../types';
 
@@ -29,15 +30,7 @@ const { t } = useI18n();
 
 const displayLabel = computed(() => props.label ?? t('common.role'));
 
-const focusSelect = (el: unknown) => {
-    if (!props.focus || !el) {
-        return;
-    }
-    const select = el as { focus?: () => void };
-    if (typeof select.focus === 'function') {
-        select.focus();
-    }
-};
+const focusSelect = useFocusSelect(() => props.focus);
 
 onMounted(() => {
     void getRole();

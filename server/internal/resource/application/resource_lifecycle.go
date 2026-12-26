@@ -2,12 +2,14 @@ package application
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"mayfly-go/internal/resource/domain/entity"
 	"mayfly-go/internal/resource/imsg"
 	tagdto "mayfly-go/internal/tag/application/dto"
 	tagentity "mayfly-go/internal/tag/domain/entity"
 	"mayfly-go/pkg/base"
+	"mayfly-go/pkg/model"
 )
 
 // 资源生命周期：删除与启停（含 DeleteGuard 与连接池回收）。
@@ -18,7 +20,7 @@ func (s *resourceAppImpl) Delete(ctx context.Context, code string) error {
 	if err != nil {
 		return err
 	}
-	if err := s.checkAccess(ctx, old.Type, code, true); err != nil {
+	if err := s.checkAccess(ctx, old.Type, old.Code, true); err != nil {
 		return err
 	}
 	rt, err := getRuntime(old.Type)
@@ -40,7 +42,10 @@ func (s *resourceAppImpl) Delete(ctx context.Context, code string) error {
 		}
 	}
 	err = base.Tx(ctx, func(txCtx context.Context) error {
-		if err := s.resourceRepo.SoftDelete(txCtx, code); err != nil {
+		if err := s.resourceRepo.SoftDelete(txCtx, old.Code); err != nil {
+			if errors.Is(err, model.ErrNotFound) {
+				return ErrResourceNotFound
+			}
 			return err
 		}
 		// 类型专属从属数据清理与资源删除同事务：清理失败整体回滚，不留半删状态
@@ -49,30 +54,27 @@ func (s *resourceAppImpl) Delete(ctx context.Context, code string) error {
 				return err
 			}
 		}
-		if err := attrIndexDeleteByResource(txCtx, s.indexRepo, old.Type, code); err != nil {
+		if err := attrIndexDeleteByResource(txCtx, s.indexRepo, old.Type, old.Code); err != nil {
 			return err
 		}
 		if err := s.changeRepo.Insert(txCtx, &entity.ResourceChange{
-			ResourceCode: code, ResourceType: old.Type, Action: entity.ChangeActionDelete, Diff: "[]",
+			ResourceCode: old.Code, ResourceType: old.Type, Action: entity.ChangeActionDelete, Diff: "[]",
 		}); err != nil {
 			return err
 		}
 		if def.Capabilities.UsesAuthCert && s.authCertApp != nil {
-			if err := s.authCertApp.RelateAuthCert(txCtx, &tagdto.RelateAuthCert{
-				ResourceCode: code,
+			// 仅同步凭证事实行（清空），标签树删除由下面的 RemoveResource 统一完成
+			if _, err := s.authCertApp.SyncResourceAuthCerts(txCtx, &tagdto.RelateAuthCert{
+				ResourceCode: old.Code,
 				ResourceType: tagentity.TagType(old.Type),
 				AuthCerts:    []*tagentity.ResourceAuthCert{},
 			}); err != nil {
 				return err
 			}
 		}
-		if s.tagApp != nil {
-			if err := s.tagApp.SaveResourceTag(txCtx, &tagdto.SaveResourceTag{
-				ParentTagCodePaths: []string{},
-				ResourceTag:        &tagdto.ResourceTag{Code: code, Type: tagentity.TagType(old.Type), Name: old.Name},
-			}); err != nil {
-				return err
-			}
+		// 资源标签子树由唯一投影写者按资源身份移除（连同后代与团队关联）
+		if err := s.RemoveResource(txCtx, old.Type, old.Code); err != nil {
+			return err
 		}
 		notifyListenerAfterCommit(txCtx, rt.listener.get(), old, func(c context.Context, l ChangeListener, r *entity.Resource) {
 			l.AfterDelete(c, r)
@@ -91,8 +93,12 @@ func (s *resourceAppImpl) ChangeStatus(ctx context.Context, code string, status 
 	if err != nil {
 		return err
 	}
-	if err := s.checkAccess(ctx, old.Type, code, true); err != nil {
+	if err := s.checkAccess(ctx, old.Type, old.Code, true); err != nil {
 		return err
+	}
+	// 同状态重复启停幂等：不写变更记录、不回调监听器
+	if old.Status == status {
+		return nil
 	}
 	// 启停是全类型统一能力（t_resource.status 公共列）：不再按类型能力位分支，
 	// 停用资源由快照入口（GetSnapshotByCode/ListSnapshots*）拒绝被连接构建消费
@@ -101,11 +107,11 @@ func (s *resourceAppImpl) ChangeStatus(ctx context.Context, code string, status 
 		return err
 	}
 	return base.Tx(ctx, func(txCtx context.Context) error {
-		if err := s.resourceRepo.UpdateStatus(txCtx, code, status); err != nil {
+		if err := s.resourceRepo.UpdateStatus(txCtx, old.Code, status); err != nil {
 			return err
 		}
 		if err := s.changeRepo.Insert(txCtx, &entity.ResourceChange{
-			ResourceCode: code, ResourceType: old.Type, Action: entity.ChangeActionStatus,
+			ResourceCode: old.Code, ResourceType: old.Type, Action: entity.ChangeActionStatus,
 			Diff: fmt.Sprintf(`[{"key":"status","old":%d,"new":%d}]`, old.Status, status),
 		}); err != nil {
 			return err

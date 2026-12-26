@@ -2,6 +2,7 @@ package guac
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -94,7 +95,7 @@ func (rt *ReconnectableTunnel) IsClosed() bool {
 }
 
 // Reconnect 尝试重新连接（线程安全）
-func (rt *ReconnectableTunnel) Reconnect() error {
+func (rt *ReconnectableTunnel) Reconnect(ctx context.Context) error {
 	// 使用互斥锁防止并发重连
 	rt.reconnectMu.Lock()
 	defer rt.reconnectMu.Unlock()
@@ -120,7 +121,7 @@ func (rt *ReconnectableTunnel) Reconnect() error {
 	time.Sleep(time.Second * time.Duration(retryCount))
 
 	// 重新建立连接
-	newTunnel, err := DoConnectWithoutRetry(rt.query, rt.parameters, rt.username)
+	newTunnel, err := DoConnectWithoutRetry(ctx, rt.query, rt.parameters, rt.username)
 	if err != nil {
 		rt.lastError = err
 		logx.Errorf("reconnect failed: %v", err)
@@ -139,8 +140,8 @@ func (rt *ReconnectableTunnel) GetLastError() error {
 }
 
 // DoConnect 创建支持重连的 Tunnel
-func DoConnect(query url.Values, parameters map[string]string, username string) (Tunnel, error) {
-	tunnel, err := DoConnectWithoutRetry(query, parameters, username)
+func DoConnect(ctx context.Context, query url.Values, parameters map[string]string, username string) (Tunnel, error) {
+	tunnel, err := DoConnectWithoutRetry(ctx, query, parameters, username)
 	if err != nil {
 		return nil, err
 	}
@@ -148,7 +149,7 @@ func DoConnect(query url.Values, parameters map[string]string, username string) 
 }
 
 // DoConnectWithoutRetry 原始的连接函数（不支持重连）
-func DoConnectWithoutRetry(query url.Values, parameters map[string]string, username string) (Tunnel, error) {
+func DoConnectWithoutRetry(ctx context.Context, query url.Values, parameters map[string]string, username string) (Tunnel, error) {
 	conf := NewGuacamoleConfiguration()
 
 	// 创建 parameters 的副本，避免并发修改导致的 "concurrent map writes" 错误
@@ -205,7 +206,7 @@ func DoConnectWithoutRetry(query url.Values, parameters map[string]string, usern
 
 	logx.Debug("Connecting to guacd")
 
-	machineConfig := config.GetMachine()
+	machineConfig := config.GetMachine(ctx)
 	if machineConfig.GuacdHost == "" {
 		return nil, errorx.NewBiz("please configure guacd connection info in 'System Config - Machine Config'")
 	}
@@ -237,7 +238,7 @@ func DoConnectWithoutRetry(query url.Values, parameters map[string]string, usern
 }
 
 // WsToGuacd 处理从 WebSocket 到 Guacd 的消息转发，支持自动重连
-func WsToGuacd(ws *websocket.Conn, tunnel Tunnel, guacd io.Writer) {
+func WsToGuacd(ctx context.Context, ws *websocket.Conn, tunnel Tunnel, guacd io.Writer) {
 	var reconnectableTunnel *ReconnectableTunnel
 	if rt, ok := tunnel.(*ReconnectableTunnel); ok {
 		reconnectableTunnel = rt
@@ -266,7 +267,7 @@ func WsToGuacd(ws *websocket.Conn, tunnel Tunnel, guacd io.Writer) {
 				return
 			}
 			// 尝试重连
-			if err := reconnectableTunnel.Reconnect(); err != nil {
+			if err := reconnectableTunnel.Reconnect(ctx); err != nil {
 				logx.Errorf("failed to reconnect: %v", err)
 				return
 			}
@@ -279,7 +280,7 @@ func WsToGuacd(ws *websocket.Conn, tunnel Tunnel, guacd io.Writer) {
 }
 
 // GuacdToWs 处理从 Guacd 到 WebSocket 的消息转发，支持自动重连
-func GuacdToWs(ws *websocket.Conn, tunnel Tunnel, guacd InstructionReader) {
+func GuacdToWs(ctx context.Context, ws *websocket.Conn, tunnel Tunnel, guacd InstructionReader) {
 	var reconnectableTunnel *ReconnectableTunnel
 	if rt, ok := tunnel.(*ReconnectableTunnel); ok {
 		reconnectableTunnel = rt
@@ -292,7 +293,7 @@ func GuacdToWs(ws *websocket.Conn, tunnel Tunnel, guacd InstructionReader) {
 		if err != nil {
 			logx.Warnf("error reading message from guacd: %v", err)
 			// 尝试重连
-			if err := reconnectableTunnel.Reconnect(); err != nil {
+			if err := reconnectableTunnel.Reconnect(ctx); err != nil {
 				logx.Errorf("failed to reconnect: %v", err)
 				return
 			}
@@ -327,7 +328,7 @@ func GuacdToWs(ws *websocket.Conn, tunnel Tunnel, guacd InstructionReader) {
 					return
 				}
 				// 尝试重连
-				if err := reconnectableTunnel.Reconnect(); err != nil {
+				if err := reconnectableTunnel.Reconnect(ctx); err != nil {
 					logx.Errorf("failed to reconnect: %v", err)
 					return
 				}

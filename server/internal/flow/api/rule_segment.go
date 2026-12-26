@@ -32,7 +32,7 @@ func (r *RuleSegment) ReqConfs() *req.Confs {
 
 func (r *RuleSegment) GetPageList(rc *req.Ctx) {
 	queryCond := rc.BindQuery[entity.RuleSegmentQuery]()
-	res, err := r.ruleSegmentApp.GetPageList(queryCond)
+	res, err := r.ruleSegmentApp.GetPageList(rc.MetaCtx, queryCond)
 	biz.ErrIsNil(err)
 	rc.ResData = res
 }

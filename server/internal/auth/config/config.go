@@ -2,6 +2,7 @@ package config
 
 import (
 	"cmp"
+	"context"
 	sysapp "mayfly-go/internal/sys/application"
 	"mayfly-go/pkg/utils/stringx"
 )
@@ -21,8 +22,8 @@ type AccountLoginSecurity struct {
 }
 
 // 获取账号登录安全相关配置
-func GetAccountLoginSecurity() *AccountLoginSecurity {
-	c := sysapp.GetConfigApp().GetConfig(ConfigKeyAccountLoginSecurity)
+func GetAccountLoginSecurity(ctx context.Context) *AccountLoginSecurity {
+	c := sysapp.GetConfigApp().GetConfig(ctx, ConfigKeyAccountLoginSecurity)
 	jm := c.GetJsonM()
 	als := new(AccountLoginSecurity)
 	als.UseCaptcha = c.ConvBool(jm.GetStr("useCaptcha"), true)
@@ -52,8 +53,8 @@ type Oauth2Login struct {
 }
 
 // 获取Oauth2登录相关配置
-func GetOauth2Login() *Oauth2Login {
-	c := sysapp.GetConfigApp().GetConfig(ConfigKeyOauth2Login)
+func GetOauth2Login(ctx context.Context) *Oauth2Login {
+	c := sysapp.GetConfigApp().GetConfig(ctx, ConfigKeyOauth2Login)
 	jm := c.GetJsonM()
 	ol := new(Oauth2Login)
 	ol.Enable = c.ConvBool(jm.GetStr("enable"), false)
@@ -86,8 +87,8 @@ type LdapLogin struct {
 }
 
 // 获取LdapLogin相关配置
-func GetLdapLogin() *LdapLogin {
-	c := sysapp.GetConfigApp().GetConfig(ConfigKeyLdapLogin)
+func GetLdapLogin(ctx context.Context) *LdapLogin {
+	c := sysapp.GetConfigApp().GetConfig(ctx, ConfigKeyLdapLogin)
 	jm := c.GetJsonM()
 	ll := new(LdapLogin)
 	ll.Enable = c.ConvBool(jm.GetStr("enable"), false)

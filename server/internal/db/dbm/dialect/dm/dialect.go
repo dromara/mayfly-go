@@ -113,7 +113,7 @@ func (dd *DMDialect) execWithIdentityInsert(tableRef, insertSQL string) error {
 }
 
 func (dd *DMDialect) GetDumpTxnWrapper() dbi.DumpTxnWrapper {
-	return new(DumpTxnWrapper)
+	return dbi.NewIdentityInsertDumpTxnWrapper(dbi.DefaultQuoter)
 }
 
 func (sd *DMDialect) GetSQLGenerator() dbi.SQLGenerator {

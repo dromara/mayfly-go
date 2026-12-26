@@ -8,7 +8,7 @@ import (
 type MachineFileOp struct {
 	MachineCode  string `json:"machineCode" binding:"required" form:"machineCode"`
 	Variant      string `json:"variant" binding:"required" form:"variant"`
-	AuthCertName string `json:"authCertName"  binding:"required" form:"authCertName"` // 授权凭证
+	AuthCertCode string `json:"authCertCode"  binding:"required" form:"authCertCode"` // 授权凭证
 	Path         string `json:"path" form:"path"`                                     // 文件路径
 }
 
@@ -24,7 +24,7 @@ type BatchCmdResult struct {
 	Name         string `json:"name"`
 	Ip           string `json:"ip"`
 	Port         int    `json:"port"`
-	AuthCertName string `json:"authCertName"`
+	AuthCertCode string `json:"authCertCode"`
 	Username     string `json:"username"`
 
 	Success      bool   `json:"success"`

@@ -33,7 +33,7 @@ type ExecutionCtx struct {
 // GetProcinst 获取流程实例，若上下文不存在则从库中获取
 func (e *ExecutionCtx) GetProcinst() *entity.Procinst {
 	if e.Procinst == nil {
-		pi, err := GetProcinstApp().GetById(e.Execution.ProcinstId)
+		pi, err := GetProcinstApp().GetById(e, e.Execution.ProcinstId)
 		if err != nil {
 			panic(err)
 		}

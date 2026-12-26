@@ -24,7 +24,7 @@ func TestSelectByCondDoesNotMutateCallerCond(t *testing.T) {
 	newLoadedRepo(t, repo)
 
 	cond := model.NewCond().Columns("name")
-	if _, err := repo.SelectByCond(cond, "age"); err != nil {
+	if _, err := repo.SelectByCond(context.Background(), cond, "age"); err != nil {
 		t.Fatalf("select with cols failed: %v", err)
 	}
 	if got := cond.GetSelectColumns(); len(got) != 1 || got[0] != "name" {
@@ -32,7 +32,7 @@ func TestSelectByCondDoesNotMutateCallerCond(t *testing.T) {
 	}
 
 	// 复用同一条件做不带 cols 的查询：必须沿用调用方声明的投影而不是上一次调用的残留
-	if _, err := repo.SelectByCond(cond); err != nil {
+	if _, err := repo.SelectByCond(context.Background(), cond); err != nil {
 		t.Fatalf("select without cols failed: %v", err)
 	}
 	if got := cond.GetSelectColumns(); len(got) != 1 || got[0] != "name" {
@@ -47,7 +47,7 @@ func TestPageByCondDoesNotMutateCallerCond(t *testing.T) {
 	newLoadedRepo(t, repo)
 
 	cond := model.NewCond().Columns("name")
-	if _, err := repo.PageByCond(cond, model.PageParam{PageNum: 1, PageSize: 10}, "age"); err != nil {
+	if _, err := repo.PageByCond(context.Background(), cond, model.PageParam{PageNum: 1, PageSize: 10}, "age"); err != nil {
 		t.Fatalf("page with cols failed: %v", err)
 	}
 	if got := cond.GetSelectColumns(); len(got) != 1 || got[0] != "name" {
@@ -70,7 +70,7 @@ func TestCursorByCondTerminatesWithProjection(t *testing.T) {
 
 	cond := model.NewCond().Columns("name")
 	var names []string
-	err := CursorByCond(repo, cond, 2, func(e *ReviewEntity) error {
+	err := CursorByCond(context.Background(), repo, cond, 2, func(e *ReviewEntity) error {
 		names = append(names, e.Name)
 		// 死循环的止损哨兵：正确实现只应恰好处理每个实体一次
 		if len(names) > 3 {
@@ -103,7 +103,7 @@ func TestModelCondEmbeddedSoftDeleteValueIsRespected(t *testing.T) {
 	condEntity := repo.NewModel()
 	condEntity.IsDeleted = model.ModelDeleted
 	var entities []*ReviewEntity
-	if err := repo.SelectByCondToAny(condEntity, &entities); err != nil {
+	if err := repo.SelectByCondToAny(context.Background(), condEntity, &entities); err != nil {
 		t.Fatalf("select deleted rows failed: %v", err)
 	}
 	if len(entities) != 1 {
@@ -127,7 +127,7 @@ func TestPageByCondCountsRowsNotNonNullProjection(t *testing.T) {
 		t.Fatalf("null out name failed: %v", err)
 	}
 
-	result, err := repo.PageByCond(model.NewCond().Columns("name"), model.PageParam{PageNum: 1, PageSize: 10})
+	result, err := repo.PageByCond(context.Background(), model.NewCond().Columns("name"), model.PageParam{PageNum: 1, PageSize: 10})
 	if err != nil {
 		t.Fatalf("page failed: %v", err)
 	}

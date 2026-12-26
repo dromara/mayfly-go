@@ -18,9 +18,9 @@ func newLabelRepo() repository.Label {
 	return &labelRepoImpl{}
 }
 
-func (r *labelRepoImpl) GetByKey(labelKey, labelValue string) (*entity.Label, error) {
+func (r *labelRepoImpl) GetByKey(ctx context.Context, labelKey, labelValue string) (*entity.Label, error) {
 	var label entity.Label
-	err := r.GetByCond(model.NewCond().Eq("label_key", labelKey).Eq("label_value", labelValue).Dest(&label))
+	err := r.GetByCond(ctx, model.NewCond().Eq("label_key", labelKey).Eq("label_value", labelValue).Dest(&label))
 	if err != nil {
 		if model.IsNotFound(err) {
 			return nil, nil
@@ -31,9 +31,9 @@ func (r *labelRepoImpl) GetByKey(labelKey, labelValue string) (*entity.Label, er
 }
 
 // GetByKeyIncludingDeleted 含已逻辑删除的行，用于预判唯一索引冲突
-func (r *labelRepoImpl) GetByKeyIncludingDeleted(labelKey, labelValue string) (*entity.Label, error) {
+func (r *labelRepoImpl) GetByKeyIncludingDeleted(ctx context.Context, labelKey, labelValue string) (*entity.Label, error) {
 	var label entity.Label
-	err := r.GetByCond(model.NewCond().IncludeDeleted().Eq("label_key", labelKey).Eq("label_value", labelValue).Dest(&label))
+	err := r.GetByCond(ctx, model.NewCond().IncludeDeleted().Eq("label_key", labelKey).Eq("label_value", labelValue).Dest(&label))
 	if err != nil {
 		if model.IsNotFound(err) {
 			return nil, nil
@@ -79,18 +79,18 @@ func (r *labelBindingRepoImpl) DeleteByLabelId(ctx context.Context, labelId uint
 }
 
 func (r *labelBindingRepoImpl) CountByLabelId(ctx context.Context, labelId uint64) (int64, error) {
-	return r.CountByCond(model.NewCond().Eq("label_id", labelId))
+	return r.CountByCond(ctx, model.NewCond().Eq("label_id", labelId))
 }
 
-func (r *labelBindingRepoImpl) ListByTarget(targetType, targetCode string) ([]*entity.LabelBinding, error) {
-	return r.SelectByCond(model.NewCond().Eq("target_type", targetType).Eq("target_code", targetCode))
+func (r *labelBindingRepoImpl) ListByTarget(ctx context.Context, targetType, targetCode string) ([]*entity.LabelBinding, error) {
+	return r.SelectByCond(ctx, model.NewCond().Eq("target_type", targetType).Eq("target_code", targetCode))
 }
 
-func (r *labelBindingRepoImpl) ListByTargetCodes(targetType string, targetCodes []string) ([]*entity.LabelBinding, error) {
+func (r *labelBindingRepoImpl) ListByTargetCodes(ctx context.Context, targetType string, targetCodes []string) ([]*entity.LabelBinding, error) {
 	if len(targetCodes) == 0 {
 		return nil, nil
 	}
-	return r.SelectByCond(model.NewCond().Eq("target_type", targetType).In("target_code", targetCodes))
+	return r.SelectByCond(ctx, model.NewCond().Eq("target_type", targetType).In("target_code", targetCodes))
 }
 
 func (r *labelBindingRepoImpl) ListDeletedLabelIds(ctx context.Context, targetType, targetCode string, labelIds []uint64) ([]uint64, error) {
@@ -100,7 +100,7 @@ func (r *labelBindingRepoImpl) ListDeletedLabelIds(ctx context.Context, targetTy
 	// 方法名承诺「只返回墓碑」，就必须自己写下删除位条件：IncludeDeleted 只是**不过滤**已删除行，
 	// 活跃绑定也会一并返回。当前调用方恰好只关心新增集（与删除集互不相交）而侥幸不出错，
 	// 但这个条件不该由调用方的不变量来保证
-	bindings, err := r.SelectByCond(model.NewCond().IncludeDeleted().
+	bindings, err := r.SelectByCond(ctx, model.NewCond().IncludeDeleted().
 		EqStrict(model.DeletedColumn, model.ModelDeleted).
 		Eq("target_type", targetType).
 		Eq("target_code", targetCode).

@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"fmt"
 	"mayfly-go/internal/flow/api/form"
 	"mayfly-go/internal/flow/api/vo"
@@ -44,7 +45,7 @@ func (p *ProcinstTask) GetTasks(rc *req.Ctx) {
 	ctx := rc.MetaCtx
 	// 代办任务
 	if instTaskQuery.Status == entity.ProcinstTaskStatusProcess {
-		candidates, err := p.GetLaCandidates(contextx.GetLoginAccount(ctx))
+		candidates, err := p.GetLaCandidates(rc.MetaCtx, contextx.GetLoginAccount(ctx))
 		biz.ErrIsNil(err)
 		instTaskQuery.Candidates = candidates
 	} else {
@@ -59,7 +60,7 @@ func (p *ProcinstTask) GetTasks(rc *req.Ctx) {
 	taskVos := resVos.List
 
 	instIds := collx.ArrayMap[*vo.ProcinstTask, uint64](taskVos, func(val *vo.ProcinstTask) uint64 { return val.ProcinstId })
-	insts, _ := p.procinstApp.GetByIds(instIds)
+	insts, _ := p.procinstApp.GetByIds(rc.MetaCtx, instIds)
 	instId2Inst := collx.ArrayToMap[*entity.Procinst, uint64](insts, func(val *entity.Procinst) uint64 { return val.Id })
 
 	// 赋值任务对应的流程实例
@@ -71,49 +72,41 @@ func (p *ProcinstTask) GetTasks(rc *req.Ctx) {
 }
 
 func (p *ProcinstTask) PassTask(rc *req.Ctx) {
-	auditForm := rc.BindJson[form.ProcinstTaskAudit]()
-	rc.ReqParam = auditForm
-
-	la := rc.GetLoginAccount()
-	op := dto.UserTaskOp{TaskId: auditForm.Id, Remark: auditForm.Remark, Handler: la.Username}
-	candidates, err := p.GetLaCandidates(la)
-	biz.ErrIsNil(err)
-	op.Candidate = candidates
-	biz.ErrIsNil(p.procinstTaskApp.PassTask(rc.MetaCtx, op))
+	biz.ErrIsNil(p.procinstTaskApp.PassTask(rc.MetaCtx, p.bindUserTaskOp(rc)))
 }
 
 func (p *ProcinstTask) RejectTask(rc *req.Ctx) {
-	auditForm := rc.BindJson[form.ProcinstTaskAudit]()
-	rc.ReqParam = auditForm
-
-	la := rc.GetLoginAccount()
-	op := dto.UserTaskOp{TaskId: auditForm.Id, Remark: auditForm.Remark, Handler: la.Username}
-	candidates, err := p.GetLaCandidates(la)
-	biz.ErrIsNil(err)
-	op.Candidate = candidates
-	biz.ErrIsNil(p.procinstTaskApp.RejectTask(rc.MetaCtx, op))
+	biz.ErrIsNil(p.procinstTaskApp.RejectTask(rc.MetaCtx, p.bindUserTaskOp(rc)))
 }
 
 func (p *ProcinstTask) BackTask(rc *req.Ctx) {
+	biz.ErrIsNil(p.procinstTaskApp.BackTask(rc.MetaCtx, p.bindUserTaskOp(rc)))
+}
+
+// bindUserTaskOp 绑定办理参数并补齐当前账号可作为办理人的候选人标识。
+func (p *ProcinstTask) bindUserTaskOp(rc *req.Ctx) dto.UserTaskOp {
 	auditForm := rc.BindJson[form.ProcinstTaskAudit]()
 	rc.ReqParam = auditForm
 
 	la := rc.GetLoginAccount()
-	op := dto.UserTaskOp{TaskId: auditForm.Id, Remark: auditForm.Remark, Handler: la.Username}
-	candidates, err := p.GetLaCandidates(la)
+	candidates, err := p.GetLaCandidates(rc.MetaCtx, la)
 	biz.ErrIsNil(err)
-	op.Candidate = candidates
-	biz.ErrIsNil(p.procinstTaskApp.BackTask(rc.MetaCtx, op))
+	return dto.UserTaskOp{
+		TaskId:    auditForm.Id,
+		Remark:    auditForm.Remark,
+		Handler:   la.Username,
+		Candidate: candidates,
+	}
 }
 
 // GetLaCandidates 当前账号可作为办理人的候选人标识（自身 id + 所属角色）。
 //
 // 角色查询失败必须上抛：降级成「只有自己」会让待办列表少一半、办理时报「非办理人」——
 // fail-closed 不越权，但把一次 DB 抖动伪装成权限问题，排查方向会被带偏
-func (p *ProcinstTask) GetLaCandidates(la *model.LoginAccount) ([]string, error) {
+func (p *ProcinstTask) GetLaCandidates(ctx context.Context, la *model.LoginAccount) ([]string, error) {
 	candidates := []string{fmt.Sprintf("%d", la.Id)}
 
-	roles, err := p.roleApp.GetAccountRoles(la.Id)
+	roles, err := p.roleApp.GetAccountRoles(ctx, la.Id)
 	if err != nil {
 		return nil, err
 	}

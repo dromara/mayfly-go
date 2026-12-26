@@ -1,5 +1,16 @@
 import { useUserInfo } from '@/store/userInfo';
 
+/** 超级管理员账号 id：与后端 consts.AdminId(1) 对齐，仅用于入口显隐等提示性判定，最终以后端鉴权为准 */
+const ADMIN_ACCOUNT_ID = 1;
+
+/**
+ * 当前用户是否超级管理员（登录后由 /sys/accounts/permissions 返回的 accountId 判定）。
+ * 仅用于与后端口径一致的前端入口显隐（如仅管理员可创建根标签）；功能权限仍以 hasPerm 为准。
+ */
+export function isAdmin(): boolean {
+    return useUserInfo().userInfo.accountId === ADMIN_ACCOUNT_ID;
+}
+
 /**
  * 判断当前用户是否拥有指定权限
  * @param code 权限code

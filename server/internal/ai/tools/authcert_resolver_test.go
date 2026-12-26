@@ -19,7 +19,7 @@ func stubResolver(t *testing.T, resolve func(input string) (string, bool)) {
 
 // TestNormalizeActionParamsReplacesMachineNameWithSoleCert 唯一凭证时把机器名规范化为真实凭证名。
 //
-// 端到端实测到模型把 "aliyun"（机器名）写进 authCertName：键合法、执行时也会被兜底纠正，但
+// 端到端实测到模型把 "aliyun"（机器名）写进 authCertCode：键合法、执行时也会被兜底纠正，但
 // 提案文本给审批人看、且放行要求批准参数与执行实收参数逐项相等，不规范化就让审计对不上
 func TestNormalizeActionParamsReplacesMachineNameWithSoleCert(t *testing.T) {
 	stubResolver(t, func(input string) (string, bool) {
@@ -30,7 +30,7 @@ func TestNormalizeActionParamsReplacesMachineNameWithSoleCert(t *testing.T) {
 	})
 
 	out := NormalizeActionParams(context.Background(), "MachineCommandExec",
-		`{"authCertName":"aliyun","command":"true","remark":"探活"}`)
+		`{"authCertCode":"aliyun","command":"true","remark":"探活"}`)
 
 	require.Contains(t, out, "tVUcRFKwOC", "凭证名应被规范化")
 	require.NotContains(t, out, "aliyun", "机器名不应残留")
@@ -46,12 +46,12 @@ func TestNormalizeActionParamsKeepsOriginalWhenUndecidable(t *testing.T) {
 		action string
 		params string
 	}{
-		{"非机器动作不处理", "ExecSql", `{"authCertName":"aliyun","sql":"select 1","remark":"r"}`},
+		{"非机器动作不处理", "ExecSql", `{"authCertCode":"aliyun","sql":"select 1","remark":"r"}`},
 		{"没有该键不处理", "MachineCommandExec", `{"command":"true","remark":"r"}`},
 		{"脏 JSON 不处理", "MachineCommandExec", `not-json`},
 		{"空参数不处理", "MachineCommandExec", ``},
 		{"非对象 JSON 不处理", "MachineCommandExec", `[1,2]`},
-		{"键值不是字符串不处理", "MachineCommandExec", `{"authCertName":123,"command":"true","remark":"r"}`},
+		{"键值不是字符串不处理", "MachineCommandExec", `{"authCertCode":123,"command":"true","remark":"r"}`},
 	}
 
 	// 解析器对一切输入都解不出（多凭证不猜 / 未注册都走这条）
@@ -61,8 +61,8 @@ func TestNormalizeActionParamsKeepsOriginalWhenUndecidable(t *testing.T) {
 	}
 
 	// 动作名合法但机器匹配不到：同样原样
-	require.Equal(t, `{"authCertName":"不存在的机器","command":"true"}`,
-		NormalizeActionParams(context.Background(), "MachineCommandExec", `{"authCertName":"不存在的机器","command":"true"}`))
+	require.Equal(t, `{"authCertCode":"不存在的机器","command":"true"}`,
+		NormalizeActionParams(context.Background(), "MachineCommandExec", `{"authCertCode":"不存在的机器","command":"true"}`))
 }
 
 // TestNormalizeActionParamsKeepsAlreadyValidCert 已是真实凭证名时不做无意义的重写。
@@ -71,17 +71,17 @@ func TestNormalizeActionParamsKeepsOriginalWhenUndecidable(t *testing.T) {
 func TestNormalizeActionParamsKeepsAlreadyValidCert(t *testing.T) {
 	stubResolver(t, func(string) (string, bool) { return "tVUcRFKwOC", true })
 
-	params := `{"authCertName":"tVUcRFKwOC","command":"true","remark":"r"}`
+	params := `{"authCertCode":"tVUcRFKwOC","command":"true","remark":"r"}`
 	require.Equal(t, params, NormalizeActionParams(context.Background(), "MachineCommandExec", params))
 }
 
-// TestResolveAuthCertNameDefaultsToNoGuess 未注册解析器时默认实现必须返回「解析不出」而不是 panic。
+// TestResolveAuthCertCodeDefaultsToNoGuess 未注册解析器时默认实现必须返回「解析不出」而不是 panic。
 //
 // 默认空实现的存在意义就是把「漏注册」变成「不猜」，而不是散落在各调用点的 nil 检查
-func TestResolveAuthCertNameDefaultsToNoGuess(t *testing.T) {
+func TestResolveAuthCertCodeDefaultsToNoGuess(t *testing.T) {
 	DeclareAuthCertResolver(nil) // nil 输入应被忽略，不覆盖已有注册
 
-	cert, ok := ResolveAuthCertName(context.Background(), "aliyun")
+	cert, ok := ResolveAuthCertCode(context.Background(), "aliyun")
 	require.False(t, ok, "无可用解析结果时不得给出凭证")
 	require.Empty(t, cert)
 }
@@ -100,16 +100,16 @@ func TestProposeRemediationNormalizesBeforeRecord(t *testing.T) {
 
 // TestDefaultAuthCertResolverIsOverridable 空实现可被工具侧注册覆盖（注册机制本身可用）。
 //
-// 注：「内置机器动作的入参形状含 authCertName」这条断言不放在本包——声明由 machinetool 的
+// 注：「内置机器动作的入参形状含 authCertCode」这条断言不放在本包——声明由 machinetool 的
 // 包初始化完成，tools 包自己的测试不会触发那个 import，在这里断言只会得到空表。
 // 它已落在 agentops application 的守卫用例里（那里真实依赖工具包）
 func TestDefaultAuthCertResolverIsOverridable(t *testing.T) {
 	DeclareAuthCertResolver(nil) // nil 输入应被忽略，不覆盖已有注册
-	_, ok := ResolveAuthCertName(context.Background(), "aliyun")
+	_, ok := ResolveAuthCertCode(context.Background(), "aliyun")
 	require.False(t, ok)
 
 	stubResolver(t, func(string) (string, bool) { return "cert-by-name", true })
-	cert, ok := ResolveAuthCertName(context.Background(), "aliyun")
+	cert, ok := ResolveAuthCertCode(context.Background(), "aliyun")
 	require.True(t, ok, "注册后应可解析")
 	require.Equal(t, "cert-by-name", cert)
 }

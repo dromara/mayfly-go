@@ -31,7 +31,7 @@ type MachineTermOp interface {
 	// 终端连接操作
 	TermConn(ctx context.Context, cli *mcm.Cli, wsConn *websocket.Conn, rows, cols int, charset string) error
 
-	GetPageList(condition *entity.MachineTermOp, pageParam model.PageParam, orderBy ...string) (*model.PageResult[*entity.MachineTermOp], error)
+	GetPageList(ctx context.Context, condition *entity.MachineTermOp, pageParam model.PageParam, orderBy ...string) (*model.PageResult[*entity.MachineTermOp], error)
 
 	// 定时删除终端文件回放记录
 	TimerDeleteTermOp()
@@ -141,9 +141,9 @@ func (m *machineTermOpAppImpl) TermConn(ctx context.Context, cli *mcm.Cli, wsCon
 	})
 }
 
-func (m *machineTermOpAppImpl) GetPageList(condition *entity.MachineTermOp, pageParam model.PageParam, orderBy ...string) (*model.PageResult[*entity.MachineTermOp], error) {
+func (m *machineTermOpAppImpl) GetPageList(ctx context.Context, condition *entity.MachineTermOp, pageParam model.PageParam, orderBy ...string) (*model.PageResult[*entity.MachineTermOp], error) {
 	// orderBy 必须下传仓储：漏传会让调用方指定的排序静默失效，分页因此拿到不确定的行序
-	return m.GetRepo().GetPageList(condition, pageParam, orderBy...)
+	return m.GetRepo().GetPageList(ctx, condition, pageParam, orderBy...)
 }
 
 func (m *machineTermOpAppImpl) TimerDeleteTermOp() {
@@ -153,11 +153,11 @@ func (m *machineTermOpAppImpl) TimerDeleteTermOp() {
 		// 使这一轮的所有写入既能串联日志，也能如实记为系统操作而非无痕归属
 		ctx := contextx.WithTraceId(context.Background())
 		defer gox.Recover()
-		startDate := time.Now().AddDate(0, 0, -config.GetMachine().TermOpSaveDays)
+		startDate := time.Now().AddDate(0, 0, -config.GetMachine(ctx).TermOpSaveDays)
 		cond := &entity.MachineTermOpQuery{
 			StartCreateTime: &startDate,
 		}
-		termOps, err := m.GetRepo().SelectByQuery(cond)
+		termOps, err := m.GetRepo().SelectByQuery(ctx, cond)
 		if err != nil {
 			return
 		}

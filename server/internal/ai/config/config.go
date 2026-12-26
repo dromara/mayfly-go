@@ -2,6 +2,7 @@ package config
 
 import (
 	"cmp"
+	"context"
 	sysapp "mayfly-go/internal/sys/application"
 	"strings"
 
@@ -152,8 +153,8 @@ func ParseModel(model string) ModelSpec {
 	}
 }
 
-func GetModel() *ModelConfig {
-	c := sysapp.GetConfigApp().GetConfig(ConfigKeyModel)
+func GetModel(ctx context.Context) *ModelConfig {
+	c := sysapp.GetConfigApp().GetConfig(ctx, ConfigKeyModel)
 	jm := c.GetJsonM()
 
 	conf := new(ModelConfig)
@@ -229,8 +230,8 @@ func (c *AgentConfig) DisabledExtensionSet() map[string]struct{} {
 	return set
 }
 
-func GetAgentConfig() *AgentConfig {
-	c := sysapp.GetConfigApp().GetConfig(ConfigKeyAgent)
+func GetAgentConfig(ctx context.Context) *AgentConfig {
+	c := sysapp.GetConfigApp().GetConfig(ctx, ConfigKeyAgent)
 	jm := c.GetJsonM()
 
 	conf := new(AgentConfig)

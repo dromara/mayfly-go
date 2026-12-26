@@ -29,7 +29,7 @@ type AlertSilence interface {
 	base.App[*entity.AlertSilence]
 
 	SaveAlertSilence(ctx context.Context, silence *entity.AlertSilence) error
-	GetAlertSilenceList(condition *entity.AlertSilenceQuery, orderBy ...string) (*model.PageResult[*entity.AlertSilence], error)
+	GetAlertSilenceList(ctx context.Context, condition *entity.AlertSilenceQuery, orderBy ...string) (*model.PageResult[*entity.AlertSilence], error)
 	ChangeStatus(ctx context.Context, id uint64, status int8) error
 	DeleteSilence(ctx context.Context, id uint64) error
 	IsSilenced(ctx context.Context, rule *entity.AlertRule, resourceCode string) bool
@@ -72,12 +72,12 @@ func (a *alertSilenceAppImpl) SaveAlertSilence(ctx context.Context, silence *ent
 	return nil
 }
 
-func (a *alertSilenceAppImpl) GetAlertSilenceList(condition *entity.AlertSilenceQuery, orderBy ...string) (*model.PageResult[*entity.AlertSilence], error) {
-	return a.GetRepo().GetAlertSilenceList(condition, orderBy...)
+func (a *alertSilenceAppImpl) GetAlertSilenceList(ctx context.Context, condition *entity.AlertSilenceQuery, orderBy ...string) (*model.PageResult[*entity.AlertSilence], error) {
+	return a.GetRepo().GetAlertSilenceList(ctx, condition, orderBy...)
 }
 
 func (a *alertSilenceAppImpl) ChangeStatus(ctx context.Context, id uint64, status int8) error {
-	silence, err := a.GetById(id)
+	silence, err := a.GetById(ctx, id)
 	if err != nil {
 		return errorx.NewBizI(ctx, imsg.ErrSilenceNotFound, "id", id)
 	}
@@ -93,7 +93,7 @@ func (a *alertSilenceAppImpl) ChangeStatus(ctx context.Context, id uint64, statu
 }
 
 func (a *alertSilenceAppImpl) DeleteSilence(ctx context.Context, id uint64) error {
-	if _, err := a.GetById(id); err != nil {
+	if _, err := a.GetById(ctx, id); err != nil {
 		return errorx.NewBizI(ctx, imsg.ErrSilenceNotFound, "id", id)
 	}
 	// 清理标签绑定记录
@@ -123,7 +123,7 @@ func (a *alertSilenceAppImpl) IsSilenced(ctx context.Context, rule *entity.Alert
 }
 
 func (a *alertSilenceAppImpl) checkSilenced(ctx context.Context, rule *entity.AlertRule, resourceCode string) bool {
-	silences, err := a.GetRepo().ListActive()
+	silences, err := a.GetRepo().ListActive(ctx)
 	if err != nil {
 		// 静默规则查询失败时放行告警：漏报比误报危险
 		logx.Errorf("[alert] list active silences error: %s", err.Error())

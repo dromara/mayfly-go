@@ -23,7 +23,7 @@ type fileConfigAppStub struct {
 	saveCalls int
 }
 
-func (s *fileConfigAppStub) GetMachineFile(target *entity.MachineFile, _ ...string) error {
+func (s *fileConfigAppStub) GetMachineFile(ctx context.Context, target *entity.MachineFile, _ ...string) error {
 	*target = *s.old
 	return nil
 }

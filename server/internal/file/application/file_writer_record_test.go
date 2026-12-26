@@ -25,11 +25,11 @@ type fakeSysConfigApp struct {
 	value string
 }
 
-func (f *fakeSysConfigApp) GetConfig(key string) *sysentity.Config {
+func (f *fakeSysConfigApp) GetConfig(_ context.Context, key string) *sysentity.Config {
 	return &sysentity.Config{Model: model.Model{Id: 1}, Value: f.value}
 }
 
-func (f *fakeSysConfigApp) GetPageList(condition *sysentity.Config, pageParam model.PageParam, orderBy ...string) (*model.PageResult[*sysentity.Config], error) {
+func (f *fakeSysConfigApp) GetPageList(_ context.Context, condition *sysentity.Config, pageParam model.PageParam, orderBy ...string) (*model.PageResult[*sysentity.Config], error) {
 	return nil, nil
 }
 

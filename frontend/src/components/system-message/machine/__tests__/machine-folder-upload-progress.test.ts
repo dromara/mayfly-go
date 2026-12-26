@@ -33,7 +33,7 @@ const { LOCAL_PROGRESS_TAKEOVER_MS } = await import('../upload-progress-source')
 /** 构造一个文件夹上传任务；返回的对象就是通知组件持有的响应式进度 */
 function createTask(uploadId: string, files: { path: string; size: number }[]): FolderUploadProgress {
     const task: FolderUploadProgress = {
-        authCertName: 'ac1',
+        authCertCode: 'ac1',
         path: '/tmp',
         folderName: 'dir',
         totalFiles: files.length,

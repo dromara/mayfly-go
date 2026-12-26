@@ -3,7 +3,7 @@ import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { getContributor, getRootContributor, isNodeSelectable, registerContributor, resolveHasChildren, toNodeMatcher, validateContributorResourceTypes } from '../registry';
 import type { TreeNode } from '../types';
 
-const makeNode = (kind: string, key = kind): TreeNode => ({ key, kind, label: key, hasChildren: false, params: {} });
+const makeNode = (kind: string, key = kind): TreeNode => ({ key, kind, label: key, hasChildren: false, path: [], params: {} });
 
 /** 重复注册告警经 queueMicrotask 聚合刷出，断言前需让出微任务队列 */
 const flushPendingWarnings = () => new Promise((resolve) => setTimeout(resolve, 0));

@@ -36,7 +36,7 @@ func (mk *MachineHostKey) HostKeys(rc *req.Ctx) {
 	condition := rc.BindQuery[entity.MachineHostKey]()
 
 	// 排序须走 QueryCond.OrderBy：PageByCond 的可变参数是 SELECT 列而非 order by
-	res, err := mk.hostKeyApp.PageByCond(model.NewModelCond(condition).OrderBy("create_time DESC"), rc.GetPageParam())
+	res, err := mk.hostKeyApp.PageByCond(rc.MetaCtx, model.NewModelCond(condition).OrderBy("create_time DESC"), rc.GetPageParam())
 	biz.ErrIsNil(err)
 	rc.ResData = res
 }

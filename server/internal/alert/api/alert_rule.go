@@ -11,8 +11,6 @@ import (
 	"mayfly-go/pkg/req"
 	"mayfly-go/pkg/utils/collx"
 	"strconv"
-
-	"github.com/spf13/cast"
 )
 
 type AlertRule struct {
@@ -36,7 +34,7 @@ func (a *AlertRule) ReqConfs() *req.Confs {
 
 func (a *AlertRule) List(rc *req.Ctx) {
 	condition := rc.BindQuery[entity.AlertRuleQuery]()
-	res, err := a.ruleApp.GetAlertRuleList(condition)
+	res, err := a.ruleApp.GetAlertRuleList(rc.MetaCtx, condition)
 	biz.ErrIsNil(err)
 	rc.ResData = res
 }
@@ -73,8 +71,8 @@ func (a *AlertRule) Metrics(rc *req.Ctx) {
 }
 
 func (a *AlertRule) GetById(rc *req.Ctx) {
-	id := cast.ToUint64(rc.PathParam("id"))
-	rule, err := a.ruleApp.GetById(id)
+	id := rc.PathId("id", imsg.ErrRuleNotFound)
+	rule, err := a.ruleApp.GetById(rc.MetaCtx, id)
 	biz.ErrIsNil(err)
 	rc.ResData = rule
 }
@@ -113,12 +111,12 @@ func (a *AlertRule) Save(rc *req.Ctx) {
 
 func (a *AlertRule) Update(rc *req.Ctx) {
 	rule := rc.BindJson[alertRuleForm]().toEntity()
-	rule.Id = cast.ToUint64(rc.PathParam("id"))
+	rule.Id = rc.PathId("id", imsg.ErrRuleNotFound)
 	biz.ErrIsNil(a.ruleApp.SaveAlertRule(rc.MetaCtx, rule))
 }
 
 func (a *AlertRule) ChangeStatus(rc *req.Ctx) {
-	id := cast.ToUint64(rc.PathParam("id"))
+	id := rc.PathId("id", imsg.ErrRuleNotFound)
 	status := int8(rc.PathParamInt("status"))
 	biz.IsTrueBy(status == entity.AlertRuleStatusEnable || status == entity.AlertRuleStatusDisable,
 		errorx.NewBizI(rc.MetaCtx, imsg.ErrRuleStatusInvalid))
@@ -129,9 +127,8 @@ func (a *AlertRule) ChangeStatus(rc *req.Ctx) {
 }
 
 func (a *AlertRule) Delete(rc *req.Ctx) {
-	idsStr := rc.PathParam("id")
-	rc.ReqParam = idsStr
-	for _, id := range parseCommaIds(idsStr) {
+	rc.ReqParam = rc.PathParam("id")
+	for _, id := range rc.PathIds("id", imsg.ErrRuleNotFound) {
 		biz.ErrIsNil(a.ruleApp.DeleteAlertRule(rc.MetaCtx, id))
 	}
 }

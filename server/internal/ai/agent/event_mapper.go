@@ -182,7 +182,7 @@ func (m *EventMapper) MapToolResultEvent(ctx context.Context, turnId string, msg
 	// 参数以 **session 里的值为准**：参数补全场景下 ResumeParamCompletion 已把用户补全的最终
 	// 参数回写进 tool_call 消息，而这份缓存记的是模型最初提交的原始参数（正是那个把必填留空、
 	// 导致系统弹补全的版本）。原先只在缓存为空时才读 session，会让终态 item 用原始空值覆盖掉
-	// 已回写的真值（真机核实：payload 里 authCertName 为空，output 里却是实际使用的凭证）。
+	// 已回写的真值（真机核实：payload 里 authCertCode 为空，output 里却是实际使用的凭证）。
 	// session 查不到时回退缓存只对「正常调用事件」有效（其缓存在 MapToolCallEvent 时点填过原始参数）；
 	// 恢复项走 TrackResumedToolCall 不填缓存，此时 session 若也读失败会落空 args——但不会 400，
 	// 下游 itemToMessages 对空 args 自愈成 {}，代价仅审计 payload 丢参数（只在 DB 读失败边缘触发）

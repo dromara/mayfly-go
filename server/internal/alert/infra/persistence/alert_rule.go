@@ -38,14 +38,14 @@ func (r *alertRuleRepoImpl) UpdateAllColumns(ctx context.Context, rule *entity.A
 	return r.UpdateById(ctx, rule, alertRuleColumns...)
 }
 
-func (r *alertRuleRepoImpl) GetAlertRuleList(condition *entity.AlertRuleQuery, orderBy ...string) (*model.PageResult[*entity.AlertRule], error) {
+func (r *alertRuleRepoImpl) GetAlertRuleList(ctx context.Context, condition *entity.AlertRuleQuery, orderBy ...string) (*model.PageResult[*entity.AlertRule], error) {
 	qd := alertListCond(condition.Name, condition.Status, condition.Keyword).
 		Eq("resource_type", condition.ResourceType)
-	return r.PageByCond(qd, condition.PageParam)
+	return r.PageByCond(ctx, qd, condition.PageParam)
 }
 
-func (r *alertRuleRepoImpl) ListEnabled() ([]*entity.AlertRule, error) {
-	return r.SelectByCond(model.NewCond().Eq("status", entity.AlertRuleStatusEnable))
+func (r *alertRuleRepoImpl) ListEnabled(ctx context.Context) ([]*entity.AlertRule, error) {
+	return r.SelectByCond(ctx, model.NewCond().Eq("status", entity.AlertRuleStatusEnable))
 }
 
 func (r *alertRuleRepoImpl) GetRuleStats(ctx context.Context) (total, enabled, disabled int64, err error) {

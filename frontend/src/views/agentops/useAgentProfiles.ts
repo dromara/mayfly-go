@@ -12,6 +12,7 @@
  *     登记的 name，保证新增档位「立刻可选可看」，中文化按需补一行枚举即可。
  */
 import { EnumValue } from '@/common/Enum';
+import { createCachedResource } from '@/common/utils/cachedResource';
 import { OptionsProvider } from '@/components/data-table/SearchForm';
 import { i18n } from '@/i18n';
 import { agentProfileApi } from './api';
@@ -19,38 +20,13 @@ import { ProfileEnum } from './enums';
 import type { AgentProfileInfo } from './types';
 
 /** 模块级缓存：多个页面共用一次请求（失败不写缓存，下次进入自动重试） */
-let cached: AgentProfileInfo[] | null = null;
-let inflight: Promise<AgentProfileInfo[]> | null = null;
-/** 失效代际号：失效发生在请求在途时，旧响应不得写回缓存 */
-let generation = 0;
+const agentProfiles = createCachedResource<AgentProfileInfo[]>({
+    fetch: async () => (await agentProfileApi.list.request()) ?? [],
+});
 
-/** 拉取档位目录（并发挂载共用一次请求，与 usePromptSkills 同一形态） */
-export async function loadAgentProfiles(): Promise<AgentProfileInfo[]> {
-    if (cached) {
-        return cached;
-    }
-    if (!inflight) {
-        const gen = ++generation;
-        const request = agentProfileApi.list
-            .request()
-            .then((list) => {
-                const profiles = list ?? [];
-                if (gen === generation) cached = profiles;
-                return profiles;
-            })
-            .finally(() => {
-                if (inflight === request) inflight = null;
-            });
-        inflight = request;
-    }
-    return inflight;
-}
-
-/** 失效缓存（后端档位变更后需要重新拉取时调用）；同时丢弃在途旧结果 */
-export function invalidateAgentProfiles(): void {
-    generation++;
-    cached = null;
-    inflight = null;
+/** 拉取档位目录（并发挂载共用一次请求，与其他目录共用 createCachedResource） */
+export function loadAgentProfiles(): Promise<AgentProfileInfo[]> {
+    return agentProfiles.load();
 }
 
 /** 档位展示名：优先前端 i18n，未登记的新档回退后端 name，都没有则显示原 id */
@@ -59,7 +35,7 @@ export function profileLabel(id: string): string {
     if (registered) {
         return i18n.global.t(registered.label);
     }
-    return cached?.find((p) => p.id === id)?.name ?? id;
+    return agentProfiles.peek()?.find((p) => p.id === id)?.name ?? id;
 }
 
 /** 选项文案：需一次性许可的档位追加说明，让用户明白它为什么不可选 */
@@ -81,8 +57,8 @@ export async function profileFormOptions(): Promise<{ value: string; label: stri
 /**
  * 列表筛选器的档位选项（与表单同源）：新增档位无需改前端即可被筛出。
  *
- * 必须复用 loadAgentProfiles 而不是直接拿 Api 另起一条请求：另起路径会让
- * invalidateAgentProfiles 对筛选器完全失效，同一份数据两条取数口也是双真源。
+ * 必须复用 loadAgentProfiles 而不是直接拿 Api 另起一条请求：另起路径会绕过模块级缓存，
+ * 表单与筛选器各持一份数据源（双真源），也浪费请求。
  *
  * 筛选器不置灰：历史运行可能就是用「当时可选、现在需要许可」的档跑出来的，必须仍可筛
  */

@@ -51,7 +51,7 @@ func (h *hisProcinstOpAppImpl) RecordEnd(ctx *ExecutionCtx, remark string) error
 			ProcinstId:  execution.ProcinstId,
 		}
 		// 不存在未完成的节点类型
-		if err := h.GetByCond(op); err != nil {
+		if err := h.GetByCond(ctx, op); err != nil {
 			return nil
 		}
 	}

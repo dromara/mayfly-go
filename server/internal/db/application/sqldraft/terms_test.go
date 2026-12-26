@@ -34,7 +34,7 @@ func (f *fakeTermRepo) Insert(_ context.Context, e *entity.DbAiTerm) error {
 	return nil
 }
 
-func (f *fakeTermRepo) ListByDb(dbCode string) ([]*entity.DbAiTerm, error) {
+func (f *fakeTermRepo) ListByDb(ctx context.Context, dbCode string) ([]*entity.DbAiTerm, error) {
 	out := make([]*entity.DbAiTerm, 0, len(f.items))
 	for _, item := range f.items {
 		if item.DbCode == dbCode {
@@ -44,7 +44,7 @@ func (f *fakeTermRepo) ListByDb(dbCode string) ([]*entity.DbAiTerm, error) {
 	return out, nil
 }
 
-func (f *fakeTermRepo) GetById(id uint64, _ ...string) (*entity.DbAiTerm, error) {
+func (f *fakeTermRepo) GetById(ctx context.Context, id uint64, _ ...string) (*entity.DbAiTerm, error) {
 	for _, item := range f.items {
 		if item.Id == id {
 			return item, nil

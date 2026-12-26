@@ -63,7 +63,7 @@ func (m *MachineScript) MachineScripts(rc *req.Ctx) {
 		Category:    rc.Query("category"),
 	}
 	biz.ErrIsNil(m.checkScriptMachineAccess(rc.MetaCtx, condition.MachineCode))
-	res, err := m.machineScriptApp.GetPageList(condition, rc.GetPageParam())
+	res, err := m.machineScriptApp.GetPageList(rc.MetaCtx, condition, rc.GetPageParam())
 	biz.ErrIsNil(err)
 	rc.ResData = model.PageResultConv[*entity.MachineScript, *vo.MachineScriptVO](res)
 }
@@ -81,7 +81,7 @@ func (m *MachineScript) SaveMachineScript(rc *req.Ctx) {
 	rc.ReqParam = form
 	biz.ErrIsNil(m.checkScriptMachineAccess(rc.MetaCtx, machineScript.MachineCode))
 	if machineScript.Id != 0 {
-		oldScript, err := m.machineScriptApp.GetById(machineScript.Id)
+		oldScript, err := m.machineScriptApp.GetById(rc.MetaCtx, machineScript.Id)
 		biz.ErrIsNil(err, "script not found")
 		biz.ErrIsNil(m.checkScriptMachineAccess(rc.MetaCtx, oldScript.MachineCode))
 		biz.IsTrue(oldScript.MachineCode == machineScript.MachineCode, "script machine cannot be changed")
@@ -95,7 +95,7 @@ func (m *MachineScript) DeleteMachineScript(rc *req.Ctx) {
 	ids := strings.Split(idsStr, ",")
 
 	for _, v := range ids {
-		script, err := m.machineScriptApp.GetById(cast.ToUint64(v))
+		script, err := m.machineScriptApp.GetById(rc.MetaCtx, cast.ToUint64(v))
 		biz.ErrIsNil(err, "script not found")
 		biz.ErrIsNil(m.checkScriptMachineAccess(rc.MetaCtx, script.MachineCode))
 		biz.ErrIsNil(m.machineScriptApp.Delete(rc.MetaCtx, script.Id))
@@ -105,7 +105,7 @@ func (m *MachineScript) DeleteMachineScript(rc *req.Ctx) {
 func (m *MachineScript) RunMachineScript(rc *req.Ctx) {
 	scriptId := GetMachineScriptId(rc)
 	ac := GetMachineAc(rc)
-	ms, err := m.machineScriptApp.GetById(scriptId, "MachineCode", "Name", "Script")
+	ms, err := m.machineScriptApp.GetById(rc.MetaCtx, scriptId, "MachineCode", "Name", "Script")
 	biz.ErrIsNil(err, "script not found")
 
 	script := ms.Script

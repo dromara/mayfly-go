@@ -22,7 +22,7 @@ func newAlertEventRepo() repository.AlertEvent {
 	return &alertEventRepoImpl{}
 }
 
-func (r *alertEventRepoImpl) GetAlertEventList(condition *entity.AlertEventQuery, orderBy ...string) (*model.PageResult[*entity.AlertEvent], error) {
+func (r *alertEventRepoImpl) GetAlertEventList(ctx context.Context, condition *entity.AlertEventQuery, orderBy ...string) (*model.PageResult[*entity.AlertEvent], error) {
 	qd := model.NewCond().
 		Eq("rule_id", condition.RuleId).
 		Eq("resource_type", condition.ResourceType).
@@ -46,7 +46,7 @@ func (r *alertEventRepoImpl) GetAlertEventList(condition *entity.AlertEventQuery
 		qd.And("LOWER(rule_name) LIKE LOWER(?) OR LOWER(resource_name) LIKE LOWER(?) OR LOWER(metric) LIKE LOWER(?)", keyword, keyword, keyword)
 	}
 
-	return r.PageByCond(qd, condition.PageParam)
+	return r.PageByCond(ctx, qd, condition.PageParam)
 }
 
 func (r *alertEventRepoImpl) FindActive(ctx context.Context, ruleId uint64, resourceCode string) (*entity.AlertEvent, error) {
@@ -57,7 +57,7 @@ func (r *alertEventRepoImpl) FindActive(ctx context.Context, ruleId uint64, reso
 			entity.AlertEventStatusFiring,
 			entity.AlertEventStatusAcknowledged,
 		})
-	events, err := r.SelectByCond(cond)
+	events, err := r.SelectByCond(ctx, cond)
 	if err != nil {
 		return nil, err
 	}
@@ -152,7 +152,7 @@ func (r *alertEventRepoImpl) FindActiveByRuleId(ctx context.Context, ruleId uint
 			entity.AlertEventStatusFiring,
 			entity.AlertEventStatusAcknowledged,
 		})
-	return r.SelectByCond(cond)
+	return r.SelectByCond(ctx, cond)
 }
 
 // CleanupTerminal 删除已终结（Recovered/Closed）超过 retainDays 天的事件

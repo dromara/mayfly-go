@@ -1,6 +1,7 @@
 package repository
 
 import (
+	"context"
 	"mayfly-go/internal/sys/domain/entity"
 	"mayfly-go/pkg/base"
 	"mayfly-go/pkg/model"
@@ -9,5 +10,5 @@ import (
 type Account interface {
 	base.Repo[*entity.Account]
 
-	GetPageList(condition *entity.AccountQuery, orderBy ...string) (*model.PageResult[*entity.Account], error)
+	GetPageList(ctx context.Context, condition *entity.AccountQuery, orderBy ...string) (*model.PageResult[*entity.Account], error)
 }

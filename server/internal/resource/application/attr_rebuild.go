@@ -16,6 +16,9 @@ import (
 	"mayfly-go/pkg/model"
 )
 
+// rebuildFinishTimeout 重建终态落库超时（与请求取消解耦，避免客户端断开导致类型永久停留 rebuilding）
+const rebuildFinishTimeout = 5 * time.Second
+
 // rebuildTaskKey 索引重建任务的确定性标识：类型 + 属性 + 决定重建逻辑的能力位。
 // 同一任务的重试（如 failed 后重新保存定义）标识不变，检查点可以续跑；任一能力位变化
 // 等于换了重建逻辑（唯一冲突检查有无、索引行是否生成），续跑旧前缀会留下不一致的索引，
@@ -31,39 +34,61 @@ func b2i(b bool) int {
 	return 0
 }
 
-// maintainType 按新定义重建某类型的检索索引（状态机：rebuilding → ready / failed）。
+// claimRebuildStates 在属性定义落库事务内抢占受影响类型的重建状态：
+// 仅非 rebuilding 状态可抢占成功，并发保存/删除会得到 ErrTypeStateNotReady
+func (s *attrDefAppImpl) claimRebuildStates(ctx context.Context, affected []int8, def *entity.ResourceAttrDef) error {
+	now := time.Now()
+	for _, typ := range affected {
+		rt, err := getRuntime(typ)
+		if err != nil {
+			return err
+		}
+		st, err := s.stateRepo.Get(ctx, typ)
+		if err != nil {
+			if !errors.Is(err, model.ErrNotFound) {
+				return err
+			}
+			st = &entity.ResourceTypeState{ResourceType: typ, SchemaVersion: ComputeSchemaVersion(&rt.def, nil)}
+		}
+		taskKey := rebuildTaskKey(typ, def)
+		if st.TaskKey != taskKey {
+			// 换任务（属性能力位变化或首次触发）：旧检查点对新逻辑无意义，重置为全量重建
+			st.Cursor = ""
+		}
+		st.TaskKey = taskKey
+		st.State = entity.TypeStateRebuilding
+		st.LastError = ""
+		started := now
+		st.StartedAt = &started
+		st.FinishedAt = nil
+		claimed, err := s.stateRepo.StartRebuild(ctx, st)
+		if err != nil {
+			return err
+		}
+		if !claimed {
+			return newAttrErr(ErrTypeStateNotReady, imsg.ErrTypeStateNotReady, "resource type is under maintenance, please retry later")
+		}
+	}
+	return nil
+}
+
+// runTypeRebuild 按已抢占的 rebuilding 状态执行某类型的索引重建并落终态（状态机：rebuilding → ready / failed）。
 // 状态非 ready 期间该类型保存与筛选 fail-closed（由资源保存/筛选入口检查）。
 //
 // 重建按主键键集分批、批间各自提交，每批提交后把检查点（已持久化位置的末行 id）落进状态行：
 // 进程中断/失败后 Cursor 即断点，重新触发同一任务（TaskKey 相同）从断点续跑而不必全量重来。
-// 注意 ToB 单实例口径：不同进程间的重建并发不在此设防（状态行只是展示与 fail-closed 闸门）。
-func (s *attrDefAppImpl) maintainType(ctx context.Context, typ int8, def *entity.ResourceAttrDef) error {
+// 终态落库使用不受请求取消影响的独立 ctx：客户端断开也必须把 rebuilding 落成 ready/failed。
+func (s *attrDefAppImpl) runTypeRebuild(ctx context.Context, typ int8, def *entity.ResourceAttrDef) error {
 	rt, err := getRuntime(typ)
 	if err != nil {
 		return err
 	}
-	now := time.Now()
-	st, err := s.stateRepo.Get(ctx, typ)
+	finishCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), rebuildFinishTimeout)
+	defer cancel()
+	st, err := s.stateRepo.Get(finishCtx, typ)
 	if err != nil {
-		if !errors.Is(err, model.ErrNotFound) {
-			return err
-		}
-		st = &entity.ResourceTypeState{ResourceType: typ, SchemaVersion: ComputeSchemaVersion(&rt.def, nil)}
-	}
-	taskKey := rebuildTaskKey(typ, def)
-	if st.TaskKey != taskKey {
-		// 换任务（属性能力位变化或首次触发）：旧检查点对新逻辑无意义，重置为全量重建
-		st.Cursor = ""
-	}
-	st.TaskKey = taskKey
-	st.State = entity.TypeStateRebuilding
-	st.LastError = ""
-	st.StartedAt = &now
-	st.FinishedAt = nil
-	if err := s.stateRepo.Save(ctx, st); err != nil {
 		return err
 	}
-
 	runErr := s.rebuildAttrIndex(ctx, st, typ, def)
 
 	finish := time.Now()
@@ -71,16 +96,16 @@ func (s *attrDefAppImpl) maintainType(ctx context.Context, typ int8, def *entity
 	if runErr != nil {
 		st.State = entity.TypeStateFailed
 		st.LastError = truncateErr(runErr.Error(), maxLastErrorLen)
-		if saveErr := s.stateRepo.Save(ctx, st); saveErr != nil {
+		if saveErr := s.stateRepo.Save(finishCtx, st); saveErr != nil {
 			logx.Errorf("resource type %d: persist failed rebuild state: %v", typ, saveErr)
 		}
 		return runErr
 	}
-	defs, derr := attrDefsByType(ctx, s.attrDefRepo, typ)
+	defs, derr := attrDefsByType(finishCtx, s.attrDefRepo, typ)
 	if derr != nil {
 		st.State = entity.TypeStateFailed
 		st.LastError = truncateErr(derr.Error(), maxLastErrorLen)
-		if saveErr := s.stateRepo.Save(ctx, st); saveErr != nil {
+		if saveErr := s.stateRepo.Save(finishCtx, st); saveErr != nil {
 			logx.Errorf("resource type %d: persist failed rebuild state: %v", typ, saveErr)
 		}
 		return derr
@@ -91,7 +116,7 @@ func (s *attrDefAppImpl) maintainType(ctx context.Context, typ int8, def *entity
 	// Cursor 清空：已全部完成，下次从头触发同一任务时全量重建（处理新增资源）
 	st.Cursor = ""
 	st.LastError = ""
-	return s.stateRepo.Save(ctx, st)
+	return s.stateRepo.Save(finishCtx, st)
 }
 
 // rebuildAttrIndex 分批重建索引直到遍历完该类型全部存活资源。
@@ -123,7 +148,7 @@ func (s *attrDefAppImpl) rebuildAttrIndex(ctx context.Context, st *entity.Resour
 					return derr
 				}
 			}
-			page, perr := s.resourceRepo.PageByCondCtx(txCtx,
+			page, perr := s.resourceRepo.PageByCond(txCtx,
 				model.NewCond().Eq("type", typ).Gt(model.IdColumn, from).OrderByAsc(model.IdColumn),
 				model.PageParam{PageNum: 1, PageSize: resourceMaintainBatchSize})
 			if perr != nil {
@@ -188,7 +213,7 @@ var resourceMaintainBatchSize = 200
 func forEachResourceOfType(ctx context.Context, repo repository.Resource, typ int8, fn func(r *entity.Resource) error) error {
 	from := uint64(0)
 	for {
-		page, err := repo.PageByCondCtx(ctx,
+		page, err := repo.PageByCond(ctx,
 			model.NewCond().Eq("type", typ).Gt(model.IdColumn, from).OrderByAsc(model.IdColumn),
 			model.PageParam{PageNum: 1, PageSize: resourceMaintainBatchSize})
 		if err != nil {

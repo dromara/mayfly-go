@@ -18,7 +18,7 @@ import (
 )
 
 func (g *proposalGatewayImpl) recordTicketResult(ctx context.Context, proposalId uint64) {
-	proposal, err := g.GetById(proposalId)
+	proposal, err := g.GetById(ctx, proposalId)
 	if err != nil || proposal == nil || proposal.ProcInstId == 0 {
 		return
 	}
@@ -53,7 +53,7 @@ func (g *proposalGatewayImpl) resolveProcDef(ctx context.Context) *flowentity.Pr
 		return nil
 	}
 	def := &flowentity.Procdef{DefKey: remediationProcDefKey}
-	if err := procdefApp.GetByCond(def); err != nil {
+	if err := procdefApp.GetByCond(ctx, def); err != nil {
 		if !model.IsNotFound(err) {
 			logx.WarnfContext(ctx, "[agentops-proposal] resolve procdef failed: defKey=%s, err=%v", remediationProcDefKey, err)
 		}
@@ -152,7 +152,7 @@ func (g *proposalGatewayImpl) FlowBizHandle(ctx context.Context, param *flowapp.
 //     本模块的工单在回调返回那一刻就已记为处理成功——所以它拦的是并发竞态，
 //     真正的丢单自愈靠 SweepStalledProposals
 func (g *proposalGatewayImpl) handleClaimLost(ctx context.Context, proposalId uint64) (any, error) {
-	reloaded, err := g.GetById(proposalId)
+	reloaded, err := g.GetById(ctx, proposalId)
 	if err != nil || reloaded == nil {
 		return map[string]any{AckKeyProposalId: proposalId, AckKeyMessage: AckMessageAlreadyClaimed}, nil
 	}
@@ -174,7 +174,7 @@ func (g *proposalGatewayImpl) handleClaimLost(ctx context.Context, proposalId ui
 // 的回复，三处都说没问题而变更永不执行，是最难发现的一类失效。
 // BizKey 与工单在同一次发起里生成（不依赖那次回写），所以它能作为可靠的反向定位键。
 func (g *proposalGatewayImpl) locateByProcInst(ctx context.Context, procinst flowentity.Procinst) (*entity.Proposal, error) {
-	proposal, err := g.GetRepo().GetByProcInstId(procinst.Id)
+	proposal, err := g.GetRepo().GetByProcInstId(ctx, procinst.Id)
 	if err == nil {
 		return proposal, nil
 	}
@@ -185,7 +185,7 @@ func (g *proposalGatewayImpl) locateByProcInst(ctx context.Context, procinst flo
 	if !ok {
 		return nil, nil
 	}
-	repaired, getErr := g.GetById(id)
+	repaired, getErr := g.GetById(ctx, id)
 	if getErr != nil || repaired == nil {
 		return nil, nil
 	}

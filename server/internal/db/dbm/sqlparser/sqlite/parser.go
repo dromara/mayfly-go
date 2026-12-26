@@ -11,8 +11,7 @@ import (
 // Parser SQLite 方言解析器。
 //
 // 语法骨架与各方言共用 base，本方言差异只在词法能力表：SQLite 同时接受 `x`、"x"、[x] 三种引用符，
-// 且反斜杠在字符串内不是转义符。曾复用 pgsql 解析器（Pg 配置），使反引号与方括号引用名在解析阶段
-// 不被识别，表名/列名提取失真
+// 且反斜杠在字符串内不是转义符。
 type Parser struct {
 	*base.Lexer
 }
@@ -24,11 +23,7 @@ func newParser(sql string) *Parser {
 
 // Parse 解析单条 SQL 语句
 func (p *Parser) Parse() (sqlstmt.Stmt, error) {
-	p.SkipSemicolons()
-	if p.Current().IsEOF() {
-		return nil, nil
-	}
-	return p.parseStatement(), nil
+	return p.ParseWith(p.parseStatement)
 }
 
 func (p *Parser) parseStatement() sqlstmt.Stmt {

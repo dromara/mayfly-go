@@ -37,7 +37,7 @@ type AgentTaskService interface {
 	base.App[*entity.AgentTask]
 
 	// GetPageList 分页查询任务
-	GetPageList(condition *entity.AgentTask, pageParam model.PageParam, orderBy ...string) (*model.PageResult[*entity.AgentTask], error)
+	GetPageList(ctx context.Context, condition *entity.AgentTask, pageParam model.PageParam, orderBy ...string) (*model.PageResult[*entity.AgentTask], error)
 
 	// SaveTask 保存任务（校验 + 落库 + 重新绑定 cron）
 	SaveTask(ctx context.Context, task *entity.AgentTask) error
@@ -75,8 +75,8 @@ type agentTaskAppImpl struct {
 var _ AgentTaskService = (*agentTaskAppImpl)(nil)
 
 // GetPageList 分页查询任务
-func (a *agentTaskAppImpl) GetPageList(condition *entity.AgentTask, pageParam model.PageParam, orderBy ...string) (*model.PageResult[*entity.AgentTask], error) {
-	return a.GetRepo().GetPageList(condition, pageParam, orderBy...)
+func (a *agentTaskAppImpl) GetPageList(ctx context.Context, condition *entity.AgentTask, pageParam model.PageParam, orderBy ...string) (*model.PageResult[*entity.AgentTask], error) {
+	return a.GetRepo().GetPageList(ctx, condition, pageParam, orderBy...)
 }
 
 // SaveTask 保存任务：先校验（会被调度的任务表达式必须合法、要通知必须有可用模板、必须有运行身份），
@@ -119,7 +119,7 @@ func (a *agentTaskAppImpl) SaveTask(ctx context.Context, task *entity.AgentTask)
 	if task.Id == 0 {
 		task.Key = stringx.Rand(16)
 	} else {
-		old, err := a.GetById(task.Id)
+		old, err := a.GetById(ctx, task.Id)
 		if err != nil {
 			return errorx.NewBizI(ctx, imsg.ErrTaskNotFound)
 		}
@@ -149,7 +149,7 @@ func (a *agentTaskAppImpl) saveEntity(ctx context.Context, task *entity.AgentTas
 
 // Delete 删除任务并解绑 cron
 func (a *agentTaskAppImpl) Delete(ctx context.Context, id uint64) error {
-	task, err := a.GetById(id)
+	task, err := a.GetById(ctx, id)
 	if err != nil {
 		return errorx.NewBizI(ctx, imsg.ErrTaskNotFound)
 	}
@@ -168,7 +168,7 @@ func (a *agentTaskAppImpl) Delete(ctx context.Context, id uint64) error {
 		// 单测里手工构造的实例不注入仓储（与 governance 同一约定）：无仓可查时不做级联
 		return nil
 	}
-	triggers, err := a.triggerRepo.SelectByCond(model.NewCond().Eq("task_id", id))
+	triggers, err := a.triggerRepo.SelectByCond(ctx, model.NewCond().Eq("task_id", id))
 	if err != nil {
 		logx.WarnfContext(ctx, "[agentops-task] list triggers bound to deleted task[%d] failed: %v", id, err)
 		return nil
@@ -199,7 +199,7 @@ func (a *agentTaskAppImpl) Init() {
 	}()
 
 	ctx := contextx.WithTraceId(context.Background())
-	if err := a.CursorByCond(&entity.AgentTask{Status: entity.AgentTaskStatusEnable}, func(task *entity.AgentTask) error {
+	if err := a.CursorByCond(ctx, &entity.AgentTask{Status: entity.AgentTaskStatusEnable}, func(task *entity.AgentTask) error {
 		a.bindCronTask(task)
 		a.handleMisfire(ctx, task)
 		return nil
@@ -219,7 +219,7 @@ func (a *agentTaskAppImpl) RunByKey(key string) {
 	task := new(entity.AgentTask)
 	task.Key = key
 	// 不存在或禁用：解绑该 key 的 cron（任务可能已被删除/停用）
-	if err := a.GetByCond(task); err != nil || task.Status == entity.AgentTaskStatusDisable {
+	if err := a.GetByCond(ctx, task); err != nil || task.Status == entity.AgentTaskStatusDisable {
 		taskx.UnbindCronTask(key)
 		return
 	}
@@ -237,7 +237,7 @@ func (a *agentTaskAppImpl) RunByKey(key string) {
 
 // RunOnce 手动触发一次（trigger=manual）：跳过重叠防护（用户显式触发即入队），仍受急停守护
 func (a *agentTaskAppImpl) RunOnce(ctx context.Context, id uint64) (*entity.Run, error) {
-	task, err := a.GetById(id)
+	task, err := a.GetById(ctx, id)
 	if err != nil {
 		return nil, errorx.NewBizI(ctx, imsg.ErrTaskNotFound)
 	}
@@ -261,7 +261,7 @@ type taskDispatch struct {
 // 只要走本方法就天然带全套守护，不可能漏项；急停的谓词定义与结构收口分别见
 // Governance.GuardDispatch 与 RunService.Enqueue（本处的判定是同一谓词的前置调用，非重复实现）。
 func (a *agentTaskAppImpl) dispatchTask(ctx context.Context, task *entity.AgentTask, d taskDispatch) (*entity.Run, error) {
-	if err := guardDispatch(a.governance); err != nil {
+	if err := guardDispatch(ctx, a.governance); err != nil {
 		logx.InfofContext(ctx, "[agentops-task] dispatch rejected by guard: key=%s, err=%v", task.Key, err)
 		return nil, err
 	}

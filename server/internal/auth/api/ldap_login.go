@@ -41,7 +41,7 @@ func (l *LdapLogin) ReqConfs() *req.Confs {
 
 // @router /auth/ldap/enabled [get]
 func (a *LdapLogin) GetLdapEnabled(rc *req.Ctx) {
-	ldapLoginConfig := config.GetLdapLogin()
+	ldapLoginConfig := config.GetLdapLogin(rc.MetaCtx)
 	rc.ResData = &vo.LdapEnabled{Enabled: ldapLoginConfig.Enable}
 }
 
@@ -49,7 +49,7 @@ func (a *LdapLogin) GetLdapEnabled(rc *req.Ctx) {
 func (a *LdapLogin) Login(rc *req.Ctx) {
 	loginForm := rc.BindJson[form.LoginForm]()
 	ctx := rc.MetaCtx
-	accountLoginSecurity := config.GetAccountLoginSecurity()
+	accountLoginSecurity := config.GetAccountLoginSecurity(rc.MetaCtx)
 	// 判断是否有开启登录验证码校验
 	if accountLoginSecurity.UseCaptcha {
 		// 校验验证码
@@ -87,9 +87,9 @@ func (a *LdapLogin) Login(rc *req.Ctx) {
 	rc.ResData = LastLoginCheck(ctx, account, accountLoginSecurity, clientIp)
 }
 
-func (a *LdapLogin) getUser(userName string, cols ...string) (*sysentity.Account, error) {
+func (a *LdapLogin) getUser(ctx context.Context, userName string, cols ...string) (*sysentity.Account, error) {
 	account := &sysentity.Account{Username: userName}
-	if err := a.accountApp.GetByCond(model.NewModelCond(account).Columns(cols...)); err != nil {
+	if err := a.accountApp.GetByCond(ctx, model.NewModelCond(account).Columns(cols...)); err != nil {
 		return nil, err
 	}
 	return account, nil
@@ -106,15 +106,15 @@ func (a *LdapLogin) createUser(ctx context.Context, userName, displayName string
 }
 
 func (a *LdapLogin) getOrCreateUserWithLdap(ctx context.Context, userName string, password string, cols ...string) (*sysentity.Account, error) {
-	userInfo, err := Authenticate(userName, password)
+	userInfo, err := Authenticate(ctx, userName, password)
 	if err != nil {
 		return nil, errorx.NewBizI(ctx, imsg.ErrUsernameOrPwdErr)
 	}
 
-	account, err := a.getUser(userName, cols...)
+	account, err := a.getUser(ctx, userName, cols...)
 	if model.IsNotFound(err) {
 		a.createUser(ctx, userName, userInfo.DisplayName)
-		return a.getUser(userName, cols...)
+		return a.getUser(ctx, userName, cols...)
 	} else if err != nil {
 		return nil, err
 	}
@@ -128,8 +128,8 @@ type UserInfo struct {
 }
 
 // Authenticate 通过 LDAP 验证用户名密码
-func Authenticate(username, password string) (*UserInfo, error) {
-	ldapConf := config.GetLdapLogin()
+func Authenticate(ctx context.Context, username, password string) (*UserInfo, error) {
+	ldapConf := config.GetLdapLogin(ctx)
 	if !ldapConf.Enable {
 		return nil, fmt.Errorf("LDAP login is not enabled")
 	}

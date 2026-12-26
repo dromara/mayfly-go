@@ -42,4 +42,5 @@ var En = map[i18n.MsgId]string{
 	ErrPolicyPatternUnknownField:    "Object name pattern contains field {{.field}} that the object kind does not support",
 	ErrPolicyPatternFieldRequired:   "Object name pattern is missing required field {{.field}}",
 	ErrPolicyGroupSharedRecord:      "This policy belongs to a rule attached to multiple scopes; edit it as a whole on the access policy page",
+	ErrPolicyRuleTooLarge:           "A rule expands to at most {{.max}} records (scopes × patterns), got {{.actual}}; select fewer scopes or patterns",
 }

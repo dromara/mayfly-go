@@ -150,7 +150,7 @@ onMounted(() => {
 
 // 同一实例切换授权凭证后面板需重新加载（不能只看 milvusCode）
 watch(
-    [() => props.milvusCode, () => milvusStore.authCertName],
+    [() => props.milvusCode, () => milvusStore.authCertCode],
     () => {
         privilegeGroups.value = [];
         selectedGroups.value = [];

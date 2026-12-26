@@ -48,7 +48,7 @@ type itConfigFake struct {
 	sysapp.Config
 }
 
-func (itConfigFake) GetConfig(string) *sysentity.Config {
+func (itConfigFake) GetConfig(context.Context, string) *sysentity.Config {
 	return &sysentity.Config{
 		Id:    1,
 		Value: `{"execTl":"30","defaultLimit":"20","maxResultSet":"500","poolSize":"4"}`,

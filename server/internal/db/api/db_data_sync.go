@@ -22,8 +22,8 @@ type DataSyncTask struct {
 	dataSyncTaskApp sync.DataSyncTask `inject:"T"`
 
 	// 列表需要按库 code 回查数据库类型（同步任务表不像迁移任务表那样冗余存类型），故依赖库应用
-	dbApp  application.Db        `inject:"T"`
-	tagApp tagapp.TagTreeService `inject:"T"`
+	dbApp  application.Db       `inject:"T"`
+	tagApp tagapp.TagTreeReader `inject:"T"`
 }
 
 func (d *DataSyncTask) ReqConfs() *req.Confs {
@@ -65,7 +65,7 @@ func (d *DataSyncTask) Tasks(rc *req.Ctx) {
 		rc.ResData = model.NewEmptyPageResult[any]()
 		return
 	}
-	res, err := d.dataSyncTaskApp.GetPageList(queryCond)
+	res, err := d.dataSyncTaskApp.GetPageList(rc.MetaCtx, queryCond)
 	biz.ErrIsNil(err)
 	resVo := model.PageResultConv[*entity.DataSyncTask, *vo.DataSyncTaskListVO](res)
 
@@ -93,23 +93,23 @@ func (d *DataSyncTask) Tasks(rc *req.Ctx) {
 // Logs 同步任务执行日志列表：不返回运行日志内容，避免日志较多时单次响应体过大，运行日志由 LogRun 按日志 id 单条获取
 func (d *DataSyncTask) Logs(rc *req.Ctx) {
 	taskId := cast.ToUint64(rc.PathParam("taskId"))
-	task, err := d.dataSyncTaskApp.GetById(taskId)
+	task, err := d.dataSyncTaskApp.GetById(rc.MetaCtx, taskId)
 	biz.ErrIsNil(err)
 	d.assertTaskAccess(rc, task)
 	// 任务 id 以路径参数为准，覆盖 query 中可能传入的同名参数
 	queryCond := rc.BindQuery[entity.DataSyncLogQuery]()
 	queryCond.TaskId = cast.ToUint64(rc.PathParam("taskId"))
 
-	res, err := d.dataSyncTaskApp.GetLogPageList(queryCond)
+	res, err := d.dataSyncTaskApp.GetLogPageList(rc.MetaCtx, queryCond)
 	biz.ErrIsNil(err)
 	rc.ResData = model.PageResultConv[*entity.DataSyncLog, *vo.DataSyncLogListVO](res)
 }
 
 // LogRun 获取单条执行日志的运行日志内容（执行中的日志取实时缓存，保证实时视图看到最新内容）
 func (d *DataSyncTask) LogRun(rc *req.Ctx) {
-	log, err := d.dataSyncTaskApp.GetLogWithRunLog(cast.ToUint64(rc.PathParam("logId")))
+	log, err := d.dataSyncTaskApp.GetLogWithRunLog(rc.MetaCtx, cast.ToUint64(rc.PathParam("logId")))
 	biz.ErrIsNil(err)
-	task, err := d.dataSyncTaskApp.GetById(log.TaskId)
+	task, err := d.dataSyncTaskApp.GetById(rc.MetaCtx, log.TaskId)
 	biz.ErrIsNil(err)
 	d.assertTaskAccess(rc, task)
 	rc.ResData = &vo.DataSyncLogRunVO{Id: log.Id, Status: log.Status, RunLog: log.RunLog}
@@ -137,7 +137,7 @@ func (d *DataSyncTask) SaveTask(rc *req.Ctx) {
 	task.SetCountWriteSplit(form.CountWriteSplit == nil || *form.CountWriteSplit)
 
 	if task.Id > 0 {
-		existing, err := d.dataSyncTaskApp.GetById(task.Id)
+		existing, err := d.dataSyncTaskApp.GetById(rc.MetaCtx, task.Id)
 		biz.ErrIsNil(err)
 		d.assertTaskAccess(rc, existing)
 	}
@@ -152,7 +152,7 @@ func (d *DataSyncTask) DeleteTask(rc *req.Ctx) {
 
 	for _, v := range strings.Split(taskId, ",") {
 		id := cast.ToUint64(v)
-		task, err := d.dataSyncTaskApp.GetById(id)
+		task, err := d.dataSyncTaskApp.GetById(rc.MetaCtx, id)
 		biz.ErrIsNil(err)
 		d.assertTaskAccess(rc, task)
 		biz.ErrIsNil(d.dataSyncTaskApp.Delete(rc.MetaCtx, id))
@@ -163,7 +163,7 @@ func (d *DataSyncTask) ChangeStatus(rc *req.Ctx) {
 	form := rc.BindJson[form.DataSyncTaskStatusForm]()
 	rc.ReqParam = form
 
-	task, err := d.dataSyncTaskApp.GetById(form.Id)
+	task, err := d.dataSyncTaskApp.GetById(rc.MetaCtx, form.Id)
 	biz.ErrIsNil(err)
 	d.assertTaskAccess(rc, task)
 	task.Status = entity.DataSyncTaskStatus(form.Status)
@@ -172,7 +172,7 @@ func (d *DataSyncTask) ChangeStatus(rc *req.Ctx) {
 
 func (d *DataSyncTask) Run(rc *req.Ctx) {
 	taskId := d.getTaskId(rc)
-	task, err := d.dataSyncTaskApp.GetById(taskId)
+	task, err := d.dataSyncTaskApp.GetById(rc.MetaCtx, taskId)
 	biz.ErrIsNil(err)
 	d.assertTaskAccess(rc, task)
 	rc.ReqParam = taskId
@@ -181,7 +181,7 @@ func (d *DataSyncTask) Run(rc *req.Ctx) {
 
 func (d *DataSyncTask) Stop(rc *req.Ctx) {
 	taskId := d.getTaskId(rc)
-	task, err := d.dataSyncTaskApp.GetById(taskId)
+	task, err := d.dataSyncTaskApp.GetById(rc.MetaCtx, taskId)
 	biz.ErrIsNil(err)
 	d.assertTaskAccess(rc, task)
 	rc.ReqParam = taskId
@@ -190,7 +190,7 @@ func (d *DataSyncTask) Stop(rc *req.Ctx) {
 
 func (d *DataSyncTask) GetTask(rc *req.Ctx) {
 	taskId := d.getTaskId(rc)
-	task, err := d.dataSyncTaskApp.GetById(taskId)
+	task, err := d.dataSyncTaskApp.GetById(rc.MetaCtx, taskId)
 	biz.ErrIsNil(err)
 	d.assertTaskAccess(rc, task)
 	rc.ResData = task

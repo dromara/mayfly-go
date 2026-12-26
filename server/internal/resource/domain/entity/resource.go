@@ -36,8 +36,11 @@ func CustomExtra(extra collx.M) map[string]any {
 	if !ok || v == nil {
 		return nil
 	}
-	if c, ok := v.(map[string]any); ok {
+	switch c := v.(type) {
+	case map[string]any:
 		return c
+	case collx.M:
+		return map[string]any(c)
 	}
 	return nil
 }

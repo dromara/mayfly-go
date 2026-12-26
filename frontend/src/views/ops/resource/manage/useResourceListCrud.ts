@@ -18,7 +18,6 @@ export interface ResourceListCrudDeps {
 }
 
 export interface BatchFailure {
-    code: string;
     name: string;
     reason: string;
 }
@@ -149,7 +148,7 @@ export function useResourceListCrud(deps: ResourceListCrudDeps) {
                         await resourceApi.del.request({ code: row.code }, { silentError: true });
                         success++;
                     } catch (e: unknown) {
-                        failed.push({ code: row.code, name: row.name, reason: e instanceof Error ? e.message : String(e ?? '') });
+                        failed.push({ name: row.name, reason: e instanceof Error ? e.message : String(e ?? '') });
                     }
                 }
             } finally {
@@ -173,7 +172,6 @@ export function useResourceListCrud(deps: ResourceListCrudDeps) {
 
     const batchFailColumns = [
         TableColumn.new('name', 'common.name'),
-        TableColumn.new('code', 'common.code'),
         TableColumn.new('reason', 'resource.failReason'),
     ];
 

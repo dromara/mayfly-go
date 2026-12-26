@@ -21,6 +21,8 @@ const (
 	policyInvalidationPublishTimeout = 500 * time.Millisecond
 	// policyInvalidationSubscribeTimeout 订阅确认超时：拿不到确认就退回 TTL 生效，不卡启动。
 	policyInvalidationSubscribeTimeout = 5 * time.Second
+	// policyInvalidationReconnectDelay 订阅失败/断开后的重连间隔。
+	policyInvalidationReconnectDelay = 3 * time.Second
 )
 
 // policyInstanceID 本进程实例标识：广播携带它，订阅方忽略自己发出的消息，避免本机重复失效。
@@ -51,27 +53,37 @@ type policyCacheSync struct {
 
 var _ PolicyCacheSync = (*policyCacheSync)(nil)
 
-// Start 订阅失效广播并持续消费：订阅失败只记日志并返回，其他实例最迟按 TTL 生效。
+// Start 订阅失效广播并持续消费：订阅失败或连接断开后定时重连，断线期间其他实例最迟按 TTL 生效。
 func (s *policyCacheSync) Start() {
-	if s == nil {
+	if s == nil || s.policyCache == nil {
 		return
 	}
+	for s.subscribeOnce() {
+		time.Sleep(policyInvalidationReconnectDelay)
+	}
+}
+
+// subscribeOnce 建立一次订阅并消费至通道关闭或订阅失败：返回 true 表示可重连，
+// 返回 false 表示 Redis 客户端已不可用（退出订阅循环）。
+func (s *policyCacheSync) subscribeOnce() bool {
 	client := rediscli.GetCli()
 	if client == nil {
-		return
+		return false
 	}
 	pubsub := client.Subscribe(context.Background(), policyInvalidationChannel)
 	subCtx, cancel := context.WithTimeout(context.Background(), policyInvalidationSubscribeTimeout)
 	_, err := pubsub.Receive(subCtx)
 	cancel()
 	if err != nil {
-		logx.Warnf("[access] subscribe policy cache invalidation failed, fallback to TTL: %s", err.Error())
+		logx.Warnf("[access] subscribe policy cache invalidation failed, retry in %s: %s", policyInvalidationReconnectDelay, err.Error())
 		_ = pubsub.Close()
-		return
+		return true
 	}
 	logx.Infof("[access] policy cache invalidation sync subscribed [%s]", policyInvalidationChannel)
-	defer func() { _ = pubsub.Close() }()
 	consumePolicyInvalidation(pubsub.Channel(), s.policyCache, policyInstanceID)
+	_ = pubsub.Close()
+	logx.Warnf("[access] policy cache invalidation subscription closed, reconnecting in %s", policyInvalidationReconnectDelay)
+	return true
 }
 
 // PublishInvalidation 异步广播缓存失效：配置写路径不等待 Redis 往返；

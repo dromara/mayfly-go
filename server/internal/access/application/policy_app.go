@@ -2,14 +2,15 @@ package application
 
 import (
 	"context"
+	"errors"
 	"fmt"
-	"sort"
 
 	"mayfly-go/internal/access/domain/entity"
 	"mayfly-go/internal/access/domain/repository"
 	"mayfly-go/internal/access/imsg"
 	"mayfly-go/pkg/base"
 	"mayfly-go/pkg/errorx"
+	"mayfly-go/pkg/logx"
 	"mayfly-go/pkg/model"
 	"mayfly-go/pkg/utils/stringx"
 )
@@ -42,7 +43,7 @@ type PolicyRuleApp interface {
 type PolicyRecordApp interface {
 	// ListByScope 某具体作用域下的某类策略
 	ListByScope(ctx context.Context, scopeType int8, scopeRef, kind string) ([]*entity.PolicyRecord, error)
-	GetById(id uint64) (*entity.PolicyRecord, error)
+	GetById(ctx context.Context, id uint64) (*entity.PolicyRecord, error)
 	// Save 保存单条策略记录：新建时恒由服务端自成一组（忽略调用方传入的分组与代表位）；
 	// 更新只允许单行组（历史无组行会就地迁移成独立分组），若记录属于挂多个作用域的同组规则则拒绝，
 	// 避免只改组内一行造成组字段分叉或跨作用域越权改写；状态不在此入口变更。
@@ -70,7 +71,7 @@ func (a *policyAppImpl) ListRules(ctx context.Context, condition *entity.PolicyQ
 		// 一次合法的全表扫描，且调用方无法从结果上察觉。
 		return nil, errorx.NewBizI(ctx, imsg.ErrPolicyQueryRequired)
 	}
-	page, err := a.policyRepo.PageRules(condition)
+	page, err := a.policyRepo.PageRules(ctx, condition)
 	if err != nil {
 		return nil, err
 	}
@@ -87,7 +88,7 @@ func (a *policyAppImpl) ListRules(ctx context.Context, condition *entity.PolicyQ
 		}
 		groups = append(groups, head.ScopeGroup)
 	}
-	records, err := a.policyRepo.ListByGroups(groups...)
+	records, err := a.policyRepo.ListByGroups(ctx, groups...)
 	if err != nil {
 		return nil, err
 	}
@@ -115,18 +116,15 @@ func (a *policyAppImpl) GetRule(ctx context.Context, id uint64) (*entity.PolicyR
 	if id == 0 {
 		return nil, errorx.NewBizI(ctx, imsg.ErrPolicyIdRequired)
 	}
-	head, err := a.policyRepo.GetById(id)
+	head, err := a.getPolicyRecord(ctx, id)
 	if err != nil {
 		return nil, err
-	}
-	if head == nil {
-		return nil, errorx.NewBizI(ctx, imsg.ErrPolicyNotFound)
 	}
 	group := head.ScopeGroup
 	if group == "" {
 		group = legacyGroup(id)
 	}
-	records, err := a.policyRepo.ListByGroups(group)
+	records, err := a.policyRepo.ListByGroups(ctx, group)
 	if err != nil {
 		return nil, err
 	}
@@ -140,11 +138,18 @@ func (a *policyAppImpl) GetRule(ctx context.Context, id uint64) (*entity.PolicyR
 }
 
 func (a *policyAppImpl) ListByScope(ctx context.Context, scopeType int8, scopeRef, kind string) ([]*entity.PolicyRecord, error) {
-	return a.policyRepo.ListByScope(scopeType, scopeRef, kind)
+	return a.policyRepo.ListByScope(ctx, scopeType, scopeRef, kind)
 }
 
-func (a *policyAppImpl) GetById(id uint64) (*entity.PolicyRecord, error) {
-	return a.policyRepo.GetById(id)
+func (a *policyAppImpl) GetById(ctx context.Context, id uint64) (*entity.PolicyRecord, error) {
+	record, err := a.policyRepo.GetById(ctx, id)
+	if err != nil {
+		if errors.Is(err, model.ErrNotFound) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return record, nil
 }
 
 // Save 保存单条策略记录：先自检再落库。
@@ -177,59 +182,38 @@ func (a *policyAppImpl) Save(ctx context.Context, record *entity.PolicyRecord) e
 
 	// 更新必须是已存在的策略：否则 GORM 对 0 行的更新不会报错，接口会「保存成功」
 	// 而实际没有任何规则生效，排查时只能看到一条空结果。
-	existing, err := a.policyRepo.GetById(record.Id)
-	if err != nil {
-		return err
-	}
-	if existing == nil {
-		return errorx.NewBizI(ctx, imsg.ErrPolicyNotFound)
-	}
-	group := existing.ScopeGroup
-	if group == "" {
-		group = legacyGroup(existing.Id)
-	}
-	// 读全部发生在事务外（与 Delete/SaveRule 同口径）。
-	groupRows, err := a.policyRepo.ListByGroups(group)
-	if err != nil {
-		return err
-	}
-	if existing.ScopeGroup == "" {
-		// 无组标识历史行的 scope_group 仍为空，按组查询查不到自己：并入组内参与规模判断
-		found := false
-		for _, row := range groupRows {
-			if row.Id == existing.Id {
-				found = true
-				break
-			}
+	// 定位分组、规模校验与写入在同一事务：并发删除/组内新增不会在看与写之间漏过。
+	err := base.Tx(ctx, func(txCtx context.Context) error {
+		existing, err := a.getPolicyRecord(txCtx, record.Id)
+		if err != nil {
+			return err
 		}
-		if !found {
+		group := existing.ScopeGroup
+		if group == "" {
+			group = legacyGroup(existing.Id)
+		}
+		groupRows, err := a.policyRepo.ListByGroups(txCtx, group)
+		if err != nil {
+			return err
+		}
+		if existing.ScopeGroup == "" && !containsRecordId(groupRows, existing.Id) {
+			// 无组标识历史行的 scope_group 仍为空，按组查询查不到自己：并入组内参与规模判断
 			groupRows = append(groupRows, existing)
 		}
-	}
-	if len(groupRows) > 1 {
-		return errorx.NewBizI(ctx, imsg.ErrPolicyGroupSharedRecord)
-	}
-	if len(groupRows) == 0 || groupRows[0].Id != existing.Id {
-		// 组内已无目标行（并发删除/组标识被改动）：不能静默成功
-		return errorx.NewBizI(ctx, imsg.ErrPolicyNotFound)
-	}
+		if len(groupRows) > 1 {
+			return errorx.NewBizI(txCtx, imsg.ErrPolicyGroupSharedRecord)
+		}
+		if len(groupRows) == 0 || groupRows[0].Id != existing.Id {
+			// 组内已无目标行（并发删除/组标识被改动）：不能静默成功
+			return errorx.NewBizI(txCtx, imsg.ErrPolicyNotFound)
+		}
 
-	// GORM 的默认更新会跳过零值字段：把角色主体改成全员（SubjectIds 为空）或清空
-	// Filter/Matcher/Remark 时，旧值会留在库里，看起来保存成功但策略仍是旧的。
-	// 这里先继承创建审计字段，再用 Select("*") 写入全部策略字段（主键不参与 SET）。
-	record.CreateTime = existing.CreateTime
-	record.CreatorId = existing.CreatorId
-	record.Creator = existing.Creator
-	record.IsDeleted = existing.IsDeleted
-	record.DeleteTime = existing.DeleteTime
-	record.ScopeGroup = group
-	record.ScopeHead = 1
-	// 状态与创建审计字段同理：数据面开关不带状态字段，而下面是 Select("*") 全字段更新，
-	// 不继承就会把这条规则已设的状态清成零值（再被读成启用），即「改了个备注就把它启用了」；
-	// 即使调用方显式带了状态也不在此入口改写——状态只由 ChangeRuleStatus 整组写入。
-	record.Status = entity.NormalizePolicyStatus(existing.Status)
-	err = base.Tx(ctx, func(txCtx context.Context) error {
-		if err := a.policyRepo.UpdateById(txCtx, record, "*"); err != nil {
+		// 显式列更新写入全部策略字段（零值也写入）并排除 status/scope_head：
+		// 状态只由整组启停入口维护，不随记录粒度保存改写
+		record.ScopeGroup = group
+		record.ScopeHead = 1
+		record.Status = entity.NormalizePolicyStatus(existing.Status)
+		if err := a.policyRepo.UpdateById(txCtx, record, policyRecordUpdateColumns...); err != nil {
 			return err
 		}
 		// 收尾重写代表位并核验目标行仍存活：并发删除时置 1 落不到行会报错，不会静默成功
@@ -249,29 +233,21 @@ func (a *policyAppImpl) Delete(ctx context.Context, id uint64) error {
 	if id == 0 {
 		return errorx.NewBizI(ctx, imsg.ErrPolicyIdRequired)
 	}
-	target, err := a.policyRepo.GetById(id)
-	if err != nil {
-		return err
-	}
-	if target == nil {
-		return errorx.NewBizI(ctx, imsg.ErrPolicyNotFound)
-	}
-	// 读全部发生在事务外：仓储的读方法不带 ctx（走全局连接池），在事务里读既可能在
-	// 单连接驱动上自等，也可能在 MySQL 默认隔离级别下读不到本事务自己的写入。
-	var rest []*entity.PolicyRecord
-	if target.ScopeGroup != "" {
-		rest, err = a.groupRecordsExcept(target.ScopeGroup, id)
+	err := base.Tx(ctx, func(txCtx context.Context) error {
+		target, err := a.getPolicyRecord(txCtx, id)
 		if err != nil {
 			return err
 		}
-	}
-	headId := minId(rest)
-	err = base.Tx(ctx, func(txCtx context.Context) error {
-		if err := a.policyRepo.DeleteById(txCtx, id); err != nil {
+		if target.ScopeGroup == "" {
+			return a.policyRepo.DeleteById(txCtx, id)
+		}
+		rest, err := a.groupRecordsExcept(txCtx, target.ScopeGroup, id)
+		if err != nil {
 			return err
 		}
-		if target.ScopeGroup == "" {
-			return nil
+		headId := minId(rest)
+		if err := a.policyRepo.DeleteById(txCtx, id); err != nil {
+			return err
 		}
 		return a.applyGroupHead(txCtx, target.ScopeGroup, headId)
 	})
@@ -306,146 +282,36 @@ func (a *policyAppImpl) SaveRule(ctx context.Context, rule *entity.PolicyRule) e
 		}
 	}
 
-	// 事务外先定位分组与组内现状（读方法不带 ctx，见 Delete 的说明）。
-	// 分组标识由服务端签发：新建恒开新组（忽略调用方传入的 ScopeGroup，避免带着旧组标识
-	// 误并入/改写别的规则组），编辑只能沿用目标行所在分组。
-	group := newScopeGroup()
-	var existings []*entity.PolicyRecord
-	if rule.Id != 0 {
-		existing, err := a.policyRepo.GetById(rule.Id)
-		if err != nil {
-			return err
-		}
-		if existing == nil {
-			return errorx.NewBizI(ctx, imsg.ErrPolicyNotFound)
-		}
-		group = existing.ScopeGroup
-		var legacyExisting *entity.PolicyRecord
-		if group == "" {
-			group = legacyGroup(existing.Id)
-			// 无组标识的历史行库里 scope_group 为空，ListByGroups 查不到它：
-			// 不纳入 existings 会把这次编辑当成全新规则插入，旧行留在库里重复生效。
-			legacyExisting = existing
-		}
-		existings, err = a.policyRepo.ListByGroups(group)
-		if err != nil {
-			return err
-		}
-		if legacyExisting != nil {
-			found := false
-			for _, existing := range existings {
-				if existing.Id == legacyExisting.Id {
-					found = true
-					break
-				}
-			}
-			if !found {
-				existings = append(existings, legacyExisting)
-				sort.SliceStable(existings, func(i, j int) bool { return existings[i].Id < existings[j].Id })
-			}
-		}
-	}
-	for _, record := range records {
-		record.ScopeGroup = group
-	}
-	// 组内记录按「作用域引用 + 模式」唯一：同一引用下配置多个命令/表等模式时各占一行。
-	type recordKey struct {
-		scopeRef string
-		pattern  string
-	}
-	recordKeyOf := func(record *entity.PolicyRecord) recordKey {
-		return recordKey{scopeRef: record.ScopeRef, pattern: record.Pattern.Key()}
-	}
-	byKey := make(map[recordKey]*entity.PolicyRecord, len(existings))
-	for _, existing := range existings {
-		// existings 按 id 升序：同组同（作用域，模式）只应有一行，重复行（并发旁路写入的历史遗留）
-		// 以最小 id 为准，否则下面算 diff 时只会记住最后那条，早先那条既不更新也不删除
-		key := recordKeyOf(existing)
-		if _, ok := byKey[key]; ok {
-			continue
-		}
-		byKey[key] = existing
-	}
-
-	// 整组状态：编辑时以库里同组现值为准（规则表单不携带状态，见 form.PolicySave），新增的
-	// 作用域/模式行也沿用同一个值——否则禁用中的规则只因为补挂了一个节点或加了一个模式就变成半启用。
-	// 新建（组内还没有任何行）时才接受规则声明的状态
-	status := entity.NormalizePolicyStatus(rule.Status)
-	if len(existings) > 0 {
-		status = groupStatus(existings)
-	}
-	for _, record := range records {
-		record.Status = status
-	}
-
-	keeps := make([]*entity.PolicyRecord, 0, len(records))
-	inserts := make([]*entity.PolicyRecord, 0, len(records))
-	wanted := make(map[recordKey]bool, len(records))
-	for _, record := range records {
-		key := recordKeyOf(record)
-		wanted[key] = true
-		if existing := byKey[key]; existing != nil {
-			// 更新必须是已存在的策略：GORM 对 0 行的更新不报错，接口会「保存成功」而规则没变。
-			// 又因为默认更新会跳过零值字段（把主体改成全员、清空 Filter/Matcher/Remark 时旧值会
-			// 留在库里），这里继承创建审计字段后用 Select("*") 写入全部字段。
-			record.Id = existing.Id
-			record.CreateTime = existing.CreateTime
-			record.CreatorId = existing.CreatorId
-			record.Creator = existing.Creator
-			record.IsDeleted = existing.IsDeleted
-			record.DeleteTime = existing.DeleteTime
-			keeps = append(keeps, record)
-			continue
-		}
-		inserts = append(inserts, record)
-	}
-	deletes := make([]uint64, 0, len(existings))
-	for _, existing := range existings {
-		key := recordKeyOf(existing)
-		// 取消勾选的节点或删除的模式必须删掉：留着就是一条仍在生效但界面上已不存在的规则（授权面与配置面分叉）
-		if !wanted[key] {
-			deletes = append(deletes, existing.Id)
-			continue
-		}
-		// 同（作用域，模式）的重复行顺手收掉：留着会让一条规则在列表里显示成重复节点/重复模式，
-		// 而用户无论怎么保存都去不掉它（diff 只比对到保留的那一行）
-		if keep := byKey[key]; keep != nil && keep.Id != existing.Id {
-			deletes = append(deletes, existing.Id)
-		}
-	}
-
-	// 代表行取保留行里的最小 id；没有保留行（全部重新勾选）时取第一条新行——
-	// 新行 id 一定大于既有行，因此插入顺序里的第一条就是最小 id。
-	headId := minId(keeps)
-	if headId == 0 && len(inserts) > 0 {
-		headId = inserts[0].Id // 插入前为 0，由 markHead 在写入后回填
-	}
+	// 事务内定位分组、读组内现状并落库 diff：分组标识由服务端签发，新建恒开新组
+	//（忽略调用方传入的 ScopeGroup，避免带着旧组标识误并入/改写别的规则组），
+	// 编辑只能沿用目标行所在分组。
+	var (
+		group  string
+		status int8
+		headId uint64
+	)
 	err = base.Tx(ctx, func(txCtx context.Context) error {
-		for _, record := range keeps {
-			if err := a.policyRepo.UpdateById(txCtx, record, "*"); err != nil {
+		group = newScopeGroup()
+		var existings []*entity.PolicyRecord
+		if rule.Id != 0 {
+			loadedGroup, rows, err := a.loadRuleGroup(txCtx, rule.Id)
+			if err != nil {
 				return err
 			}
+			group = loadedGroup
+			existings = rows
 		}
-		for _, id := range deletes {
-			if err := a.policyRepo.DeleteById(txCtx, id); err != nil {
-				return err
-			}
-		}
-		for _, record := range inserts {
-			if err := a.policyRepo.Insert(txCtx, record); err != nil {
-				return err
-			}
-		}
-		if headId == 0 {
-			headId = minId(keeps, inserts)
-		}
-		return a.applyGroupHead(txCtx, group, headId)
+		status = ruleGroupStatus(rule.Status, existings)
+		plan := planRuleSave(records, existings, group, status)
+		var err error
+		headId, err = a.applyRuleSavePlan(txCtx, group, plan)
+		return err
 	})
 	if err != nil {
 		return err
 	}
 	// 回写代表行 id 与组信息：编辑时若删掉了原代表行，组代表可能已经换成同组另一行
-	// （或新增多模式时首次得到 id）；不回写会让调用方仍拿着已删除的旧 id，重试即报规则不存在。
+	//（或新增多模式时首次得到 id）；不回写会让调用方仍拿着已删除的旧 id，重试即报规则不存在。
 	rule.Id = headId
 	rule.ScopeGroup = group
 	rule.Status = status
@@ -469,36 +335,39 @@ func (a *policyAppImpl) ChangeRuleStatus(ctx context.Context, id uint64, status 
 	if status != entity.PolicyStatusEnabled && status != entity.PolicyStatusDisabled {
 		return errorx.NewBizI(ctx, imsg.ErrPolicyStatusInvalid, "status", status)
 	}
-	target, err := a.policyRepo.GetById(id)
-	if err != nil {
-		return err
-	}
-	if target == nil {
-		return errorx.NewBizI(ctx, imsg.ErrPolicyNotFound)
-	}
-	// 按组更新的前提是组标识非空：Eq 遇零值会跳过整条条件，空串会把全表改成同一个状态。
-	// 因此无组标识的历史行（迁移未跑完的中间态）走主键精确更新，与 legacyGroup 的「自成一组」口径一致
-	cond := model.NewCond()
-	if target.ScopeGroup != "" {
-		cond.Eq("scope_group", target.ScopeGroup)
-	} else {
-		cond.Eq("id", id)
-	}
-	affected, err := a.policyRepo.UpdateColsByCond(ctx, base.NewPatch().Set("status", status), cond)
-	if err != nil {
-		return err
-	}
-	if affected == 0 {
-		// 影响 0 行有两种可能：状态本来就与目标一致（重复点同一侧、前端重试），或这条规则
-		// 在上面的读与本句 UPDATE 之间被并发删了（MySQL 只回报真正被改的行，两种情形分不开）。
-		// 因此要回查一次：把「已停用」误报成「规则不存在」与把「已被删」当成成功都是说谎
-		live, err := a.policyRepo.CountByCondCtx(ctx, cond)
+	err := base.Tx(ctx, func(txCtx context.Context) error {
+		target, err := a.getPolicyRecord(txCtx, id)
 		if err != nil {
 			return err
 		}
-		if live == 0 {
-			return errorx.NewBizI(ctx, imsg.ErrPolicyNotFound)
+		// 按组更新的前提是组标识非空：Eq 遇零值会跳过整条条件，空串会把全表改成同一个状态。
+		// 因此无组标识的历史行（迁移未跑完的中间态）走主键精确更新，与 legacyGroup 的「自成一组」口径一致
+		cond := model.NewCond()
+		if target.ScopeGroup != "" {
+			cond.Eq("scope_group", target.ScopeGroup)
+		} else {
+			cond.Eq("id", id)
 		}
+		affected, err := a.policyRepo.UpdateColsByCond(txCtx, base.NewPatch().Set("status", status), cond)
+		if err != nil {
+			return err
+		}
+		if affected == 0 {
+			// 影响 0 行有两种可能：状态本来就与目标一致（重复点同一侧、前端重试），或这条规则
+			// 在事务内仍被并发删了（MySQL 只回报真正被改的行，两种情形分不开）。
+			// 因此要回查一次：把「已停用」误报成「规则不存在」与把「已被删」当成成功都是说谎
+			live, err := a.policyRepo.CountByCond(txCtx, cond)
+			if err != nil {
+				return err
+			}
+			if live == 0 {
+				return errorx.NewBizI(txCtx, imsg.ErrPolicyNotFound)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return err
 	}
 	a.invalidateCache(ctx)
 	return nil
@@ -509,14 +378,11 @@ func (a *policyAppImpl) DeleteRule(ctx context.Context, id uint64) error {
 	if id == 0 {
 		return errorx.NewBizI(ctx, imsg.ErrPolicyIdRequired)
 	}
-	target, err := a.policyRepo.GetById(id)
-	if err != nil {
-		return err
-	}
-	if target == nil {
-		return errorx.NewBizI(ctx, imsg.ErrPolicyNotFound)
-	}
-	err = base.Tx(ctx, func(txCtx context.Context) error {
+	err := base.Tx(ctx, func(txCtx context.Context) error {
+		target, err := a.getPolicyRecord(txCtx, id)
+		if err != nil {
+			return err
+		}
 		if target.ScopeGroup == "" {
 			return a.policyRepo.DeleteById(txCtx, id)
 		}
@@ -531,9 +397,9 @@ func (a *policyAppImpl) DeleteRule(ctx context.Context, id uint64) error {
 
 // applyGroupHead 重写分组代表位：先把整组清零，再把 headId 那一行置 1。
 //
-// 按组清扫而不是逐行改「本次处理到的记录」：定位分组与算 diff 的读都在事务外（仓储读方法
-// 不带 ctx），并发保存或数据面旁路写入可能让组里留着本次没碰到的行，它若还带着 scope_head=1，
-// 同一条规则会在列表里出现两次——列表按代表行分页，「页大小与 total 都是规则数」这个前提就此失效。
+// 按组清扫而不是逐行改「本次处理到的记录」：与本次保存并发的旁路写入仍可能给组里留下
+// 本次没碰到的行，它若还带着 scope_head=1，同一条规则会在列表里出现两次——列表按代表行
+// 分页，「页大小与 total 都是规则数」这个前提就此失效。
 //
 // 反过来「有存活行却没有代表行」更贵：规则从列表集体隐身（看不见也就改不动、删不掉），
 // 而库里它仍在参与判定，等于授权面被静默改掉。因此收尾必须核验，宁可让这次保存报错。
@@ -546,7 +412,7 @@ func (a *policyAppImpl) applyGroupHead(ctx context.Context, group string, headId
 	}
 	if headId == 0 {
 		// 调用方认为组已整体删空（删掉了最后一行）：核验一下，别把「还有存活行」当成空组
-		live, err := a.policyRepo.CountByCondCtx(ctx, model.NewCond().Eq("scope_group", group))
+		live, err := a.policyRepo.CountByCond(ctx, model.NewCond().Eq("scope_group", group))
 		if err != nil {
 			return err
 		}
@@ -568,8 +434,8 @@ func (a *policyAppImpl) applyGroupHead(ctx context.Context, group string, headId
 }
 
 // groupRecordsExcept 取组内除指定行以外的记录（按 id 升序）
-func (a *policyAppImpl) groupRecordsExcept(group string, exceptId uint64) ([]*entity.PolicyRecord, error) {
-	records, err := a.policyRepo.ListByGroups(group)
+func (a *policyAppImpl) groupRecordsExcept(ctx context.Context, group string, exceptId uint64) ([]*entity.PolicyRecord, error) {
+	records, err := a.policyRepo.ListByGroups(ctx, group)
 	if err != nil {
 		return nil, err
 	}
@@ -584,14 +450,21 @@ func (a *policyAppImpl) groupRecordsExcept(group string, exceptId uint64) ([]*en
 }
 
 func (a *policyAppImpl) invalidateCache(ctx context.Context) {
-	// 写成功即失效本实例的候选集：否则最长一个 TTL 内「刚配好不生效/刚删掉还在拦」
-	if a.policyCache != nil {
-		a.policyCache.Invalidate()
-	}
-	// 跨实例广播：其他实例收到后立即失效本机候选集；未配 Redis / 发布失败退回 TTL。
-	// 发布异步且失败不阻断写操作（写库已成功，不能因缓存通知失败回滚业务结果）。
-	if a.policyInvalidator != nil {
-		a.policyInvalidator.PublishInvalidation(ctx)
+	// 缓存失效属于写后副作用：登记到事务提交后执行，避免嵌套事务未提交就失效/广播，
+	// 让其他请求读到旧快照（非事务上下文由 AfterCommit 立即执行）。
+	if err := base.AfterCommit(ctx, func(cbCtx context.Context) error {
+		// 写成功即失效本实例的候选集：否则最长一个 TTL 内「刚配好不生效/刚删掉还在拦」
+		if a.policyCache != nil {
+			a.policyCache.Invalidate()
+		}
+		// 跨实例广播：其他实例收到后立即失效本机候选集；未配 Redis / 发布失败退回 TTL。
+		// 发布异步且失败不阻断写操作（写库已成功，不能因缓存通知失败回滚业务结果）。
+		if a.policyInvalidator != nil {
+			a.policyInvalidator.PublishInvalidation(cbCtx)
+		}
+		return nil
+	}); err != nil {
+		logx.WarnfContext(ctx, "[access] invalidate policy cache after commit failed: %v", err)
 	}
 }
 

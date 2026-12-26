@@ -1,6 +1,7 @@
 package transfer
 
 import (
+	"context"
 	"fmt"
 	"sync"
 	"testing"
@@ -118,7 +119,7 @@ func newMemoryCheckpointStore() *memoryCheckpointStore {
 	return &memoryCheckpointStore{m: make(map[uint64]*transferCheckpoint)}
 }
 
-func (s *memoryCheckpointStore) Load(taskId uint64) (*transferCheckpoint, error) {
+func (s *memoryCheckpointStore) Load(ctx context.Context, taskId uint64) (*transferCheckpoint, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	cp, ok := s.m[taskId]
@@ -131,7 +132,7 @@ func (s *memoryCheckpointStore) Load(taskId uint64) (*transferCheckpoint, error)
 	return &cpCopy, nil
 }
 
-func (s *memoryCheckpointStore) Save(taskId uint64, cp *transferCheckpoint) error {
+func (s *memoryCheckpointStore) Save(ctx context.Context, taskId uint64, cp *transferCheckpoint) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	cpCopy := *cp
@@ -141,7 +142,7 @@ func (s *memoryCheckpointStore) Save(taskId uint64, cp *transferCheckpoint) erro
 	return nil
 }
 
-func (s *memoryCheckpointStore) AppendDone(taskId uint64, table string) error {
+func (s *memoryCheckpointStore) AppendDone(ctx context.Context, taskId uint64, table string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	cp, ok := s.m[taskId]
@@ -171,7 +172,7 @@ func TestInitCheckpoint_FreshAndResume(t *testing.T) {
 	planned := []string{"t1", "t2", "t3"}
 
 	// 首次：新建检查点，非续传
-	cp, resume, err := initCheckpoint(store, 1, planned, "fp1")
+	cp, resume, err := initCheckpoint(context.Background(), store, 1, planned, "fp1")
 	require.NoError(t, err)
 	assert.False(t, resume)
 	assert.Equal(t, planned, cp.PlannedTables)
@@ -179,10 +180,10 @@ func TestInitCheckpoint_FreshAndResume(t *testing.T) {
 	assert.Equal(t, "fp1", cp.ConfigFingerprint)
 
 	// 记录表1完成
-	require.NoError(t, store.AppendDone(1, "t1"))
+	require.NoError(t, store.AppendDone(context.Background(), 1, "t1"))
 
 	// 重跑：计划一致且配置指纹一致 → 续传，剩余t2/t3
-	cp, resume, err = initCheckpoint(store, 1, planned, "fp1")
+	cp, resume, err = initCheckpoint(context.Background(), store, 1, planned, "fp1")
 	require.NoError(t, err)
 	assert.True(t, resume)
 	assert.Equal(t, []string{"t1"}, cp.DoneTables)
@@ -191,14 +192,14 @@ func TestInitCheckpoint_FreshAndResume(t *testing.T) {
 
 func TestInitCheckpoint_PlannedChanged(t *testing.T) {
 	store := newMemoryCheckpointStore()
-	require.NoError(t, store.Save(1, &transferCheckpoint{
+	require.NoError(t, store.Save(context.Background(), 1, &transferCheckpoint{
 		PlannedTables:     []string{"t1", "t2"},
 		DoneTables:        []string{"t1"},
 		ConfigFingerprint: "fp1",
 	}))
 
 	// 计划表清单变更（任务配置调整）→ 作废重建，非续传
-	cp, resume, err := initCheckpoint(store, 1, []string{"t1", "t3"}, "fp1")
+	cp, resume, err := initCheckpoint(context.Background(), store, 1, []string{"t1", "t3"}, "fp1")
 	require.NoError(t, err)
 	assert.False(t, resume)
 	assert.Equal(t, []string{"t1", "t3"}, cp.PlannedTables)
@@ -209,13 +210,13 @@ func TestInitCheckpoint_PlannedChanged(t *testing.T) {
 // 否则「按旧规则已迁完」的表会被当成完成而跳过，新规则下这些表从未真正写入。
 func TestInitCheckpoint_ConfigFingerprintChanged(t *testing.T) {
 	store := newMemoryCheckpointStore()
-	require.NoError(t, store.Save(1, &transferCheckpoint{
+	require.NoError(t, store.Save(context.Background(), 1, &transferCheckpoint{
 		PlannedTables:     []string{"t1", "t2"},
 		DoneTables:        []string{"t1"},
 		ConfigFingerprint: "fp-old",
 	}))
 
-	cp, resume, err := initCheckpoint(store, 1, []string{"t1", "t2"}, "fp-new")
+	cp, resume, err := initCheckpoint(context.Background(), store, 1, []string{"t1", "t2"}, "fp-new")
 	require.NoError(t, err)
 	assert.False(t, resume, "配置指纹变更时不得续传")
 	assert.Empty(t, cp.DoneTables, "旧完成记录必须作废")
@@ -224,28 +225,28 @@ func TestInitCheckpoint_ConfigFingerprintChanged(t *testing.T) {
 
 func TestAppendDone_ConcurrentNoLostUpdate(t *testing.T) {
 	store := newMemoryCheckpointStore()
-	require.NoError(t, store.Save(1, &transferCheckpoint{PlannedTables: []string{"t1", "t2", "t3", "t4", "t5"}}))
+	require.NoError(t, store.Save(context.Background(), 1, &transferCheckpoint{PlannedTables: []string{"t1", "t2", "t3", "t4", "t5"}}))
 
 	var wg sync.WaitGroup
 	for i := 1; i <= 5; i++ {
 		wg.Add(1)
 		go func(n int) {
 			defer wg.Done()
-			require.NoError(t, store.AppendDone(1, fmt.Sprintf("t%d", n)))
+			require.NoError(t, store.AppendDone(context.Background(), 1, fmt.Sprintf("t%d", n)))
 		}(i)
 	}
 	wg.Wait()
 
-	cp, err := store.Load(1)
+	cp, err := store.Load(context.Background(), 1)
 	require.NoError(t, err)
 	assert.Len(t, cp.DoneTables, 5, "并发AppendDone不应丢失更新")
 }
 
 func TestCheckpointStore_ClearAndClearAgain(t *testing.T) {
 	store := newMemoryCheckpointStore()
-	require.NoError(t, store.Save(1, &transferCheckpoint{PlannedTables: []string{"t1"}}))
+	require.NoError(t, store.Save(context.Background(), 1, &transferCheckpoint{PlannedTables: []string{"t1"}}))
 	require.NoError(t, store.Clear(1))
-	cp, err := store.Load(1)
+	cp, err := store.Load(context.Background(), 1)
 	require.NoError(t, err)
 	assert.Nil(t, cp)
 
@@ -260,8 +261,8 @@ func TestTransferCheckpoint_JsonRoundTrip(t *testing.T) {
 		DoneTables:    []string{"a"},
 		StartedAt:     time.Now(),
 	}
-	require.NoError(t, newMemoryCheckpointStore().Save(1, cp))
-	loaded, err := newMemoryCheckpointStore().Load(1)
+	require.NoError(t, newMemoryCheckpointStore().Save(context.Background(), 1, cp))
+	loaded, err := newMemoryCheckpointStore().Load(context.Background(), 1)
 	require.NoError(t, err)
 	assert.Nil(t, loaded, "新store不应有任务1的数据")
 }

@@ -57,4 +57,6 @@ const (
 	ErrSkillZipTooLarge
 	// 监控工具
 	ErrAlertEventAppNotReady
+	// 路径参数校验
+	ErrInvalidIdParam
 )

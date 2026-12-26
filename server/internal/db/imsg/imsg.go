@@ -257,6 +257,7 @@ const (
 	ErrDbTlsModeUnsupported
 	ErrDbTypeUnsupported
 	ErrDbTlsModeNotSupportedByDialect
+	// 已废弃：删除实例改为级联删除名下库配置，不再报错拒绝；保留占位冻结 iota 编号（历史日志按消息 id 渲染）
 	ErrDbInstanceHasDatabases
 
 	// 活动会话诊断：追加在末尾，保持既有 id 不变
@@ -266,4 +267,7 @@ const (
 	// 数据同步：互斥的配置组合（全量刷新 ↔ 双向冲突、删除对账 ↔ 过滤条件）
 	ErrSyncFullRefreshBidirConflict
 	ErrSyncReconcileWithFilter
+
+	// 库配置挂载凭证校验：追加在末尾，保持既有 id 不变
+	ErrDbAuthCertMismatch
 )

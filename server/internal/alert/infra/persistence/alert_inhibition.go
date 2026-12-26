@@ -28,14 +28,14 @@ func (r *alertInhibitionRepoImpl) UpdateAllColumns(ctx context.Context, inhibiti
 	return r.UpdateById(ctx, inhibition, alertInhibitionColumns...)
 }
 
-func (r *alertInhibitionRepoImpl) GetAlertInhibitionList(condition *entity.AlertInhibitionQuery, orderBy ...string) (*model.PageResult[*entity.AlertInhibition], error) {
+func (r *alertInhibitionRepoImpl) GetAlertInhibitionList(ctx context.Context, condition *entity.AlertInhibitionQuery, orderBy ...string) (*model.PageResult[*entity.AlertInhibition], error) {
 	qd := model.NewCond().
 		Like("name", condition.Name).
 		Eq("status", condition.Status)
 
-	return r.PageByCond(qd, condition.PageParam)
+	return r.PageByCond(ctx, qd, condition.PageParam)
 }
 
-func (r *alertInhibitionRepoImpl) ListEnabled() ([]*entity.AlertInhibition, error) {
-	return r.SelectByCond(model.NewCond().Eq("status", entity.AlertInhibitionStatusEnable))
+func (r *alertInhibitionRepoImpl) ListEnabled(ctx context.Context) ([]*entity.AlertInhibition, error) {
+	return r.SelectByCond(ctx, model.NewCond().Eq("status", entity.AlertInhibitionStatusEnable))
 }

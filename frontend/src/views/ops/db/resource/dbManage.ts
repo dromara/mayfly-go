@@ -10,14 +10,14 @@ const DbSchemaDiffDialog = defineAsyncComponent(() => import('./DbSchemaDiffDial
 
 /**
  * 库记录级浮层入口所需字段：树节点 params（contributors.ts 已将 Db 记录字段摊进来）
- * 与列表行都能提供；getDatabaseMode/database/authCertName 是取库名候选的必要入参。
+ * 与列表行都能提供；getDatabaseMode/database/authCertCode 是取库名候选的必要入参。
  */
 export type DbRecordOpParams = {
     dbCode: string;
     name: string;
     getDatabaseMode?: number;
     database?: string;
-    authCertName?: string;
+    authCertCode?: string;
 };
 
 /**

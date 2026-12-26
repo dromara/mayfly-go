@@ -7,8 +7,8 @@ import (
 	"time"
 
 	"mayfly-go/internal/resource/domain/entity"
-	"mayfly-go/internal/tag/application/dto"
 	tagentity "mayfly-go/internal/tag/domain/entity"
+	"mayfly-go/pkg/validatorx"
 )
 
 // ---------- 错误定义 ----------
@@ -41,18 +41,10 @@ type AttrOption struct {
 }
 
 // AttrRules 校验规则（结构化子集）
-type AttrRules struct {
-	// Pattern 正则校验
-	Pattern string `json:"pattern,omitempty"`
-	// MinLength 字符串最小长度
-	MinLength int `json:"minLength,omitempty"`
-	// MaxLength 字符串最大长度（可检索属性上限 255）
-	MaxLength int `json:"maxLength,omitempty"`
-	// Min 数值下限
-	Min *float64 `json:"min,omitempty"`
-	// Max 数值上限
-	Max *float64 `json:"max,omitempty"`
-}
+//
+// 规则声明、定义期自检与取值期校验统一复用 pkg/validatorx.Rules，本模块只负责把违规
+// 映射为属性校验文案与消息号。
+type AttrRules = validatorx.Rules
 
 // ColumnFieldMeta 列属性（host/port/variant/隧道）的表单展示元信息。
 //
@@ -193,7 +185,7 @@ type SaveContext struct {
 
 // ---------- 能力接口 ----------
 
-// SaveNormalizer 保存前归一化（如 db 的 network/tls 字段整理、密文合并）
+// SaveNormalizer 保存前归一化（如 db 的连接参数/TLS 字段整理、密文合并）
 type SaveNormalizer interface {
 	// NormalizeSave 在校验前改写 new；old 为修改前的资源（新建时为 nil）
 	NormalizeSave(ctx context.Context, old, new *entity.Resource, sc *SaveContext) error
@@ -235,10 +227,82 @@ type ChangeListener interface {
 	AfterDelete(ctx context.Context, r *entity.Resource)
 }
 
-// TagSubtreeBuilder 标签子树构建器（「实例→凭证→库」等层级）
-type TagSubtreeBuilder interface {
-	// BuildChildren 返回资源节点下的子节点；失败整体回滚
-	BuildChildren(ctx context.Context, r *entity.Resource, certs []*tagentity.ResourceAuthCert) ([]*dto.ResourceTag, error)
+// TreeNodeDescriptor 资源下挂的标签节点描述（与 tag dto 解耦；投影层统一转 ResourceTag）。
+// 层级不设固定上限，Children 递归组织任意层子资源（如 实例→凭证→库→表）。
+type TreeNodeDescriptor struct {
+	// Type consts 资源类型（必须是 manifest 已登记类型；普通标签不使用、不可为 <=0）
+	Type int8
+	Code string
+	Name string
+	// Children 下级节点（投影层统一校验结构：同级唯一、防环与共享节点、递归安全上限、codePath 长度）
+	Children []*TreeNodeDescriptor
+}
+
+// FindChild 在直接子节点中按 (tagType, code) 命中（零命中返回 nil，不递归）。
+func (n *TreeNodeDescriptor) FindChild(tagType int8, code string) *TreeNodeDescriptor {
+	if n == nil {
+		return nil
+	}
+	for _, child := range n.Children {
+		if child != nil && child.Type == tagType && child.Code == code {
+			return child
+		}
+	}
+	return nil
+}
+
+// FindDescendant 在子树中按 (tagType, code) 深度优先命中第一个节点（不含自身，零命中返回 nil）。
+// 供 provider 往任意层挂载下级时定位目标父节点（如把表挂到 实例→凭证→库 的库节点下）。
+func (n *TreeNodeDescriptor) FindDescendant(tagType int8, code string) *TreeNodeDescriptor {
+	return n.findDescendant(tagType, code, make(map[*TreeNodeDescriptor]struct{}))
+}
+
+func (n *TreeNodeDescriptor) findDescendant(tagType int8, code string, seen map[*TreeNodeDescriptor]struct{}) *TreeNodeDescriptor {
+	if n == nil {
+		return nil
+	}
+	seen[n] = struct{}{}
+	for _, child := range n.Children {
+		if child == nil {
+			continue
+		}
+		if _, dup := seen[child]; dup {
+			// 环由投影守卫统一报错，这里只防遍历时自身无限递归
+			continue
+		}
+		if child.Type == tagType && child.Code == code {
+			return child
+		}
+		if got := child.findDescendant(tagType, code, seen); got != nil {
+			return got
+		}
+	}
+	return nil
+}
+
+// TagNodeHost provider 可用的宿主上下文（只保留 Root 单一可变真源）。
+// Root.Children 已由核心预填内置的授权凭证节点（BuildCertNodeDescriptors，按 UsesAuthCert 能力位与有效凭证生成）；
+// provider 可向 Root 下追加节点，或用 Root.FindChild/Root.FindDescendant 定位任意层节点后组织下级
+// （如 db 把库挂到对应凭证下，库下再挂表）。
+// 不再冗余传入 Certs 原始实体：凭证名/显示名已以 Code/Name 在树中，避免第二份真源与过滤口径漂移。
+type TagNodeHost struct {
+	Root *TreeNodeDescriptor
+}
+
+// FindChild 在 host.Root 直接子节点中按 (tagType, code) 命中（零命中返回 nil）。
+func (h *TagNodeHost) FindChild(tagType int8, code string) *TreeNodeDescriptor {
+	if h == nil {
+		return nil
+	}
+	return h.Root.FindChild(tagType, code)
+}
+
+// TagNodeProvider 资源标签子树的节点提供者：同一资源类型可注册多个，按 (order, key) 升序依次执行。
+// 契约：只允许在 host.Root 下追加/组织节点，不得修改 Root 自身；实现只做读库取数与纯描述符组装，不得写库。
+// 任一 provider 报错整体回滚，错误会包装 provider key。
+type TagNodeProvider interface {
+	// BuildNodes 组装资源节点下的标签节点；失败整体回滚
+	BuildNodes(ctx context.Context, r *entity.Resource, host *TagNodeHost) error
 }
 
 // DiagnosticItem 连接测试诊断项

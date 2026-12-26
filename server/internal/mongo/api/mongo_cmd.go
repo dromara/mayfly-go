@@ -27,16 +27,18 @@ func (m *Mongo) Commands(rc *req.Ctx) {
 // 现在未登记的命令一律按管理级处理（fail-closed）。
 func (m *Mongo) RunCommand(rc *req.Ctx) {
 	cmdForm := rc.BindJson[form.RunCommandForm]()
-	conn := m.getConn(rc)
 
 	// 命令以原始 JSON 文本进入：字段顺序按用户输入保留，多字段命令不再被 map 迭代序吞掉。
 	// 旧契约用 []map[string]any 承载顺序，前端必须把每个顶层字段拆成单键 map 才不出错，
 	// 那是没有文档与校验的隐性约定，任何直连调用方都会踩。
 	command := decodeJSONField(rc, cmdForm.Command, "command")
 
+	// 命令语义分类与权限判定不依赖实例连接：先鉴权再取连接，
+	// 未授权请求不会触发对目标实例的连接，连接失败也不会掩盖权限拒绝。
 	name, level, err := mongodoc.Classify(command)
 	biz.ErrIsNil(mongoError(rc.MetaCtx, err))
 	m.requireCmdPerm(rc, name, level)
+	conn := m.getConn(rc)
 
 	rc.ReqParam = collx.Kvs(
 		"mongo", conn.Info,

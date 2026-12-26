@@ -84,7 +84,7 @@ func (e *executionAppImpl) CreateExecution(ctx context.Context, procinst *entity
 		NodeType:   startNode.Type,
 		State:      entity.ExectionStateSuspended,
 	}
-	if err := e.GetByCond(execution); err == nil {
+	if err := e.GetByCond(ctx, execution); err == nil {
 		// 已存在挂起的流程实例，则直接激活继续执行
 		execution.State = entity.ExectionStateActive
 	} else {
@@ -168,7 +168,7 @@ func (e *executionAppImpl) CreateChildExecution(ctx context.Context, parentExect
 }
 
 func (e *executionAppImpl) CancelExecution(ctx context.Context, procinstId uint64) error {
-	executions, err := e.ListByCond(model.NewCond().
+	executions, err := e.ListByCond(ctx, model.NewCond().
 		Eq("procinst_id", procinstId).
 		In("state", collx.AsArray(entity.ExectionStateActive, entity.ExectionStateSuspended)))
 

@@ -6,6 +6,7 @@ import (
 	"mayfly-go/pkg/logx"
 	"mayfly-go/pkg/model"
 	"sort"
+	"strings"
 )
 
 // ListTagPathsByResources 批量读取多个资源（按类型分组）的标签路径：
@@ -23,7 +24,7 @@ func (p *tagTreeAppImpl) ListTagPathsByResources(ctx context.Context, resources 
 	for _, typ := range types {
 		tagTypes = append(tagTypes, entity.TagType(typ))
 	}
-	trs, err := p.GetRepo().SelectByCondCtx(ctx, model.NewCond().In("type", tagTypes).In("code", codes))
+	trs, err := p.GetRepo().SelectByCond(ctx, model.NewCond().In("type", tagTypes).In("code", codes))
 	if err != nil {
 		logx.Errorf("ListTagPathsByResources error: %v", err)
 		return out
@@ -50,7 +51,7 @@ func (p *tagTreeAppImpl) ListTagPathsByResources(ctx context.Context, resources 
 	return out
 }
 
-// collectResourceTypeCodes 汇总并归一化批量资源定位：过滤空列表/空 code，类型与 code 去重升序，
+// collectResourceTypeCodes 汇总并归一化批量资源定位：过滤空列表/空 code，code 小写化后与类型一并去重升序，
 // 同时返回有效的 (type, code) 归属集合，供调用方过滤类型集合与 code 集合笛卡尔积带出的无关行。
 // 固定条件参数顺序，保证同一批资源生成的 SQL 文本稳定可比。
 func collectResourceTypeCodes(resources map[int8][]string) (map[int8]map[string]struct{}, []int8, []string) {
@@ -63,6 +64,7 @@ func collectResourceTypeCodes(resources map[int8][]string) (map[int8]map[string]
 		}
 		set := make(map[string]struct{}, len(list))
 		for _, code := range list {
+			code = strings.ToLower(strings.TrimSpace(code))
 			if code == "" {
 				continue
 			}

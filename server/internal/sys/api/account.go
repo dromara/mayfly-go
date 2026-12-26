@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"mayfly-go/internal/pkg/utils"
 	"mayfly-go/internal/sys/api/form"
 	"mayfly-go/internal/sys/api/vo"
@@ -108,7 +109,7 @@ func (a *Account) GetPermissions(rc *req.Ctx) {
 	// 菜单来自「角色授权 ∩ 资源可用且非仅超管」的裁剪结果：分组可能被裁空（唯一被授的子菜单
 	// 被过滤）、分组的 redirect 可能指向未授权子菜单。全量菜单中充当过父节点的 id 是识别
 	// 空分组的依据（见 vo.AccountResourceVOList.NormalizeMenus）
-	fullMenus, err := a.resourceApp.ListByCond(&entity.Resource{Type: entity.ResourceTypeMenu}, "id", "pid")
+	fullMenus, err := a.resourceApp.ListByCond(rc.MetaCtx, &entity.Resource{Type: entity.ResourceTypeMenu}, "id", "pid")
 	biz.ErrIsNil(err)
 	groupIds := make(map[int]struct{}, len(fullMenus))
 	for _, fm := range fullMenus {
@@ -119,6 +120,7 @@ func (a *Account) GetPermissions(rc *req.Ctx) {
 	menus = menus.NormalizeMenus(groupIds)
 
 	rc.ResData = collx.M{
+		"accountId":   account.Id,
 		"menus":       menus.ToTrees(0),
 		"permissions": permissions,
 	}
@@ -133,7 +135,7 @@ func (a *Account) ChangePassword(rc *req.Ctx) {
 	biz.ErrIsNilAppendErr(err, "Wrong to decrypt old password: %s")
 
 	account := &entity.Account{Username: form.Username}
-	err = a.accountApp.GetByCond(model.NewModelCond(account).Columns("Id", "Username", "Password", "Status"))
+	err = a.accountApp.GetByCond(rc.MetaCtx, model.NewModelCond(account).Columns("Id", "Username", "Password", "Status"))
 	biz.ErrIsNilI(ctx, err, imsg.ErrOldPasswordWrong)
 	biz.IsTrueI(ctx, cryptox.CheckPwdHash(originOldPwd, account.Password), imsg.ErrOldPasswordWrong)
 	biz.IsTrue(account.IsEnable(), "This account is not available")
@@ -158,7 +160,7 @@ func (a *Account) ChangePassword(rc *req.Ctx) {
 func (a *Account) AccountInfo(rc *req.Ctx) {
 	ap := new(vo.AccountPersonVO)
 	// 角色信息
-	ap.Roles = a.getAccountRoles(rc.GetLoginAccount().Id)
+	ap.Roles = a.getAccountRoles(rc.MetaCtx, rc.GetLoginAccount().Id)
 	rc.ResData = ap
 }
 
@@ -175,7 +177,7 @@ func (a *Account) UpdateAccount(rc *req.Ctx) {
 		updateAccount.Password = cryptox.PwdHash(updateAccount.Password)
 	}
 
-	oldAcc, err := a.accountApp.GetById(updateAccount.Id)
+	oldAcc, err := a.accountApp.GetById(rc.MetaCtx, updateAccount.Id)
 	biz.ErrIsNilAppendErr(err, "Account does not exist: %s")
 	// 账号创建十分钟内允许修改用户名（兼容oauth2首次登录修改用户名），否则不允许修改
 	if oldAcc.CreateTime.Add(10 * time.Minute).Before(time.Now()) {
@@ -193,7 +195,7 @@ func (a *Account) Accounts(rc *req.Ctx) {
 	condition.Username = rc.Query("username")
 	condition.Name = rc.Query("name")
 	condition.PageParam = rc.GetPageParam()
-	res, err := a.accountApp.GetPageList(condition)
+	res, err := a.accountApp.GetPageList(rc.MetaCtx, condition)
 	biz.ErrIsNil(err)
 	rc.ResData = model.PageResultConv[*entity.Account, *vo.AccountManageVO](res)
 }
@@ -209,7 +211,7 @@ func (a *Account) SimpleAccounts(rc *req.Ctx) {
 		})
 	}
 	condition.PageParam = rc.GetPageParam()
-	res, err := a.accountApp.GetPageList(condition)
+	res, err := a.accountApp.GetPageList(rc.MetaCtx, condition)
 	biz.ErrIsNil(err)
 	rc.ResData = model.PageResultConv[*entity.Account, *vo.SimpleAccountVO](res)
 }
@@ -219,12 +221,12 @@ func (a *Account) AccountDetail(rc *req.Ctx) {
 	username := rc.Query("username")
 	biz.NotEmpty(username, "username is required")
 	account := &entity.Account{Username: username}
-	err := a.accountApp.GetByCond(account)
+	err := a.accountApp.GetByCond(rc.MetaCtx, account)
 	biz.ErrIsNilAppendErr(err, "Account does not exist: %s")
 	accountvo := new(vo.SimpleAccountVO)
 	biz.ErrIsNil(structx.Copy(accountvo, account))
 
-	accountvo.Roles = a.getAccountRoles(account.Id)
+	accountvo.Roles = a.getAccountRoles(rc.MetaCtx, account.Id)
 	rc.ResData = accountvo
 }
 
@@ -276,13 +278,13 @@ func (a *Account) DeleteAccount(rc *req.Ctx) {
 
 // 获取账号角色信息列表
 func (a *Account) AccountRoles(rc *req.Ctx) {
-	rc.ResData = a.getAccountRoles(cast.ToUint64(rc.PathParam("id")))
+	rc.ResData = a.getAccountRoles(rc.MetaCtx, cast.ToUint64(rc.PathParam("id")))
 }
 
-func (a *Account) getAccountRoles(accountId uint64) []*vo.AccountRoleVO {
+func (a *Account) getAccountRoles(ctx context.Context, accountId uint64) []*vo.AccountRoleVO {
 	vos := make([]*vo.AccountRoleVO, 0)
 
-	accountRoles, err := a.roleApp.GetAccountRoles(accountId)
+	accountRoles, err := a.roleApp.GetAccountRoles(ctx, accountId)
 	biz.ErrIsNil(err)
 
 	if len(accountRoles) == 0 {
@@ -293,7 +295,7 @@ func (a *Account) getAccountRoles(accountId uint64) []*vo.AccountRoleVO {
 	roleIds := collx.ArrayMap[*entity.AccountRole, uint64](accountRoles, func(val *entity.AccountRole) uint64 {
 		return val.RoleId
 	})
-	roles, err := a.roleApp.ListByQuery(&entity.RoleQuery{Ids: roleIds})
+	roles, err := a.roleApp.ListByQuery(ctx, &entity.RoleQuery{Ids: roleIds})
 	biz.ErrIsNil(err)
 	roleId2Role := collx.ArrayToMap[*entity.Role, uint64](roles, func(val *entity.Role) uint64 {
 		return val.Id

@@ -66,8 +66,8 @@ func TestMachineAccessChecksResourceAfterLookup(t *testing.T) {
 	machine.Code = "machine-a"
 	machineApp := &machineAccessTestApp{
 		byCode: machine,
-		byAc:   &mcm.MachineInfo{Code: "machine-a", AuthCertName: "machine-a/root"},
-		byInfo: &mcm.MachineInfo{Code: "machine-a", AuthCertName: "machine-a/root"},
+		byAc:   &mcm.MachineInfo{Code: "machine-a", AuthCertCode: "machine-a/root"},
+		byInfo: &mcm.MachineInfo{Code: "machine-a", AuthCertCode: "machine-a/root"},
 	}
 	tags := &machineAccessTestTags{err: denied}
 	access := &machineAccessAppImpl{machineApp: machineApp, accessApp: tags}

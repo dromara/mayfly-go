@@ -120,7 +120,7 @@ const handleListData = useLabelFill<AlertEscalationVO>('alert_escalation', { lab
 
 const searchItems = [
     SearchItem.input('name', 'alert.policyName').withPlaceholder('common.keyword'),
-    SearchItem.select('status', 'alert.status').withOptions(Object.values(AlertRuleStatusEnum).map((e) => ({ value: e.value, label: e.label }))),
+    SearchItem.select('status', 'alert.status').withEnum(AlertRuleStatusEnum),
 ];
 
 /** 升级链路摘要：延迟分钟 -> 渠道数，便于在列表一眼看出配置是否生效 */

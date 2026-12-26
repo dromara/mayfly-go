@@ -59,7 +59,7 @@ func (r *Role) Roles(rc *req.Ctx) {
 		})
 	}
 
-	res, err := r.roleApp.GetPageList(cond)
+	res, err := r.roleApp.GetPageList(rc.MetaCtx, cond)
 	biz.ErrIsNil(err)
 	rc.ResData = res
 }
@@ -100,7 +100,7 @@ func (r *Role) DelRole(rc *req.Ctx) {
 
 // 获取角色关联的资源id数组，用于分配资源时回显已拥有的资源
 func (r *Role) RoleResourceIds(rc *req.Ctx) {
-	rids, err := r.roleApp.GetRoleResourceIds(cast.ToUint64(rc.PathParam("id")))
+	rids, err := r.roleApp.GetRoleResourceIds(rc.MetaCtx, cast.ToUint64(rc.PathParam("id")))
 	biz.ErrIsNil(err)
 	rc.ResData = rids
 }
@@ -129,7 +129,7 @@ func (r *Role) SaveResource(rc *req.Ctx) {
 func (r *Role) RoleAccount(rc *req.Ctx) {
 	cond := rc.BindQuery[entity.RoleAccountQuery]()
 	cond.RoleId = cast.ToUint64(rc.PathParam("id"))
-	res, err := r.roleApp.GetRoleAccountPage(cond)
+	res, err := r.roleApp.GetRoleAccountPage(rc.MetaCtx, cond)
 	biz.ErrIsNil(err)
 	rc.ResData = res
 }

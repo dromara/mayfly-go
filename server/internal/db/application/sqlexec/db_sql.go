@@ -35,7 +35,7 @@ func (d *DbSQLAppImpl) Examples(ctx context.Context, dbCode string, limit int) (
 	if dbCode == "" || limit <= 0 {
 		return nil, nil
 	}
-	list, err := d.ListByCond(model.NewCond().Eq("db_code", dbCode).OrderByDesc("id"), "id", "sql")
+	list, err := d.ListByCond(ctx, model.NewCond().Eq("db_code", dbCode).OrderByDesc("id"), "id", "sql")
 	if err != nil {
 		return nil, err
 	}

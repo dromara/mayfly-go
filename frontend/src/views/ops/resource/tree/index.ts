@@ -5,6 +5,7 @@ export {
     registerContributor,
     getContributor,
     getRootContributor,
+    listContributors,
     resolveHasChildren,
     findChildByLocateCode,
     isNodeSelectable,
@@ -13,6 +14,33 @@ export {
     type NodeMatcher,
     type TreeContributor,
 } from './registry';
+export {
+    encodeNodePath,
+    encodeScopedNodeKey,
+    decodeNodePath,
+    appendNodePathKey,
+    pathRootKind,
+    pathEndsWith,
+} from './nodePath';
+export { childKeyScope, normalizeNodeData, resolveNodeHasChildren, warnDuplicateNodeKeys } from './nodeNormalize';
+export {
+    registerChildProvider,
+    getChildProviders,
+    hasChildProvider,
+    providerHasChildren,
+    listChildProviders,
+    validateChildProviders,
+    resetChildProvidersForTest,
+    type ChildProvider,
+    type ChildNodeData,
+} from './childRegistry';
+export { loadNodeChildren } from './childLoader';
+export {
+    createPagedChildrenKit,
+    type PagedChildrenKinds,
+    type PagedChildrenSpec,
+    type PagedChildrenKit,
+} from './pagedChildren';
 export {
     registerCommand,
     registerMenu,
@@ -46,6 +74,7 @@ export { type NodeActionHost } from './useNodeActions';
 export {
     LOADING_KIND,
     ERROR_KIND,
+    TAG_NODE_KIND,
     type NodeKind,
     type TreeNode,
     type TreeNodeData,

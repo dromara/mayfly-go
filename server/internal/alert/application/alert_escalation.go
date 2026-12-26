@@ -24,9 +24,9 @@ type AlertEscalation interface {
 	base.App[*entity.AlertEscalation]
 
 	SaveAlertEscalation(ctx context.Context, escalation *entity.AlertEscalation) error
-	GetAlertEscalationList(condition *entity.AlertEscalationQuery, orderBy ...string) (*model.PageResult[*entity.AlertEscalation], error)
+	GetAlertEscalationList(ctx context.Context, condition *entity.AlertEscalationQuery, orderBy ...string) (*model.PageResult[*entity.AlertEscalation], error)
 	DeleteEscalation(ctx context.Context, id uint64) error
-	StartEscalationLoop()
+	StartEscalationLoop(ctx context.Context)
 	StopEscalationLoop()
 }
 
@@ -90,7 +90,7 @@ func (a *alertEscalationAppImpl) SaveAlertEscalation(ctx context.Context, escala
 }
 
 func (a *alertEscalationAppImpl) DeleteEscalation(ctx context.Context, id uint64) error {
-	if _, err := a.GetById(id); err != nil {
+	if _, err := a.GetById(ctx, id); err != nil {
 		return errorx.NewBizI(ctx, imsg.ErrEscalationNotFound, "id", id)
 	}
 	// 清理标签绑定记录
@@ -130,11 +130,11 @@ func validateAlertEscalation(ctx context.Context, escalation *entity.AlertEscala
 	return nil
 }
 
-func (a *alertEscalationAppImpl) GetAlertEscalationList(condition *entity.AlertEscalationQuery, orderBy ...string) (*model.PageResult[*entity.AlertEscalation], error) {
-	return a.GetRepo().GetAlertEscalationList(condition, orderBy...)
+func (a *alertEscalationAppImpl) GetAlertEscalationList(ctx context.Context, condition *entity.AlertEscalationQuery, orderBy ...string) (*model.PageResult[*entity.AlertEscalation], error) {
+	return a.GetRepo().GetAlertEscalationList(ctx, condition, orderBy...)
 }
 
-func (a *alertEscalationAppImpl) StartEscalationLoop() {
+func (a *alertEscalationAppImpl) StartEscalationLoop(ctx context.Context) {
 	logx.Info("[alert] start escalation scan loop")
 	// 初始化升级扫描信号量（最多同时扫描 5 个策略）
 	if a.escSem == nil {
@@ -143,7 +143,7 @@ func (a *alertEscalationAppImpl) StartEscalationLoop() {
 	// 使用分布式锁调度，多实例部署时只有一个实例执行升级扫描
 	_ = taskx.BindCronTaskWithLock("alert-escalation", "@every 1m", 50*time.Second, true, func() {
 		defer gox.Recover()
-		a.scanEscalations()
+		a.scanEscalations(ctx)
 	})
 }
 
@@ -151,8 +151,8 @@ func (a *alertEscalationAppImpl) StopEscalationLoop() {
 	taskx.UnbindCronTask("alert-escalation")
 }
 
-func (a *alertEscalationAppImpl) scanEscalations() {
-	escalations, err := a.GetRepo().ListEnabled()
+func (a *alertEscalationAppImpl) scanEscalations(ctx context.Context) {
+	escalations, err := a.GetRepo().ListEnabled(ctx)
 	if err != nil {
 		logx.Errorf("[alert] list escalations error: %s", err.Error())
 		return
@@ -162,7 +162,7 @@ func (a *alertEscalationAppImpl) scanEscalations() {
 	}
 
 	// 一次性加载所有启用规则（避免每个策略重复查询）
-	rules, err := a.ruleApp.ListEnabled()
+	rules, err := a.ruleApp.ListEnabled(ctx)
 	if err != nil {
 		logx.Errorf("[alert] scan escalations list rules error: %s", err.Error())
 		return
@@ -185,21 +185,21 @@ func (a *alertEscalationAppImpl) scanEscalations() {
 		a.escSem <- struct{}{}
 		gox.Go(func() {
 			defer func() { <-a.escSem }()
-			a.processEscalation(e, escLabels, rules)
+			a.processEscalation(ctx, e, escLabels, rules)
 		}, func(err error) {
 			logx.ErrorTrace("[alert] process escalation error", err)
 		})
 	}
 }
 
-func (a *alertEscalationAppImpl) processEscalation(esc *entity.AlertEscalation, escLabels map[string]string, rules []*entity.AlertRule) {
+func (a *alertEscalationAppImpl) processEscalation(ctx context.Context, esc *entity.AlertEscalation, escLabels map[string]string, rules []*entity.AlertRule) {
 	for _, rule := range rules {
 		// 标签匹配：升级策略的 matchLabels 为空则匹配所有规则，非空则要求规则标签包含升级策略的所有标签
 		if !matchRuleLabelsMap(escLabels, parseRuleLabels(rule.Labels)) {
 			continue
 		}
 
-		activeEvents, err := a.eventApp.ListByCond(model.NewCond().
+		activeEvents, err := a.eventApp.ListByCond(ctx, model.NewCond().
 			Eq("rule_id", rule.Id).
 			In("status", []entity.AlertEventStatus{
 				entity.AlertEventStatusFiring,
@@ -211,7 +211,7 @@ func (a *alertEscalationAppImpl) processEscalation(esc *entity.AlertEscalation, 
 		}
 
 		for _, event := range activeEvents {
-			a.checkAndEscalate(esc, rule, event)
+			a.checkAndEscalate(ctx, esc, rule, event)
 		}
 	}
 }
@@ -248,12 +248,12 @@ func (a *alertEscalationAppImpl) unlockEvent(eventId uint64, entry *eventLockEnt
 // checkAndEscalate 检查并执行升级通知
 // 通过 event.EscalationLevel 追踪已升级到的级别，避免重复升级
 // 使用事件级锁防止并发修改
-func (a *alertEscalationAppImpl) checkAndEscalate(esc *entity.AlertEscalation, rule *entity.AlertRule, event *entity.AlertEvent) {
+func (a *alertEscalationAppImpl) checkAndEscalate(ctx context.Context, esc *entity.AlertEscalation, rule *entity.AlertRule, event *entity.AlertEvent) {
 	entry := a.lockEvent(event.Id)
 	defer a.unlockEvent(event.Id, entry)
 
 	// 重新从 DB 读取最新状态，避免使用过期的 EscalationLvl
-	freshEvent, err := a.eventApp.GetById(event.Id)
+	freshEvent, err := a.eventApp.GetById(ctx, event.Id)
 	if err != nil {
 		logx.Errorf("[alert] escalation re-read event error: event[%d] %s", event.Id, err.Error())
 		return

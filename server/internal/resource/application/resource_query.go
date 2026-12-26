@@ -66,7 +66,7 @@ func (s *resourceAppImpl) GetByCode(ctx context.Context, code string) (*dto.Reso
 		}
 		return nil, err
 	}
-	if err := s.checkAccess(ctx, res.Type, code, false); err != nil {
+	if err := s.checkAccess(ctx, res.Type, res.Code, false); err != nil {
 		return nil, err
 	}
 	rt, err := getRuntime(res.Type)
@@ -77,7 +77,20 @@ func (s *resourceAppImpl) GetByCode(ctx context.Context, code string) (*dto.Reso
 	if err != nil {
 		return nil, err
 	}
-	return s.toVO(res, rt, state), nil
+	return s.toVO(ctx, res, rt, state)
+}
+
+// GetTypeByCode 按资源 code 读取其类型（公开列投影，不做详情装配与关系查询）：
+// 供 API 层按资源类型取功能权限码，避免为取一个 type 触发完整 VO 加载。
+func (s *resourceAppImpl) GetTypeByCode(ctx context.Context, code string) (int8, error) {
+	res, err := resByCode(ctx, s.resourceRepo, code)
+	if err != nil {
+		if errors.Is(err, model.ErrNotFound) {
+			return 0, ErrResourceNotFound
+		}
+		return 0, err
+	}
+	return res.Type, nil
 }
 
 func (s *resourceAppImpl) GetSnapshotByCode(ctx context.Context, typ int8, code string) (*entity.ResourceSnapshot, error) {
@@ -230,10 +243,10 @@ func (s *resourceAppImpl) Changes(ctx context.Context, code string, pageNum, pag
 		return nil, err
 	}
 	// 变更史含属性键名与部分旧值，按浏览型鉴权收敛到可达账号
-	if err := s.checkAccess(ctx, res.Type, code, false); err != nil {
+	if err := s.checkAccess(ctx, res.Type, res.Code, false); err != nil {
 		return nil, err
 	}
-	page, err := changePage(ctx, s.changeRepo, code, pageNum, pageSize)
+	page, err := changePage(ctx, s.changeRepo, res.Code, pageNum, pageSize)
 	if err != nil {
 		return nil, err
 	}
@@ -268,7 +281,7 @@ func (s *resourceAppImpl) ListTypes(ctx context.Context) ([]*TypeDesc, error) {
 		if !ok {
 			continue
 		}
-		state, err := s.getState(ctx, typ, rt)
+		state, err := s.getStateWithDefs(ctx, typ, rt, customDefs)
 		if err != nil {
 			return nil, err
 		}
@@ -308,9 +321,9 @@ func (s *resourceAppImpl) PageList(ctx context.Context, accountId uint64, req *d
 	codes := req.Codes
 	if codes == nil {
 		if req.Type != 0 {
-			codes = s.reachableCodes(accountId, req.Type, req.TagPath)
+			codes = s.reachableCodes(ctx, accountId, req.Type, req.TagPath)
 		} else {
-			codes = s.reachableCodesMulti(accountId, types, req.TagPath)
+			codes = s.reachableCodesMulti(ctx, accountId, types, req.TagPath)
 		}
 		if codes == nil {
 			codes = []string{}
@@ -421,7 +434,7 @@ func (s *resourceAppImpl) Counts(ctx context.Context, accountId uint64, types []
 	managed = distinctInt8(managed)
 	var codesByType map[int8][]string
 	if s.tagApp != nil {
-		codesByType = s.reachableCodesByTypes(accountId, managed, tagPath)
+		codesByType = s.reachableCodesByTypes(ctx, accountId, managed, tagPath)
 	}
 	out := make(map[string]int64, len(managed))
 	for _, typ := range managed {
@@ -453,7 +466,7 @@ func (s *resourceAppImpl) ListAccessibleByType(ctx context.Context, accountId ui
 	if _, err := getRuntime(typ); err != nil {
 		return nil, err
 	}
-	codes := s.reachableCodes(accountId, typ, "")
+	codes := s.reachableCodes(ctx, accountId, typ, "")
 	if codes != nil && len(codes) == 0 {
 		return []*entity.Resource{}, nil
 	}

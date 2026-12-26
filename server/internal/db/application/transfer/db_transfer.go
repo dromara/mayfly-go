@@ -50,7 +50,7 @@ type DbTransferTask interface {
 	base.App[*entity.DbTransferTask]
 
 	// GetPageList 分页获取数据库实例
-	GetPageList(condition *entity.DbTransferTaskQuery, orderBy ...string) (*model.PageResult[*entity.DbTransferTask], error)
+	GetPageList(ctx context.Context, condition *entity.DbTransferTaskQuery, orderBy ...string) (*model.PageResult[*entity.DbTransferTask], error)
 
 	Save(ctx context.Context, instanceEntity *entity.DbTransferTask) error
 	// ChangeStatus 只修改启停状态，不探测源/目标连接：故障任务必须还能被停用。
@@ -76,10 +76,10 @@ type DbTransferTask interface {
 	TimerDeleteTransferFile()
 
 	// GetLogPageList 获取任务执行日志列表（不含运行日志内容）
-	GetLogPageList(condition *entity.DbTransferLogQuery, orderBy ...string) (*model.PageResult[*entity.DbTransferLog], error)
+	GetLogPageList(ctx context.Context, condition *entity.DbTransferLogQuery, orderBy ...string) (*model.PageResult[*entity.DbTransferLog], error)
 
 	// GetLogWithRunLog 按日志 id 获取单条执行日志（含运行日志内容）
-	GetLogWithRunLog(logId uint64) (*entity.DbTransferLog, error)
+	GetLogWithRunLog(ctx context.Context, logId uint64) (*entity.DbTransferLog, error)
 }
 
 var _ (DbTransferTask) = (*DbTransferAppImpl)(nil)
@@ -131,8 +131,8 @@ func (app *DbTransferAppImpl) getPipeline() *TransferPipeline {
 	return app.pipeline
 }
 
-func (app *DbTransferAppImpl) GetPageList(condition *entity.DbTransferTaskQuery, orderBy ...string) (*model.PageResult[*entity.DbTransferTask], error) {
-	return app.GetRepo().GetPageList(condition, orderBy...)
+func (app *DbTransferAppImpl) GetPageList(ctx context.Context, condition *entity.DbTransferTaskQuery, orderBy ...string) (*model.PageResult[*entity.DbTransferTask], error) {
+	return app.GetRepo().GetPageList(ctx, condition, orderBy...)
 }
 
 func (app *DbTransferAppImpl) Save(ctx context.Context, taskEntity *entity.DbTransferTask) error {
@@ -184,7 +184,7 @@ func (app *DbTransferAppImpl) Save(ctx context.Context, taskEntity *entity.DbTra
 		err = app.Insert(ctx, taskEntity)
 	} else {
 		if taskEntity.TaskKey == "" {
-			task, err := app.GetById(taskEntity.Id)
+			task, err := app.GetById(ctx, taskEntity.Id)
 			if err != nil {
 				return errorx.NewBiz("db transfer task not found")
 			}
@@ -222,7 +222,7 @@ func (app *DbTransferAppImpl) ChangeStatus(ctx context.Context, taskEntity *enti
 }
 
 func (app *DbTransferAppImpl) Delete(ctx context.Context, id uint64) error {
-	task, err := app.GetById(id)
+	task, err := app.GetById(ctx, id)
 	if err != nil {
 		return errorx.NewBiz("db transfer task not found")
 	}
@@ -235,7 +235,7 @@ func (app *DbTransferAppImpl) Delete(ctx context.Context, id uint64) error {
 	scheduler.RemoveByKey(task.TaskKey)
 
 	// 清理关联的断点检查点，防止任务重建后加载旧检查点
-	if cp, err := app.checkpointRepo.GetByTaskId(id); err == nil && cp != nil {
+	if cp, err := app.checkpointRepo.GetByTaskId(ctx, id); err == nil && cp != nil {
 		if err := app.checkpointRepo.DeleteById(ctx, cp.Id); err != nil {
 			logx.WarnfContext(ctx, "failed to delete transfer checkpoint for task [%d]: %s", id, err.Error())
 		}
@@ -261,7 +261,7 @@ func (app *DbTransferAppImpl) InitCronJob() {
 		logx.ErrorfContext(ctx, "failed to reset running transfer logs on startup: %s", err.Error())
 	}
 
-	if err := app.CursorByCond(&entity.DbTransferTaskQuery{Status: entity.DbTransferTaskStatusEnable, CronEnabled: entity.DbTransferTaskCronEnabled}, func(dtt *entity.DbTransferTask) error {
+	if err := app.CursorByCond(ctx, &entity.DbTransferTaskQuery{Status: entity.DbTransferTaskStatusEnable, CronEnabled: entity.DbTransferTaskCronEnabled}, func(dtt *entity.DbTransferTask) error {
 		app.addCronJob(ctx, dtt)
 		return nil
 	}); err != nil {
@@ -270,7 +270,7 @@ func (app *DbTransferAppImpl) InitCronJob() {
 }
 
 func (app *DbTransferAppImpl) resetStaleRunningTasks(ctx context.Context) error {
-	return app.CursorByCond(&entity.DbTransferTask{RunningState: entity.DbTransferTaskRunStateRunning}, func(task *entity.DbTransferTask) error {
+	return app.CursorByCond(ctx, &entity.DbTransferTask{RunningState: entity.DbTransferTaskRunStateRunning}, func(task *entity.DbTransferTask) error {
 		running, err := app.runGuard.IsRunning(task.Id)
 		if err != nil {
 			logx.ErrorfContext(ctx, "cannot confirm transfer task [%d] ownership on startup, keep state: %s", task.Id, err.Error())
@@ -285,7 +285,7 @@ func (app *DbTransferAppImpl) resetStaleRunningTasks(ctx context.Context) error 
 }
 
 func (app *DbTransferAppImpl) resetStaleRunningFiles(ctx context.Context) error {
-	return app.transferFileApp.CursorByCond(&entity.DbTransferFile{Status: entity.DbTransferFileStatusRunning}, func(file *entity.DbTransferFile) error {
+	return app.transferFileApp.CursorByCond(ctx, &entity.DbTransferFile{Status: entity.DbTransferFileStatusRunning}, func(file *entity.DbTransferFile) error {
 		running, err := app.runGuard.IsRunning(file.TaskId)
 		if err != nil {
 			logx.ErrorfContext(ctx, "cannot confirm transfer file [%d] task ownership on startup, keep state: %s", file.Id, err.Error())
@@ -311,7 +311,7 @@ func (app *DbTransferAppImpl) Run(ctx context.Context, taskId uint64) (uint64, e
 	// runId 随 ctx 传递：收尾、批次边界与停止检查都据此判定「是否仍是同一次执行」
 	ctx = withTransferRun(ctx, taskId, runId)
 
-	task, err := app.GetById(taskId)
+	task, err := app.GetById(ctx, taskId)
 	if err != nil {
 		app.runGuard.ReleaseWithRunId(taskId, runId)
 		return 0, errorx.NewBizf("db transfer task [%d] not found", taskId)
@@ -395,7 +395,7 @@ func (app *DbTransferAppImpl) Run(ctx context.Context, taskId uint64) (uint64, e
 			}
 			// 现有策略都是「void + 内部 EndTransfer」：这里再收尾一次会重复写终态、重复发通知。
 			// 仅当策略改为「只返回 error、内部不收尾」（日志仍停在 Running）时才补收尾 —— 两种实现都安全。
-			if log := app.getTransferLog(logId); log == nil || log.Status == entity.DbTransferLogStatusRunning {
+			if log := app.getTransferLog(ctx, logId); log == nil || log.Status == entity.DbTransferLogStatusRunning {
 				app.EndTransfer(ctx, logId, taskId, "transfer failed", err, nil)
 			}
 			return
@@ -480,7 +480,7 @@ func (app *DbTransferAppImpl) transfer2Db(ctx context.Context, logId uint64, tas
 	// 初始化/加载断点检查点（上次失败重跑时跳过已完成表，实现断点续传）
 	app.Log(ctx, logId, "[2/4] 初始化断点检查点...")
 	cpStore := app.getCheckpointStore()
-	cp, resume, err := initCheckpoint(cpStore, taskId, tableNames, transferConfigFingerprint(task))
+	cp, resume, err := initCheckpoint(ctx, cpStore, taskId, tableNames, transferConfigFingerprint(task))
 	if err != nil {
 		app.EndTransfer(ctx, logId, taskId, "failed to init transfer checkpoint", err, nil)
 		return
@@ -517,7 +517,7 @@ func (app *DbTransferAppImpl) transfer2Db(ctx context.Context, logId uint64, tas
 		rows := totalRows
 		progressMu.Unlock()
 		// 与 Log 共用同一把按 logId 的锁：否则并发时后写会覆盖刚追加的运行日志行
-		app.mutateTransferLog(logId, func(log *entity.DbTransferLog) {
+		app.mutateTransferLog(ctx, logId, func(log *entity.DbTransferLog) {
 			log.TableCount = len(tableNames)
 			log.TotalRows = rows
 		})
@@ -645,7 +645,7 @@ func (app *DbTransferAppImpl) executeDataPhase(
 				// 断点续传状态持久化失败必须让本次执行失败：
 				// 只记日志继续跑完的话，检查点与实际进度不一致，
 				// 下次重跑会把「实际未完成」的表当成已完成而跳过，数据静默缺失。
-				if err := cpStore.AppendDone(taskId, dt.table); err != nil {
+				if err := cpStore.AppendDone(ctx, taskId, dt.table); err != nil {
 					return fmt.Errorf("save transfer checkpoint of table [%s] failed: %w", dt.table, err)
 				}
 			}
@@ -810,7 +810,7 @@ func (app *DbTransferAppImpl) transfer2File(ctx context.Context, logId uint64, t
 	// 否则会出现“记录已标成功但物理文件不存在/关闭失败未反映到状态”的不一致
 	defer func() {
 		// 更新迁移指标
-		log := app.getTransferLog(logId)
+		log := app.getTransferLog(ctx, logId)
 		if log != nil {
 			log.TableCount = len(tableNames)
 			log.TotalRows = atomic.LoadInt64(&fileTotalRows)

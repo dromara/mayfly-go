@@ -26,7 +26,7 @@ func newRunRepo() repository.Run {
 // 过滤维度与 entity.Run 上带 form tag 的字段一一对应：form tag 等于对外声明「本接口可按此筛」，
 // 声明了却不拼谓词就是静默忽略——调用方带上 parentRunId 请求编排子运行，拿回的是全量运行，
 // 而接口照返 200，看起来像「这次编排没有子运行」。新增 form tag 时必须同步在此补一行
-func (r *runRepoImpl) GetPageList(condition *entity.Run, pageParam model.PageParam, orderBy ...string) (*model.PageResult[*entity.Run], error) {
+func (r *runRepoImpl) GetPageList(ctx context.Context, condition *entity.Run, pageParam model.PageParam, orderBy ...string) (*model.PageResult[*entity.Run], error) {
 	qd := model.NewCond().
 		Eq("triggerType", condition.TriggerType).
 		Eq("triggerRef", condition.TriggerRef).
@@ -39,13 +39,13 @@ func (r *runRepoImpl) GetPageList(condition *entity.Run, pageParam model.PagePar
 		// 列表侧靠列本身渲「未反馈」标记即可看出，不为此造哨兵值（哨兵会和真实取值同列存储）
 		Eq("feedback", condition.Feedback).
 		OrderBy(orderBy...)
-	return r.PageByCond(qd, pageParam)
+	return r.PageByCond(ctx, qd, pageParam)
 }
 
 // GetByIdempotencyKey 按幂等键精确查询（幂等键恒非空，用 EqStrict 避免零值跳过语义干扰）
-func (r *runRepoImpl) GetByIdempotencyKey(key string) (*entity.Run, error) {
+func (r *runRepoImpl) GetByIdempotencyKey(ctx context.Context, key string) (*entity.Run, error) {
 	run := new(entity.Run)
-	if err := r.GetByCond(model.NewCond().EqStrict("idempotencyKey", key).Dest(run)); err != nil {
+	if err := r.GetByCond(ctx, model.NewCond().EqStrict("idempotencyKey", key).Dest(run)); err != nil {
 		return nil, err
 	}
 	return run, nil
@@ -61,7 +61,7 @@ func (r *runRepoImpl) ClaimNextQueued(ctx context.Context, startedAt time.Time, 
 	candidate := new(entity.Run)
 	// 排序必须显式写定「按主键升序取最早」：不写时拿到的并不是最早一条（实测同秒入队时
 	// 会先拿到后一条），慢队列里早入队的运行会被持续后来的挤后，表现为「排在前面永远轮不到」
-	if err := r.GetByCond(model.NewCond().EqStrict("status", entity.RunStatusQueued).OrderByAsc("id").Dest(candidate)); err != nil {
+	if err := r.GetByCond(ctx, model.NewCond().EqStrict("status", entity.RunStatusQueued).OrderByAsc("id").Dest(candidate)); err != nil {
 		if model.IsNotFound(err) {
 			return nil, nil
 		}
@@ -83,7 +83,7 @@ func (r *runRepoImpl) ClaimNextQueued(ctx context.Context, startedAt time.Time, 
 	}
 
 	// 重新载入完整运行（含刚写入的 running/startedAt，供执行期使用）
-	claimed, err := r.GetById(candidate.Id)
+	claimed, err := r.GetById(ctx, candidate.Id)
 	if err != nil {
 		return nil, err
 	}

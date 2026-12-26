@@ -23,7 +23,7 @@ func (f *fakeMaskRuleRepo) SaveAllColumns(_ context.Context, rule *entity.DbMask
 	return nil
 }
 
-func (f *fakeMaskRuleRepo) GetById(id uint64, _ ...string) (*entity.DbMaskRule, error) {
+func (f *fakeMaskRuleRepo) GetById(ctx context.Context, id uint64, _ ...string) (*entity.DbMaskRule, error) {
 	if f.byID == nil || f.byID.Id != id {
 		return nil, assert.AnError
 	}
@@ -92,7 +92,7 @@ func TestSaveRulePersistsDisabledRuleAndInvalidatesPlanCache(t *testing.T) {
 func TestGetTagPageListWithoutInstanceRequiresAccessibleScope(t *testing.T) {
 	repo := &fakeMaskColumnRepo{}
 	app := &MaskAppImpl{maskColumnRepo: repo}
-	page, err := app.GetTagPageList(&entity.DbMaskColumnQuery{})
+	page, err := app.GetTagPageList(context.Background(), &entity.DbMaskColumnQuery{})
 	require.NoError(t, err)
 	assert.Zero(t, page.Total)
 	assert.Empty(t, page.List)

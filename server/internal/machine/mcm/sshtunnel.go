@@ -39,13 +39,15 @@ func TunnelPoolKey(machineCode, fingerprint string) string {
 //
 // 池键为 machine-tunnel-<code>-<fingerprint>：机器连接配置或凭证变化时指纹变化，新请求不会命中旧池；
 // 机器保存/删除后的回收由 CloseSshTunnelMachineByCode 按前缀完成。
-func GetSshTunnelMachineByCode(ctx context.Context, machineCode, fingerprint string, getMachine func() (*MachineInfo, error)) (*SshTunnelMachine, error) {
+// getMachine 必须使用回调入参 ctx（本次取连接方的请求上下文），不能在调用方闭包里捕获外层 ctx：
+// 隧道池会按 key 长期复用建池时的工厂，首个请求结束后旧 ctx 被取消，后续重试会以 context canceled 封死
+func GetSshTunnelMachineByCode(ctx context.Context, machineCode, fingerprint string, getMachine func(ctx context.Context) (*MachineInfo, error)) (*SshTunnelMachine, error) {
 	if machineCode == "" {
 		return nil, errors.New("ssh tunnel machine code is empty")
 	}
 	key := TunnelPoolKey(machineCode, fingerprint)
-	pool, err := tunnelPoolGroup.GetCachePool(key, func(context.Context) (*SshTunnelMachine, error) {
-		mi, err := getMachine()
+	pool, err := tunnelPoolGroup.GetCachePool(key, func(ctx context.Context) (*SshTunnelMachine, error) {
+		mi, err := getMachine(ctx)
 		if err != nil {
 			return nil, err
 		}

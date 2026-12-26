@@ -6,6 +6,7 @@ import (
 
 	accessapp "mayfly-go/internal/access/application"
 	accesspersistence "mayfly-go/internal/access/infra/persistence"
+	sysapp "mayfly-go/internal/sys/application"
 	tagapp "mayfly-go/internal/tag/application"
 	"mayfly-go/internal/tag/infra/persistence"
 	"mayfly-go/pkg/ioc"
@@ -13,11 +14,22 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// sys 的角色应用必须始终满足 access 门面的主体解析端口；方法签名漂移时在编译期拦住。
+var _ accessapp.RoleResolver = sysapp.Role(nil)
+
 // stubRoleResolver 装配测试替身：角色主体解析由 sys 模块实现，
 // 本测试只验证门面能装配，不关心角色的真实取数。
 type stubRoleResolver struct{}
 
-func (stubRoleResolver) GetAccountRoleIds(uint64) ([]uint64, error) { return nil, nil }
+func (stubRoleResolver) GetAccountRoleIds(context.Context, uint64) ([]uint64, error) {
+	return nil, nil
+}
+
+// stubTagProjector 装配测试替身：资源标签投影器由 resource 模块实现，
+// 本测试只装配 access + tag，登记空实现满足 tag 侧凭证服务的跨模块端口注入。
+type stubTagProjector struct{}
+
+func (stubTagProjector) ReconcileResource(context.Context, int8, string) error { return nil }
 
 // TestIocWiringAssemblesAccessFacade 装配期契约：
 // access 门面必须能从容器解析，且它依赖的 ScopeChecker 必须真的由标签树实现注入。
@@ -30,6 +42,7 @@ func TestIocWiringAssemblesAccessFacade(t *testing.T) {
 	tagapp.InitIoc()
 	accessapp.InitIoc()
 	ioc.Register(stubRoleResolver{})
+	ioc.Register(stubTagProjector{})
 	require.NoError(t, ioc.InjectComponents())
 
 	access := accessapp.GetAccess()

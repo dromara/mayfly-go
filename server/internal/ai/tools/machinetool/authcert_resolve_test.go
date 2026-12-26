@@ -14,8 +14,8 @@ import (
 func machineResource(code, name, ipPort, ip, certName string) *resource.Resource {
 	return &resource.Resource{
 		Type: resource.TypeMachine, Code: code, Name: name, Description: ipPort,
-		Detail: map[string]string{resource.ExtraKeyIp: ip, resource.ExtraKeyAuthCertName: certName},
-		Extra:  map[string]any{resource.ExtraKeyAuthCertName: certName},
+		Detail: map[string]string{resource.ExtraKeyIp: ip, resource.ExtraKeyAuthCertCode: certName},
+		Extra:  map[string]any{resource.ExtraKeyAuthCertCode: certName},
 	}
 }
 
@@ -28,7 +28,7 @@ func aliyunLike(cert string) *resource.Resource {
 // TestPickUniqueCertCorrectsMachineNameToSoleCert 唯一凭证时把机器标识纠正为真实凭证名。
 //
 // 钉住端到端实测到的固定空转：模型首轮不查 ListResources，直接拿机器名 aliyun 当
-// authCertName 传，修复前 11 次调用 10 次失败，修复后 1 次调用 0 失败
+// authCertCode 传，修复前 11 次调用 10 次失败，修复后 1 次调用 0 失败
 func TestPickUniqueCertCorrectsMachineNameToSoleCert(t *testing.T) {
 	resources := []*resource.Resource{aliyunLike("tVUcRFKwOC")}
 
@@ -100,9 +100,9 @@ func TestCompletionOptionsCarryRealCertName(t *testing.T) {
 	require.NoError(t, err, "读取 options.go 失败")
 	text := string(src)
 
-	require.NotContains(t, text, `"authCertName": r.Code`,
+	require.NotContains(t, text, `"authCertCode": r.Code`,
 		"补全选项不得把机器 code 当凭证名（两者不等，用户选中即 ac not found）")
-	require.Contains(t, text, `authCertName, _ := r.Extra[resource.ExtraKeyAuthCertName].(string)`,
+	require.Contains(t, text, `authCertCode, _ := r.Extra[resource.ExtraKeyAuthCertCode].(string)`,
 		"补全选项必须从资源 Extra 取标签路径解析出的真实凭证名")
 }
 

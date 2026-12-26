@@ -1,6 +1,7 @@
 package persistence
 
 import (
+	"context"
 	"mayfly-go/internal/flow/domain/entity"
 	"mayfly-go/internal/flow/domain/repository"
 	"mayfly-go/pkg/base"
@@ -15,7 +16,7 @@ func newProcinstRepo() repository.Procinst {
 	return &procinstImpl{}
 }
 
-func (p *procinstImpl) GetPageList(condition *entity.ProcinstQuery, orderBy ...string) (*model.PageResult[*entity.Procinst], error) {
+func (p *procinstImpl) GetPageList(ctx context.Context, condition *entity.ProcinstQuery, orderBy ...string) (*model.PageResult[*entity.Procinst], error) {
 	qd := model.NewModelCond(condition)
-	return p.PageByCond(qd, condition.PageParam)
+	return p.PageByCond(ctx, qd, condition.PageParam)
 }

@@ -10,6 +10,7 @@ package application
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"mayfly-go/internal/access/domain/entity"
@@ -34,7 +35,7 @@ func statusChain(t *testing.T) (*accessAppImpl, *policyAppImpl) {
 
 func rowsByGroup(t *testing.T, app *policyAppImpl, group string) []*entity.PolicyRecord {
 	t.Helper()
-	records, err := app.policyRepo.SelectByCond(model.NewCond().Eq("scope_group", group).OrderByAsc("id"))
+	records, err := app.policyRepo.SelectByCond(context.Background(), model.NewCond().Eq("scope_group", group).OrderByAsc("id"))
 	require.NoError(t, err)
 	return records
 }
@@ -166,7 +167,7 @@ func TestChangeRuleStatusLegacyRowWithoutGroup(t *testing.T) {
 
 func mustRecord(t *testing.T, app *policyAppImpl, id uint64) *entity.PolicyRecord {
 	t.Helper()
-	record, err := app.GetById(id)
+	record, err := app.GetById(context.Background(), id)
 	require.NoError(t, err)
 	require.NotNil(t, record)
 	return record
@@ -203,6 +204,21 @@ func TestChangeRuleStatusIsIdempotent(t *testing.T) {
 	require.NoError(t, policyApp.ChangeRuleStatus(ctx, records[0].Id, entity.PolicyStatusDisabled))
 	require.NoError(t, policyApp.ChangeRuleStatus(ctx, records[0].Id, entity.PolicyStatusDisabled))
 	require.NoError(t, policyApp.ChangeRuleStatus(ctx, records[0].Id, entity.PolicyStatusEnabled))
+}
+
+// TestGetByIdMissingReturnsNil 记录读取缺失返回 (nil, nil)：db ACL 等调用方按 nil 判定「不存在」；
+// 写入口则由 getPolicyRecord 统一转 ErrPolicyNotFound，不把 ORM 哨兵透给接口层。
+func TestGetByIdMissingReturnsNil(t *testing.T) {
+	app := setupRuleApp(t)
+	ctx := context.Background()
+
+	record, err := app.GetById(ctx, 99999)
+	require.NoError(t, err)
+	require.Nil(t, record)
+
+	err = app.DeleteRule(ctx, 99999)
+	require.Error(t, err)
+	require.False(t, errors.Is(err, model.ErrNotFound), "写入口应输出业务错误而不是 ORM 哨兵")
 }
 
 // TestChangeRuleStatusUnknownRule 规则不存在要报错：静默成功会让界面显示已禁用而库里什么都没变。
@@ -264,7 +280,7 @@ func TestDataPlaneSaveKeepsStatus(t *testing.T) {
 	head := dumpGroup(t, policyApp)[0]
 	require.NoError(t, policyApp.ChangeRuleStatus(ctx, head.Id, entity.PolicyStatusDisabled))
 
-	record, err := policyApp.GetById(head.Id)
+	record, err := policyApp.GetById(ctx, head.Id)
 	require.NoError(t, err)
 	record.Remark = "数据面改了备注"
 	// 数据面的开关是自己构造记录（表/列 ACL 只有那几个字段），状态位是零值：
@@ -272,7 +288,7 @@ func TestDataPlaneSaveKeepsStatus(t *testing.T) {
 	record.Status = 0
 	require.NoError(t, policyApp.Save(ctx, record))
 
-	after, err := policyApp.GetById(head.Id)
+	after, err := policyApp.GetById(ctx, head.Id)
 	require.NoError(t, err)
 	require.Equal(t, "数据面改了备注", after.Remark)
 	require.Equal(t, entity.PolicyStatusDisabled, after.Status, "改备注不是启用：状态只由整组启停入口写")

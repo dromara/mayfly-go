@@ -4,7 +4,7 @@
         <MachineFile
             v-if="selectedFileConf"
             :machine-code="machineCode"
-            :auth-cert-name="authCertName"
+            :auth-cert-code="authCertCode"
             :variant="variant"
             :file-id="selectedFileConf.fileId"
             :path="selectedFileConf.path"
@@ -13,7 +13,7 @@
         <FileConfList
             v-else
             :machine-code="machineCode"
-            :auth-cert-name="authCertName"
+            :auth-cert-code="authCertCode"
             :variant="variant"
             :visible="true"
             :open-file-manager="false"
@@ -30,7 +30,7 @@ import FileConfList from '@/views/ops/machine/file/FileConfList.vue';
 const props = defineProps<{
     tabKey?: string;
     machineCode: string;
-    authCertName: string;
+    authCertCode: string;
     variant: string;
     fileId?: number; // 可选：直接指定文件配置 ID
     initialPath?: string; // 可选：初始路径

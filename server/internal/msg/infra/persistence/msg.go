@@ -1,6 +1,7 @@
 package persistence
 
 import (
+	"context"
 	"mayfly-go/internal/msg/domain/entity"
 	"mayfly-go/internal/msg/domain/repository"
 	"mayfly-go/pkg/base"
@@ -17,7 +18,7 @@ func newMsgRepo() repository.Msg {
 	return &msgRepoImpl{}
 }
 
-func (m *msgRepoImpl) GetPageList(condition *entity.Msg, pageParam model.PageParam, orderBy ...string) (*model.PageResult[*entity.Msg], error) {
+func (m *msgRepoImpl) GetPageList(ctx context.Context, condition *entity.Msg, pageParam model.PageParam, orderBy ...string) (*model.PageResult[*entity.Msg], error) {
 	pd := model.NewModelCond(condition).OrderBy(orderBy...)
-	return m.PageByCond(pd, pageParam)
+	return m.PageByCond(ctx, pd, pageParam)
 }

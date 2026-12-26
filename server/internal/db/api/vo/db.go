@@ -11,7 +11,7 @@ type DbListVO struct {
 	GetDatabaseMode entity.DbGetDatabaseMode `json:"getDatabaseMode"` // 获取数据库方式
 	Database        *string                  `json:"database"`
 	Remark          *string                  `json:"remark"`
-	AuthCertName    string                   `json:"authCertName"`
+	AuthCertCode    string                   `json:"authCertCode"`
 
 	InstanceCode string `json:"instanceCode" gorm:"-"`
 	InstanceType string `json:"type" gorm:"-"`

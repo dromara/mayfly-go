@@ -76,6 +76,20 @@ func TestBuiltinCommandConstantsStayShared(t *testing.T) {
 	}
 }
 
+// callsCheckedHelper 函数是否把命令执行委托给同文件内的判定助手：
+// 助手自身含 CheckMachineCmd 前置校验（如 api 层 queryByShell 先判策略再执行回调）
+func callsCheckedHelper(fn goFunc, funcs []goFunc) bool {
+	for _, other := range funcs {
+		if other.name == "" || other.name == fn.name {
+			continue
+		}
+		if strings.Contains(fn.body, other.name+"(") && strings.Contains(other.body, "CheckMachineCmd(") {
+			return true
+		}
+	}
+	return false
+}
+
 // TestEveryRemoteCommandGoesThroughCheck 机器上的每一条远端命令都必须先过 CheckMachineCmd。
 //
 // 命令黑名单与触发策略都挂在 CheckMachineCmd 这一个入口上：
@@ -121,6 +135,10 @@ func TestEveryRemoteCommandGoesThroughCheck(t *testing.T) {
 				continue
 			}
 			if strings.Contains(fn.body, "CheckMachineCmd(") {
+				continue
+			}
+			// 委托形态：命令交给同文件内「先 CheckMachineCmd 再执行」的助手（如 queryByShell）
+			if callsCheckedHelper(fn, funcs) {
 				continue
 			}
 			caller, ok := exemptions[file][fn.name]

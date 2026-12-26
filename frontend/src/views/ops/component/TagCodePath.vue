@@ -1,7 +1,7 @@
 <template>
     <!-- 普通模式：直接展示标签路径 -->
     <template v-if="!showPopover">
-        <el-row v-for="(path, idx) in codePaths?.slice(0, 1)" :key="idx" :ref="bindFoldRow" :class="['tag-path-line', { 'tag-path-autofold': autoFold }]" :title="fullPathText">
+        <el-row v-for="(path, idx) in codePaths?.slice(0, 1)" :key="idx" :ref="bindFoldRow" :class="['tag-path-line', { 'tag-path-autofold': autoFold, 'tag-path-tail-clip': clipTail }]" :title="fullPathText">
             <!-- 折叠由容器宽度驱动：放得下不折，放不下才把前置段收进「…」（悬浮可见段名） -->
             <template v-if="foldedOf(path).length">
                 <el-tooltip :show-after="300" placement="top" :content="foldedTextOf(path)">
@@ -39,8 +39,8 @@
 </template>
 
 <script lang="ts" setup>
-import { TagResourceTypeEnum } from '@/common/commonEnum';
 import { loadTagCodeInfos, loadTagPathInfos } from './tagPathBatch';
+import { allPrefixCodePaths, parseCodePathNodes } from '@/views/ops/tag/codePath';
 import type { TagTree } from '@/views/ops/tag/types';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, type PropType } from 'vue';
 import TagPathItem from './TagPathItem.vue';
@@ -236,6 +236,7 @@ const loadPopoverTagInfo = async () => {
         }
 
         if (paths.value.length === 0) {
+            isPopoverVisible.value = false;
             return;
         }
 
@@ -243,13 +244,17 @@ const loadPopoverTagInfo = async () => {
         if (seq !== codePathSeq) return;
         popoverTagInfos.value = tagInfos;
         codePaths.value = paths.value.map((path) => parseTagPathWithInfo(path, popoverTagInfos.value));
+        isPopoverVisible.value = false;
     } catch {
-        if (seq === codePathSeq) clear();
+        if (seq === codePathSeq) {
+            clear();
+        }
     }
 };
 
 const clear = () => {
     codePathSeq++;
+    isPopoverVisible.value = false;
     // 失焦/失败时清空展示，但保留 props.path 通道：popover 再次悬浮时可重新取数，
     // 若一并清掉 codePath，paths 计算属性变空，重试将永远提前 return
     codePath.value = props.path;
@@ -261,46 +266,12 @@ const parseTagPath = (tagPath: string = '') => {
 };
 
 const parseTagPathWithInfo = (tagPath: string = '', tagInfos: TagInfoMap) => {
-    if (!tagPath) {
-        return [];
-    }
-    const res: TagPathInfo[] = [];
-    let codePath = '';
-    const codes = tagPath.split('/');
-    for (const code of codes) {
-        codePath += code + '/';
-        const typeAndCode = code.split('|');
-
-        let tagInfo: TagPathInfo;
-        if (typeAndCode.length == 1) {
-            const tagCode = typeAndCode[0];
-            if (!tagCode) {
-                continue;
-            }
-
-            tagInfo = {
-                type: TagResourceTypeEnum.Tag.value,
-                code: typeAndCode[0],
-                codePath: codePath,
-                name: '',
-            };
-        } else {
-            tagInfo = {
-                type: typeAndCode[0],
-                code: typeAndCode[1],
-                codePath: codePath,
-                name: '',
-            };
-        }
-
-        const ti = tagInfos[codePath];
-        if (ti) {
-            tagInfo.name = ti.name;
-        }
-
-        res.push(tagInfo);
-    }
-
+    const res: TagPathInfo[] = parseCodePathNodes(tagPath).map((section) => ({
+        type: section.type,
+        code: section.code,
+        codePath: section.codePath,
+        name: tagInfos[section.codePath]?.name ?? '',
+    }));
     // 路径可能只由空段组成（如 "/"）：此时 res 为空，直接标记末段会取到 res[-1] 而抛错
     if (res.length) {
         res[res.length - 1].isEnd = true;
@@ -310,6 +281,8 @@ const parseTagPathWithInfo = (tagPath: string = '', tagInfos: TagInfoMap) => {
 
 /** 当前折叠隐藏的前置段数（autoFold 关闭时恒为 0） */
 const foldedCount = ref(0);
+/** 只剩末段仍放不下：末段自身收敛并出省略号，而不是让外层 overflow:hidden 硬裁 */
+const clipTail = ref(false);
 let foldRowEl: HTMLElement | null = null;
 let foldObserver: ResizeObserver | null = null;
 let settlingFold = false;
@@ -382,19 +355,22 @@ const fitsRow = (el: HTMLElement) => {
     return !label || label.classList.contains('is-transparent') || label.scrollWidth <= label.clientWidth + 1;
 };
 
-/** 单轮收敛：先折到放得下，再回展到刚好放得下（保证折叠数最小），极限处保留末段 */
+/** 单轮收敛：先折到放得下，再回展到刚好放得下（保证折叠数最小），极限处保留末段并给末段尾裁剪 */
 const convergeFold = async () => {
+    // 尾裁剪会让 scrollWidth 不再反映真实溢出，重测前先回到未裁剪状态
+    clipTail.value = false;
     await nextTick();
     const el = foldRowEl;
     const segments = codePaths.value[0] ?? [];
-    if (!el || segments.length < 2) {
+    if (!el || segments.length === 0) {
         return;
     }
     const maxHidden = segments.length - 1;
     for (let guard = 0; guard <= maxHidden + 2; guard++) {
         if (!fitsRow(el)) {
             if (foldedCount.value >= maxHidden) {
-                // 只剩末段仍放不下：由外层省略号兜底，不再折
+                // 只剩末段仍放不下：末段自身溢出省略号，不再折也不让外层硬裁
+                clipTail.value = true;
                 return;
             }
             foldedCount.value += 1;
@@ -435,29 +411,6 @@ onBeforeUnmount(() => {
     foldRowEl = null;
 });
 
-/**
- * 获取所有标签路径信息，如 default/test1/1|machinecode -> ['default/', 'default/test1/', 'default/test1/1|machinecode']
- * @param codePath 标签路径
- * @returns 所有层级路径数组
- */
-function getAllCodePath(codePath: string) {
-    if (!codePath) return [];
-
-    const parts = codePath.split('/');
-    const result: string[] = [];
-    let currentPath = '';
-
-    for (const part of parts) {
-        if (!part) {
-            continue;
-        }
-        currentPath += part + '/';
-        result.push(currentPath);
-    }
-
-    return result;
-}
-
 /** `code` 入参可以是逗号分隔的多个编码（列表把一行挂的多个编码一次传入） */
 function splitCodes(codes: string): string[] {
     return codes
@@ -472,7 +425,7 @@ function splitCodes(codes: string): string[] {
 async function loadTagPaths(codePaths: string[]) {
     const allCodePaths = new Set<string>();
     for (const codePath of codePaths) {
-        for (const path of getAllCodePath(codePath)) {
+        for (const path of allPrefixCodePaths(codePath)) {
             allCodePaths.add(path);
         }
     }
@@ -508,5 +461,13 @@ async function loadTagPaths(codePaths: string[]) {
 }
 .el-row.tag-path-line > * {
   flex-shrink: 0;
+}
+/* 极限折叠（只剩末段）仍放不下时，末段退化为可收缩盒并在文本末尾出省略号：
+   外层 overflow:hidden 只能硬裁，看不出后面被截掉了多少 */
+.el-row.tag-path-line.tag-path-tail-clip > .tag-path-segment-end {
+  flex-shrink: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 </style>

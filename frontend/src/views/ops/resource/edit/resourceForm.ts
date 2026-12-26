@@ -1,7 +1,7 @@
 import type { ResourceAuthCert } from '@/types/common';
 import { AuthCertCiphertextTypeEnum } from '@/views/ops/tag/enums';
 import { compileResourceSchema, type CompiledField } from '../model/schema';
-import { toParentTagPaths } from './tagPaths';
+import { toParentTagPaths } from '@/views/ops/tag/codePath';
 import type {
     ResourceFormModel,
     ResourceSaveReq,

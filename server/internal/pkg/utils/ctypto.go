@@ -46,48 +46,36 @@ func DefaultRsaDecrypt(data string, useBase64 bool) (string, error) {
 
 // 获取系统的RSA公钥
 func GetRsaPublicKey() (string, error) {
-	if cache.UseRedisCache() {
-		publicKey := cache.GetStr(publicKeyK)
-		if publicKey != "" {
-			return publicKey, nil
-		}
-	} else {
-		content, err := os.ReadFile(publicKeyFile)
-		if err != nil {
-			publicKey := cache.GetStr(publicKeyK)
-			if publicKey != "" {
-				return publicKey, nil
-			}
-		} else {
-			return string(content), nil
-		}
-	}
-
-	_, pubKey, err := GenerateAndSaveRSAKey()
-	return pubKey, err
+	return getRsaKey(publicKeyK, publicKeyFile, func(_, publicKey string) string { return publicKey })
 }
 
 // 获取系统私钥
 func GetRsaPrivateKey() (string, error) {
+	return getRsaKey(privateKeyK, privateKeyFile, func(privateKey, _ string) string { return privateKey })
+}
+
+// getRsaKey 读取系统RSA密钥：优先缓存/磁盘，缺失时生成并落盘/缓存后取指定的一份。
+func getRsaKey(cacheKey, keyFile string, pick func(privateKey, publicKey string) string) (string, error) {
 	if cache.UseRedisCache() {
-		priKey := cache.GetStr(privateKeyK)
-		if priKey != "" {
-			return priKey, nil
+		if key := cache.GetStr(cacheKey); key != "" {
+			return key, nil
 		}
 	} else {
-		content, err := os.ReadFile(privateKeyFile)
+		content, err := os.ReadFile(keyFile)
 		if err != nil {
-			priKey := cache.GetStr(privateKeyK)
-			if priKey != "" {
-				return priKey, nil
+			if key := cache.GetStr(cacheKey); key != "" {
+				return key, nil
 			}
 		} else {
 			return string(content), nil
 		}
 	}
 
-	priKey, _, err := GenerateAndSaveRSAKey()
-	return priKey, err
+	privateKey, publicKey, err := GenerateAndSaveRSAKey()
+	if err != nil {
+		return "", err
+	}
+	return pick(privateKey, publicKey), nil
 }
 
 // 生成并保存rsa key，优先保存于磁盘，若磁盘保存失败，则保存至缓存

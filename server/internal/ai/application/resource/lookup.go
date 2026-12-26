@@ -64,7 +64,7 @@ func CertNamesByMachine(ctx context.Context) (map[string][]string, error) {
 		if r == nil || r.Code == "" {
 			continue
 		}
-		certName, _ := r.Extra[ExtraKeyAuthCertName].(string)
+		certName, _ := r.Extra[ExtraKeyAuthCertCode].(string)
 		if certName == "" {
 			continue
 		}

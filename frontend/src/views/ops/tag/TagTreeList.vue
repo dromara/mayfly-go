@@ -4,7 +4,7 @@
             <el-splitter-panel size="24%" max="35%" class="flex flex-col flex-1">
                 <div class="card p-1! mr-1! flex flex-row items-center justify-between overflow-hidden">
                     <el-input v-model="filterTag" clearable :placeholder="$t('tag.nameFilterPlaceholder')" class="mr-2" />
-                    <el-button v-auth="'tag:save'" type="primary" icon="plus" @click="onShowSaveTagDialog(null)"></el-button>
+                    <el-button v-if="canCreateRootTag" v-auth="'tag:save'" type="primary" icon="plus" @click="onShowSaveTagDialog(null)"></el-button>
                     <div>
                         <el-tooltip placement="top">
                             <template #content>
@@ -47,7 +47,7 @@
 
                                 <span class="ml-1">
                                     {{ data.name }}
-                                    <el-tag v-if="data.children?.length && data.id != allNode.id" size="small">{{ data.children.length }}</el-tag>
+                                    <el-tag v-if="data.children?.length && data.id !== ALL_NODE_ID" size="small">{{ data.children.length }}</el-tag>
                                 </span>
                             </span>
                         </template>
@@ -82,12 +82,13 @@
 <script lang="ts" setup>
 import { TagResourceTypeEnum } from '@/common/commonEnum';
 import EnumValue from '@/common/Enum';
-import { isPrefixSubsequence } from '@/common/utils/string';
+import { hasPerm, isAdmin } from '@/components/auth/auth';
+import { matchTagTreeNode } from './codePath';
 import { Contextmenu, ContextmenuItem } from '@/components/contextmenu/index';
 import { AutoFormDialog, type AutoFormItem } from '@/components/auto-form';
 import { Msg, useI18nCreateTitle, useI18nDeleteConfirm, useI18nEditTitle } from '@/hooks/useI18n';
 import { ResourceListPage } from '@/views/ops/resource/ui';
-import { nextTick, onMounted, reactive, ref, toRefs, useTemplateRef, watch } from 'vue';
+import { computed, nextTick, onMounted, reactive, ref, toRefs, useTemplateRef, watch } from 'vue';
 import type { TagTreeNode } from './types';
 import { useI18n } from 'vue-i18n';
 import { tagApi } from './api';
@@ -119,9 +120,12 @@ const tagFormItems: AutoFormItem[] = [
     { prop: 'remark', label: 'common.remark' },
 ];
 
-/** 「全部资源」合成根：不对应任何标签记录，标识字段取空值，列表按全部标签可达口径查询 */
-const allNode: TreeNodeData = {
-    id: -1,
+/** 「全部资源」合成根节点 id（非标签记录） */
+const ALL_NODE_ID = -1;
+
+/** 「全部资源」合成根：不对应任何标签记录，标识字段取空值，列表按全部标签可达口径查询；name 随语言切换 */
+const allNode = computed<TreeNodeData>(() => ({
+    id: ALL_NODE_ID,
     code: '',
     codePath: '',
     namePath: '',
@@ -129,15 +133,18 @@ const allNode: TreeNodeData = {
     remark: '',
     type: TagResourceTypeEnum.Tag.value,
     children: [],
-};
+}));
+
+/** 根标签仅管理员可创建（与后端 SaveTag 的 AdminId 校验同口径，避免普通账号点击才报错） */
+const canCreateRootTag = computed(() => isAdmin() && hasPerm('tag:save'));
 
 const contextmenuAdd = new ContextmenuItem('addTag', 'tag.createSubTag')
     .withIcon('circle-plus')
     .withPermission('tag:save')
     .withHideFunc((data: unknown) => {
         const d = data as TreeNodeData;
-        // 「所有资源」为前端合成根节点（非标签记录），在其下建子标签会以 pid=-1 提交，根层级新建走页面「+」按钮
-        if (d.id == allNode.id) {
+        // 「所有资源」为前端合成根节点（非标签记录，无 codePath），根层级新建走页面「+」按钮
+        if (d.id === ALL_NODE_ID) {
             return true;
         }
 
@@ -154,7 +161,7 @@ const contextmenuEdit = new ContextmenuItem('edit', 'common.edit')
     .withHideFunc((data: unknown) => {
         const d = data as TreeNodeData;
         // 「全部资源」合成根不是标签记录，不可编辑
-        return d.id == allNode.id || d.type != TagResourceTypeEnum.Tag.value;
+        return d.id === ALL_NODE_ID || d.type != TagResourceTypeEnum.Tag.value;
     })
     .withOnClick((data: unknown) => onShowEditTagDialog(data as TreeNodeData));
 
@@ -164,7 +171,7 @@ const contextmenuDel = new ContextmenuItem('delete', 'common.delete')
     .withHideFunc((data: unknown) => {
         const d = data as TreeNodeData;
         // 存在子标签或为合成根节点，则不允许删除
-        return d.id == allNode.id || (d.children?.length ?? 0) > 0 || d.type != TagResourceTypeEnum.Tag.value;
+        return d.id === ALL_NODE_ID || (d.children?.length ?? 0) > 0 || d.type != TagResourceTypeEnum.Tag.value;
     })
     .withOnClick((data: unknown) => onDeleteTag(data as TreeNodeData));
 
@@ -173,7 +180,7 @@ const state = reactive({
     saveTabDialog: {
         title: '',
         visible: false,
-        form: { id: 0, pid: 0, name: '', remark: '' },
+        form: { id: 0, parentCodePath: '', name: '', remark: '' },
     },
     // 展开的节点
     defaultExpandedKeys: [] as number[],
@@ -197,8 +204,8 @@ const props = {
 onMounted(async () => {
     try {
         await search();
-        tagTreeRef.value?.setCurrentKey(allNode.id);
-        void onTreeNodeClick(allNode);
+        tagTreeRef.value?.setCurrentKey(ALL_NODE_ID);
+        void onTreeNodeClick(allNode.value);
     } catch {
         // 失败提示已由请求层统一 toast
     }
@@ -206,6 +213,16 @@ onMounted(async () => {
 
 watch(filterTag, (val) => {
     tagTreeRef.value?.filter(val);
+});
+
+// 语言切换时刷新合成根名称：树数据与当前选中若仍是合成根，同步替换为新对象，避免保留旧语言文案
+watch(allNode, (node) => {
+    if (state.data[0]?.id === ALL_NODE_ID) {
+        state.data = [node, ...state.data.slice(1)];
+    }
+    if (state.currentTag?.id === ALL_NODE_ID) {
+        state.currentTag = node;
+    }
 });
 
 // 选中标签变化时，统一列表按该标签路径（及其子树）收敛
@@ -234,13 +251,11 @@ const onResourcesChanged = async () => {
     }
 };
 
-const filterNode = (value: string, data: TreeNodeData) => {
-    return !value || isPrefixSubsequence(value, data.codePath || '') || isPrefixSubsequence(value, data.name);
-};
+const filterNode = (value: string, data: TreeNodeData) => matchTagTreeNode(value, data);
 
 const search = async () => {
-    const res = (await tagApi.getTagTrees.request({ flatten: '0' })) ?? [];
-    state.data = [allNode, ...res];
+    const res = (await tagApi.getTagTrees.request()) ?? [];
+    state.data = [allNode.value, ...res];
 };
 
 const getDetail = async (id: number) => {
@@ -261,8 +276,8 @@ const onTreeNodeClick = async (data: TreeNodeData) => {
     // 关闭可能存在的右击菜单
     contextmenuRef.value?.closeContextmenu();
 
-    if (data.id == allNode.id) {
-        state.currentTag = data;
+    if (data.id === ALL_NODE_ID) {
+        state.currentTag = allNode.value;
         return;
     }
 
@@ -279,7 +294,7 @@ const onTreeNodeClick = async (data: TreeNodeData) => {
 
 const onShowSaveTagDialog = (data: TreeNodeData | null) => {
     // 每次打开都重置表单，避免残留上次编辑的 id/name/remark
-    state.saveTabDialog.form = { id: 0, pid: data ? data.id : 0, name: '', remark: '' };
+    state.saveTabDialog.form = { id: 0, parentCodePath: data ? data.codePath : '', name: '', remark: '' };
     if (data) {
         state.saveTabDialog.title = t('tag.createSubTagTitle', { namePath: data.namePath });
     } else {
@@ -289,8 +304,8 @@ const onShowSaveTagDialog = (data: TreeNodeData | null) => {
 };
 
 const onShowEditTagDialog = (data: TreeNodeData) => {
-    // 先重置表单，避免残留上次编辑/新增的字段（如 pid）
-    state.saveTabDialog.form = { id: 0, pid: 0, name: '', remark: '' };
+    // 先重置表单，避免残留上次编辑/新增的字段（如 parentCodePath）
+    state.saveTabDialog.form = { id: 0, parentCodePath: '', name: '', remark: '' };
     state.saveTabDialog.form.id = data.id;
     state.saveTabDialog.form.name = data.name;
     state.saveTabDialog.form.remark = data.remark ?? '';
@@ -299,7 +314,7 @@ const onShowEditTagDialog = (data: TreeNodeData) => {
 };
 
 // confirmApi 提交动作；成功提示与关闭弹窗由组件内置逻辑处理
-const onSaveTag = async (form: { id?: number; pid?: number; name?: string; remark?: string }) => {
+const onSaveTag = async (form: { id?: number; parentCodePath?: string; name?: string; remark?: string }) => {
     await tagApi.saveTagTree.request(form);
 };
 
@@ -323,7 +338,7 @@ const onTagSaved = async () => {
 
 const onCancelSaveTag = () => {
     state.saveTabDialog.visible = false;
-    state.saveTabDialog.form = { id: 0, pid: 0, name: '', remark: '' };
+    state.saveTabDialog.form = { id: 0, parentCodePath: '', name: '', remark: '' };
 };
 
 const onDeleteTag = async (data: TreeNodeData) => {

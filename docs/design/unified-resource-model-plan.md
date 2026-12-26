@@ -757,7 +757,7 @@ type MetricSnapshot struct {
 | `pkg/req/**` | `Ctx` 增加请求级权限字段（或 `WithRequiredPermission` 复制 `Conf` 副本），`PermissionHandler` 优先读请求级权限，不再写路由级共享 `*Conf`；现有 `machine/api/machine.go` 的 WsSSH 写法同步替换；补 `-race` 并发单测 |
 | 资源模块 `domain/repository` + `infra/persistence` | 定义 `ResourceRepository`，基于基座已有 `SelectBySQL(ctx)`/`Exists(ctx)`/`CountByCondCtx(ctx)` 与 `Tx(ctx, ...)` 实现 ctx 版按 code 读取与按 code 的列级更新/软删/启停，满足 `archguard.TestNoCtxlessReadsInsideTxClosure`；**不扩大 `pkg/base` 公共接口**（确有跨模块通用需求再另行确认） |
 | `server/internal/tag/application/tag_tree.go` | `UpdateTagName`/`SaveResourceTag` 提供 ctx 版本（或确认内部只读已提交数据）；`t_tag_tree.name` 扩列见 3.1/6.3；删除/保存标签时按 `TagSubtreeBuilder` 生成的完整子树比对 |
-| `server/internal/tag/application/resouce_auth_cert.go` | `FillAuthCert` 等出口核对不回显凭证 extra 中的 `redisNodePassword`/`passphrase`；`RelateAuthCert` 提供 ctx 版本并保持 nil=跳过、空数组=清空语义 |
+| `server/internal/tag/application/resource_auth_cert.go` | `FillAuthCert` 等出口核对不回显凭证 extra 中的 `redisNodePassword`/`passphrase`；`RelateAuthCert` 提供 ctx 版本并保持 nil=跳过、空数组=清空语义 |
 | `server/internal/db/application/db_instance.go` | `genDbInstanceResourceTag` 迁移为 db 模块 `TagSubtreeBuilder`（实例→凭证→库）；`dbInstanceConnectionChanged` 的语义提升为连接配置指纹（修改名称/备注不重建连接）；`TestConn` 返回 `ConnTestResult`（保留 TLS 状态与 TLS 备注） |
 | 各业务模块连接池/隧道池 | 池键统一为 `(type, code, 连接配置指纹)`；修改名称/备注/自定义属性不改变指纹、不重建连接；`GetNetwork` 持久化值只含 `+ssh:<machineCode>`，运行期 dialer/池键带指纹 |
 | `server/internal/machine/**` 表单 | 批量参数 `MachineIds` 等改 `machineCodes`；`MachineProtocolEnum`/`protocol` 整数判断改 variant 字符串 |

@@ -60,6 +60,25 @@ type Scope struct {
 	Paths []string
 }
 
+// NormalizeScopeRef 归一作用域编码：去首尾空白并转小写，与统一小写存储协议一致
+func NormalizeScopeRef(ref string) string {
+	return strings.ToLower(strings.TrimSpace(ref))
+}
+
+// Normalized 返回身份引用已归一为小写的副本：作用域编码与标签路径均以规范小写存储与匹配，
+// 避免大小写差异造成候选预筛命中而覆盖复核失配（deny 规则漏判）。
+func (s Scope) Normalized() Scope {
+	out := s
+	out.Ref = NormalizeScopeRef(s.Ref)
+	if s.Paths != nil {
+		out.Paths = make([]string, len(s.Paths))
+		for i, p := range s.Paths {
+			out.Paths[i] = strings.ToLower(p)
+		}
+	}
+	return out
+}
+
 // exactRefSpecificity 编码型作用域的具体度。
 //
 // 必须高于任何现实路径的段数：编码指向唯一资源，路径指向子树，

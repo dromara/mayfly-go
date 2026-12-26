@@ -1,7 +1,6 @@
 package application
 
 import (
-	"errors"
 	"fmt"
 	"time"
 
@@ -20,12 +19,12 @@ func saveAccountTagPaths(accountId uint64, tags []string) error {
 	return global_cache.Set(fmt.Sprintf(accountTagsKey, accountId), tags, 2*time.Minute)
 }
 
-func getAccountTagPaths(accountId uint64) ([]string, error) {
+func getAccountTagPaths(accountId uint64) ([]string, bool) {
 	var res []string
 	if !global_cache.Get(fmt.Sprintf(accountTagsKey, accountId), &res) {
-		return nil, errors.New("不存在该值")
+		return nil, false
 	}
-	return res, nil
+	return res, true
 }
 
 func delAccountTagPaths(accountId uint64) {
@@ -36,12 +35,12 @@ func saveResourceTagPaths(resourceType int8, resourceCode string, paths []string
 	return global_cache.Set(fmt.Sprintf(resourceTagPathsKey, resourceType, resourceCode), paths, 30*time.Second)
 }
 
-func getResourceTagPaths(resourceType int8, resourceCode string) ([]string, error) {
+func getResourceTagPaths(resourceType int8, resourceCode string) ([]string, bool) {
 	var res []string
 	if !global_cache.Get(fmt.Sprintf(resourceTagPathsKey, resourceType, resourceCode), &res) {
-		return nil, errors.New("不存在该值")
+		return nil, false
 	}
-	return res, nil
+	return res, true
 }
 
 func delResourceTagPaths(resourceType int8, resourceCode string) {

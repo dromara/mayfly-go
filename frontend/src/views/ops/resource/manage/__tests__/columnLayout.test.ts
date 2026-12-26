@@ -77,6 +77,28 @@ describe('统一资源列表列布局不变量', () => {
         expect(snippet, '地址插槽外层应为块级 flex').toMatch(/class="flex[ "]/);
     });
 
+    // 真实回归：外层 truncate 的 text-overflow 穿不进块级 flex 行（TagCodePath 的 el-row），
+    // 次行分组路径被硬裁成半截且没有省略号（「金融中台 > 开发环境」只剩「金融中台 > 开发环」）；
+    // 统一交 auto-fold 按列宽收起前置段，末段自身仍放不下时由 TagCodePath 尾裁剪出省略号
+    it('名称列次行分组路径走 auto-fold，不再靠外层 truncate 硬裁', () => {
+        const start = source.indexOf('<template #name="{ data }">');
+        expect(start, '找不到名称插槽，判据已失效').toBeGreaterThan(-1);
+        const snippet = source.slice(start, source.indexOf('</template>', start));
+        expect(snippet, '次行分组路径外层应为裁切兜底而不是 truncate').toMatch(
+            /class="[^"]*overflow-hidden[^"]*"[^>]*>\s*<TagCodePath[^>]*\bauto-fold\b/
+        );
+    });
+
+    // 真实回归：名称主行是「类型图标 14px + ml-1 4px + 名称文本」，离线估算与 DOM 回填都只量名称文本，
+    // 不声明 addWidth 会把临界长度名称压出省略号（实测 test-mongo-20260913 被截成 test-mongo-2026...）
+    it('名称列声明图标占位增量宽（图标 14 + 间距 4），临界长度名称不被误截', () => {
+        const start = source.indexOf("TableColumn.new('name'");
+        expect(start, '找不到名称列声明，判据已失效').toBeGreaterThan(-1);
+        const next = source.indexOf('TableColumn.new(', start + 1);
+        const decl = source.slice(start, next === -1 ? undefined : next);
+        expect(decl).toMatch(/\.setAddWidth\(18\)/);
+    });
+
     // 真实回归：长地址修复省略号后，列宽会回落到按文本估算的值；图标 15px + gap 6px 不在估算文本里，
     // DOM 回填也只量溢出的 truncate 叶子、不含兄弟图标，不声明 addWidth 会把真实最长路径（tokhub.db）压出省略号。
     it('地址列声明图标占位增量宽（图标 15 + gap 6），最长路径不被误截', () => {

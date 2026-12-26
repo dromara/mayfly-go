@@ -71,13 +71,13 @@ func TestRunWriteEntriesGuardVisibility(t *testing.T) {
 // 界面全绿（同类「读侧已收窄、写侧漏拦」形态的第 4~5 处）
 func TestProposalWriteEntriesGuardOwnership(t *testing.T) {
 	source := readSource(t, "proposal.go")
-	for _, fn := range []string{
-		"func (p *Proposal) GetById(",
-		"func (p *Proposal) Delete(",
-	} {
-		require.Contains(t, funcBody(t, source, fn), "assertResourceOwned",
-			"%s 必须断言归属（否则任何持提案权限的账号可读/销毁他人高危变更的审计记录）", fn)
-	}
+	require.Contains(t, funcBody(t, source, "func (p *Proposal) GetById("), "assertResourceOwned",
+		"func (p *Proposal) GetById( 必须断言归属（否则任何持提案权限的账号可读他人高危变更的审计记录）")
+	// 批量删除走 deleteOwnedBatch 共用流程：入口引它，助手自身必须带归属断言
+	require.Contains(t, funcBody(t, source, "func (p *Proposal) Delete("), "deleteOwnedBatch",
+		"func (p *Proposal) Delete( 必须走带归属断言的批量删除流程（否则可销毁他人高危变更的审计记录）")
+	require.Contains(t, funcBody(t, readSource(t, "owner.go"), "func deleteOwnedBatch["), "assertResourceOwned",
+		"deleteOwnedBatch 必须断言归属（否则批量删除入口可销毁他人资源）")
 	// 列表必须按调用者收窄，且覆写发生在真正查询之前（先查后覆写等于没收窄）。
 	// 锚点取仓储查询调用而不是函数名：funcBody 从函数名处开始截，拿「GetPageList(」当锚会先
 	// 匹配到函数签名自身，位置永远小于收窄行，断言恒真、没有牙

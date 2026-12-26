@@ -297,8 +297,6 @@ func (pd *SQLGenerator) genColumnBasicSQL(quoter dbi.Quoter, column dbi.Column) 
 			column.DataType = "serial"
 		} else if dataType == "int2" {
 			column.DataType = "smallserial"
-		} else if dataType == "int8" {
-			column.DataType = "bigserial"
 		} else {
 			column.DataType = "bigserial"
 		}

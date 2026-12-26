@@ -11,13 +11,14 @@
         </data-table>
     </div>
 
-    <el-dialog v-model="createDialog.visible" :title="$t('milvus.createDatabase')" width="500px" :close-on-click-modal="false">
-        <auto-form ref="createFormRef" v-model="createForm" :items="createItems" label-width="auto" />
-        <template #footer>
-            <el-button :disabled="createLoading" @click="createDialog.visible = false">{{ $t('common.cancel') }}</el-button>
-            <el-button type="primary" @click="submitCreate" :loading="createLoading">{{ $t('common.confirm') }}</el-button>
-        </template>
-    </el-dialog>
+    <MilvusCreateDialog
+        v-model:visible="createDialog.visible"
+        v-model:form="createForm"
+        :title="$t('milvus.createDatabase')"
+        :items="createItems"
+        :loading="createLoading"
+        @confirm="submitCreate"
+    />
 
     <el-dialog v-model="configDialog.visible" :title="$t('milvus.databaseProperties')" width="500px" :close-on-click-modal="false">
         <auto-form ref="configFormRef" v-model="configForm" :items="configItems" label-width="auto" />
@@ -39,6 +40,7 @@ import { onMounted, ref, useTemplateRef, watch } from 'vue';
 import { milvusApi, perms, timezones } from '../api';
 import type { IDatabase } from '../types';
 import { useMilvusCreateDialog } from './composables/useMilvusCreateDialog';
+import MilvusCreateDialog from './MilvusCreateDialog.vue';
 
 const props = defineProps<{
     milvusCode: string;
@@ -120,7 +122,7 @@ const loadList = async () => {
     }
 };
 
-const { createDialog, createFormRef, createLoading, createForm, handleCreate, submitCreate } = useMilvusCreateDialog({
+const { createDialog, createLoading, createForm, handleCreate, submitCreate } = useMilvusCreateDialog({
     initialForm: () => ({ name: '', timezone: 'Asia/Shanghai' }),
     submit: (form) => {
         // 构建 properties 对象：必须取创建表单自己的 timezone，不能误用数据库属性弹窗的 configForm 状态
@@ -197,7 +199,7 @@ const handleUse = (row: IDatabase) => {
     emits('use', row.name);
 };
 
-watch([() => props.milvusCode, () => milvusStore.authCertName], () => {
+watch([() => props.milvusCode, () => milvusStore.authCertCode], () => {
     // 先清空旧实例/旧凭证的数据，再按新值加载（原顺序会先发请求再清空，且清空会重置选中库）
     milvusStore.clear();
     void loadList();

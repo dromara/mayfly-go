@@ -25,11 +25,11 @@ func (s *Syslog) ReqConfs() *req.Confs {
 
 func (r *Syslog) Syslogs(rc *req.Ctx) {
 	queryCond := rc.BindQuery[entity.SysLogQuery]()
-	res, err := r.syslogApp.GetPageList(queryCond, "create_time DESC")
+	res, err := r.syslogApp.GetPageList(rc.MetaCtx, queryCond, "create_time DESC")
 	biz.ErrIsNil(err)
 	rc.ResData = res
 }
 
 func (r *Syslog) SyslogDetail(rc *req.Ctx) {
-	rc.ResData = r.syslogApp.GetLogDetail(cast.ToUint64(rc.PathParam("id")))
+	rc.ResData = r.syslogApp.GetLogDetail(rc.MetaCtx, cast.ToUint64(rc.PathParam("id")))
 }

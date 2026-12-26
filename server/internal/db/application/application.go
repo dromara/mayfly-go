@@ -1,12 +1,14 @@
 package application
 
 import (
+	"context"
 	"mayfly-go/internal/db/application/mask"
 	dbschema "mayfly-go/internal/db/application/schema"
 	"mayfly-go/internal/db/application/sqldraft"
 	"mayfly-go/internal/db/application/sqlexec"
 	dbsync "mayfly-go/internal/db/application/sync"
 	transfer "mayfly-go/internal/db/application/transfer"
+	"mayfly-go/pkg/contextx"
 	"mayfly-go/pkg/ioc"
 	"sync"
 )
@@ -37,14 +39,15 @@ func InitIoc() {
 }
 
 func Init() {
+	ctx := contextx.WithTraceId(context.Background())
 	sync.OnceFunc(func() {
 		GetDataSyncTaskApp().InitCronJob()
 		GetDbTransferTaskApp().InitCronJob()
 		GetDbTransferTaskApp().TimerDeleteTransferFile()
-		GetDbSQLExecApp().TimerDeleteExpired()
+		GetDbSQLExecApp().TimerDeleteExpired(ctx)
 		// 指标采样：放在 Init 而不是 InitIoc——注册期依赖尚未注入，
 		// 此时取实例应用会是 nil，采样 goroutine 直接空指针
-		GetDbMetricApp().TimerSample()
+		GetDbMetricApp().TimerSample(ctx)
 		sqlexec.InitDbFlowHandler()
 		// 表结构漂移巡检：基线只有持续重比才有意义，不巡检就是存了一堆没人看的哈希
 		dbschema.InitDriftCron()

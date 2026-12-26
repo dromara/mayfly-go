@@ -2,6 +2,7 @@ package config
 
 import (
 	"cmp"
+	"context"
 	sysapp "mayfly-go/internal/sys/application"
 	"mayfly-go/pkg/logx"
 	"mayfly-go/pkg/utils/bytex"
@@ -21,8 +22,8 @@ type Machine struct {
 }
 
 // 获取机器相关配置
-func GetMachine() *Machine {
-	c := sysapp.GetConfigApp().GetConfig(ConfigKeyMachine)
+func GetMachine(ctx context.Context) *Machine {
+	c := sysapp.GetConfigApp().GetConfig(ctx, ConfigKeyMachine)
 	jm := c.GetJsonM()
 
 	mc := new(Machine)

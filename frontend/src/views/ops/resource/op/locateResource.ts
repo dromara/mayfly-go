@@ -1,22 +1,7 @@
+import { parseCodePath, type CodePathSection } from '@/views/ops/tag/codePath';
+import { pathEndsWith } from '../tree/nodePath';
 import { findChildByLocateCode, getContributor, getRootContributor } from '../tree/registry';
 import { ERROR_KIND, LOADING_KIND, type LocateAccess, type LocateIdentity, type LocateOutcome } from '../tree/types';
-
-/**
- * codePath 的反向构造（与 parseCodePath 共用同一对分隔符常量，两侧格式不可能漂移）
- *
- * 模块要给「资源的子层」拼跳转路径时一律走这里，不要手写 `${type}|${code}/`：
- * 段顺序、尾部分隔符、空标签路径这三处细节写错只会表现为「跳过去没定位」，静默且难查。
- */
-export function buildCodePath(tagPath: string, sections: Array<{ type: number; code: string | number }>): string {
-    if (!tagPath) {
-        return '';
-    }
-    const tail = sections
-        .filter((s) => s.code !== '' && s.code !== undefined && s.code !== null)
-        .map((s) => `${s.type}${RESOURCE_SEPARATOR}${s.code}`)
-        .join(CODE_PATH_SEPARATOR);
-    return tail ? `${tagPath}${tail}${CODE_PATH_SEPARATOR}` : tagPath;
-}
 
 /**
  * codePath 定位解析（资产域知识收口处）
@@ -28,50 +13,6 @@ export function buildCodePath(tagPath: string, sections: Array<{ type: number; c
  * 定位能力由各贡献者的 `locateCode` 声明提供（见 tree/registry.ts）：
  * 新增资产类型只需在自身贡献者声明 locateCode，本模块与容器均无需改动（开闭原则）。
  */
-
-/** codePath 段分隔符（与后端 CodePathSeparator 对齐） */
-const CODE_PATH_SEPARATOR = '/';
-/** 资源段内「类型|code」分隔符（与后端 CodePathResourceSeparator 对齐） */
-const RESOURCE_SEPARATOR = '|';
-
-/** 标签资源类型值（codePath 资源段的 type） */
-export interface CodePathSection {
-    type: number;
-    code: string;
-}
-
-/** codePath 解析结果：标签路径 + 自顶向下的有序资源段 */
-export interface CodePathSections {
-    /** 标签路径段拼合结果，形如 `tag1/tag2/`；纯资源根下为空串 */
-    tagPath: string;
-    resources: CodePathSection[];
-}
-
-/**
- * 解析 codePath 为标签路径与有序资源段。
- * 标签段不含 `|`；资源段为 `类型|code`
- */
-export function parseCodePath(codePath: string): CodePathSections {
-    let tagPath = '';
-    const resources: CodePathSection[] = [];
-    for (const section of codePath.split(CODE_PATH_SEPARATOR)) {
-        if (!section) {
-            continue;
-        }
-        const sepIndex = section.indexOf(RESOURCE_SEPARATOR);
-        if (sepIndex < 0) {
-            tagPath += section + CODE_PATH_SEPARATOR;
-            continue;
-        }
-        const type = Number(section.slice(0, sepIndex));
-        // 畸形资源段（type 非数字）跳过：避免把 NaN 交给根贡献者映射后跨类型误匹配
-        if (!Number.isFinite(type)) {
-            continue;
-        }
-        resources.push({ type, code: section.slice(sepIndex + 1) });
-    }
-    return { tagPath, resources };
-}
 
 /** 内置占位行（加载中/错误）不是资源节点，不参与定位诊断 */
 const isPlaceholderKind = (kind: string) => kind === LOADING_KIND || kind === ERROR_KIND;
@@ -114,7 +55,7 @@ async function loadedChildren(key: string, access: LocateAccess) {
  * 层级依据：标签节点（key 即其 codePath）→ 各级资源节点（按 locateCode 匹配）。
  * 标签节点下不再有一层「机器/数据库」类型分组节点，但定位仍从标签分支往下走：
  * 同一资源挂在多个标签下时，每条 codePath 沿自己的标签分支展开，副本歧义在根上就消了。
- * codePath 段数可能多于树层级（如数据库为实例→账号→库名，树中无账号节点），未命中的段直接跳过。
+ * codePath 段数可能多于权限投影树层级（如数据库为实例→账号→库名，树中无账号节点），未命中的段直接跳过。
  */
 export async function resolveCodePathLocate(codePath: string, access: LocateAccess): Promise<LocateOutcome> {
     const { tagPath, resources } = parseCodePath(codePath);
@@ -152,10 +93,10 @@ export async function resolveCodePathLocate(codePath: string, access: LocateAcce
 
 /**
  * 外部跳转标识解析（树容器注入的 LocateResolver 实现）：先按 codePath 定位资源节点，
- * 再按 child 下钻一层。
+ * 再沿 path 逐段下钻（每段按节点 path 末段 {kind, code} 精确匹配）。
  *
- * child 是给「不是 tag 资源」的层级用的：如 redis 的库号只存在于实例配置的 extra.db 串里，
- * 标签树没有对应节点类型，进不了 codePath；这里靠该子层贡献者声明的 locateCode 命中。
+ * path 是给「不是 tag 资源」的层级用的：如 redis 的库号只存在于实例配置的 extra.db 串里，
+ * 标签树没有对应节点类型；节点路径化后，只要子节点带完整 path 即可被定位。
  */
 export async function resolveLocateIdentity(identity: LocateIdentity, access: LocateAccess): Promise<LocateOutcome> {
     let current = await resolveCodePathLocate(identity.codePath, access);
@@ -164,10 +105,10 @@ export async function resolveLocateIdentity(identity: LocateIdentity, access: Lo
             return current;
         }
         const parent = await loadedChildren(current.key, access);
-        const hit = parent ? findChildByLocateCode(parent, seg.code, seg.kind) : undefined;
+        const hit = parent?.children?.find((child) => pathEndsWith(child.path ?? [], seg));
         if (!hit) {
             if (import.meta.env.DEV) {
-                console.warn(`[locate] 子层 ${seg.kind}:${seg.code} 未命中（该 kind 需声明 locateCode，否则外部跳转只能停在上一层）`);
+                console.warn(`[locate] 子层 ${seg.kind}:${seg.code} 未命中（节点 path 末段需等于该段，检查子节点是否携带完整 path）`);
             }
             return { status: 'missing' };
         }

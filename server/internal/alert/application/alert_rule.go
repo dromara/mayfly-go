@@ -43,10 +43,10 @@ type AlertRule interface {
 	DeleteAlertRule(ctx context.Context, id uint64) error
 
 	// GetAlertRuleList 分页获取告警规则列表
-	GetAlertRuleList(condition *entity.AlertRuleQuery, orderBy ...string) (*model.PageResult[*entity.AlertRule], error)
+	GetAlertRuleList(ctx context.Context, condition *entity.AlertRuleQuery, orderBy ...string) (*model.PageResult[*entity.AlertRule], error)
 
 	// ListEnabled 获取所有启用的告警规则
-	ListEnabled() ([]*entity.AlertRule, error)
+	ListEnabled(ctx context.Context) ([]*entity.AlertRule, error)
 
 	// ---- 概览统计方法 ----
 
@@ -111,7 +111,7 @@ func (a *alertRuleAppImpl) SaveAlertRule(ctx context.Context, rule *entity.Alert
 }
 
 func (a *alertRuleAppImpl) DeleteAlertRule(ctx context.Context, id uint64) error {
-	if _, err := a.GetById(id); err != nil {
+	if _, err := a.GetById(ctx, id); err != nil {
 		return errorx.NewBizI(ctx, imsg.ErrRuleNotFound, "id", id)
 	}
 	// 级联关闭活跃事件，防止删除规则后事件变成孤儿
@@ -133,7 +133,7 @@ func (a *alertRuleAppImpl) ChangeStatus(ctx context.Context, id uint64, status i
 	if status != entity.AlertRuleStatusEnable && status != entity.AlertRuleStatusDisable {
 		return errorx.NewBizI(ctx, imsg.ErrRuleStatusInvalid)
 	}
-	if _, err := a.GetById(id); err != nil {
+	if _, err := a.GetById(ctx, id); err != nil {
 		return errorx.NewBizI(ctx, imsg.ErrRuleNotFound, "id", id)
 	}
 	rule := new(entity.AlertRule)
@@ -149,12 +149,12 @@ func (a *alertRuleAppImpl) ChangeStatus(ctx context.Context, id uint64, status i
 	return nil
 }
 
-func (a *alertRuleAppImpl) GetAlertRuleList(condition *entity.AlertRuleQuery, orderBy ...string) (*model.PageResult[*entity.AlertRule], error) {
-	return a.GetRepo().GetAlertRuleList(condition, orderBy...)
+func (a *alertRuleAppImpl) GetAlertRuleList(ctx context.Context, condition *entity.AlertRuleQuery, orderBy ...string) (*model.PageResult[*entity.AlertRule], error) {
+	return a.GetRepo().GetAlertRuleList(ctx, condition, orderBy...)
 }
 
-func (a *alertRuleAppImpl) ListEnabled() ([]*entity.AlertRule, error) {
-	return a.GetRepo().ListEnabled()
+func (a *alertRuleAppImpl) ListEnabled(ctx context.Context) ([]*entity.AlertRule, error) {
+	return a.GetRepo().ListEnabled(ctx)
 }
 
 func (a *alertRuleAppImpl) GetRuleStats(ctx context.Context) (total, enabled, disabled int64, err error) {

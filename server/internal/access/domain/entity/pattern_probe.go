@@ -54,13 +54,13 @@ func ProbePatterns(kind *ObjectKind, matcher string, patterns []PatternFields, n
 				Pattern: kind.displayPatternFallback(fields),
 				Fields:  fields.Clone(),
 				Error:   matcherErr,
-				Hits:    make([]bool, 0, len(names)),
+				Hits:    make([]bool, len(names)),
 			})
 		}
 		return res
 	}
 	for _, fields := range patterns {
-		probe := PatternProbe{Pattern: kind.displayPatternFallback(fields), Fields: fields.Clone(), Hits: make([]bool, 0, len(normalizedNames))}
+		probe := PatternProbe{Pattern: kind.displayPatternFallback(fields), Fields: fields.Clone(), Hits: make([]bool, len(normalizedNames))}
 		compiled, err := kind.CompilePattern(fields)
 		if err != nil {
 			probe.Error = err.Error()
@@ -78,10 +78,12 @@ func ProbePatterns(kind *ObjectKind, matcher string, patterns []PatternFields, n
 				continue
 			}
 		}
+		policy := Policy{Matcher: effective, Pattern: matchPattern}
 		count := 0
-		for _, name := range normalizedNames {
-			hit := Match(effective, matchPattern, name)
-			probe.Hits = append(probe.Hits, hit)
+		for i, name := range normalizedNames {
+			// 名字级判定复用 Policy.PatternMatches：与单对象裁决同一套语义（含限定名尾段匹配）
+			hit := policy.PatternMatches(kind, name)
+			probe.Hits[i] = hit
 			if hit {
 				count++
 			}

@@ -11,7 +11,7 @@ import (
 type TeamMember interface {
 	base.Repo[*entity.TeamMember]
 
-	GetPageList(condition *entity.TeamMember, pageParam model.PageParam) (*model.PageResult[*entity.TeamMemberPO], error)
+	GetPageList(ctx context.Context, condition *entity.TeamMember, pageParam model.PageParam) (*model.PageResult[*entity.TeamMemberPO], error)
 
 	// 是否存在指定的团队成员关联信息
 	//

@@ -96,7 +96,7 @@ func (o *orchestratorAppImpl) Orchestrate(ctx context.Context, req *OrchestrateR
 	}
 	// 急停守护：编排会派生多次运行，开关拉起时拒绝发起（fail-closed 透出给前端）。
 	// 必须在落库父运行之前判定：父运行由专属 goroutine 驱动，先落 running 再拒绝会留下悬挂运行
-	if err := guardDispatch(o.governance); err != nil {
+	if err := guardDispatch(ctx, o.governance); err != nil {
 		return nil, err
 	}
 
@@ -220,7 +220,7 @@ func (o *orchestratorAppImpl) run(ctx context.Context, parent *entity.Run, req *
 	stepRunIds := make([]uint64, 0, len(steps))
 	for i, step := range steps {
 		// 急停守护：开关拉起时停止派发后续步骤（已完成的步骤结论保留）
-		if err := guardDispatch(o.governance); err != nil {
+		if err := guardDispatch(ctx, o.governance); err != nil {
 			fmt.Fprintf(&report, "- 步骤 %d 起因派发守护而中止：%s\n", i+1, err.Error())
 			o.finishParent(ctx, parent, entity.RunStatusCanceled, report.String(), usage)
 			return
@@ -228,7 +228,7 @@ func (o *orchestratorAppImpl) run(ctx context.Context, parent *entity.Run, req *
 		// 父运行状态复查：读失败与「已结束」是两回事，必须分开处理。
 		// 旧写法把三个条件合并成一个 return：任何一次瞬时 DB 抖动（连接池、超时）都会被当成
 		// 「父运行已结束」而不收尾，编排静默中止且父运行永久挂在 running
-		cur, err := o.runService.GetById(parent.Id)
+		cur, err := o.runService.GetById(ctx, parent.Id)
 		if err != nil {
 			logx.ErrorfContext(ctx, "[agentops-orch] parent state reload failed, abort orchestration: runNo=%s, err=%v", parent.RunNo, err)
 			o.finishParent(ctx, parent, entity.RunStatusFailed,
@@ -342,7 +342,7 @@ func (o *orchestratorAppImpl) proposalsFactText(ctx context.Context, stepRunIds 
 	}
 
 	proposals, err := o.proposalRepo.SelectByCond(
-		model.NewCond().In("runId", stepRunIds).OrderBy("id asc"),
+		ctx, model.NewCond().In("runId", stepRunIds).OrderBy("id asc"),
 		"id", "title", "action", "risk", "status", "runId")
 	if err != nil {
 		logx.ErrorfContext(ctx, "[agentops-orch] list registered proposals failed, report keeps unverified step claims: %v", err)

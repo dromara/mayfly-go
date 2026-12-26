@@ -1,4 +1,4 @@
-import { commonCustomKeywords, DataType, DuplicateStrategy } from './types';
+import { commonCustomKeywords, DuplicateStrategy } from './types';
 import type {
     DbDialect,
     DialectCapabilities,
@@ -11,7 +11,7 @@ import type {
     SqlSnippetTemplate,
 } from './types';
 import { createDefaultColumns, defaultColumnConfigs } from './shared/defaultColumns';
-import { appendLimitSql, buildSchemaTable, extractSchema, getDefaultDataType, QuoteEscape, wrapValueDefault } from './shared/utils';
+import { appendLimitSql, buildSchemaTable, extractSchema, QuoteEscape } from './shared/utils';
 import { defineCapabilities, plsqlSplitOptions } from './shared/capabilities';
 import { diffPrimaryKey } from './shared/primaryKey';
 import { rownumPageSnippet } from './shared/snippets';
@@ -400,56 +400,6 @@ class DMDialect extends SchemaDialectBase {
         return ` ${this.quoteIdentifier(name)} ${cl.type}${length} ${incr} ${cl.nullable ? 'NULL' : 'NOT NULL'} ${defVal} `;
     }
 
-    // ==================== DM 特有的 DDL 方法 ====================
-
-    getCreateTableSql(data: TableEditContext): string {
-        let dbTable = buildSchemaTable(this.quoteIdentifier, data.db, data.tableName);
-
-        let createSql = '';
-        let tableCommentSql = '';
-        let columCommentSql = '';
-
-        // 创建表结构
-        let pks = [] as string[];
-        let fields: string[] = [];
-        data.fields.res.forEach((item: ColumnDefinition) => {
-            item.name && fields.push(this.genColumnBasicSql(item));
-            if (item.isPrimaryKey) {
-                pks.push(this.quoteIdentifier(item.name));
-            }
-            // 列注释
-            if (item.comment) {
-                columCommentSql += `COMMENT ON COLUMN ${dbTable}.${this.quoteIdentifier(item.name)} IS '${QuoteEscape(item.comment)}';`;
-            }
-        });
-        // 建表
-        const pkClause = pks.length > 0 ? `,\n  PRIMARY KEY (${pks.join(',')})` : '';
-        createSql = `CREATE TABLE ${dbTable} (\n  ${fields.join(',\n  ')}${pkClause}\n);`;
-        // 表注释
-        if (data.tableComment) {
-            tableCommentSql = `COMMENT ON TABLE ${dbTable} IS '${QuoteEscape(data.tableComment)}';`;
-        }
-
-        return createSql + tableCommentSql + columCommentSql;
-    }
-
-    getCreateIndexSql(tableData: TableEditContext): string {
-        let dbTable = buildSchemaTable(this.quoteIdentifier, tableData.db, tableData.tableName);
-
-        // 创建索引
-        let sql: string[] = [];
-        tableData.indexes.res.forEach((a: IndexDefinition) => {
-            const cols = a.columnNames.map((c) => this.quoteIdentifier(c)).join(',');
-            sql.push(`CREATE ${a.unique ? 'UNIQUE ' : ''}INDEX ${this.quoteIdentifier(a.indexName)} ON ${dbTable} (${cols})`);
-        });
-        return sql.join(';');
-    }
-
-    getDropTableSql(db: string, table: string): string {
-        // 必须带 schema 限定，否则会解析到当前登录用户的同名对象
-        return `DROP TABLE ${buildSchemaTable(this.quoteIdentifier, db, table)}`;
-    }
-
     getModifyColumnSql(tableData: TableEditContext, tableName: string, changeData: ChangeDiff<ColumnDefinition>): string {
         let dbTable = buildSchemaTable(this.quoteIdentifier, tableData.db, tableName);
 
@@ -501,53 +451,6 @@ class DMDialect extends SchemaDialectBase {
         return dropPkSql + modifySql + dropSql + renameSql + addPkSql + commentSql;
     }
 
-    getModifyIndexSql(tableData: TableEditContext, tableName: string, changeData: ChangeDiff<IndexDefinition>): string {
-        let dbTable = buildSchemaTable(this.quoteIdentifier, tableData.db, tableName);
-        const schema = extractSchema(tableData.db);
-
-        // 不能直接修改索引名和字段、需要先删后加
-        let dropIndexNames: string[] = [];
-        let addIndexes: IndexDefinition[] = [];
-
-        if (changeData.upd.length > 0) {
-            changeData.upd.forEach((a) => {
-                dropIndexNames.push(a.indexName);
-                addIndexes.push(a);
-            });
-        }
-
-        if (changeData.del.length > 0) {
-            changeData.del.forEach((a) => {
-                dropIndexNames.push(a.indexName);
-            });
-        }
-
-        if (changeData.add.length > 0) {
-            changeData.add.forEach((a) => {
-                addIndexes.push(a);
-            });
-        }
-
-        if (dropIndexNames.length > 0 || addIndexes.length > 0) {
-            let sql: string[] = [];
-            if (dropIndexNames.length > 0) {
-                dropIndexNames.forEach((a) => {
-                    const idxRef = schema ? `${this.quoteIdentifier(schema)}.${this.quoteIdentifier(a)}` : this.quoteIdentifier(a);
-                    sql.push(`DROP INDEX ${idxRef}`);
-                });
-            }
-
-            if (addIndexes.length > 0) {
-                addIndexes.forEach((a) => {
-                    const cols = a.columnNames.map((c) => this.quoteIdentifier(c)).join(',');
-                    sql.push(`CREATE ${a.unique ? 'UNIQUE ' : ''}INDEX ${this.quoteIdentifier(a.indexName)} ON ${dbTable} (${cols})`);
-                });
-            }
-            return sql.join(';');
-        }
-        return '';
-    }
-
     getModifyTableInfoSql(tableData: TableInfoEditContext): string {
         let schema = extractSchema(tableData.db);
 
@@ -562,14 +465,6 @@ class DMDialect extends SchemaDialectBase {
             sql += `COMMENT ON TABLE ${baseTable} IS '${QuoteEscape(tableData.tableComment)}';`;
         }
         return sql;
-    }
-
-    getDataType(columnType: string): DataType {
-        return getDefaultDataType(columnType) as DataType;
-    }
-
-    wrapValue(columnType: string, value: unknown): string | number {
-        return wrapValueDefault(columnType, value) as string | number;
     }
 
     getBatchInsertPreviewSql(tableName: string, fieldArr: string[], duplicateStrategy: DuplicateStrategy): string {

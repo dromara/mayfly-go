@@ -186,12 +186,12 @@ import { Msg } from '@/hooks/useI18n';
 import { computed, nextTick, onBeforeUnmount, reactive, ref, Ref, toRef, useTemplateRef, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { MagicStick } from '@element-plus/icons-vue';
-import { buildColumnDefinitions } from '../core/columnDefinition';
+import { buildTableFormData } from '../core/tableFormData';
 import { getDbDialect, getDialectCapabilities } from '../dialect/index';
 import type { DbDialect, IndexDefinition, ColumnDefinition, TableEditContext } from '../dialect/index';
 import { buildTableEditSql } from './tableChange';
 import SqlExecBox from '../sql-editor/SqlExecBox';
-import type { DbTableIndex, TableOpData } from '../types';
+import type { TableFormData, TableOpData } from '../types';
 import type { TableDefinition } from '../types/schema';
 import { applyTemplateToForm, buildDraftSchemaDiff, buildTableDefinition, toTableColumns, toTableIndexes, validateDraftTable } from './services/tableFormModel';
 import TemplateSelector from './TemplateSelector.vue';
@@ -411,18 +411,6 @@ const visibleFieldColNames = computed(() => state.fieldColNames.filter((c) => c.
 const visibleIndexColNames = computed(() => state.indexColNames.filter((c) => c.prop !== 'indexComment' || dialectCapabilities.value.supportsIndexComment));
 
 /** 表单数据（直接管理，不再依赖 AutoFormDrawer） */
-interface TableFormData {
-    tableName: string;
-    tableComment: string;
-    oldTableName: string;
-    oldTableComment: string;
-    db?: string;
-    /** 现状主键的约束名（pg/mssql 撤销主键要按名字 DROP CONSTRAINT） */
-    primaryKeyName?: string;
-    fields: { res: ColumnDefinition[]; oldFields: ColumnDefinition[] };
-    indexes: { res: IndexDefinition[]; oldIndexes: IndexDefinition[]; columns: { name: string; comment: string }[] };
-}
-
 const formData = ref<TableFormData>({
     tableName: '',
     tableComment: '',
@@ -446,40 +434,7 @@ watch(visible, async (val) => {
         const { row, indexes, columns } = props.data;
         const tableName = (row.tableName as string) || '';
         const tableComment = (row.tableComment as string) || '';
-
-        const fieldsRes: ColumnDefinition[] = buildColumnDefinitions(columns && Array.isArray(columns) ? columns : []);
-        const fieldsOld: ColumnDefinition[] = fieldsRes.map((field) => structuredClone(field));
-        const indexColumns: { name: string; comment: string }[] = fieldsRes.map((field) => ({ name: field.name, comment: field.comment }));
-        const indexesRes: IndexDefinition[] = [];
-        const indexesOld: IndexDefinition[] = [];
-
-        // 回显索引
-        if (indexes && Array.isArray(indexes) && indexes.length > 0) {
-            indexes
-                .filter((a) => (a as DbTableIndex).indexName !== 'PRIMARY')
-                .forEach((a) => {
-                    const idx = a as DbTableIndex;
-                    let index: IndexDefinition = {
-                        indexName: idx.indexName,
-                        columnNames: idx.columnName?.split(',') ?? [],
-                        unique: idx.isUnique || false,
-                        indexType: idx.indexType,
-                        indexComment: idx.indexComment,
-                    };
-                    indexesRes.push(index);
-                    indexesOld.push(structuredClone(index));
-                });
-        }
-
-        formData.value = {
-            tableName,
-            tableComment,
-            oldTableName: tableName,
-            oldTableComment: tableComment,
-            db: props.db,
-            fields: { res: fieldsRes, oldFields: fieldsOld },
-            indexes: { res: indexesRes, oldIndexes: indexesOld, columns: indexColumns },
-        };
+        formData.value = buildTableFormData({ tableName, tableComment, columns, indexes, db: props.db });
     }
 
     activeName.value = '1';

@@ -72,7 +72,7 @@
                     <template #instanceCode="{ data }">
                         <div class="flex min-w-0 flex-col gap-[4px]">
                             <tag-code-path v-if="data.dbCode" :code="data.dbCode" @loaded="instancePathColumn.refineMinWidthByDom($event)" />
-                            <span v-else>{{ data.dbName || data.instanceCode || '-' }}</span>
+                            <span v-else>{{ data.dbName || '-' }}</span>
                         </div>
                     </template>
 

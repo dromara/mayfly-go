@@ -47,12 +47,12 @@
 </template>
 
 <script lang="ts" setup>
-import { computed, ref, reactive, onBeforeUnmount, onMounted, watch, type PropType } from 'vue';
+import { computed, ref, reactive, onBeforeUnmount, onMounted, watch, nextTick, type PropType } from 'vue';
 import { tagApi } from '../tag/api';
 import type { TagTreeNode } from '../tag/types';
 import { TagResourceTypeEnum } from '@/common/commonEnum';
 import EnumValue from '@/common/Enum';
-import { isPrefixSubsequence } from '@/common/utils/string';
+import { matchTagTreeNode } from '@/views/ops/tag/codePath';
 
 interface TagTreeData {
     codePath: string;
@@ -184,11 +184,7 @@ const search = async () => {
     }
     disableTimer = setTimeout(() => {
         disableTimer = null;
-        const checkedNodes = tagTreeRef.value?.getCheckedNodes() ?? [];
-        // 禁用选中节点的所有父节点，不可选中
-        for (const checkNodeData of checkedNodes) {
-            disableParentNodes(tagTreeRef.value?.getNode(checkNodeData.codePath)?.parent ?? null);
-        }
+        refreshDisabledState();
     }, 200);
 };
 
@@ -199,10 +195,7 @@ onBeforeUnmount(() => {
     }
 });
 
-const filterNode = (value: unknown, data: unknown) => {
-    const d = data as TagTreeData;
-    return !value || isPrefixSubsequence(value as string, d.codePath) || isPrefixSubsequence(value as string, d.name);
-};
+const filterNode = (value: unknown, data: unknown) => matchTagTreeNode(value, data as TagTreeData);
 
 const onFilterValChanged = (val: string) => {
     tagTreeRef.value?.filter(val);
@@ -225,12 +218,41 @@ const tagTreeNodeCheck = (data: TagTreeData) => {
     checkedTags.value = tagTreeRef.value?.getCheckedKeys(false) ?? [];
 };
 
+// 外部回填/修改选中值（如抽屉异步拉详情后回填）时 el-tree 会重放勾选，但父节点禁用态不会自动重算；
+// 必须按最新勾选同步，否则回填后的父节点仍可被勾选且不会取消其子节点
+watch(checkedTags, async () => {
+    await nextTick();
+    refreshDisabledState();
+});
+
 const unCheckParentNodes = (node: TreeNode | null) => {
     if (!node) {
         return;
     }
     tagTreeRef.value?.setChecked(node, false, false);
     unCheckParentNodes(node.parent);
+};
+
+const resetDisabledNodes = (nodes?: TagTreeNode[] | null) => {
+    for (const node of nodes ?? []) {
+        node.disabled = false;
+        if (node.children?.length) {
+            resetDisabledNodes(node.children);
+        }
+    }
+};
+
+/** 按当前勾选状态重算父节点禁用态：被选中节点的祖先链不可再选，其余节点恢复可选 */
+const refreshDisabledState = () => {
+    const tree = tagTreeRef.value;
+    if (!tree) {
+        return;
+    }
+    resetDisabledNodes(state.tags);
+    const checkedNodes = tree.getCheckedNodes() ?? [];
+    for (const checkNodeData of checkedNodes) {
+        disableParentNodes(tree.getNode(checkNodeData.codePath)?.parent ?? null);
+    }
 };
 
 /**

@@ -19,8 +19,8 @@ func newRoleResourceRepo() repository.RoleResource {
 }
 
 // 获取角色拥有的资源id数组
-func (m *roleResourceRepoImpl) GetRoleResourceIds(roleId uint64) ([]uint64, error) {
-	rrs, err := m.SelectByCond(&entity.RoleResource{RoleId: roleId}, "ResourceId")
+func (m *roleResourceRepoImpl) GetRoleResourceIds(ctx context.Context, roleId uint64) ([]uint64, error) {
+	rrs, err := m.SelectByCond(ctx, &entity.RoleResource{RoleId: roleId}, "ResourceId")
 	if err != nil {
 		return nil, err
 	}

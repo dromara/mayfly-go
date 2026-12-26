@@ -24,7 +24,7 @@ func (f *fakeHistoryTurnItemRepo) SelectRecentByConvId(context.Context, uint64, 
 }
 
 // SelectByCond 供 CountUnsummarized 按真实 item 统计上下文消息数（仅用到 item_type 列）
-func (f *fakeHistoryTurnItemRepo) SelectByCond(any, ...string) ([]*entity.TurnItem, error) {
+func (f *fakeHistoryTurnItemRepo) SelectByCond(context.Context, any, ...string) ([]*entity.TurnItem, error) {
 	return f.items, nil
 }
 
@@ -36,7 +36,7 @@ type fakeConvRepoMeta struct {
 	found bool
 }
 
-func (f *fakeConvRepoMeta) GetByCond(cond any) error {
+func (f *fakeConvRepoMeta) GetByCond(ctx context.Context, cond any) error {
 	if !f.found {
 		return errFakeConvNotFound
 	}

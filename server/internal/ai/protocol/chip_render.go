@@ -125,7 +125,7 @@ func resourceCodeOrLegacyId(extra map[string]any) string {
 }
 
 // renderMachineIdentity 机器资源标识：注入 code/ip/port 完整定位；
-// 引用选到授权凭证层级时 authCertName/username 一并注入，
+// 引用选到授权凭证层级时 authCertCode/username 一并注入，
 // MachineCommandExec 等工具参数直接可取，避免中断等待用户补全
 func renderMachineIdentity(extra map[string]any) (string, string) {
 	ip, _ := extra["ip"].(string)
@@ -135,8 +135,8 @@ func renderMachineIdentity(extra map[string]any) (string, string) {
 		parts = append(parts, key)
 	}
 	parts = append(parts, fmt.Sprintf("ip=%s", ip), fmt.Sprintf("port=%s", port))
-	if acName, _ := extra["authCertName"].(string); acName != "" {
-		parts = append(parts, fmt.Sprintf("authCertName=%s", acName))
+	if acCode, _ := extra["authCertCode"].(string); acCode != "" {
+		parts = append(parts, fmt.Sprintf("authCertCode=%s", acCode))
 		if username, _ := extra["username"].(string); username != "" {
 			parts = append(parts, fmt.Sprintf("username=%s", username))
 		}
@@ -145,7 +145,7 @@ func renderMachineIdentity(extra map[string]any) (string, string) {
 }
 
 // renderDbIdentity 数据库资源标识：引用选到物理库 + 授权账号时
-// db/authCertName/username 一并注入，db 工具的 dbCode/dbName 参数直接可取
+// db/authCertCode/username 一并注入，db 工具的 dbCode/dbName 参数直接可取
 func renderDbIdentity(extra map[string]any) (string, string) {
 	parts := make([]string, 0, 4)
 	if key := resourceCodeOrLegacyId(extra); key != "" {
@@ -154,8 +154,8 @@ func renderDbIdentity(extra map[string]any) (string, string) {
 	if dbName, _ := extra["db"].(string); dbName != "" {
 		parts = append(parts, fmt.Sprintf("db=%s", dbName))
 	}
-	if acName, _ := extra["authCertName"].(string); acName != "" {
-		parts = append(parts, fmt.Sprintf("authCertName=%s", acName))
+	if acCode, _ := extra["authCertCode"].(string); acCode != "" {
+		parts = append(parts, fmt.Sprintf("authCertCode=%s", acCode))
 	}
 	if username, _ := extra["username"].(string); username != "" {
 		parts = append(parts, fmt.Sprintf("username=%s", username))

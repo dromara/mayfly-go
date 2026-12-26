@@ -28,13 +28,13 @@ type transferCheckpoint struct {
 // checkpointStore 检查点存取抽象（生产为gorm实现，测试可注入内存实现）
 type checkpointStore interface {
 	// Load 加载任务检查点，不存在返回(nil, nil)
-	Load(taskId uint64) (*transferCheckpoint, error)
+	Load(ctx context.Context, taskId uint64) (*transferCheckpoint, error)
 
 	// Save 全量保存检查点（用于初始化）
-	Save(taskId uint64, cp *transferCheckpoint) error
+	Save(ctx context.Context, taskId uint64, cp *transferCheckpoint) error
 
 	// AppendDone 原子追加已完成表并持久化（并发安全，避免多表同时完成时丢失更新）
-	AppendDone(taskId uint64, table string) error
+	AppendDone(ctx context.Context, taskId uint64, table string) error
 
 	// Clear 清除任务检查点（迁移全部完成后调用）
 	Clear(taskId uint64) error
@@ -51,8 +51,8 @@ func newGormCheckpointStore(repo repository.DbTransferCheckpoint) *gormCheckpoin
 	return &gormCheckpointStore{repo: repo}
 }
 
-func (s *gormCheckpointStore) Load(taskId uint64) (*transferCheckpoint, error) {
-	entityCp, err := s.repo.GetByTaskId(taskId)
+func (s *gormCheckpointStore) Load(ctx context.Context, taskId uint64) (*transferCheckpoint, error) {
+	entityCp, err := s.repo.GetByTaskId(ctx, taskId)
 	if err != nil || entityCp == nil {
 		return nil, err
 	}
@@ -76,17 +76,17 @@ func (s *gormCheckpointStore) Load(taskId uint64) (*transferCheckpoint, error) {
 	}, nil
 }
 
-func (s *gormCheckpointStore) Save(taskId uint64, cp *transferCheckpoint) error {
+func (s *gormCheckpointStore) Save(ctx context.Context, taskId uint64, cp *transferCheckpoint) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.saveLocked(taskId, cp)
+	return s.saveLocked(ctx, taskId, cp)
 }
 
-func (s *gormCheckpointStore) AppendDone(taskId uint64, table string) error {
+func (s *gormCheckpointStore) AppendDone(ctx context.Context, taskId uint64, table string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	cp, err := s.Load(taskId)
+	cp, err := s.Load(ctx, taskId)
 	if err != nil {
 		return err
 	}
@@ -99,7 +99,7 @@ func (s *gormCheckpointStore) AppendDone(taskId uint64, table string) error {
 		}
 	}
 	cp.DoneTables = append(cp.DoneTables, table)
-	return s.saveLocked(taskId, cp)
+	return s.saveLocked(ctx, taskId, cp)
 }
 
 func (s *gormCheckpointStore) Clear(taskId uint64) error {
@@ -109,7 +109,7 @@ func (s *gormCheckpointStore) Clear(taskId uint64) error {
 }
 
 // saveLocked 保存检查点（调用方需持有mu；不存在则新增，否则更新）
-func (s *gormCheckpointStore) saveLocked(taskId uint64, cp *transferCheckpoint) error {
+func (s *gormCheckpointStore) saveLocked(ctx context.Context, taskId uint64, cp *transferCheckpoint) error {
 	planned, err := marshalStringSlice(cp.PlannedTables)
 	if err != nil {
 		return err
@@ -119,7 +119,7 @@ func (s *gormCheckpointStore) saveLocked(taskId uint64, cp *transferCheckpoint) 
 		return err
 	}
 
-	existing, err := s.repo.GetByTaskId(taskId)
+	existing, err := s.repo.GetByTaskId(ctx, taskId)
 	if err != nil {
 		return err
 	}
@@ -177,8 +177,8 @@ func unmarshalStringSlice(s string) ([]string, error) {
 // 配置指纹必须参与判定：表清单一致并不代表配置一致。
 // 改了名称大小写规则、目标库或删除重建策略后沿用旧检查点，
 // 会把「按旧规则已迁完」的表当成完成而跳过，新规则下这些表从未真正写入。
-func initCheckpoint(store checkpointStore, taskId uint64, plannedTables []string, fingerprint string) (*transferCheckpoint, bool, error) {
-	existing, err := store.Load(taskId)
+func initCheckpoint(ctx context.Context, store checkpointStore, taskId uint64, plannedTables []string, fingerprint string) (*transferCheckpoint, bool, error) {
+	existing, err := store.Load(ctx, taskId)
 	if err != nil {
 		return nil, false, err
 	}
@@ -191,7 +191,7 @@ func initCheckpoint(store checkpointStore, taskId uint64, plannedTables []string
 		ConfigFingerprint: fingerprint,
 		StartedAt:         time.Now(),
 	}
-	if err := store.Save(taskId, cp); err != nil {
+	if err := store.Save(ctx, taskId, cp); err != nil {
 		return nil, false, err
 	}
 	return cp, false, nil

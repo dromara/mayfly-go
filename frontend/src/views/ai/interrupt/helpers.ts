@@ -15,6 +15,7 @@ import { computed, markRaw } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { DecisionInterpretation, InterruptHandler, InterruptState } from '../registries/interruptRegistry';
 import type { TurnItem } from '../protocol/types';
+import type { InterruptComponentProps } from './types';
 import { interpretActionStatus, normalizeResumeStatus, InterruptResumeStatus, resumeStatusBadge, isInterruptDecided } from '../registries/statuses';
 
 /**
@@ -37,6 +38,28 @@ export function useInterruptBadge(status: () => string | undefined) {
         return { class: config.class, label: t(config.labelKey) };
     });
     return { decided, badge };
+}
+
+/**
+ * 派发中断操作事件：只读态或已决策后统一拒绝（各卡片已隐藏写入口，这里再兜一层）。
+ * 四类中断卡片共用同一 payload 组装口径（turnId / actionId / type / toolCallId），
+ * 避免各卡片的 handleAction 各写一份字段映射而在某一张卡片上漏传 toolCallId。
+ */
+export function dispatchInterruptAction(
+    props: InterruptComponentProps,
+    decided: boolean,
+    action: string,
+    payload?: Record<string, unknown>
+): void {
+    if (props.readonly || decided) return;
+    props.onAction({
+        turnId: props.turnId,
+        interruptId: props.interrupt?.actionId || '',
+        interruptType: props.interrupt?.type || '',
+        action,
+        payload,
+        toolCallId: props.interrupt?.toolCallId,
+    });
 }
 
 /**

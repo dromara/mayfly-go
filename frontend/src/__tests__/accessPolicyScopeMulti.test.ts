@@ -398,7 +398,8 @@ describe('种类切换与回填的保存语义', () => {
 
     it('回填归一库里与种类声明冲突的隐藏脏值（否则规则改不动也删不掉）', () => {
         const dataBlock = editSrc.match(/const formData = computed[\s\S]*?\n\}\);/)?.[0] ?? '';
-        expect(dataBlock).toMatch(/filter: kind\?\.filterMode \? row\.filter \|\| '' : ''/);
+        // 种类未到货时保留原 predicate（kind 缺失走外层兜底），种类到货后按 filterMode 归一
+        expect(dataBlock).toMatch(/filter: kind \? \(kind\.filterMode \? row\.filter \|\| '' : ''\) : row\.filter \|\| ''/);
         expect(dataBlock).toMatch(/subjectIds: row\.subjectType === 'all' \? \[\] : /);
         expect(dataBlock, '模式回填必须取结构化的 patterns 数组，而不是展示串 pattern').toContain('row.patterns');
     });

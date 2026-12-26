@@ -6,7 +6,7 @@ import { resolveTerminalDownloadPath } from './common';
 
 export interface TerminalFileTarget {
     machineCode: string;
-    authCertName: string;
+    authCertCode: string;
     fileId: number;
     variant: string;
 }
@@ -23,7 +23,7 @@ export function useTerminalFileTransfer(target: () => TerminalFileTarget, getCur
 
     // 下载选中的文件
     const downloadSelectedFile = async (filePath: string) => {
-        if (!target().machineCode || !target().authCertName) {
+        if (!target().machineCode || !target().authCertCode) {
             Msg.error('components.terminal.downloadFailed', { error: i18n.global.t('components.terminal.missingMachineInfo') });
             return;
         }
@@ -42,7 +42,7 @@ export function useTerminalFileTransfer(target: () => TerminalFileTarget, getCur
                         machineCode: target().machineCode,
                         variant: target().variant,
                         fileId: target().fileId,
-                        authCertName: target().authCertName,
+                        authCertCode: target().authCertCode,
                         path: fullPath,
                     },
                     // 错误文案下方会带上待下载完整路径再提示，避免请求层先弹一条无上下文的 toast
@@ -60,7 +60,7 @@ export function useTerminalFileTransfer(target: () => TerminalFileTarget, getCur
                     machineCode: target().machineCode,
                     fileId: target().fileId,
                     path: fullPath,
-                    authCertName: target().authCertName,
+                    authCertCode: target().authCertCode,
                     variant: target().variant,
                 })
             );
@@ -122,7 +122,7 @@ export function useTerminalFileTransfer(target: () => TerminalFileTarget, getCur
                     file,
                     {
                         machineCode: target().machineCode,
-                        authCertName: target().authCertName,
+                        authCertCode: target().authCertCode,
                         variant: target().variant,
                         fileId: target().fileId,
                         path: currentPath,
@@ -154,7 +154,7 @@ export function useTerminalFileTransfer(target: () => TerminalFileTarget, getCur
                 files,
                 {
                     machineCode: target().machineCode,
-                    authCertName: target().authCertName,
+                    authCertCode: target().authCertCode,
                     variant: target().variant,
                     fileId: target().fileId,
                     path: currentPath,
@@ -176,7 +176,7 @@ export function useTerminalFileTransfer(target: () => TerminalFileTarget, getCur
 
     // 处理文件拖拽上传
     const handleFileDrop = async (items: DataTransferItemList) => {
-        if (!target().machineCode || !target().authCertName) {
+        if (!target().machineCode || !target().authCertCode) {
             Msg.error('components.terminal.uploadFailed', { error: i18n.global.t('components.terminal.missingMachineInfo') });
             return;
         }

@@ -1,6 +1,7 @@
 package repository
 
 import (
+	"context"
 	"mayfly-go/internal/flow/domain/entity"
 	"mayfly-go/pkg/base"
 	"mayfly-go/pkg/model"
@@ -9,5 +10,5 @@ import (
 type Procinst interface {
 	base.Repo[*entity.Procinst]
 
-	GetPageList(condition *entity.ProcinstQuery, orderBy ...string) (*model.PageResult[*entity.Procinst], error)
+	GetPageList(ctx context.Context, condition *entity.ProcinstQuery, orderBy ...string) (*model.PageResult[*entity.Procinst], error)
 }

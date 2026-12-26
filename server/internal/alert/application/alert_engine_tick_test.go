@@ -1,6 +1,7 @@
 package application
 
 import (
+	"context"
 	"strings"
 	"testing"
 	"time"
@@ -81,7 +82,7 @@ func TestEvaluateAllSkipsWhenPreviousRoundRunning(t *testing.T) {
 	a := &alertEngineAppImpl{}
 	a.evalRunning.Store(true)
 	// ruleApp 为 nil：一旦守卫失效进入主体就会空指针 panic，正好暴露「没跳过」
-	a.evaluateAll()
+	a.evaluateAll(context.Background())
 
 	if !a.evalRunning.Load() {
 		t.Fatal("跳过本轮时不得复位运行标记，否则等于放行了并发重入")

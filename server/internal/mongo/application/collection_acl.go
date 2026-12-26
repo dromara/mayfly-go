@@ -28,7 +28,7 @@ type collectionDecider interface {
 
 // tagPathReader 资源标签路径读取的窄接口（ISP）
 type tagPathReader interface {
-	ListTagPathByTypeAndCode(resourceType int8, resourceCode string) []string
+	ListTagPathByTypeAndCode(ctx context.Context, resourceType int8, resourceCode string) ([]string, error)
 }
 
 // CollectionAcl mongo 集合访问判定（数据面唯一入口）
@@ -54,12 +54,16 @@ type collectionAclAppImpl struct {
 var _ CollectionAcl = (*collectionAclAppImpl)(nil)
 
 // collectionScope 实例 → 策略作用域（实例编码 + 标签路径）
-func (a *collectionAclAppImpl) collectionScope(mongo *mgm.MongoInfo) accessentity.Scope {
+func (a *collectionAclAppImpl) collectionScope(ctx context.Context, mongo *mgm.MongoInfo) (accessentity.Scope, error) {
 	scope := accessentity.Scope{Type: int8(tagentity.TagTypeMongo), Ref: mongo.Code}
 	if a.tagApp != nil {
-		scope.Paths = a.tagApp.ListTagPathByTypeAndCode(int8(tagentity.TagTypeMongo), mongo.Code)
+		paths, err := a.tagApp.ListTagPathByTypeAndCode(ctx, int8(tagentity.TagTypeMongo), mongo.Code)
+		if err != nil {
+			return accessentity.Scope{}, err
+		}
+		scope.Paths = paths
 	}
-	return scope
+	return scope, nil
 }
 
 func collectionObjectName(database, collection string) string {
@@ -74,8 +78,12 @@ func (a *collectionAclAppImpl) AssertAllowed(ctx context.Context, mongo *mgm.Mon
 		return errorx.NewBiz("mongo collection acl dependency is not initialized")
 	}
 	name := collectionObjectName(database, collection)
+	scope, err := a.collectionScope(ctx, mongo)
+	if err != nil {
+		return err
+	}
 	verdict := a.accessApp.Decide(ctx, accessentity.Object{
-		Scope:  a.collectionScope(mongo),
+		Scope:  scope,
 		Kind:   AccessKindMongoCollection,
 		Name:   name,
 		Action: accessentity.ActionAccess,
@@ -98,7 +106,10 @@ func (a *collectionAclAppImpl) FilterCollections(ctx context.Context, mongo *mgm
 	if a.accessApp == nil {
 		return nil, errorx.NewBiz("mongo collection acl dependency is not initialized")
 	}
-	scope := a.collectionScope(mongo)
+	scope, err := a.collectionScope(ctx, mongo)
+	if err != nil {
+		return nil, err
+	}
 	objects := make([]accessentity.Object, 0, len(collections))
 	for _, collection := range collections {
 		objects = append(objects, accessentity.Object{
@@ -133,7 +144,11 @@ func (a *collectionAclAppImpl) HasRules(ctx context.Context, mongo *mgm.MongoInf
 		return false, errorx.NewBiz("mongo collection acl dependency is not initialized")
 	}
 	// 行级过滤也是集合策略：删库/服务端脚本同样属于无法静态应用行过滤的绕过通道，必须一并 fail-closed
-	return a.accessApp.HasObjectPolicies(ctx, a.collectionScope(mongo), AccessKindMongoCollection, AccessKindMongoRow)
+	scope, err := a.collectionScope(ctx, mongo)
+	if err != nil {
+		return false, err
+	}
+	return a.accessApp.HasObjectPolicies(ctx, scope, AccessKindMongoCollection, AccessKindMongoRow)
 }
 
 // RowFilters 集合命中的行级过滤文档（mongo.row）；无策略或非登录上下文返回 nil
@@ -145,7 +160,11 @@ func (a *collectionAclAppImpl) RowFilters(ctx context.Context, mongo *mgm.MongoI
 		return nil, errorx.NewBiz("mongo collection acl dependency is not initialized")
 	}
 	name := collectionObjectName(database, collection)
-	filters, err := a.accessApp.RowFilters(ctx, a.collectionScope(mongo), AccessKindMongoRow, accessentity.ActionAccess, []string{name})
+	scope, err := a.collectionScope(ctx, mongo)
+	if err != nil {
+		return nil, err
+	}
+	filters, err := a.accessApp.RowFilters(ctx, scope, AccessKindMongoRow, accessentity.ActionAccess, []string{name})
 	if err != nil {
 		return nil, err
 	}
@@ -160,7 +179,11 @@ func (a *collectionAclAppImpl) HasRowRules(ctx context.Context, mongo *mgm.Mongo
 	if a.accessApp == nil {
 		return false, errorx.NewBiz("mongo collection acl dependency is not initialized")
 	}
-	return a.accessApp.HasObjectPolicies(ctx, a.collectionScope(mongo), AccessKindMongoRow)
+	scope, err := a.collectionScope(ctx, mongo)
+	if err != nil {
+		return false, err
+	}
+	return a.accessApp.HasObjectPolicies(ctx, scope, AccessKindMongoRow)
 }
 
 // assertCollection 供数据面各入口复用的薄包装（mongo 为 conn.Info）

@@ -24,7 +24,12 @@ func init() {
 
 func Init() {
 	if err := global.EventBus.SubscribeAsync(event.EventTopicResourceOp, "ResourceOpLogApp", func(ctx context.Context, event *eventbus.Event[any]) error {
-		codePath := event.Val.(string)
+		codePath, ok := event.Val.(string)
+		if !ok || codePath == "" {
+			// 非本契约事件（同主题异类型）直接忽略，不 panic 影响其它订阅者
+			logx.Warnf("ResourceOpLogApp - invalid resource op event payload: %T", event.Val)
+			return nil
+		}
 		return application.GetResourceOpLogApp().AddResourceOpLog(ctx, codePath)
 	}, false); err != nil {
 		logx.Errorf("subscribe resource op event failed: %v", err)

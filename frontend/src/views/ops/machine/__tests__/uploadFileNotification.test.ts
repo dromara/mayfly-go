@@ -57,7 +57,7 @@ const { machineApi, uploadFile, uploadFolder } = await import('../api');
 
 const UPLOAD_PARAMS = {
     machineCode: 'machine_1',
-    authCertName: 'ac1',
+    authCertCode: 'ac1',
     variant: 'ssh',
     fileId: 1,
     path: '/tmp',
@@ -172,7 +172,7 @@ describe('uploadFile 的通知接线', () => {
 });
 
 describe('uploadFolder 的通知接线', () => {
-    const FOLDER_PARAMS = { machineCode: 'machine_1', authCertName: 'ac1', variant: 'ssh', fileId: 1, path: '/tmp' };
+    const FOLDER_PARAMS = { machineCode: 'machine_1', authCertCode: 'ac1', variant: 'ssh', fileId: 1, path: '/tmp' };
 
     it('每个文件的本地进度与终态都接到通知上', () => {
         const calls = stubUploadRawMulti();

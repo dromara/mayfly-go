@@ -29,7 +29,7 @@ func newMockEventAppForEsc() *mockEventAppForEsc {
 	return &mockEventAppForEsc{events: make(map[uint64]*entity.AlertEvent)}
 }
 
-func (m *mockEventAppForEsc) GetAlertEventList(condition *entity.AlertEventQuery, orderBy ...string) (*model.PageResult[*entity.AlertEvent], error) {
+func (m *mockEventAppForEsc) GetAlertEventList(ctx context.Context, condition *entity.AlertEventQuery, orderBy ...string) (*model.PageResult[*entity.AlertEvent], error) {
 	return nil, nil
 }
 
@@ -73,7 +73,7 @@ func (m *mockEventAppForEsc) CountGroupByStatus(ctx context.Context) (map[entity
 	return nil, nil
 }
 
-func (m *mockEventAppForEsc) GetById(id uint64, cols ...string) (*entity.AlertEvent, error) {
+func (m *mockEventAppForEsc) GetById(ctx context.Context, id uint64, cols ...string) (*entity.AlertEvent, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	e, ok := m.events[id]
@@ -101,7 +101,7 @@ func (m *mockEventAppForEsc) UpdateEscalationLvl(ctx context.Context, event *ent
 	return nil
 }
 
-func (m *mockEventAppForEsc) ListByCond(cond any, cols ...string) ([]*entity.AlertEvent, error) {
+func (m *mockEventAppForEsc) ListByCond(ctx context.Context, cond any, cols ...string) ([]*entity.AlertEvent, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	var result []*entity.AlertEvent
@@ -111,7 +111,7 @@ func (m *mockEventAppForEsc) ListByCond(cond any, cols ...string) ([]*entity.Ale
 	return result, nil
 }
 
-func (m *mockEventAppForEsc) ListActiveFiring() ([]*entity.AlertEvent, error) {
+func (m *mockEventAppForEsc) ListActiveFiring(ctx context.Context) ([]*entity.AlertEvent, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	var result []*entity.AlertEvent
@@ -180,11 +180,11 @@ func (m *mockRuleAppForEsc) DeleteAlertRule(ctx context.Context, id uint64) erro
 	return nil
 }
 
-func (m *mockRuleAppForEsc) GetAlertRuleList(condition *entity.AlertRuleQuery, orderBy ...string) (*model.PageResult[*entity.AlertRule], error) {
+func (m *mockRuleAppForEsc) GetAlertRuleList(ctx context.Context, condition *entity.AlertRuleQuery, orderBy ...string) (*model.PageResult[*entity.AlertRule], error) {
 	return nil, nil
 }
 
-func (m *mockRuleAppForEsc) ListEnabled() ([]*entity.AlertRule, error) {
+func (m *mockRuleAppForEsc) ListEnabled(ctx context.Context) ([]*entity.AlertRule, error) {
 	return m.rules, nil
 }
 
@@ -260,7 +260,7 @@ func Test_Escalation_BasicLevel1(t *testing.T) {
 		},
 	}
 
-	escApp.checkAndEscalate(escPolicy, rule, event)
+	escApp.checkAndEscalate(context.Background(), escPolicy, rule, event)
 
 	if notifier.notifyCalls != 1 {
 		t.Errorf("expected 1 notify call, got %d", notifier.notifyCalls)
@@ -295,7 +295,7 @@ func Test_Escalation_NotYetDue(t *testing.T) {
 		},
 	}
 
-	escApp.checkAndEscalate(escPolicy, rule, event)
+	escApp.checkAndEscalate(context.Background(), escPolicy, rule, event)
 
 	if notifier.notifyCalls != 0 {
 		t.Errorf("expected 0 notify calls (not yet due), got %d", notifier.notifyCalls)
@@ -321,7 +321,7 @@ func Test_Escalation_AlreadyEscalated(t *testing.T) {
 		},
 	}
 
-	escApp.checkAndEscalate(escPolicy, rule, event)
+	escApp.checkAndEscalate(context.Background(), escPolicy, rule, event)
 
 	// EscalationLevel=1 > index 0，应跳过
 	if notifier.notifyCalls != 0 {
@@ -350,7 +350,7 @@ func Test_Escalation_MultiLevel(t *testing.T) {
 		},
 	}
 
-	escApp.checkAndEscalate(escPolicy, rule, event)
+	escApp.checkAndEscalate(context.Background(), escPolicy, rule, event)
 
 	// 应升级到 level 2（index 1）
 	if notifier.notifyCalls != 1 {
@@ -383,7 +383,7 @@ func Test_Escalation_RecoveredEvent(t *testing.T) {
 		},
 	}
 
-	escApp.checkAndEscalate(escPolicy, rule, event)
+	escApp.checkAndEscalate(context.Background(), escPolicy, rule, event)
 
 	if notifier.notifyCalls != 0 {
 		t.Errorf("expected 0 notify calls (recovered event), got %d", notifier.notifyCalls)
@@ -409,7 +409,7 @@ func Test_Escalation_AcknowledgedEvent(t *testing.T) {
 		},
 	}
 
-	escApp.checkAndEscalate(escPolicy, rule, event)
+	escApp.checkAndEscalate(context.Background(), escPolicy, rule, event)
 
 	if notifier.notifyCalls != 1 {
 		t.Errorf("expected 1 notify call (ack event can escalate), got %d", notifier.notifyCalls)
@@ -438,7 +438,7 @@ func Test_Escalation_LabelMismatch(t *testing.T) {
 
 	// 升级策略标签 env=staging 不匹配规则标签 env=prod
 	escLabels := map[string]string{"env": "staging"}
-	escApp.processEscalation(escPolicy, escLabels, ruleApp.rules)
+	escApp.processEscalation(context.Background(), escPolicy, escLabels, ruleApp.rules)
 
 	if notifier.notifyCalls != 0 {
 		t.Errorf("expected 0 notify calls (label mismatch), got %d", notifier.notifyCalls)
@@ -471,7 +471,7 @@ func Test_Escalation_EmptyLabelsMatchesAllRules(t *testing.T) {
 	}
 
 	// escLabels 为 nil：对应 t_label_binding 里没有该升级策略的任何绑定行（存量库的普遍形态）
-	escApp.processEscalation(escPolicy, nil, ruleApp.rules)
+	escApp.processEscalation(context.Background(), escPolicy, nil, ruleApp.rules)
 
 	if notifier.notifyCalls != 1 {
 		t.Errorf("expected 1 notify call (empty escalation labels match every rule), got %d", notifier.notifyCalls)
@@ -498,7 +498,7 @@ func Test_Escalation_NotifyConfigOverride(t *testing.T) {
 	}
 	escPolicy.Id = 11
 
-	escApp.checkAndEscalate(escPolicy, rule, event)
+	escApp.checkAndEscalate(context.Background(), escPolicy, rule, event)
 
 	if notifier.notifyCalls != 1 {
 		t.Fatalf("expected 1 notify call, got %d", notifier.notifyCalls)

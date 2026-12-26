@@ -315,7 +315,7 @@
             </div>
             <data-table :columns="columns" :data="recentEventsList" :pageable="false" :tool-button="false" border>
                 <template #resourceName="{ data }">
-                    {{ data.resourceName || `${getResourceTypeLabel(data.resourceType)}#${data.resourceCode}` }}
+                    {{ data.resourceName || getResourceTypeLabel(data.resourceType) }}
                 </template>
 
                 <template #metric="{ data }">

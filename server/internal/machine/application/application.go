@@ -1,6 +1,8 @@
 package application
 
 import (
+	"context"
+	"mayfly-go/pkg/contextx"
 	"mayfly-go/pkg/ioc"
 	"sync"
 )
@@ -24,8 +26,9 @@ func InitIoc() {
 }
 
 func Init() {
+	ctx := contextx.WithTraceId(context.Background())
 	sync.OnceFunc(func() {
-		GetMachineCronJobApp().InitCronJob()
+		GetMachineCronJobApp().InitCronJob(ctx)
 
 		GetMachineApp().TimerUpdateStats()
 		initMachineProbeScheduler()
@@ -33,7 +36,7 @@ func Init() {
 
 		GetMachineTermOpApp().TimerDeleteTermOp()
 
-		GetMachineMetricApp().TimerDeleteMetric()
+		GetMachineMetricApp().TimerDeleteMetric(ctx)
 	})()
 }
 

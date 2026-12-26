@@ -79,7 +79,7 @@ func TestCountCompletedIsDerivedFromRows(t *testing.T) {
 		}))
 		_ = i
 	}
-	rows, err := repo.SelectByCond(&entity.ProcinstTaskCandidate{TaskId: 2})
+	rows, err := repo.SelectByCond(ctx, &entity.ProcinstTaskCandidate{TaskId: 2})
 	require.NoError(t, err)
 	require.Len(t, rows, 3)
 

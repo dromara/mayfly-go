@@ -2,11 +2,21 @@ package application
 
 import (
 	"context"
+	"strings"
 
 	"mayfly-go/internal/resource/domain/entity"
 	"mayfly-go/internal/resource/domain/repository"
 	"mayfly-go/pkg/model"
 )
+
+// lowerCodes 将资源编码集合归一为规范小写（资源 code 统一小写存储与索引）。
+func lowerCodes(codes []string) []string {
+	out := make([]string, len(codes))
+	for i, code := range codes {
+		out[i] = strings.ToLower(code)
+	}
+	return out
+}
 
 // 仓储调用统一收敛到基座 base.Repo 的通用入口（ctx 版），本文件只把「资源模块常用的条件」
 // 封装成薄函数，避免在业务代码里到处手写条件、也避免各仓储重复造 GetByXxx 轮子。
@@ -17,7 +27,7 @@ import (
 // 自动排除 secret_attrs，且新增公开字段无需维护列清单。
 func resByCode(ctx context.Context, repo repository.Resource, code string) (*entity.Resource, error) {
 	var pub entity.ResourcePublic
-	if err := repo.GetByCondCtx(ctx, model.NewCond().Eq("code", code).Dest(&pub)); err != nil {
+	if err := repo.GetByCond(ctx, model.NewCond().Eq("code", strings.ToLower(code)).Dest(&pub)); err != nil {
 		return nil, err
 	}
 	return pub.ToResource(), nil
@@ -27,7 +37,7 @@ func resByCode(ctx context.Context, repo repository.Resource, code string) (*ent
 // 基础字段、不涉及密文的场景用，避免无谓读取密文列。
 func resByCodeWithDeleted(ctx context.Context, repo repository.Resource, code string) (*entity.Resource, error) {
 	var pub entity.ResourcePublic
-	if err := repo.GetByCondCtx(ctx, model.NewCond().Eq("code", code).IncludeDeleted().Dest(&pub)); err != nil {
+	if err := repo.GetByCond(ctx, model.NewCond().Eq("code", strings.ToLower(code)).IncludeDeleted().Dest(&pub)); err != nil {
 		return nil, err
 	}
 	return pub.ToResource(), nil
@@ -37,11 +47,11 @@ func resByCodeWithDeleted(ctx context.Context, repo repository.Resource, code st
 // includeDeleted=true 时含软删行（保存/删除前的旧行可能已被软删）
 func resFullByCode(ctx context.Context, repo repository.Resource, code string, includeDeleted bool) (*entity.Resource, error) {
 	var res entity.Resource
-	cond := model.NewCond().Eq("code", code)
+	cond := model.NewCond().Eq("code", strings.ToLower(code))
 	if includeDeleted {
 		cond = cond.IncludeDeleted()
 	}
-	if err := repo.GetByCondCtx(ctx, cond.Dest(&res)); err != nil {
+	if err := repo.GetByCond(ctx, cond.Dest(&res)); err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -53,11 +63,11 @@ func resFullListByCodes(ctx context.Context, repo repository.Resource, typ int8,
 	if len(codes) == 0 {
 		return []*entity.Resource{}, nil
 	}
-	cond := model.NewCond().In("code", codes).OrderByAsc(model.IdColumn)
+	cond := model.NewCond().In("code", lowerCodes(codes)).OrderByAsc(model.IdColumn)
 	if typ != 0 {
 		cond = cond.Eq("type", typ)
 	}
-	return repo.SelectByCondCtx(ctx, cond)
+	return repo.SelectByCond(ctx, cond)
 }
 
 // resNamesByCodes 按 code 集合批量读取存活资源的 code → name：走公开列投影（不读密文列），
@@ -68,12 +78,12 @@ func resNamesByCodes(ctx context.Context, repo repository.Resource, typ int8, co
 		return map[string]string{}, nil
 	}
 	var rows []entity.ResourcePublic
-	cond := model.NewCond().In("code", codes)
+	cond := model.NewCond().In("code", lowerCodes(codes))
 	if typ != 0 {
 		// 资源 code 全局唯一（uniq_resource_code），类型只用于收窄：传 0 表示不限类型
 		cond = cond.Eq("type", typ)
 	}
-	if err := repo.SelectByCondToAnyCtx(ctx, cond, &rows); err != nil {
+	if err := repo.SelectByCondToAny(ctx, cond, &rows); err != nil {
 		return nil, err
 	}
 	out := make(map[string]string, len(rows))
@@ -91,7 +101,7 @@ func resExistsIdentity(ctx context.Context, repo repository.Resource, typ int8, 
 	// 仅存活行参与身份查重：软删行靠 alive_token 退出唯一索引
 	cond := model.NewCond().Eq("type", typ).Eq("identity_key", identityKey).Eq("alive_token", 0)
 	if excludeCode != "" {
-		cond = cond.Ne("code", excludeCode)
+		cond = cond.Ne("code", strings.ToLower(excludeCode))
 	}
 	return repo.Exists(ctx, cond)
 }
@@ -105,30 +115,30 @@ func resCountByType(ctx context.Context, repo repository.Resource, typ int8, cod
 	if codes != nil {
 		cond = cond.In("code", codes)
 	}
-	return repo.CountByCondCtx(ctx, cond)
+	return repo.CountByCond(ctx, cond)
 }
 
 // resListByType 读取某类型全部存活资源（指标采样、索引重建等遍历用）
 func resListByType(ctx context.Context, repo repository.Resource, typ int8) ([]*entity.Resource, error) {
-	return repo.SelectByCondCtx(ctx, model.NewCond().Eq("type", typ).OrderByAsc(model.IdColumn))
+	return repo.SelectByCond(ctx, model.NewCond().Eq("type", typ).OrderByAsc(model.IdColumn))
 }
 
 // attrDefsByType 读取某类型可见的属性定义：全局（resource_type=0）+ 该类型专属
 func attrDefsByType(ctx context.Context, repo repository.AttrDef, typ int8) ([]*entity.ResourceAttrDef, error) {
-	return repo.SelectByCondCtx(ctx, model.NewCond().
+	return repo.SelectByCond(ctx, model.NewCond().
 		In("resource_type", []int8{0, typ}).
 		OrderByAsc("sort").OrderByAsc(model.IdColumn))
 }
 
 // attrDefsAll 读取全部属性定义
 func attrDefsAll(ctx context.Context, repo repository.AttrDef) ([]*entity.ResourceAttrDef, error) {
-	return repo.SelectByCondCtx(ctx, model.NewCond().
+	return repo.SelectByCond(ctx, model.NewCond().
 		OrderByAsc("resource_type").OrderByAsc("sort").OrderByAsc(model.IdColumn))
 }
 
 // attrDefById 按主键读取属性定义
 func attrDefById(ctx context.Context, repo repository.AttrDef, id uint64) (*entity.ResourceAttrDef, error) {
-	return repo.GetByIdCtx(ctx, id)
+	return repo.GetById(ctx, id)
 }
 
 // attrDefUpdate 修改属性定义；attr_key / data_type 创建后不可改（更新列白名单不含它们）
@@ -179,7 +189,7 @@ func attrIndexExistsDuplicate(ctx context.Context, repo repository.AttrIndex, ty
 
 // changePage 按资源 code 分页读取变更记录（倒序），返回值携带本次实际生效的页码/页大小
 func changePage(ctx context.Context, repo repository.Change, code string, pageNum, pageSize int) (*model.PageResult[*entity.ResourceChange], error) {
-	return repo.PageByCondCtx(ctx,
+	return repo.PageByCond(ctx,
 		model.NewCond().Eq("resource_code", code).OrderByDesc(model.IdColumn),
 		model.PageParam{PageNum: pageNum, PageSize: pageSize})
 }

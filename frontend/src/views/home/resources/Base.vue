@@ -56,7 +56,7 @@
                                     <div class="flex items-center justify-between gap-2">
                                         <div class="flex items-center gap-1.5 font-medium text-sm text-[var(--el-text-color-primary)] flex-1 min-w-0">
                                             <SvgIcon :name="itemIconOf(resource)" :size="16" />
-                                            <span class="overflow-hidden text-ellipsis whitespace-nowrap">{{ resource.name || resource.code }}</span>
+                                            <span class="overflow-hidden text-ellipsis whitespace-nowrap">{{ resource.name || '-' }}</span>
                                         </div>
                                     </div>
                                     <div class="flex flex-col gap-1.5 text-xs text-[var(--el-text-color-secondary)]">

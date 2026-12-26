@@ -25,7 +25,7 @@ type fakeProcinstRepo struct {
 	procinst *entity.Procinst
 }
 
-func (f *fakeProcinstRepo) GetById(_ uint64, _ ...string) (*entity.Procinst, error) {
+func (f *fakeProcinstRepo) GetById(ctx context.Context, _ uint64, _ ...string) (*entity.Procinst, error) {
 	return f.procinst, nil
 }
 
@@ -34,7 +34,7 @@ type fakeCandidateRepo struct {
 	rows []*entity.ProcinstTaskCandidate
 }
 
-func (f *fakeCandidateRepo) SelectByCond(_ any, _ ...string) ([]*entity.ProcinstTaskCandidate, error) {
+func (f *fakeCandidateRepo) SelectByCond(ctx context.Context, _ any, _ ...string) ([]*entity.ProcinstTaskCandidate, error) {
 	return f.rows, nil
 }
 
@@ -43,7 +43,7 @@ type fakeRoleApp struct {
 	rolesByAccount map[uint64][]uint64
 }
 
-func (f *fakeRoleApp) GetAccountRoles(accountId uint64) ([]*sysentity.AccountRole, error) {
+func (f *fakeRoleApp) GetAccountRoles(ctx context.Context, accountId uint64) ([]*sysentity.AccountRole, error) {
 	ids := f.rolesByAccount[accountId]
 	roles := make([]*sysentity.AccountRole, 0, len(ids))
 	for _, id := range ids {

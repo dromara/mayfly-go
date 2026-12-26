@@ -51,6 +51,7 @@ import { reactive, ref, computed, onMounted, nextTick, watch, inject, type Ref }
 import { useRoute, useRouter, onBeforeRouteUpdate } from 'vue-router';
 import { useThemeConfig } from '@/store/themeConfig';
 import { useRoutesList } from '@/store/routesList';
+import { filterVisibleRoutes } from '../filterRoutes';
 
 const columnsAsideOffsetTopRefs = ref<HTMLElement[]>([]);
 const columnsAsideActiveRef = ref();
@@ -99,7 +100,7 @@ const onColumnsAsideDown = (k: number) => {
 };
 // 设置/过滤路由（非静态路由/是否显示在菜单中）
 const setFilterRoutes = () => {
-    state.columnsAsideList = filterRoutesFun(routesListStore.routesList);
+    state.columnsAsideList = filterVisibleRoutes(routesListStore.routesList);
     const resData = setSendChildren(route.path);
     const rootIndex = (resData.item?.[0] as (RouteItem & { k?: number }) | undefined)?.k;
     if (typeof rootIndex === 'number') {
@@ -131,19 +132,6 @@ const setSendChildren = (path: string): SendChildrenResult => {
     }
 
     return currentData;
-};
-
-// 路由过滤递归函数
-const filterRoutesFun = (arr: RouteItem[]) => {
-    return arr
-        .filter((item: RouteItem) => !item.meta?.isHide)
-        .map((item: RouteItem) => {
-            item = Object.assign({}, item);
-            if (item.children) {
-                item.children = filterRoutesFun(item.children);
-            }
-            return item;
-        });
 };
 
 // tagsView 点击时，根据路由查找下标 columnsAsideList，实现左侧菜单高亮

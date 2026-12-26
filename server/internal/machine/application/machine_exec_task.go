@@ -30,7 +30,7 @@ const (
 // MachineExecTask 统一一次性命令执行任务：持久化、可停止、可重试、可追踪。
 type MachineExecTask interface {
 	base.App[*entity.MachineExecTask]
-	GetPageList(condition *entity.MachineExecTask, pageParam model.PageParam, orderBy ...string) (*model.PageResult[*entity.MachineExecTask], error)
+	GetPageList(ctx context.Context, condition *entity.MachineExecTask, pageParam model.PageParam, orderBy ...string) (*model.PageResult[*entity.MachineExecTask], error)
 	CreateTask(ctx context.Context, task *entity.MachineExecTask) error
 	Dispatch(ctx context.Context)
 	Cancel(ctx context.Context, taskId uint64) error
@@ -50,11 +50,13 @@ type machineExecTaskAppImpl struct {
 
 var _ MachineExecTask = (*machineExecTaskAppImpl)(nil)
 
-func (m *machineExecTaskAppImpl) GetPageList(condition *entity.MachineExecTask, pageParam model.PageParam, orderBy ...string) (*model.PageResult[*entity.MachineExecTask], error) {
-	return m.GetRepo().GetPageList(condition, pageParam, orderBy...)
+func (m *machineExecTaskAppImpl) GetPageList(ctx context.Context, condition *entity.MachineExecTask, pageParam model.PageParam, orderBy ...string) (*model.PageResult[*entity.MachineExecTask], error) {
+	return m.GetRepo().GetPageList(ctx, condition, pageParam, orderBy...)
 }
 
 func (m *machineExecTaskAppImpl) CreateTask(ctx context.Context, task *entity.MachineExecTask) error {
+	task.MachineCode = strings.ToLower(strings.TrimSpace(task.MachineCode))
+	task.AuthCertCode = strings.ToLower(strings.TrimSpace(task.AuthCertCode))
 	lifecycleRunID, ok := m.opsGuard.Acquire(machineLifecycleKey(task.MachineCode))
 	if !ok {
 		return errorx.NewBiz("machine is being deleted")
@@ -75,7 +77,7 @@ func (m *machineExecTaskAppImpl) CreateTask(ctx context.Context, task *entity.Ma
 	if task.RetryTimes > machineExecTaskMaxRetry {
 		return errorx.NewBiz("task retry times cannot exceed 5")
 	}
-	machine, err := m.machineApp.ToMachineInfoByAc(ctx, task.AuthCertName)
+	machine, err := m.machineApp.ToMachineInfoByAc(ctx, task.AuthCertCode)
 	if err != nil {
 		return err
 	}
@@ -108,7 +110,7 @@ func (m *machineExecTaskAppImpl) Dispatch(ctx context.Context) {
 }
 
 func (m *machineExecTaskAppImpl) Cancel(ctx context.Context, taskId uint64) error {
-	task, err := m.GetById(taskId)
+	task, err := m.GetById(ctx, taskId)
 	if err != nil {
 		return errorx.NewBiz("task not found")
 	}
@@ -123,7 +125,7 @@ func (m *machineExecTaskAppImpl) Cancel(ctx context.Context, taskId uint64) erro
 			return nil
 		}
 		// 与执行器抢占竞态：重新读取，已运行则继续走停止通道。
-		task, err = m.GetById(taskId)
+		task, err = m.GetById(ctx, taskId)
 		if err != nil {
 			return errorx.NewBiz("task not found")
 		}
@@ -160,7 +162,7 @@ func (m *machineExecTaskAppImpl) Cancel(ctx context.Context, taskId uint64) erro
 }
 
 func (m *machineExecTaskAppImpl) Retry(ctx context.Context, taskId uint64) (*entity.MachineExecTask, error) {
-	task, err := m.GetById(taskId)
+	task, err := m.GetById(ctx, taskId)
 	if err != nil {
 		return nil, errorx.NewBiz("task not found")
 	}
@@ -169,7 +171,7 @@ func (m *machineExecTaskAppImpl) Retry(ctx context.Context, taskId uint64) (*ent
 	}
 	retry := &entity.MachineExecTask{
 		MachineCode:    task.MachineCode,
-		AuthCertName:   task.AuthCertName,
+		AuthCertCode:   task.AuthCertCode,
 		Name:           task.Name,
 		Cmd:            task.Cmd,
 		Status:         entity.MachineExecTaskPending,
@@ -220,7 +222,7 @@ func (m *machineExecTaskAppImpl) executeTask(ctx context.Context, taskId uint64)
 		}
 	}()
 
-	task, err := m.GetById(taskId)
+	task, err := m.GetById(ctx, taskId)
 	if err != nil || task.Status != entity.MachineExecTaskPending {
 		return
 	}
@@ -317,7 +319,7 @@ func (m *machineExecTaskAppImpl) executeTask(ctx context.Context, taskId uint64)
 }
 
 func (m *machineExecTaskAppImpl) runTaskCommand(ctx, runCtx context.Context, task *entity.MachineExecTask) (string, error) {
-	cli, err := m.machineApp.NewCli(ctx, task.AuthCertName)
+	cli, err := m.machineApp.NewCli(ctx, task.AuthCertCode)
 	if err != nil {
 		return "", err
 	}
@@ -330,7 +332,7 @@ func (m *machineExecTaskAppImpl) finalizeTask(ctx context.Context, taskId uint64
 	if err != nil || !current {
 		return
 	}
-	if _, err := m.GetById(taskId); err != nil {
+	if _, err := m.GetById(ctx, taskId); err != nil {
 		return
 	}
 	now := time.Now()
@@ -347,7 +349,7 @@ func (m *machineExecTaskAppImpl) finalizeTask(ctx context.Context, taskId uint64
 }
 
 func taskCodePaths(ctx context.Context, app *machineExecTaskAppImpl, task *entity.MachineExecTask) ([]string, error) {
-	machine, err := app.machineApp.ToMachineInfoByAc(ctx, task.AuthCertName)
+	machine, err := app.machineApp.ToMachineInfoByAc(ctx, task.AuthCertCode)
 	if err != nil {
 		return nil, err
 	}

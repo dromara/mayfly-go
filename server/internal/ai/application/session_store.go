@@ -123,7 +123,7 @@ func (s *sessionStoreImpl) CountUnsummarized(ctx context.Context, sessionKey str
 	if err != nil {
 		return 0, err
 	}
-	items, err := s.turnItemRepo.SelectByCond(&entity.TurnItem{ConversationId: convId}, "item_type")
+	items, err := s.turnItemRepo.SelectByCond(ctx, &entity.TurnItem{ConversationId: convId}, "item_type")
 	if err != nil {
 		return 0, err
 	}
@@ -206,7 +206,7 @@ func (s *sessionStoreImpl) GetMessage(ctx context.Context, query *session.Messag
 	}
 	cond = cond.OrderByDesc("id")
 
-	items, err := s.turnItemRepo.SelectByCond(cond)
+	items, err := s.turnItemRepo.SelectByCond(ctx, cond)
 	if err != nil {
 		return nil, err
 	}
@@ -236,7 +236,7 @@ func (s *sessionStoreImpl) UpdateMessage(ctx context.Context, msg *session.Messa
 	if msg.Id == 0 {
 		return nil
 	}
-	item, err := s.turnItemRepo.GetById(uint64(msg.Id))
+	item, err := s.turnItemRepo.GetById(ctx, uint64(msg.Id))
 	if err != nil {
 		return err
 	}
@@ -287,7 +287,7 @@ func (s *sessionStoreImpl) GetMeta(ctx context.Context, sessionKey string) (*ses
 		return nil, err
 	}
 	conv := &entity.Conversation{Id: convId}
-	if err := s.conversationRepo.GetByCond(conv); err != nil {
+	if err := s.conversationRepo.GetByCond(ctx, conv); err != nil {
 		// 会话不存在属正常情况（首次创建前），返回空
 		logx.DebugfContext(ctx, "[GetMeta] conversation not found, convId=%d, err=%v", convId, err)
 		return nil, nil
@@ -323,7 +323,7 @@ func (s *sessionStoreImpl) SaveMeta(ctx context.Context, meta *session.SessionMe
 		return err
 	}
 	conv := &entity.Conversation{Id: convId}
-	if err := s.conversationRepo.GetByCond(conv); err != nil {
+	if err := s.conversationRepo.GetByCond(ctx, conv); err != nil {
 		// 正常流程会话由 api 层先行创建，此处为兜底创建（新建场景全量写入）
 		conv = &entity.Conversation{
 			Code:   stringx.RandUUID(),

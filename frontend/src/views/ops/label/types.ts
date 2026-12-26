@@ -22,7 +22,7 @@ export interface LabelForm {
     id?: number;
     labelKey: string;
     labelValue: string;
-    extra?: {
+    extra: {
         color?: string;
         description?: string;
     };

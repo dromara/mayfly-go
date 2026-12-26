@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"mayfly-go/internal/db/dbm/dbi"
-	"mayfly-go/pkg/errorx"
 
 	"github.com/spf13/cast"
 )
@@ -108,24 +107,7 @@ func (od *OracleMetadata) listSequences(schema string) ([]dbi.MetadataObject, er
 // 对象名/schema 均以 QuoteEscape 作值转义嵌入（标识符值匹配，非拼接执行上下文）；
 // schema 为空时第 3 参为 ”（oracle 视作 NULL），GET_DDL 回退当前模式。
 func (od *OracleMetadata) ObjectDDL(_ context.Context, schema string, kind dbi.ObjectKind, name string) (string, error) {
-	var objectType string
-	switch kind {
-	case dbi.KindView:
-		objectType = "VIEW"
-	case dbi.KindSequence:
-		objectType = "SEQUENCE"
-	default:
-		return "", dbi.ErrUnsupportedKind
-	}
-	sql := fmt.Sprintf(`SELECT DBMS_METADATA.GET_DDL('%s', '%s', '%s') AS "ddl" FROM DUAL`, objectType, dbi.QuoteEscape(name), dbi.QuoteEscape(schema))
-	_, res, err := od.di.Query(sql)
-	if err != nil {
-		return "", err
-	}
-	if len(res) == 0 {
-		return "", errorx.NewBizf("%s not found: %s", objectType, name)
-	}
-	return cast.ToString(res[0]["ddl"]), nil
+	return dbi.DBMSObjectDDL(od.di, schema, kind, name)
 }
 
 // GetKeys 内省指定表的主键与唯一键约束（成员列按键内位置有序）。schema 为空则限本连接库位。

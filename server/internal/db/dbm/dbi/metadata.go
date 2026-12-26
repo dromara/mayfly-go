@@ -668,6 +668,20 @@ func PortableIndexColumnNames(index Index) ([]string, error) {
 	return names, nil
 }
 
+// QuotedIndexColumns 取可安全跨方言重建的索引列名并逐列按标识符引用。
+// 不能复用 Quotes：其 Quote 会按空格/点切分片段，含空格的真实列名会被切成两段而生成非法 DDL。
+func QuotedIndexColumns(index Index, quote func(string) string) ([]string, error) {
+	names, err := PortableIndexColumnNames(index)
+	if err != nil {
+		return nil, err
+	}
+	colNames := make([]string, len(names))
+	for i, name := range names {
+		colNames[i] = quote(name)
+	}
+	return colNames, nil
+}
+
 // ------------------------- 元数据查询辅助函数 -------------------------
 
 // QueryDbServer 执行方言的版本查询，并解析主/次版本号。

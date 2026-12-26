@@ -17,7 +17,7 @@ import (
 // 迁移任务的定时调度与运行态控制。
 
 func (app *DbTransferAppImpl) Stop(ctx context.Context, taskId uint64) error {
-	task, err := app.GetById(taskId)
+	task, err := app.GetById(ctx, taskId)
 	if err != nil {
 		return errorx.NewBiz("task not found")
 	}
@@ -42,13 +42,13 @@ func (d *DbTransferAppImpl) TimerDeleteTransferFile() {
 	logx.DebugContext(ctx, "start deleting transfer files periodically...")
 	if _, err := scheduler.AddFun("@every 100m", func() {
 		defer gox.Recover()
-		dts, err := d.ListByCond(model.NewCond().Eq("mode", entity.DbTransferTaskModeFile).Ge("file_save_days", 1))
+		dts, err := d.ListByCond(ctx, model.NewCond().Eq("mode", entity.DbTransferTaskModeFile).Ge("file_save_days", 1))
 		if err != nil {
 			logx.ErrorfContext(ctx, "the task to periodically get database transfer to file failed: %s", err.Error())
 			return
 		}
 		for _, dt := range dts {
-			needDelFiles, err := d.transferFileApp.ListByCond(model.NewCond().Eq("task_id", dt.Id).Le("create_time", time.Now().AddDate(0, 0, -dt.FileSaveDays)))
+			needDelFiles, err := d.transferFileApp.ListByCond(ctx, model.NewCond().Eq("task_id", dt.Id).Le("create_time", time.Now().AddDate(0, 0, -dt.FileSaveDays)))
 			if err != nil {
 				logx.ErrorfContext(ctx, "failed to obtain the transfer file periodically: %s", err.Error())
 				continue

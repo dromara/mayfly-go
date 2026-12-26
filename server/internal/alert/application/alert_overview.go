@@ -77,7 +77,7 @@ func (a *alertOverviewAppImpl) GetOverview(ctx context.Context) (*entity.AlertOv
 	data.TopNotified, _ = a.eventApp.GetTopByNotifyCount(ctx, overviewTopN)
 
 	// 10. 最近事件
-	recentEvents, err := a.eventApp.GetAlertEventList(&entity.AlertEventQuery{
+	recentEvents, err := a.eventApp.GetAlertEventList(ctx, &entity.AlertEventQuery{
 		PageParam: model.PageParam{PageNum: 1, PageSize: overviewRecentPageSize},
 	}, "last_trigger_time desc")
 	if err != nil {
@@ -200,12 +200,12 @@ func (a *alertOverviewAppImpl) calculateSilenceStats(ctx context.Context) entity
 	// 统计失败会留下零值，必须记日志：否则运维大盘上的「0 条静默」无法与「查询失败」区分，
 	// 值班同学会按前者判断当前没有静默在生效
 	var err error
-	if stats.Total, err = a.silenceApp.CountByCond("is_deleted = 0"); err != nil {
+	if stats.Total, err = a.silenceApp.CountByCond(ctx, "is_deleted = 0"); err != nil {
 		logx.Errorf("[alert] count silence total failed: %v", err)
 	}
 	now := time.Now()
 	if stats.Active, err = a.silenceApp.CountByCond(
-		model.NewCond().Eq("status", entity.AlertSilenceStatusEnable).
+		ctx, model.NewCond().Eq("status", entity.AlertSilenceStatusEnable).
 			And("start_time <= ?", now).
 			And("end_time >= ?", now),
 	); err != nil {
@@ -218,11 +218,11 @@ func (a *alertOverviewAppImpl) calculateSilenceStats(ctx context.Context) entity
 func (a *alertOverviewAppImpl) calculateInhibitionStats(ctx context.Context) entity.InhibitionStats {
 	stats := entity.InhibitionStats{}
 	var err error
-	if stats.Total, err = a.inhibitionApp.CountByCond("is_deleted = 0"); err != nil {
+	if stats.Total, err = a.inhibitionApp.CountByCond(ctx, "is_deleted = 0"); err != nil {
 		logx.Errorf("[alert] count inhibition total failed: %v", err)
 	}
 	if stats.Active, err = a.inhibitionApp.CountByCond(
-		model.NewCond().Eq("status", entity.AlertInhibitionStatusEnable),
+		ctx, model.NewCond().Eq("status", entity.AlertInhibitionStatusEnable),
 	); err != nil {
 		logx.Errorf("[alert] count active inhibitions failed: %v", err)
 	}
@@ -233,11 +233,11 @@ func (a *alertOverviewAppImpl) calculateInhibitionStats(ctx context.Context) ent
 func (a *alertOverviewAppImpl) calculateEscalationStats(ctx context.Context) entity.EscalationStats {
 	stats := entity.EscalationStats{}
 	var err error
-	if stats.Total, err = a.escalationApp.CountByCond("is_deleted = 0"); err != nil {
+	if stats.Total, err = a.escalationApp.CountByCond(ctx, "is_deleted = 0"); err != nil {
 		logx.Errorf("[alert] count escalation total failed: %v", err)
 	}
 	if stats.Active, err = a.escalationApp.CountByCond(
-		model.NewCond().Eq("status", entity.AlertEscalationStatusEnable),
+		ctx, model.NewCond().Eq("status", entity.AlertEscalationStatusEnable),
 	); err != nil {
 		logx.Errorf("[alert] count active escalations failed: %v", err)
 	}

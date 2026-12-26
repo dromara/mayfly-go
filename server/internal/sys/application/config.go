@@ -17,12 +17,12 @@ const SysConfigKeyPrefix = "mayfly:sys:config:"
 type Config interface {
 	base.App[*entity.Config]
 
-	GetPageList(condition *entity.Config, pageParam model.PageParam, orderBy ...string) (*model.PageResult[*entity.Config], error)
+	GetPageList(ctx context.Context, condition *entity.Config, pageParam model.PageParam, orderBy ...string) (*model.PageResult[*entity.Config], error)
 
 	Save(ctx context.Context, config *entity.Config) error
 
 	// GetConfig 获取指定key的配置信息, 不会返回nil, 若不存在则值都默认值即空字符串
-	GetConfig(key string) *entity.Config
+	GetConfig(ctx context.Context, key string) *entity.Config
 }
 
 var _ (Config) = (*configAppImpl)(nil)
@@ -33,8 +33,8 @@ type configAppImpl struct {
 
 var _ Config = (*configAppImpl)(nil)
 
-func (a *configAppImpl) GetPageList(condition *entity.Config, pageParam model.PageParam, orderBy ...string) (*model.PageResult[*entity.Config], error) {
-	return a.GetRepo().GetPageList(condition, pageParam)
+func (a *configAppImpl) GetPageList(ctx context.Context, condition *entity.Config, pageParam model.PageParam, orderBy ...string) (*model.PageResult[*entity.Config], error) {
+	return a.GetRepo().GetPageList(ctx, condition, pageParam)
 }
 
 func (a *configAppImpl) Save(ctx context.Context, config *entity.Config) error {
@@ -47,7 +47,7 @@ func (a *configAppImpl) Save(ctx context.Context, config *entity.Config) error {
 		return nil
 	}
 
-	oldConfig := a.GetConfig(config.Key)
+	oldConfig := a.GetConfig(ctx, config.Key)
 	if oldConfig.Permission != "all" && !strings.Contains(oldConfig.Permission, config.Modifier) {
 		return errorx.NewBiz("You do not have permission to modify the configuration")
 	}
@@ -62,14 +62,14 @@ func (a *configAppImpl) Save(ctx context.Context, config *entity.Config) error {
 	return nil
 }
 
-func (a *configAppImpl) GetConfig(key string) *entity.Config {
+func (a *configAppImpl) GetConfig(ctx context.Context, key string) *entity.Config {
 	config := &entity.Config{Key: key}
 	// 优先从缓存中获取
 	if exist := cache.Get(SysConfigKeyPrefix+key, &config); exist {
 		return config
 	}
 
-	if err := a.GetByCond(model.NewModelCond(config).Columns("Id", "Key", "Value", "Permission")); err != nil {
+	if err := a.GetByCond(ctx, model.NewModelCond(config).Columns("Id", "Key", "Value", "Permission")); err != nil {
 		logx.Warnf("There is no system configuration with key = [%s]", key)
 	} else {
 		// 配置缓存为加速读取的副本，写入失败下次请求回源数据库

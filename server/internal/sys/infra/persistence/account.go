@@ -1,6 +1,7 @@
 package persistence
 
 import (
+	"context"
 	"mayfly-go/internal/sys/domain/entity"
 	"mayfly-go/internal/sys/domain/repository"
 	"mayfly-go/pkg/base"
@@ -17,10 +18,10 @@ func newAccountRepo() repository.Account {
 	return &AccountRepoImpl{}
 }
 
-func (m *AccountRepoImpl) GetPageList(condition *entity.AccountQuery, orderBy ...string) (*model.PageResult[*entity.Account], error) {
+func (m *AccountRepoImpl) GetPageList(ctx context.Context, condition *entity.AccountQuery, orderBy ...string) (*model.PageResult[*entity.Account], error) {
 	qd := model.NewCond().
 		Like("name", condition.Name).
 		Like("username", condition.Username).
 		In("id", condition.Ids)
-	return m.PageByCond(qd, condition.PageParam)
+	return m.PageByCond(ctx, qd, condition.PageParam)
 }

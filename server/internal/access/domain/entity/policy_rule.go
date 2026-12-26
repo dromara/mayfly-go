@@ -6,6 +6,10 @@ import (
 	"time"
 )
 
+// maxPolicyRuleRecords 单条规则按「作用域 × 模式」展开后的记录数上限：判定路径逐行匹配、
+// 保存路径逐行落库，超限规则会放大写入与判定成本。
+const maxPolicyRuleRecords = 500
+
 // PolicyRule 配置面的一条授权规则：一条规则可以挂多个资源节点（作用域）并配置多个对象名模式，
 // 存储上是「作用域 × 模式」展开后的同组 N 行记录。
 //
@@ -97,11 +101,12 @@ func NewPolicyRule(records []*PolicyRecord) *PolicyRule {
 	}
 }
 
-// ScopeRefSet 去重后的作用域集合（保序）：重复勾选同一节点不应生成两条等价记录。
+// ScopeRefSet 去重后的规范小写作用域集合（保序）：重复勾选同一节点不应生成两条等价记录。
 func (r *PolicyRule) ScopeRefSet() []string {
 	seen := make(map[string]bool, len(r.ScopeRefs))
 	refs := make([]string, 0, len(r.ScopeRefs))
-	for _, ref := range r.ScopeRefs {
+	for _, raw := range r.ScopeRefs {
+		ref := NormalizeScopeRef(raw)
 		if ref == "" || seen[ref] {
 			continue
 		}
@@ -154,19 +159,17 @@ func (r *PolicyRule) ValidateAndNormalize() ([]string, []PatternFields, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	patterns := make([]PatternFields, 0, len(r.Patterns))
-	// 完全相同的原始模式（字段表相等）只需校验一次：按 Key 缓存解码/编译结果
-	validated := make(map[string]PatternFields, len(r.Patterns))
-	seen := make(map[string]bool, len(r.Patterns))
-	for _, fields := range r.Patterns {
-		rawKey := fields.Key()
-		normalized, ok := validated[rawKey]
-		if !ok {
-			normalized, err = validatePolicyPattern(kind, r.Matcher, fields)
-			if err != nil {
-				return nil, nil, err
-			}
-			validated[rawKey] = normalized
+	// 先按原始键去重再校验：逐条编译只做一次，且组合数上限在编译前拦截
+	uniquePatterns := r.PatternSet()
+	if len(refs)*len(uniquePatterns) > maxPolicyRuleRecords {
+		return nil, nil, invalidPolicy("patterns", imsg.ErrPolicyRuleTooLarge, "max", maxPolicyRuleRecords, "actual", len(refs)*len(uniquePatterns))
+	}
+	patterns := make([]PatternFields, 0, len(uniquePatterns))
+	seen := make(map[string]bool, len(uniquePatterns))
+	for _, fields := range uniquePatterns {
+		normalized, err := validatePolicyPattern(kind, r.Matcher, fields)
+		if err != nil {
+			return nil, nil, err
 		}
 		key := normalized.Key()
 		if seen[key] {

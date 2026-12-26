@@ -33,7 +33,7 @@ type saveSQLStub struct {
 	inserted  *entity.DbSQL
 }
 
-func (s *saveSQLStub) GetByCond(cond any) error {
+func (s *saveSQLStub) GetByCond(ctx context.Context, cond any) error {
 	if s.existing {
 		if dbSQL, ok := cond.(*entity.DbSQL); ok {
 			dbSQL.Id = 42

@@ -12,6 +12,7 @@ import (
 	"mayfly-go/pkg/base"
 	"mayfly-go/pkg/ioc"
 	"mayfly-go/pkg/model"
+	"mayfly-go/pkg/validatorx"
 	"regexp"
 	"strings"
 )
@@ -121,24 +122,24 @@ func validateAttrPayload(caps entity.AttrDataTypeCaps, options, rules string) er
 	if err := json.Unmarshal([]byte(rs), &parsed); err != nil {
 		return newAttrErr(ErrInvalidAttr, imsg.ErrAttrRulesInvalidJson, fmt.Sprintf("rules must be a JSON object: %v", err))
 	}
-	hasStringRule := parsed.Pattern != "" || parsed.MinLength > 0 || parsed.MaxLength > 0
-	hasNumericRule := parsed.Min != nil || parsed.Max != nil
-	if hasStringRule && !caps.RulesString {
+	if parsed.HasStringRules() && !caps.RulesString {
 		return newAttrErr(ErrInvalidAttr, imsg.ErrAttrRulesNoStringRule, fmt.Sprintf("data type %s does not support pattern/length rules", caps.Value), "dataType", caps.Value)
 	}
-	if hasNumericRule && !caps.RulesNumeric {
+	if parsed.HasNumericRules() && !caps.RulesNumeric {
 		return newAttrErr(ErrInvalidAttr, imsg.ErrAttrRulesNoNumericRule, fmt.Sprintf("data type %s does not support min/max rules", caps.Value), "dataType", caps.Value)
 	}
-	if parsed.Pattern != "" {
-		if _, err := regexp.Compile(parsed.Pattern); err != nil {
+	// 规则定义合法性（正则可编译、长度区间、数值区间）统一由 validatorx.Rules 校验
+	if err := parsed.ValidateDefinition(); err != nil {
+		switch {
+		case errors.Is(err, validatorx.ErrRulePatternInvalid):
 			return newAttrErr(ErrInvalidAttr, imsg.ErrAttrRulesPatternInvalid, fmt.Sprintf("invalid pattern: %v", err))
+		case errors.Is(err, validatorx.ErrRuleLengthRange):
+			return newAttrErr(ErrInvalidAttr, imsg.ErrAttrRulesMinLenGtMaxLen, "invalid length range")
+		case errors.Is(err, validatorx.ErrRuleRange):
+			return newAttrErr(ErrInvalidAttr, imsg.ErrAttrRulesMinGtMax, "invalid numeric range")
+		default:
+			return newAttrErr(ErrInvalidAttr, imsg.ErrInvalidAttrGeneric, fmt.Sprintf("invalid rules: %v", err))
 		}
-	}
-	if parsed.MinLength > 0 && parsed.MaxLength > 0 && parsed.MinLength > parsed.MaxLength {
-		return newAttrErr(ErrInvalidAttr, imsg.ErrAttrRulesMinLenGtMaxLen, "minLength exceeds maxLength")
-	}
-	if parsed.Min != nil && parsed.Max != nil && *parsed.Min > *parsed.Max {
-		return newAttrErr(ErrInvalidAttr, imsg.ErrAttrRulesMinGtMax, "min exceeds max")
 	}
 	// 枚举的值域由 options 决定，再叠 pattern 会让「合法选项」被规则判非法，属自相矛盾
 	if parsed.Pattern != "" && caps.RequiresOptions {
@@ -177,26 +178,33 @@ func (s *attrDefAppImpl) Save(ctx context.Context, req *dto.AttrDefSaveReq) (*en
 	// 受影响类型处于索引重建中时拒绝并发修改定义（fail-closed，待重建完成后再保存）。
 	// failed 状态允许保存：重新保存可检索/唯一定义会触发重建重试（恢复入口）。
 	affected := s.affectedTypes(req.ResourceType)
-	hasFailed, err := s.checkAffectedStates(ctx, affected)
-	if err != nil {
-		return nil, err
-	}
 	def := attrDefFromReq(req, existing)
-	needRebuild, err := s.persistAttrDef(ctx, req, existing, def, hasFailed)
-	if err != nil {
+	var needRebuild bool
+	if err := base.Tx(ctx, func(txCtx context.Context) error {
+		hasFailed, err := s.checkAffectedStates(txCtx, affected)
+		if err != nil {
+			return err
+		}
+		var perr error
+		needRebuild, perr = s.persistAttrDef(txCtx, req, existing, def, hasFailed)
+		if perr != nil {
+			return perr
+		}
+		if needRebuild {
+			// 定义写入与重建状态抢占同事务：并发保存/删除以 rebuilding 状态为互斥闸门
+			return s.claimRebuildStates(txCtx, affected, def)
+		}
+		// 定义内容变化（新增/改标签、必填、规则等）必须刷新类型状态里的 schemaVersion，
+		// 否则前端缓存失效与「保存请求携带旧 schemaVersion 拒绝」都感知不到这次变更
+		return s.refreshSchemaVersion(txCtx, affected)
+	}); err != nil {
 		return nil, err
 	}
-	// 定义内容变化（新增/改标签、必填、规则等）必须刷新类型状态里的 schemaVersion，
-	// 否则前端缓存失效与「保存请求携带旧 schemaVersion 拒绝」都感知不到这次变更
 	if needRebuild {
 		// 索引能力变化：触发重建（状态落库：rebuilding → ready/failed），重建完成时一并刷新版本
 		if err := s.rebuildAffectedTypes(ctx, affected, def); err != nil {
 			return nil, err
 		}
-		return def, nil
-	}
-	if err := s.refreshSchemaVersion(ctx, affected); err != nil {
-		return nil, err
 	}
 	return def, nil
 }
@@ -335,7 +343,7 @@ func (s *attrDefAppImpl) persistAttrDef(ctx context.Context, req *dto.AttrDefSav
 func (s *attrDefAppImpl) rebuildAffectedTypes(ctx context.Context, affected []int8, def *entity.ResourceAttrDef) error {
 	var firstErr error
 	for _, typ := range affected {
-		if err := s.maintainType(ctx, typ, def); err != nil && firstErr == nil {
+		if err := s.runTypeRebuild(ctx, typ, def); err != nil && firstErr == nil {
 			firstErr = err
 		}
 	}
@@ -422,6 +430,10 @@ func (s *attrDefAppImpl) Delete(ctx context.Context, id uint64) error {
 	}
 	affected := s.affectedTypes(def.ResourceType)
 	return base.Tx(ctx, func(txCtx context.Context) error {
+		// 类型处于索引重建中时拒绝删除定义：重建任务按旧定义写索引，并发删除会留下孤儿索引
+		if _, err := s.checkAffectedStates(txCtx, affected); err != nil {
+			return err
+		}
 		if err := attrDefDelete(txCtx, s.attrDefRepo, id); err != nil {
 			return err
 		}

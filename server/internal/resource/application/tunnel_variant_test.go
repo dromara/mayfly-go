@@ -22,11 +22,11 @@ func TestTunnelVariantsAreEnforced(t *testing.T) {
 		Capabilities:  Capabilities{TunnelProvider: true, TunnelVariants: []string{"ssh"}},
 	})
 
-	sshMachine, err := env.app.Save(ctx, &dto.SaveReq{Type: 1, Name: "ssh-m", Host: "10.0.0.9", Port: 22, Variant: "ssh"})
+	sshMachine, err := env.app.Save(ctx, &dto.SaveReq{Type: 1, Name: "ssh-m", Host: "10.0.0.9", Port: 22, Variant: "ssh", Tags: []string{"tag/"}})
 	if err != nil {
 		t.Fatalf("create ssh machine: %v", err)
 	}
-	rdpMachine, err := env.app.Save(ctx, &dto.SaveReq{Type: 1, Name: "rdp-m", Host: "10.0.0.10", Port: 3389, Variant: "rdp"})
+	rdpMachine, err := env.app.Save(ctx, &dto.SaveReq{Type: 1, Name: "rdp-m", Host: "10.0.0.10", Port: 3389, Variant: "rdp", Tags: []string{"tag/"}})
 	if err != nil {
 		t.Fatalf("create rdp machine: %v", err)
 	}
@@ -58,7 +58,7 @@ func TestTunnelVariantsUnsetAllowsAllVariants(t *testing.T) {
 		Capabilities:  Capabilities{TunnelProvider: true},
 	})
 
-	machine, err := env.app.Save(ctx, &dto.SaveReq{Type: 1, Name: "rdp-m", Host: "10.0.0.10", Port: 3389, Variant: "rdp"})
+	machine, err := env.app.Save(ctx, &dto.SaveReq{Type: 1, Name: "rdp-m", Host: "10.0.0.10", Port: 3389, Variant: "rdp", Tags: []string{"tag/"}})
 	if err != nil {
 		t.Fatalf("create machine: %v", err)
 	}

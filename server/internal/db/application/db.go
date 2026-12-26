@@ -14,9 +14,9 @@ import (
 	"mayfly-go/internal/db/domain/entity"
 	"mayfly-go/internal/db/domain/repository"
 	"mayfly-go/internal/db/imsg"
+	"mayfly-go/internal/pkg/consts"
 	resourceapp "mayfly-go/internal/resource/application"
 	tagapp "mayfly-go/internal/tag/application"
-	tagdto "mayfly-go/internal/tag/application/dto"
 	tagentity "mayfly-go/internal/tag/domain/entity"
 	"mayfly-go/pkg/base"
 	"mayfly-go/pkg/errorx"
@@ -33,10 +33,10 @@ type Db interface {
 	base.App[*entity.Db]
 
 	// 分页获取
-	GetPageList(condition *entity.DbQuery, orderBy ...string) (*model.PageResult[*entity.DbListPO], error)
+	GetPageList(ctx context.Context, condition *entity.DbQuery, orderBy ...string) (*model.PageResult[*entity.DbListPO], error)
 
 	// GetByCode 按库 code 取库记录
-	GetByCode(code string) (*entity.Db, error)
+	GetByCode(ctx context.Context, code string) (*entity.Db, error)
 
 	SaveDb(ctx context.Context, dbEntity *entity.Db) error
 
@@ -90,12 +90,13 @@ type Db interface {
 type dbAppImpl struct {
 	base.AppImpl[*entity.Db, repository.Db]
 
-	dbSQLRepo           repository.DbSQL        `inject:"T"`
-	dbInstanceApp       Instance                `inject:"T"`
-	dbSQLExecApp        sqlexec.DbSQLExec       `inject:"T"`
-	tagApp              tagapp.TagTreeService   `inject:"T"`
-	accessApp           accessapp.Access        `inject:"T"`
-	resourceAuthCertApp tagapp.ResourceAuthCert `inject:"T"`
+	dbSQLRepo           repository.DbSQL            `inject:"T"`
+	dbInstanceApp       Instance                    `inject:"T"`
+	dbSQLExecApp        sqlexec.DbSQLExec           `inject:"T"`
+	tagApp              tagapp.TagTreeReader        `inject:"T"`
+	tagProjector        tagapp.ResourceTagProjector `inject:"T"`
+	accessApp           accessapp.Access            `inject:"T"`
+	resourceAuthCertApp tagapp.ResourceAuthCert     `inject:"T"`
 	// maskApp 查询结果脱敏引擎：dump 与交互式查询必须共用同一个引擎实例，
 	// 否则两边会因规则缓存/豁免角色配置不一致而对同一列给出不一致的结论
 	maskApp  mask.MaskEngine      `inject:"T"`
@@ -105,25 +106,41 @@ type dbAppImpl struct {
 var _ Db = (*dbAppImpl)(nil)
 
 // GetByCode 按库 code 取库记录（schema 基线等子包经窄接口调用）
-func (d *dbAppImpl) GetByCode(code string) (*entity.Db, error) {
-	return d.GetRepo().GetByCode(code)
+func (d *dbAppImpl) GetByCode(ctx context.Context, code string) (*entity.Db, error) {
+	return d.GetRepo().GetByCode(ctx, code)
 }
 
 // GetPageList 分页获取数据库信息列表
-func (d *dbAppImpl) GetPageList(condition *entity.DbQuery, orderBy ...string) (*model.PageResult[*entity.DbListPO], error) {
-	return d.GetRepo().GetPageList(condition, orderBy...)
+func (d *dbAppImpl) GetPageList(ctx context.Context, condition *entity.DbQuery, orderBy ...string) (*model.PageResult[*entity.DbListPO], error) {
+	return d.GetRepo().GetPageList(ctx, condition, orderBy...)
+}
+
+// reconcileInstanceTags 实例名下的凭证/库配置发生变更后，由资源标签唯一投影写者按实例整树对账（同事务）
+func (d *dbAppImpl) reconcileInstanceTags(ctx context.Context, instanceCode string) error {
+	if d.tagProjector == nil || instanceCode == "" {
+		return nil
+	}
+	return d.tagProjector.ReconcileResource(ctx, consts.ResourceTypeDbInstance, instanceCode)
 }
 
 func (d *dbAppImpl) SaveDb(ctx context.Context, dbEntity *entity.Db) error {
-	// 查找是否存在
-	oldDb := &entity.Db{Name: dbEntity.Name, InstanceCode: dbEntity.InstanceCode, AuthCertName: dbEntity.AuthCertName}
-
-	authCert, err := d.resourceAuthCertApp.GetAuthCert(dbEntity.AuthCertName)
+	authCert, err := d.resourceAuthCertApp.GetAuthCert(dbEntity.AuthCertCode)
 	if err != nil {
 		return errorx.NewBiz("ac not found")
 	}
+	// 实例编码与凭证编码归一为小写规范值，保证关联列、查重条件与投影定位同口径
+	dbEntity.InstanceCode = strings.ToLower(dbEntity.InstanceCode)
+	dbEntity.AuthCertCode = strings.ToLower(dbEntity.AuthCertCode)
+	// 查找是否存在同名库配置
+	oldDb := &entity.Db{Name: dbEntity.Name, InstanceCode: dbEntity.InstanceCode, AuthCertCode: dbEntity.AuthCertCode}
 
-	err = d.GetByCond(oldDb)
+	// 库配置只表达业务事实（挂在哪个实例的哪个凭证下）：凭证必须归属当前实例，
+	// 否则投影时无法挂到该实例的凭证节点下（或串挂到其他实例污染资源树）
+	if authCert.ResourceType != consts.ResourceTypeDbInstance || authCert.ResourceCode != dbEntity.InstanceCode {
+		return errorx.NewBizI(ctx, imsg.ErrDbAuthCertMismatch, "acCode", dbEntity.AuthCertCode)
+	}
+
+	err = d.GetByCond(ctx, oldDb)
 	isCreate := dbEntity.Code == ""
 	if isCreate {
 		if err == nil {
@@ -131,7 +148,7 @@ func (d *dbAppImpl) SaveDb(ctx context.Context, dbEntity *entity.Db) error {
 		}
 		// 新建同样要过资源可达：功能码只说明「能建库」，挂到哪个凭证下必须判「能不能碰那个凭证」，
 		// 否则任何持码账号都能把库挂进他人凭证下污染资源树（与编辑分支的 old.Code 校验同一口径）
-		if err := d.accessApp.CheckByCode(ctx, int8(tagentity.TagTypeAuthCert), authCert.Name); err != nil {
+		if err := d.accessApp.CheckByCode(ctx, int8(tagentity.TagTypeAuthCert), authCert.Code); err != nil {
 			return err
 		}
 		// code 用 dbname_ 前缀 + 10 位随机串，业务层 Exists 查重后重试
@@ -155,16 +172,8 @@ func (d *dbAppImpl) SaveDb(ctx context.Context, dbEntity *entity.Db) error {
 		return d.Tx(ctx, func(ctx context.Context) error {
 			return d.Insert(ctx, dbEntity)
 		}, func(ctx context.Context) error {
-			// 将库关联至指定数据库授权凭证下
-			return d.tagApp.RelateTagsByCodeAndType(ctx, &tagdto.RelateTagsByCodeAndType{
-				Tags: []*tagdto.ResourceTag{{
-					Code: dbEntity.Code,
-					Type: tagentity.TagTypeDb,
-					Name: dbEntity.Name,
-				}},
-				ParentTagCode: authCert.Name,
-				ParentTagType: tagentity.TagTypeAuthCert,
-			})
+			// 库行已落库，由投影器按「实例 → 凭证 → 库」整树对账把新库节点挂到对应凭证下
+			return d.reconcileInstanceTags(ctx, dbEntity.InstanceCode)
 		})
 	}
 
@@ -173,7 +182,7 @@ func (d *dbAppImpl) SaveDb(ctx context.Context, dbEntity *entity.Db) error {
 		return errorx.NewBizI(ctx, imsg.ErrDbNameExist)
 	}
 
-	old, err := d.GetRepo().GetByCode(dbEntity.Code)
+	old, err := d.GetRepo().GetByCode(ctx, dbEntity.Code)
 	if err != nil {
 		return err
 	}
@@ -187,8 +196,8 @@ func (d *dbAppImpl) SaveDb(ctx context.Context, dbEntity *entity.Db) error {
 	}
 	// 换挂凭证等于改变资源的授权面：新凭证同样必须可达，否则可把库挪进他人凭证下藏起来。
 	// 判定必须在关连接等副作用之前，被拒时不留半截状态
-	if authCert.Name != old.AuthCertName {
-		if err := d.accessApp.CheckByCode(ctx, int8(tagentity.TagTypeAuthCert), authCert.Name); err != nil {
+	if authCert.Code != old.AuthCertCode {
+		if err := d.accessApp.CheckByCode(ctx, int8(tagentity.TagTypeAuthCert), authCert.Code); err != nil {
 			return err
 		}
 	}
@@ -211,15 +220,16 @@ func (d *dbAppImpl) SaveDb(ctx context.Context, dbEntity *entity.Db) error {
 		}
 		return nil
 	}, func(ctx context.Context) error {
-		if old.Name != dbEntity.Name {
-			if err := d.tagApp.UpdateTagName(ctx, tagentity.TagTypeDb, old.Code, dbEntity.Name); err != nil {
+		// 库名/挂载凭证/所属实例变更都会改变标签子树，由唯一投影写者整树对账（含改名与迁移）
+		if old.Name == dbEntity.Name && authCert.Code == old.AuthCertCode && old.InstanceCode == dbEntity.InstanceCode {
+			return nil
+		}
+		if old.InstanceCode != dbEntity.InstanceCode {
+			if err := d.reconcileInstanceTags(ctx, old.InstanceCode); err != nil {
 				return err
 			}
 		}
-		if authCert.Name != old.AuthCertName {
-			return d.tagApp.ChangeParentTag(ctx, tagentity.TagTypeDb, old.Code, tagentity.TagTypeAuthCert, authCert.Name)
-		}
-		return nil
+		return d.reconcileInstanceTags(ctx, dbEntity.InstanceCode)
 	}); err != nil {
 		return err
 	}
@@ -233,7 +243,7 @@ func (d *dbAppImpl) SaveDb(ctx context.Context, dbEntity *entity.Db) error {
 }
 
 func (d *dbAppImpl) Delete(ctx context.Context, dbCode string) error {
-	db, err := d.GetRepo().GetByCode(dbCode)
+	db, err := d.GetRepo().GetByCode(ctx, dbCode)
 	if err != nil {
 		return err
 	}
@@ -253,10 +263,8 @@ func (d *dbAppImpl) Delete(ctx context.Context, dbCode string) error {
 		}, func(ctx context.Context) error {
 			return d.dbSQLExecApp.DeleteBy(ctx, &entity.DbSQLExec{DbCode: db.Code})
 		}, func(ctx context.Context) error {
-			return d.tagApp.DeleteTagByParam(ctx, &tagdto.DelResourceTag{
-				ResourceCode: db.Code,
-				ResourceType: tagentity.TagTypeDb,
-			})
+			// 库行已删，由投影器重算所属实例的标签子树，收敛掉该库节点及其后代
+			return d.reconcileInstanceTags(ctx, db.InstanceCode)
 		}); err != nil {
 		return err
 	}
@@ -270,7 +278,7 @@ func (d *dbAppImpl) Delete(ctx context.Context, dbCode string) error {
 func (d *dbAppImpl) GetDbConn(ctx context.Context, dbCode string, dbName string) (*dbi.DbConn, error) {
 	// 连接层统一进行数据权限校验，避免各操作接口遗漏鉴权
 	// 注意：校验须在连接缓存(dbm.GetCachePool)之外执行，否则缓存命中时会绕过鉴权
-	db, err := d.GetRepo().GetByCode(dbCode)
+	db, err := d.GetRepo().GetByCode(ctx, dbCode)
 	if err != nil {
 		return nil, err
 	}
@@ -289,18 +297,22 @@ func (d *dbAppImpl) GetDbConn(ctx context.Context, dbCode string, dbName string)
 		// 底层错误原样透传，避免把「不享有」或配置故障错报成「不存在」
 		return nil, err
 	}
-	authCert, err := d.resourceAuthCertApp.GetAuthCert(db.AuthCertName)
+	authCert, err := d.resourceAuthCertApp.GetAuthCert(db.AuthCertCode)
 	if err != nil {
 		return nil, err
 	}
 	fp := resourceapp.Fingerprint(&instance.ResourceSnapshot, authCert)
 
-	return dbm.GetDbConn(ctx, db.Code, fp, dbName, func() (*dbi.DbInfo, error) {
-		di, err := d.dbInstanceApp.ToDbInfo(ctx, instance, db.AuthCertName, dbName)
+	return dbm.GetDbConn(ctx, instance.Code, db.Code, fp, dbName, func(opCtx context.Context) (*dbi.DbInfo, error) {
+		di, err := d.dbInstanceApp.ToDbInfo(opCtx, instance, db.AuthCertCode, dbName)
 		if err != nil {
 			return nil, err
 		}
-		di.CodePath = d.tagApp.ListTagPathByTypeAndCode(int8(tagentity.TagTypeDb), db.Code)
+		codePaths, err := d.tagApp.ListTagPathByTypeAndCode(opCtx, int8(tagentity.TagTypeDb), db.Code)
+		if err != nil {
+			return nil, err
+		}
+		di.CodePath = codePaths
 		di.DbCode = db.Code
 
 		// di.Database 已由 ToDbInfo 单点解析为纯库名；t_db.Database 是空格分隔的纯库名允许列表，
@@ -315,7 +327,7 @@ func (d *dbAppImpl) GetDbConn(ctx context.Context, dbCode string, dbName string)
 }
 
 func (d *dbAppImpl) GetDbConnByInstanceCode(ctx context.Context, instanceCode string) (*dbi.DbConn, error) {
-	dbs, err := d.GetRepo().SelectByCond(&entity.Db{InstanceCode: instanceCode}, "id", "code", "database")
+	dbs, err := d.GetRepo().SelectByCond(ctx, &entity.Db{InstanceCode: instanceCode}, "id", "code", "database")
 	if err != nil {
 		return nil, errorx.NewBiz("failed to get database list")
 	}
@@ -334,7 +346,7 @@ func (d *dbAppImpl) GetDbTypesByDbCodes(ctx context.Context, dbCodes []string) (
 		return dbTypes, nil
 	}
 
-	dbs, err := d.GetRepo().SelectByCond(model.NewCond().In("code", dbCodes), "code", "instance_code")
+	dbs, err := d.GetRepo().SelectByCond(ctx, model.NewCond().In("code", dbCodes), "code", "instance_code")
 	if err != nil {
 		return nil, errorx.NewBiz("failed to get database list by codes")
 	}

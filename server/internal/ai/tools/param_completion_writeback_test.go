@@ -20,13 +20,13 @@ import (
 //
 // 只把补全值合并进内存 args 时，工具能用真凭证执行成功，历史里那条 tool_call 的 arguments 却
 // 仍是模型最初提交的空值 —— 审计与前端回显同实际执行不一致（真机核实：output 里是用户选的凭证，
-// payload 的 authCertName 为空）。回写原先只挂在 ResumeParamCompletion 的 eino 分支上，而真机实际
+// payload 的 authCertCode 为空）。回写原先只挂在 ResumeParamCompletion 的 eino 分支上，而真机实际
 // 走的是 TryApplyResumedParams 的缓存分支，它 apply 成功后直接 return，整段回写被跳过。
 // 下面两条守卫分别锁住「回写确实发生」与「没有恢复分支绕过绑定」。
 
 // probeCompletionArgs 参数补全测试用的探针工具参数（不用真实工具名与其 struct，避免污染注册表）
 type probeCompletionArgs struct {
-	AuthCertName string `json:"authCertName"`
+	AuthCertCode string `json:"authCertCode"`
 	Command      string `json:"command"`
 	Remark       string `json:"remark"`
 }
@@ -64,7 +64,7 @@ func newWriteBackStore(t *testing.T) *writeBackFakeStore {
 		ToolCalls: []schema.ToolCall{{
 			ID:       "call_probe",
 			Type:     "function",
-			Function: schema.FunctionCall{Name: "ProbeCompletionTool", Arguments: `{"authCertName":"","command":"date","remark":"r"}`},
+			Function: schema.FunctionCall{Name: "ProbeCompletionTool", Arguments: `{"authCertCode":"","command":"date","remark":"r"}`},
 		}},
 	}}}
 	restore := session.DefaultSessionStore
@@ -77,17 +77,17 @@ func TestApplyResumedPayloadWritesBackFinalArgs(t *testing.T) {
 	store := newWriteBackStore(t)
 	args := &probeCompletionArgs{Command: "date", Remark: "r"}
 
-	require.NoError(t, applyResumedPayload(context.Background(), "call_probe", collx.M{"authCertName": "tVUcRFKwOC"}, args))
+	require.NoError(t, applyResumedPayload(context.Background(), "call_probe", collx.M{"authCertCode": "tVUcRFKwOC"}, args))
 
 	// 内存参数生效，且 payload 未提及的字段保留原值
-	require.Equal(t, "tVUcRFKwOC", args.AuthCertName)
+	require.Equal(t, "tVUcRFKwOC", args.AuthCertCode)
 	require.Equal(t, "date", args.Command)
 
 	// 回写必须落到存储层，且写的是补全后的最终参数（不是模型最初的空值）
 	require.Len(t, store.updated, 1, "补全值必须回写历史 tool_call 记录")
 	finalArgs := store.updated[0].ToolCalls[0].Function.Arguments
 	require.Contains(t, finalArgs, "tVUcRFKwOC")
-	require.NotContains(t, finalArgs, `"authCertName":""`)
+	require.NotContains(t, finalArgs, `"authCertCode":""`)
 }
 
 func TestApplyResumedPayloadDoesNotWriteBackWhenMergeFails(t *testing.T) {
@@ -104,8 +104,8 @@ func TestApplyResumedPayloadWithoutToolCallIdSkipsWriteBack(t *testing.T) {
 	args := &probeCompletionArgs{Command: "date"}
 
 	// 无 toolCallId 时无法定位记录：只合并内存参数，不做无目标的库查询（也不该 panic）
-	require.NoError(t, applyResumedPayload(context.Background(), "", collx.M{"authCertName": "c1"}, args))
-	require.Equal(t, "c1", args.AuthCertName)
+	require.NoError(t, applyResumedPayload(context.Background(), "", collx.M{"authCertCode": "c1"}, args))
+	require.Equal(t, "c1", args.AuthCertCode)
 	require.Empty(t, store.updated)
 }
 

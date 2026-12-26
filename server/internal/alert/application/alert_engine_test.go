@@ -101,7 +101,7 @@ func eventKey(ruleId uint64, resourceCode string) string {
 	return fmt.Sprintf("%d:%s", ruleId, resourceCode)
 }
 
-func (m *mockEventApp) GetAlertEventList(condition *entity.AlertEventQuery, orderBy ...string) (*model.PageResult[*entity.AlertEvent], error) {
+func (m *mockEventApp) GetAlertEventList(ctx context.Context, condition *entity.AlertEventQuery, orderBy ...string) (*model.PageResult[*entity.AlertEvent], error) {
 	return nil, nil
 }
 
@@ -212,7 +212,7 @@ func (m *mockEventApp) GetTopByNotifyCount(ctx context.Context, limit int) ([]*e
 	return nil, nil
 }
 
-func (m *mockEventApp) ListActiveFiring() ([]*entity.AlertEvent, error) {
+func (m *mockEventApp) ListActiveFiring(ctx context.Context) ([]*entity.AlertEvent, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	events := make([]*entity.AlertEvent, 0, len(m.activeEvents))
@@ -298,7 +298,7 @@ type mockNotifyPolicyApp struct {
 func (m *mockNotifyPolicyApp) SaveAlertNotifyPolicy(ctx context.Context, policy *entity.AlertNotifyPolicy) error {
 	return nil
 }
-func (m *mockNotifyPolicyApp) GetAlertNotifyPolicyList(condition *entity.AlertNotifyPolicyQuery, orderBy ...string) (*model.PageResult[*entity.AlertNotifyPolicy], error) {
+func (m *mockNotifyPolicyApp) GetAlertNotifyPolicyList(ctx context.Context, condition *entity.AlertNotifyPolicyQuery, orderBy ...string) (*model.PageResult[*entity.AlertNotifyPolicy], error) {
 	return nil, nil
 }
 func (m *mockNotifyPolicyApp) DeleteNotifyPolicy(ctx context.Context, id uint64) error { return nil }
@@ -625,7 +625,7 @@ func Test14_AddToGroup(t *testing.T) {
 	rule := makeRule(1, 1, 1, 0)
 	event := &entity.AlertEvent{Id: 10, ResourceCode: "res-100", Status: entity.AlertEventStatusFiring}
 
-	engine.addToGroup(rule, event)
+	engine.addToGroup(context.Background(), rule, event)
 
 	key := groupKey{RuleId: 1, ResourceCode: "res-100"}
 	group, ok := engine.pendingGroups[key]
@@ -643,7 +643,7 @@ func Test15_FlushGroupsGroupWait(t *testing.T) {
 	rule.NotifyConfig = &entity.AlertNotifyConfig{GroupWait: 1} // 1秒等待
 
 	event := &entity.AlertEvent{Id: 10, ResourceCode: "res-100", Status: entity.AlertEventStatusFiring}
-	engine.addToGroup(rule, event)
+	engine.addToGroup(context.Background(), rule, event)
 
 	// FirstFire 设为2秒前，满足 GroupWait=1 的条件
 	key := groupKey{RuleId: 1, ResourceCode: "res-100"}
@@ -662,7 +662,7 @@ func Test16_FlushGroupsGroupWaitNotMet(t *testing.T) {
 	rule.NotifyConfig = &entity.AlertNotifyConfig{GroupWait: 60}
 
 	event := &entity.AlertEvent{Id: 10, ResourceCode: "res-100", Status: entity.AlertEventStatusFiring}
-	engine.addToGroup(rule, event)
+	engine.addToGroup(context.Background(), rule, event)
 
 	engine.flushGroups()
 
@@ -677,7 +677,7 @@ func Test17_FlushGroupsCleanup(t *testing.T) {
 	rule.NotifyConfig = &entity.AlertNotifyConfig{GroupWait: 0}
 
 	event := &entity.AlertEvent{Id: 10, ResourceCode: "res-100", Status: entity.AlertEventStatusRecovered}
-	engine.addToGroup(rule, event)
+	engine.addToGroup(context.Background(), rule, event)
 
 	engine.flushGroups()
 
@@ -993,7 +993,7 @@ func Test33_AddToGroupResumesAfterRestart(t *testing.T) {
 		NotifyCount: 1, LastNotifyTime: &notifyTime,
 		FirstTriggerTime: notifyTime.Add(-time.Hour), LastTriggerTime: time.Now(),
 	}
-	engine.addToGroup(rule, resumed)
+	engine.addToGroup(context.Background(), rule, resumed)
 
 	group, ok := engine.pendingGroups[groupKey{RuleId: 1, ResourceCode: "res-100"}]
 	if !ok {
@@ -1014,7 +1014,7 @@ func Test33_AddToGroupResumesAfterRestart(t *testing.T) {
 		Id: 11, ResourceCode: "res-200", Status: entity.AlertEventStatusFiring,
 		FirstTriggerTime: time.Now().Add(-time.Minute), LastTriggerTime: time.Now(),
 	}
-	engine.addToGroup(rule, fresh)
+	engine.addToGroup(context.Background(), rule, fresh)
 	freshGroup, ok := engine.pendingGroups[groupKey{RuleId: 1, ResourceCode: "res-200"}]
 	if !ok {
 		t.Fatal("未通知过的事件仍须入组等待首次通知")
@@ -1038,11 +1038,11 @@ func TestActiveEventAlwaysEntersGroupAtBothCallSites(t *testing.T) {
 	}
 	text := stripLineComments(string(source))
 
-	// 先确认扫描面没空跑：三处入组调用（新建/并发竞争/已活跃）必须都在。
-	// 不钉接收者字面量：`a.` 换成 `e.`/`engine.` 的重命名与本缺陷无关，把它编进判据只会造误报；
-	// 靠「个数必须等于 3」这条计数断言防空跑已经足够
-	if got := strings.Count(text, "addToGroup(rule,"); got != 3 {
-		t.Fatalf("addToGroup 调用点应为 3 处（新建/并发竞争/已活跃），实际 %d 处：本判据已失配", got)
+	// 先确认扫描面没空跑：三处入组调用（新建/并发竞争/已活跃）加一处函数定义必须都在。
+	// 不钉接收者与 ctx 参数名字面量：`a.` 换成 `e.`/`engine.`、ctx 变量改名都与本缺陷无关，
+	// 把它们编进判据只会造误报；靠「定义 1 + 调用 3 = 4」这条计数断言防空跑已经足够
+	if got := strings.Count(text, "addToGroup("); got != 4 {
+		t.Fatalf("addToGroup 定义与调用点应为 4 处（定义/新建/并发竞争/已活跃），实际 %d 处：本判据已失配", got)
 	}
 
 	// 已通知过不得再成为排除理由：这道门是本轮修的缺陷本体

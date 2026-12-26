@@ -39,6 +39,7 @@ const makeNode = (key: string, kind: string, label: string, params?: Record<stri
     kind,
     label,
     hasChildren: true,
+    path: [],
     params: params ?? {},
 });
 
@@ -51,12 +52,12 @@ beforeEach(() => {
 });
 
 it('菜单类节点的作用对象走单源转义，不把 i18n key 交出去', () => {
-    const index = new Map([['db.table', makeNode('db.table', 'db/table-menu', 'db.table')]]);
+    const index = new Map([['db.table', { ...makeNode('db.table', 'db/table-menu', ''), labelKey: 'db.table' }]]);
 
     const view = resolveActionView(makeTree(index), 'db.table');
 
     expect(view?.label).not.toBe('db.table');
-    expect(view?.label, '菜单节点的 label 应被翻译成可读文案').toBeTruthy();
+    expect(view?.label, '菜单节点的 labelKey 应被翻译成可读文案').toBeTruthy();
 });
 
 it('原始名称与 displayLabel 覆盖按原样展示', () => {

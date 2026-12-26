@@ -57,57 +57,36 @@ type Repo[T model.ModelI] interface {
 	// SelectBySQL 根据sql语句查询数据，使用 ctx 绑定的连接
 	SelectBySQL(ctx context.Context, sql string, res any, params ...any) error
 
-	// GetById 根据实体id查询
-	GetById(id uint64, cols ...string) (T, error)
+	// GetById 根据实体id查询（读取走 ctx 绑定连接：事务内能读到本事务尚未提交的写入）
+	GetById(ctx context.Context, id uint64, cols ...string) (T, error)
 
 	// GetByIds 根据实体ids查询
-	GetByIds(ids []uint64, cols ...string) ([]T, error)
+	GetByIds(ctx context.Context, ids []uint64, cols ...string) ([]T, error)
 
 	// GetByCond 根据实体条件查询实体信息（单个结果集）
 	//  -  cond 支持普通结构体或*model.QueryCond。如果cond为model.QueryCond，则需要使用Dest方法绑定值的指针
-	GetByCond(cond any) error
+	GetByCond(ctx context.Context, cond any) error
 
 	// SelectByCondToAny 根据条件查询数据映射至res
-	SelectByCondToAny(cond any, res any) error
+	SelectByCondToAny(ctx context.Context, cond any, res any) error
 
 	// SelectByCond 根据条件查询模型实例数组
-	SelectByCond(cond any, cols ...string) ([]T, error)
+	SelectByCond(ctx context.Context, cond any, cols ...string) ([]T, error)
 
 	// PageByCond 根据查询条件分页查询
-	PageByCond(cond any, pageParam model.PageParam, cols ...string) (*model.PageResult[T], error)
+	PageByCond(ctx context.Context, cond any, pageParam model.PageParam, cols ...string) (*model.PageResult[T], error)
 
 	// CountByCond 根据指定条件统计model表的数量。SQL 出错时返回 error，不与「统计为 0」混淆
-	CountByCond(cond any) (int64, error)
-
-	// CountByCondCtx 同 CountByCond，但使用 ctx 里绑定的事务连接。
-	// 事务内统计自己刚写入的行必须用它，否则会读成事务开始前的旧值
-	CountByCondCtx(ctx context.Context, cond any) (int64, error)
+	CountByCond(ctx context.Context, cond any) (int64, error)
 
 	// Exists 根据指定条件判断是否存在数据。
 	//
-	// 带 ctx：事务内做「先查重再写入」的存在性判断必须用它，它走 ctx 绑定的事务连接，
-	// 能看见本事务尚未提交的写入
+	// 事务内做「先查重再写入」的存在性判断优先用它（LIMIT 1 比 count(*) 便宜）；它与其他读入口
+	// 一样走 ctx 绑定连接，传入事务 ctx 即可看见本事务尚未提交的写入
 	Exists(ctx context.Context, cond any) (bool, error)
 
 	// SelectByCondWithOffset 根据条件查询数据并支持 offset + limit 分页
-	SelectByCondWithOffset(cond any, limit int, offset int) ([]T, error)
-
-	// ---- ctx 读入口：事务内读取本事务刚写入的行必须用它们（非 ctx 版走连接池，读不到未提交数据）----
-
-	// GetByIdCtx 同 GetById，但使用 ctx 绑定的事务连接
-	GetByIdCtx(ctx context.Context, id uint64, cols ...string) (T, error)
-
-	// GetByCondCtx 同 GetByCond，但使用 ctx 绑定的事务连接
-	GetByCondCtx(ctx context.Context, cond any) error
-
-	// SelectByCondToAnyCtx 同 SelectByCondToAny，但使用 ctx 绑定的事务连接
-	SelectByCondToAnyCtx(ctx context.Context, cond any, res any) error
-
-	// SelectByCondCtx 同 SelectByCond，但使用 ctx 绑定的事务连接
-	SelectByCondCtx(ctx context.Context, cond any, cols ...string) ([]T, error)
-
-	// PageByCondCtx 同 PageByCond，但使用 ctx 绑定的事务连接
-	PageByCondCtx(ctx context.Context, cond any, pageParam model.PageParam, cols ...string) (*model.PageResult[T], error)
+	SelectByCondWithOffset(ctx context.Context, cond any, limit int, offset int) ([]T, error)
 }
 
 var _ (Repo[*model.Model]) = (*RepoImpl[*model.Model])(nil)
@@ -123,21 +102,33 @@ type RepoImpl[T model.ModelI] struct {
 }
 
 func (br *RepoImpl[T]) Insert(ctx context.Context, e T) error {
+	if isNilModel(e) {
+		return gormx.ErrNilModel
+	}
 	return gormx.Insert(ctx, br.fillBaseInfo(ctx, e))
 }
 
 func (br *RepoImpl[T]) InsertIfAbsent(ctx context.Context, e T, conflictColumns ...string) error {
+	if isNilModel(e) {
+		return gormx.ErrNilModel
+	}
 	return gormx.InsertIfAbsent(ctx, br.fillBaseInfo(ctx, e), conflictColumns...)
 }
 
 func (br *RepoImpl[T]) BatchInsert(ctx context.Context, es []T) error {
 	for _, e := range es {
+		if isNilModel(e) {
+			return gormx.ErrNilModel
+		}
 		br.fillBaseInfo(ctx, e)
 	}
 	return gormx.BatchInsert[T](ctx, es)
 }
 
 func (br *RepoImpl[T]) UpdateById(ctx context.Context, e T, columns ...string) error {
+	if isNilModel(e) {
+		return gormx.ErrNilModel
+	}
 	return gormx.UpdateById(ctx, br.fillBaseInfo(ctx, e), columns...)
 }
 
@@ -147,6 +138,9 @@ func (br *RepoImpl[T]) UpdateById(ctx context.Context, e T, columns ...string) e
 // 而驱动口径下把相同值写回去也是 0 行。需要按行数判「有没有抢到这次流转」的调用方，
 // 应写在名字就说明意图的业务方法里，并确保 SET 的值必然不同于旧值（如带 status=旧状态 的条件）
 func (br *RepoImpl[T]) UpdateByCond(ctx context.Context, values any, cond any) (int64, error) {
+	if e, ok := values.(T); ok && isNilModel(e) {
+		return 0, gormx.ErrNilModel
+	}
 	return gormx.UpdateByCond(ctx, br.GetModel(), br.normalizeUpdateValues(ctx, values), toQueryCond(cond))
 }
 
@@ -163,6 +157,9 @@ func (br *RepoImpl[T]) UpdateColsByCond(ctx context.Context, patch Patch, cond a
 }
 
 func (br *RepoImpl[T]) Save(ctx context.Context, e T) error {
+	if isNilModel(e) {
+		return gormx.ErrNilModel
+	}
 	if e.IsCreate() {
 		return br.Insert(ctx, e)
 	}
@@ -192,82 +189,56 @@ func (br *RepoImpl[T]) SelectBySQL(ctx context.Context, sql string, res any, par
 	return gormx.SelectBySQL(ctx, sql, res, params...)
 }
 
-func (br *RepoImpl[T]) GetById(id uint64, cols ...string) (T, error) {
+func (br *RepoImpl[T]) GetById(ctx context.Context, id uint64, cols ...string) (T, error) {
 	e := br.NewModel()
-	return e, gormx.GetById(e, id, withIdColumn(cols)...)
+	return e, gormx.GetById(ctx, e, id, withIdColumn(cols)...)
 }
 
-func (br *RepoImpl[T]) GetByIds(ids []uint64, cols ...string) ([]T, error) {
+func (br *RepoImpl[T]) GetByIds(ctx context.Context, ids []uint64, cols ...string) ([]T, error) {
 	// 没有指定任何 id 时绝不能退化成「无条件查询」：那会把整张表当作这些 id 的结果返回
 	if len(ids) == 0 {
 		return []T{}, nil
 	}
 	var models []T
-	return models, br.SelectByCondToAny(model.NewCond().In(model.IdColumn, ids).Columns(withIdColumn(cols)...), &models)
+	return models, br.SelectByCondToAny(ctx, model.NewCond().In(model.IdColumn, ids).Columns(withIdColumn(cols)...), &models)
 }
 
-func (br *RepoImpl[T]) GetByCond(cond any) error {
-	return gormx.GetByCond(br.GetModel(), toQueryCond(cond))
+func (br *RepoImpl[T]) GetByCond(ctx context.Context, cond any) error {
+	return gormx.GetByCond(ctx, br.GetModel(), toQueryCond(cond))
 }
 
-func (br *RepoImpl[T]) SelectByCondToAny(cond any, res any) error {
-	return gormx.SelectByCond(br.GetModel(), toQueryCond(cond).Dest(res))
+func (br *RepoImpl[T]) SelectByCondToAny(ctx context.Context, cond any, res any) error {
+	// Dest 写在条件副本上：条件是引用语义且常被复用，就地写入会把本次的输出去向泄漏给后续查询
+	return gormx.SelectByCond(ctx, br.GetModel(), toQueryCond(cond).Clone().Dest(res))
 }
 
 // SelectByCond 根据条件查询实体列表。
 //
 // 列投影有两个声明口，优先级：显式 cols 参数 > cond 里声明的 Columns。cols 为空时
 // 完全沿用 cond 的投影（不会清空）；指定了 cols 则以它为准并自动补上主键列
-func (br *RepoImpl[T]) SelectByCond(cond any, cols ...string) ([]T, error) {
+func (br *RepoImpl[T]) SelectByCond(ctx context.Context, cond any, cols ...string) ([]T, error) {
 	var models []T
-	return models, br.SelectByCondToAny(projectCond(toQueryCond(cond), cols), &models)
+	return models, br.SelectByCondToAny(ctx, projectCond(toQueryCond(cond), cols), &models)
 }
 
 // PageByCond 根据条件分页查询。列投影的优先级与 SelectByCond 一致：
 // 显式 cols 参数 > cond 里声明的 Columns，cols 为空时沿用 cond 的投影
-func (br *RepoImpl[T]) PageByCond(cond any, pageParam model.PageParam, cols ...string) (*model.PageResult[T], error) {
+func (br *RepoImpl[T]) PageByCond(ctx context.Context, cond any, pageParam model.PageParam, cols ...string) (*model.PageResult[T], error) {
 	var models []T
-	return gormx.PageByCond(br.GetModel(), projectCond(toQueryCond(cond), cols), pageParam, models)
+	return gormx.PageByCond(ctx, br.GetModel(), projectCond(toQueryCond(cond), cols), pageParam, models)
 }
 
-func (br *RepoImpl[T]) CountByCond(cond any) (int64, error) {
-	return gormx.CountByCond(br.GetModel(), toQueryCond(cond))
-}
-
-func (br *RepoImpl[T]) CountByCondCtx(ctx context.Context, cond any) (int64, error) {
-	return gormx.CountByCondCtx(ctx, br.GetModel(), toQueryCond(cond))
+func (br *RepoImpl[T]) CountByCond(ctx context.Context, cond any) (int64, error) {
+	return gormx.CountByCond(ctx, br.GetModel(), toQueryCond(cond))
 }
 
 func (br *RepoImpl[T]) Exists(ctx context.Context, cond any) (bool, error) {
 	return gormx.Exists(ctx, br.GetModel(), toQueryCond(cond))
 }
 
-func (br *RepoImpl[T]) GetByIdCtx(ctx context.Context, id uint64, cols ...string) (T, error) {
-	e := br.NewModel()
-	return e, gormx.GetByIdCtx(ctx, e, id, withIdColumn(cols)...)
-}
-
-func (br *RepoImpl[T]) GetByCondCtx(ctx context.Context, cond any) error {
-	return gormx.GetByCondCtx(ctx, br.GetModel(), toQueryCond(cond))
-}
-
-func (br *RepoImpl[T]) SelectByCondToAnyCtx(ctx context.Context, cond any, res any) error {
-	return gormx.SelectByCondCtx(ctx, br.GetModel(), toQueryCond(cond).Dest(res))
-}
-
-func (br *RepoImpl[T]) SelectByCondCtx(ctx context.Context, cond any, cols ...string) ([]T, error) {
+func (br *RepoImpl[T]) SelectByCondWithOffset(ctx context.Context, cond any, limit int, offset int) ([]T, error) {
 	var models []T
-	return models, br.SelectByCondToAnyCtx(ctx, projectCond(toQueryCond(cond), cols), &models)
-}
-
-func (br *RepoImpl[T]) PageByCondCtx(ctx context.Context, cond any, pageParam model.PageParam, cols ...string) (*model.PageResult[T], error) {
-	var models []T
-	return gormx.PageByCondCtx(ctx, br.GetModel(), projectCond(toQueryCond(cond), cols), pageParam, models)
-}
-
-func (br *RepoImpl[T]) SelectByCondWithOffset(cond any, limit int, offset int) ([]T, error) {
-	var models []T
-	err := gormx.NewQuery(br.GetModel(), toQueryCond(cond)).GenGdb().Limit(limit).Offset(offset).Find(&models).Error
+	err := gormx.NewQuery(br.GetModel(), toQueryCond(cond)).GenGdb(ctx).Limit(limit).Offset(offset).Find(&models).Error
 	if err != nil {
 		return nil, err
 	}
@@ -302,6 +273,9 @@ func (br *RepoImpl[T]) initModelType() {
 
 // 从上下文获取登录账号信息，并赋值至实体
 func (br *RepoImpl[T]) fillBaseInfo(ctx context.Context, e T) T {
+	if isNilModel(e) {
+		return e
+	}
 	e.FillBaseInfo(contextx.GetLoginAccount(ctx))
 	// 主键生成策略（可选能力位，见 model.IdGenerator）：实体实现了它且主键为 0（本次是新增）
 	// 时由它发号，否则保持数据库自增。顺序必须在 FillBaseInfo 之后：FillBaseInfo 正是以
@@ -324,7 +298,7 @@ func (br *RepoImpl[T]) fillBaseInfo(ctx context.Context, e T) T {
 // 同一条契约在实体路径成立、在 map 路径失效
 func (br *RepoImpl[T]) normalizeUpdateValues(ctx context.Context, values any) any {
 	e, ok := values.(T)
-	if !ok {
+	if !ok || isNilModel(e) {
 		return values
 	}
 	entity := copyEntity(e)
@@ -337,6 +311,15 @@ func (br *RepoImpl[T]) normalizeUpdateValues(ctx context.Context, values any) an
 	// 主键必须为空：否则 UPDATE 会带上主键条件，并把 id 写进 SET 而改写主键列
 	entity.SetId(0)
 	return entity
+}
+
+// isNilModel 判断实体是否为空接口或 nil 指针：对 nil 实体调用方法会直接解引用 panic
+func isNilModel(e any) bool {
+	if e == nil {
+		return true
+	}
+	rv := reflect.ValueOf(e)
+	return rv.Kind() == reflect.Pointer && rv.IsNil()
 }
 
 // copyEntity 浅拷贝实体指针指向的结构体，返回独立副本

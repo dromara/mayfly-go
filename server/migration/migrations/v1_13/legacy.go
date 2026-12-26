@@ -176,11 +176,11 @@ type legacyTagTree struct {
 
 func (legacyTagTree) TableName() string { return "t_tag_tree" }
 
-// legacyAuthCert 授权凭证行（迁移默认凭证查重用）
+// legacyAuthCert 授权凭证行（v1.13 迁移完成后的凭证列结构，身份列已统一为 code）
 type legacyAuthCert struct {
 	Id             uint64 `gorm:"column:id;primaryKey"`
 	IsDeleted      int8   `gorm:"column:is_deleted"`
-	Name           string `gorm:"column:name"`
+	Code           string `gorm:"column:code"`
 	ResourceCode   string `gorm:"column:resource_code"`
 	ResourceType   int8   `gorm:"column:resource_type"`
 	Type           int8   `gorm:"column:type"`

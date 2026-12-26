@@ -7,7 +7,6 @@ import (
 	"mayfly-go/pkg/utils/anyx"
 	"mayfly-go/pkg/utils/collx"
 	"mayfly-go/pkg/utils/stringx"
-	"strings"
 
 	"github.com/spf13/cast"
 )
@@ -47,10 +46,7 @@ func (dd *DMMetadata) GetDbNames() ([]string, error) {
 }
 
 func (dd *DMMetadata) GetTables(tableNames ...string) ([]dbi.Table, error) {
-	dialect := dd.di.GetDialect()
-	names := strings.Join(collx.ArrayMap[string, string](tableNames, func(val string) string {
-		return fmt.Sprintf("'%s'", dbi.QuoteEscape(dialect.Quoter().Trim(val)))
-	}), ",")
+	names := dbi.QuoteTableNames(dd.di, tableNames, dbi.QuoteEscape)
 
 	var res []map[string]any
 
@@ -88,10 +84,7 @@ func (dd *DMMetadata) GetTables(tableNames ...string) ([]dbi.Table, error) {
 
 // 获取列元信息, 如列名等
 func (dd *DMMetadata) GetColumns(tableNames ...string) ([]dbi.Column, error) {
-	dialect := dd.di.GetDialect()
-	tableName := strings.Join(collx.ArrayMap[string, string](tableNames, func(val string) string {
-		return fmt.Sprintf("'%s'", dbi.QuoteEscape(dialect.Quoter().Trim(val)))
-	}), ",")
+	tableName := dbi.QuoteTableNames(dd.di, tableNames, dbi.QuoteEscape)
 
 	_, res, err := dd.di.Query(fmt.Sprintf(metaSQL.Get(DM_COLUMN_MA_KEY), tableName))
 	if err != nil {

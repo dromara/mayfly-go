@@ -2,13 +2,12 @@
     <el-popover @before-enter="getMachineDetail" width="500" :title="$t('common.detail')" trigger="click">
         <template #reference>
             <el-link type="primary" class="machine-detail-link" :class="{ 'is-small': props.size == 'small' }">
-                <slot>{{ props.code }}</slot>
+                <slot>{{ $t('common.detail') }}</slot>
             </el-link>
         </template>
 
         <el-descriptions v-loading="state.loading" :size="props.size" :column="3" border label-width="90">
-            <el-descriptions-item :span="1" :label="$t('common.code')">{{ state.machineDetail.code }}</el-descriptions-item>
-            <el-descriptions-item :span="1" :label="$t('common.name')">{{ state.machineDetail.name }}</el-descriptions-item>
+            <el-descriptions-item :span="2" :label="$t('common.name')">{{ state.machineDetail.name }}</el-descriptions-item>
             <el-descriptions-item :span="1" :label="$t('machine.protocol')">{{ state.machineDetail.variant }}</el-descriptions-item>
 
             <el-descriptions-item :span="3" :label="$t('tag.relateTag')"><TagCodePath :code="state.machineDetail.code" /></el-descriptions-item>

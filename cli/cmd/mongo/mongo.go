@@ -193,7 +193,7 @@ func init() {
 
 	addRequiredCodeFlag := func(c *cobra.Command) {
 		shared.AddResourceCodeFlags(c, "mongo", i18n.T(i18n.MsgMongoFlagId))
-		c.MarkFlagRequired(shared.FlagCode)
+		shared.MarkResourceCodeRequired(c)
 	}
 
 	// mongo databases

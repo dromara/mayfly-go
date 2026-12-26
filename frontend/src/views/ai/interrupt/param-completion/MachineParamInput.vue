@@ -6,7 +6,7 @@
 
         <!-- 使用 MachineSelectTree 组件：单向传值 + 事件写回（不在对象属性上直接 v-model） -->
         <MachineSelectTree
-            :auth-cert-name="model.authCertName"
+            :auth-cert-code="model.authCertCode"
             :machine-code="model.machineCode"
             :machine-name="model.machineName"
             :machine-ip="model.machineIp"
@@ -14,7 +14,7 @@
             :username="model.username"
             :tag-path="model.tagPath"
             :disabled="readonly || isConfirmed"
-            @update:auth-cert-name="patch({ authCertName: $event })"
+            @update:auth-cert-code="patch({ authCertCode: $event })"
             @update:machine-code="patch({ machineCode: $event })"
             @update:machine-name="patch({ machineName: $event })"
             @update:machine-ip="patch({ machineIp: $event })"
@@ -24,7 +24,7 @@
         />
 
         <!-- 已选中的机器详细信息 -->
-        <div v-if="model.authCertName || model.machineCode" class="machine-param-input__detail">
+        <div v-if="model.authCertCode || model.machineCode" class="machine-param-input__detail">
             <div class="machine-param-input__detail-row">
                 <SvgIcon name="Monitor" :size="20" />
                 <div class="machine-param-input__detail-info">
@@ -33,7 +33,7 @@
                         {{ t('ai.interrupt.paramCompletion.machineIp') }}: {{ model.machineIp || '-' }}:{{ model.machinePort || '-' }}
                     </div>
                     <div class="machine-param-input__detail-meta">
-                        {{ t('ai.interrupt.paramCompletion.authCert') }}: {{ model.authCertName }} ({{ model.username || '-' }})
+                        {{ t('ai.interrupt.paramCompletion.authCert') }}: {{ model.username || '-' }}
                     </div>
                 </div>
                 <SvgIcon v-if="isConfirmed" class="text-success-readable" name="check" />
@@ -48,7 +48,7 @@ import { useI18n } from 'vue-i18n';
 import MachineSelectTree from '@/views/ops/machine/component/MachineSelectTree.vue';
 
 interface MachineParamValue {
-    authCertName: string;
+    authCertCode: string;
     machineCode: string;
     machineName: string;
     machineIp: string;
@@ -77,7 +77,7 @@ const props = withDefaults(defineProps<Props>(), {
 const { t } = useI18n();
 
 const emptyMachineValue = (): MachineParamValue => ({
-    authCertName: '',
+    authCertCode: '',
     machineCode: '',
     machineName: '',
     machineIp: '',
@@ -89,7 +89,7 @@ const emptyMachineValue = (): MachineParamValue => ({
 // 使用 defineModel 实现双向绑定（default 会被提升到 setup 外，必须内联字面量，不能引用本地变量）
 const machineValue = defineModel<MachineParamValue>('modelValue', {
     default: (): MachineParamValue => ({
-        authCertName: '',
+        authCertCode: '',
         machineCode: '',
         machineName: '',
         machineIp: '',
@@ -121,7 +121,7 @@ const getValues = () => {
     return {
         code: model.value.machineCode,
         params: {
-            authCertName: model.value.authCertName,
+            authCertCode: model.value.authCertCode,
             machineCode: model.value.machineCode,
             machineName: model.value.machineName,
             machineIp: model.value.machineIp,

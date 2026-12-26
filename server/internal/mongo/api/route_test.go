@@ -132,6 +132,27 @@ func TestMutatingRoutesDeclarePermission(t *testing.T) {
 			t.Errorf("%s must not hardcode the aggregate permission level, derive it from Classify", file)
 		}
 	}
+	// 先鉴权后取连接：getConn 会建立实例连接，未授权请求必须在校验权限码后即被拒绝，
+	// 不能因为连接失败返回的连接错误掩盖权限拒绝。
+	for _, item := range []struct{ file, fn string }{
+		{"mongo_cmd.go", "RunCommand"},
+		{"mongo_ops.go", "Aggregate"},
+	} {
+		content := readApiSource(t, item.file)
+		start := strings.Index(content, "func (m *Mongo) "+item.fn+"(")
+		if start < 0 {
+			t.Fatalf("%s: missing %s", item.file, item.fn)
+		}
+		body := content[start:]
+		if next := strings.Index(body[1:], "\nfunc "); next >= 0 {
+			body = body[:next+1]
+		}
+		perm := strings.Index(body, "m.requireCmdPerm(")
+		conn := strings.Index(body, "m.getConn(")
+		if perm < 0 || conn < 0 || perm > conn {
+			t.Errorf("%s %s must check requireCmdPerm before getConn", item.file, item.fn)
+		}
+	}
 }
 
 // TestPermissionCodeLiterals 权限码字面值属于跨语言契约的一部分。

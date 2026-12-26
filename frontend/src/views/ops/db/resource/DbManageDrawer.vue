@@ -1,7 +1,7 @@
 <template>
     <el-drawer v-model="visible" :size="'56%'" :destroy-on-close="true" append-to-body class="db-manage-drawer">
         <template #header>
-            <DrawerHeader :header="$t('db.manageDbTitle', { instName: instanceName || instanceCode })" :back="() => (visible = false)" />
+            <DrawerHeader :header="$t('db.manageDbTitle', { instName: instanceName || '-' })" :back="() => (visible = false)" />
         </template>
 
         <div class="ops-dialog-table">
@@ -26,9 +26,9 @@
                         <div class="mt-1 text-xs text-(--el-text-color-secondary)">{{ $t('db.noDbRecordTip') }}</div>
                     </div>
                 </template>
-                <!-- 库记录只存凭证标识（name），展示为可读用户名（凭证未加载/无用户名时回落标识） -->
-                <template #authCertName="{ data }">
-                    {{ certLabel(data.authCertName) }}
+                <!-- 库记录只存凭证标识（code），展示为可读用户名（公共引用解析被引用凭证，不回退内部编码） -->
+                <template #authCertCode="{ data }">
+                    {{ certLabel(data.authCertCode) }}
                 </template>
             </data-table>
         </div>
@@ -45,8 +45,11 @@ import { TableColumn } from '@/components/data-table';
 import { SearchItem } from '@/components/data-table/SearchForm';
 import { hasPerm } from '@/components/auth/auth';
 import { TagResourceTypeEnum } from '@/common/commonEnum';
+import { fetchAllPages } from '@/common/utils/pageFetch';
 import { Msg, useI18nDeleteConfirm } from '@/hooks/useI18n';
 import { resourceAuthCertApi } from '@/views/ops/tag/api';
+import { authCertUsername, resolvePublicAuthCertMap } from '@/views/ops/tag/authCertDisplay';
+import type { ResourceAuthCert } from '@/types/common';
 import { dbApi } from '../api';
 import { DbGetDbNamesMode } from '../enums';
 import DbRecordEdit from './DbRecordEdit.vue';
@@ -72,9 +75,9 @@ const dataTableRef = useTemplateRef<{ search: () => void }>('dataTableRef');
 
 const canSave = computed(() => hasPerm('db:save'));
 
-/** 凭证标识 → 可读用户名（库记录只持久化凭证 name；未加载或用户名为空时回落标识） */
-const certNameMap = ref<Record<string, string>>({});
-const certLabel = (name?: string) => (name ? certNameMap.value[name] ?? name : '-');
+/** 凭证标识 → 可读用户名/备注（库记录只持久化凭证 code；未加载或用户名为空时展示占位，不回退内部编码） */
+const certCodeMap = ref<Record<string, string>>({});
+const certLabel = (code?: string) => (code ? certCodeMap.value[code] ?? '-' : '-');
 // 凭证映射加载序号：快速切换实例/关闭重开时丢弃旧响应
 let certsSeq = 0;
 const loadAuthCerts = async () => {
@@ -83,34 +86,33 @@ const loadAuthCerts = async () => {
     }
     const seq = ++certsSeq;
     try {
-        // 循环翻页取全：只取首页会让超过单页上限的凭证回落成裸标识（用户名映射缺失）
-        const pageSize = 100;
+        // 循环翻页取全：只取首页会让超过单页上限的凭证映射缺失
+        const list = await fetchAllPages<ResourceAuthCert>(
+            (pageNum, pageSize) =>
+                resourceAuthCertApi.listByQuery.request({
+                    resourceCode: props.instanceCode,
+                    resourceType: TagResourceTypeEnum.DbInstance.value,
+                    pageNum,
+                    pageSize,
+                }),
+            100
+        );
+        if (seq !== certsSeq) {
+            return;
+        }
+        const publicCerts = await resolvePublicAuthCertMap(list);
+        if (seq !== certsSeq) {
+            return;
+        }
         const map: Record<string, string> = {};
-        for (let pageNum = 1; ; pageNum++) {
-            const res = await resourceAuthCertApi.listByQuery.request({
-                resourceCode: props.instanceCode,
-                resourceType: TagResourceTypeEnum.DbInstance.value,
-                pageNum,
-                pageSize,
-            });
-            if (seq !== certsSeq) {
-                return;
-            }
-            const list = res.list ?? [];
-            for (const c of list) {
-                map[c.name] = c.username || c.name;
-            }
-            if (!list.length || Object.keys(map).length >= (res.total ?? Object.keys(map).length) || list.length < pageSize) {
-                break;
-            }
+        for (const c of list) {
+            map[c.code] = authCertUsername(c, publicCerts) || '-';
         }
-        if (seq === certsSeq) {
-            certNameMap.value = map;
-        }
+        certCodeMap.value = map;
     } catch {
-        // 凭证列表取不到不影响库记录本身展示（回落凭证标识）
+        // 凭证列表取不到不影响库记录本身展示
         if (seq === certsSeq) {
-            certNameMap.value = {};
+            certCodeMap.value = {};
         }
     }
 };
@@ -134,14 +136,13 @@ const searchItems: SearchItem[] = [];
 
 const columns = computed<TableColumn[]>(() => [
     TableColumn.new('name', 'common.name'),
-    TableColumn.new('authCertName', 'db.acName')
-        .isSlot('authCertName')
-        .setSlotText<Db>((row) => certLabel(row.authCertName)),
+    TableColumn.new('authCertCode', 'db.acName')
+        .isSlot('authCertCode')
+        .setSlotText<Db>((row) => certLabel(row.authCertCode)),
     TableColumn.new('getDatabaseMode', 'db.getDbMode').typeTag(DbGetDbNamesMode),
     // 指定库名可能很长（空格分隔多个），溢出交给 tooltip，不撑破抽屉
     TableColumn.new('database', 'DB').setAutoWidthLimit(240),
     TableColumn.new('remark', 'common.remark').setAutoWidthLimit(200),
-    TableColumn.new('code', 'common.code'),
     TableColumn.new('action', 'common.operation')
         .fixedRight()
         .alignCenter()
@@ -160,7 +161,7 @@ const recordOps = (row: Db): DbRecordOpParams => ({
     name: row.name,
     getDatabaseMode: row.getDatabaseMode,
     database: row.database,
-    authCertName: row.authCertName,
+    authCertCode: row.authCertCode,
 });
 
 const reload = () => dataTableRef.value?.search();

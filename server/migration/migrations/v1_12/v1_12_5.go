@@ -9,7 +9,6 @@ import (
 
 	"github.com/go-gormigrate/gormigrate/v2"
 	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
 )
 
 // v1125 v1.12.5 批次迁移。
@@ -23,7 +22,7 @@ func v1125() []*gormigrate.Migration {
 				if !tx.Migrator().HasTable(&migrationx.LegacyV112DbSchemaBaseline{}) {
 					return tx.AutoMigrate(&migrationx.LegacyV112DbSchemaBaseline{})
 				}
-				if !tx.Migrator().HasColumn(&migrationx.LegacyV112DbSchemaBaseline{}, "scope_all") {
+				if !migrationx.ModelHasColumn(tx, &migrationx.LegacyV112DbSchemaBaseline{}, "scope_all") {
 					if err := tx.Migrator().AddColumn(&migrationx.LegacyV112DbSchemaBaseline{}, "ScopeAll"); err != nil {
 						return err
 					}
@@ -36,8 +35,8 @@ func v1125() []*gormigrate.Migration {
 					Db     string `gorm:"column:db"`
 					Table  string `gorm:"column:table"`
 				}
-				hasDbId := tx.Migrator().HasColumn("t_db_schema_baseline", "db_id")
-				hasDbCode := tx.Migrator().HasColumn("t_db_schema_baseline", "db_code")
+				hasDbId := migrationx.ColumnExists(tx, "t_db_schema_baseline", "db_id")
+				hasDbCode := migrationx.ColumnExists(tx, "t_db_schema_baseline", "db_code")
 				selectCols := "id, db, " + gormx.QuoteIdent(tx, "table")
 				if hasDbId {
 					selectCols += ", db_id"
@@ -79,7 +78,7 @@ func v1125() []*gormigrate.Migration {
 				if !tx.Migrator().HasTable(&dbentity.DbTransferLog{}) {
 					return tx.AutoMigrate(&dbentity.DbTransferLog{})
 				}
-				if !tx.Migrator().HasColumn(&dbentity.DbTransferLog{}, "run_id") {
+				if !migrationx.ModelHasColumn(tx, &dbentity.DbTransferLog{}, "run_id") {
 					if err := tx.Migrator().AddColumn(&dbentity.DbTransferLog{}, "RunId"); err != nil {
 						return err
 					}
@@ -97,7 +96,7 @@ func v1125() []*gormigrate.Migration {
 				if !tx.Migrator().HasTable(&dbentity.DbTransferCheckpoint{}) {
 					return tx.AutoMigrate(&dbentity.DbTransferCheckpoint{})
 				}
-				if !tx.Migrator().HasColumn(&dbentity.DbTransferCheckpoint{}, "config_fingerprint") {
+				if !migrationx.ModelHasColumn(tx, &dbentity.DbTransferCheckpoint{}, "config_fingerprint") {
 					if err := tx.Migrator().AddColumn(&dbentity.DbTransferCheckpoint{}, "ConfigFingerprint"); err != nil {
 						return err
 					}
@@ -165,12 +164,12 @@ func backfillDbTaskResourceCodes(tx *gorm.DB) error {
 			return err
 		}
 	}
-	if !tx.Migrator().HasColumn(&migrationx.LegacyV112DataSyncTask{}, "src_db_code") {
+	if !migrationx.ColumnExists(tx, "t_db_data_sync_task", "src_db_code") {
 		if err := tx.Migrator().AddColumn(&migrationx.LegacyV112DataSyncTask{}, "SrcDbCode"); err != nil {
 			return err
 		}
 	}
-	if !tx.Migrator().HasColumn(&migrationx.LegacyV112DataSyncTask{}, "target_db_code") {
+	if !migrationx.ColumnExists(tx, "t_db_data_sync_task", "target_db_code") {
 		if err := tx.Migrator().AddColumn(&migrationx.LegacyV112DataSyncTask{}, "TargetDbCode"); err != nil {
 			return err
 		}
@@ -181,12 +180,12 @@ func backfillDbTaskResourceCodes(tx *gorm.DB) error {
 			return err
 		}
 	}
-	if !tx.Migrator().HasColumn(&migrationx.LegacyV112DbTransferTask{}, "src_db_code") {
+	if !migrationx.ColumnExists(tx, "t_db_transfer_task", "src_db_code") {
 		if err := tx.Migrator().AddColumn(&migrationx.LegacyV112DbTransferTask{}, "SrcDbCode"); err != nil {
 			return err
 		}
 	}
-	if !tx.Migrator().HasColumn(&migrationx.LegacyV112DbTransferTask{}, "target_db_code") {
+	if !migrationx.ColumnExists(tx, "t_db_transfer_task", "target_db_code") {
 		if err := tx.Migrator().AddColumn(&migrationx.LegacyV112DbTransferTask{}, "TargetDbCode"); err != nil {
 			return err
 		}
@@ -205,14 +204,14 @@ func backfillDbTaskResourceCodes(tx *gorm.DB) error {
 		{"t_db_transfer_task", "target_db_id", `UPDATE t_db_transfer_task SET target_db_code = COALESCE((SELECT code FROM t_db WHERE t_db.id = t_db_transfer_task.target_db_id), '') WHERE mode = 1 AND target_db_id > 0 AND (target_db_code IS NULL OR target_db_code = '')`},
 	}
 	for _, statement := range statements {
-		if !tx.Migrator().HasColumn(statement.table, statement.column) {
+		if !migrationx.ColumnExists(tx, statement.table, statement.column) {
 			continue
 		}
 		if err := tx.Exec(statement.sql).Error; err != nil {
 			return err
 		}
 	}
-	if tx.Migrator().HasColumn("t_db_transfer_task", "target_db_code") {
+	if migrationx.ColumnExists(tx, "t_db_transfer_task", "target_db_code") {
 		if err := tx.Exec(`UPDATE t_db_transfer_task SET target_db_code = '' WHERE mode = 2 AND (target_db_code IS NULL OR target_db_code <> '')`).Error; err != nil {
 			return err
 		}
@@ -227,14 +226,14 @@ func backfillMaskColumnDbCodes(tx *gorm.DB) error {
 			return err
 		}
 	}
-	if !tx.Migrator().HasColumn(&migrationx.LegacyV112DbMaskColumn{}, "db_code") {
+	if !migrationx.ModelHasColumn(tx, &migrationx.LegacyV112DbMaskColumn{}, "db_code") {
 		if err := tx.Migrator().AddColumn(&migrationx.LegacyV112DbMaskColumn{}, "DbCode"); err != nil {
 			return err
 		}
 	}
 
 	// 兼容新旧列：旧库有 instance_id，新装库可能只有 instance_code
-	hasInstanceId := tx.Migrator().HasColumn("t_db_mask_column", "instance_id")
+	hasInstanceId := migrationx.ColumnExists(tx, "t_db_mask_column", "instance_id")
 	tagSelect := "id, db_name"
 	if hasInstanceId {
 		tagSelect += ", instance_id"
@@ -258,7 +257,7 @@ func backfillMaskColumnDbCodes(tx *gorm.DB) error {
 	}
 	updates := make([]codeUpdate, 0, len(tags))
 	unresolved := make([]uint64, 0)
-	canJoinInstance := hasInstanceId && tx.Migrator().HasColumn("t_db", "instance_id")
+	canJoinInstance := hasInstanceId && migrationx.ColumnExists(tx, "t_db", "instance_id")
 	instanceIds := make(map[uint64]struct{})
 	for _, tag := range tags {
 		instanceIds[tag.InstanceId] = struct{}{}
@@ -317,7 +316,7 @@ func matchMaskColumnDbCode(dbName string, dbs []migrationx.LegacyV112Db) string 
 	return matchedCode
 }
 
-// dropDbTaskDisplaySnapshots 按真实 schema 删列，幂等；裸 ALTER 兼容 MySQL/PostgreSQL/SQLite。
+// dropDbTaskDisplaySnapshots 按真实 schema 删列，幂等；删列走 migrationx.DropColumn（兼容 MySQL/PostgreSQL/SQLite）
 func dropDbTaskDisplaySnapshots(tx *gorm.DB) error {
 	specs := []struct {
 		table   string
@@ -328,10 +327,7 @@ func dropDbTaskDisplaySnapshots(tx *gorm.DB) error {
 	}
 	for _, spec := range specs {
 		for _, column := range spec.columns {
-			if !tx.Migrator().HasColumn(spec.table, column) {
-				continue
-			}
-			if err := tx.Exec("ALTER TABLE ? DROP COLUMN ?", clause.Table{Name: spec.table}, clause.Column{Name: column}).Error; err != nil {
+			if err := migrationx.DropColumn(tx, spec.table, column); err != nil {
 				return err
 			}
 		}

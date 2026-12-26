@@ -2,19 +2,20 @@ package application
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"math/big"
 	"mayfly-go/internal/resource/domain/entity"
 	"mayfly-go/internal/resource/imsg"
 	"mayfly-go/pkg/utils/collx"
+	"mayfly-go/pkg/validatorx"
 	"net"
 	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
 	"time"
-	"unicode/utf8"
 )
 
 const (
@@ -22,8 +23,6 @@ const (
 	maxResourceCodeLen = 32
 	// maxSearchableLen 可检索属性值最大长度（索引列长度上限）
 	maxSearchableLen = 255
-	// maxResourceNameLen 资源名称最大字符数
-	maxResourceNameLen = 255
 )
 
 var codeFormatPattern = regexp.MustCompile(`^[A-Za-z0-9_]+$`)
@@ -151,9 +150,6 @@ func validateResource(r *entity.Resource, rt *typeRuntime, customDefs []*entity.
 	def := &rt.def
 	if strings.TrimSpace(r.Name) == "" {
 		return newAttrErr(ErrInvalidAttr, imsg.ErrResNameEmpty, "name cannot be empty")
-	}
-	if utf8.RuneCountInString(r.Name) > maxResourceNameLen {
-		return newAttrErr(ErrInvalidAttr, imsg.ErrResNameTooLong, "name too long", "max", maxResourceNameLen)
 	}
 	// variant
 	if len(def.Variants) > 0 {
@@ -337,10 +333,19 @@ func validateEnumValue(attr AttrDef, value any, _ string, maxLen int) error {
 	if !ok {
 		return newAttrErr(ErrInvalidAttr, imsg.ErrNeedString, fmt.Sprintf("attr %q must be string", attr.Key), "key", attr.Key)
 	}
-	if !optionContains(attr.Options, s) {
+	if err := attrEnumRule(attr.Options).Validate(s); err != nil {
 		return newAttrErr(ErrInvalidAttr, imsg.ErrValueNotInOptions, fmt.Sprintf("attr %q value %q not in options", attr.Key, s), "key", attr.Key, "value", s)
 	}
 	return checkStringRules(attr, s, maxLen)
+}
+
+// attrEnumRule 属性选项 → 通用动态枚举规则（选项值统一经 fmt.Sprint 归一比较）
+func attrEnumRule(options []AttrOption) *validatorx.EnumRule {
+	values := make([]any, len(options))
+	for i, o := range options {
+		values[i] = o.Value
+	}
+	return validatorx.NewEnumRule(values...)
 }
 
 func validateStringListValue(attr AttrDef, value any, _ string, maxLen int) error {
@@ -350,8 +355,9 @@ func validateStringListValue(attr AttrDef, value any, _ string, maxLen int) erro
 	}
 	// 多值且值域由选项决定的类型（multiEnum）逐元素校验值域；tags 无选项约束
 	if caps, ok := entity.CapsOf(attr.DataType); ok && caps.MultiValue && caps.RequiresOptions {
+		enumRule := attrEnumRule(attr.Options)
 		for _, item := range items {
-			if !optionContains(attr.Options, item) {
+			if err := enumRule.Validate(item); err != nil {
 				return newAttrErr(ErrInvalidAttr, imsg.ErrValueNotInOptions, fmt.Sprintf("attr %q value %q not in options", attr.Key, item), "key", attr.Key, "value", item)
 			}
 		}
@@ -365,26 +371,24 @@ func validateStringListValue(attr AttrDef, value any, _ string, maxLen int) erro
 	return nil
 }
 
-func validateDateValue(attr AttrDef, value any, _ string, _ int) error {
+// validateTimeString date/datetime 共用：值必须是字符串且符合给定时间布局
+func validateTimeString(attr AttrDef, value any, layout, name string, needMsgId, invalidMsgId int) error {
 	s, ok := value.(string)
 	if !ok {
-		return newAttrErr(ErrInvalidAttr, imsg.ErrNeedDateString, fmt.Sprintf("attr %q must be date string", attr.Key), "key", attr.Key)
+		return newAttrErr(ErrInvalidAttr, needMsgId, fmt.Sprintf("attr %q must be %s string", attr.Key, name), "key", attr.Key)
 	}
-	if _, err := time.Parse("2006-01-02", s); err != nil {
-		return newAttrErr(ErrInvalidAttr, imsg.ErrDateInvalid, fmt.Sprintf("attr %q invalid date", attr.Key), "key", attr.Key)
+	if _, err := time.Parse(layout, s); err != nil {
+		return newAttrErr(ErrInvalidAttr, invalidMsgId, fmt.Sprintf("attr %q invalid %s", attr.Key, name), "key", attr.Key)
 	}
 	return nil
 }
 
+func validateDateValue(attr AttrDef, value any, _ string, _ int) error {
+	return validateTimeString(attr, value, "2006-01-02", "date", imsg.ErrNeedDateString, imsg.ErrDateInvalid)
+}
+
 func validateDatetimeValue(attr AttrDef, value any, _ string, _ int) error {
-	s, ok := value.(string)
-	if !ok {
-		return newAttrErr(ErrInvalidAttr, imsg.ErrNeedDatetimeString, fmt.Sprintf("attr %q must be datetime string", attr.Key), "key", attr.Key)
-	}
-	if _, err := time.Parse("2006-01-02 15:04:05", s); err != nil {
-		return newAttrErr(ErrInvalidAttr, imsg.ErrDatetimeInvalid, fmt.Sprintf("attr %q invalid datetime", attr.Key), "key", attr.Key)
-	}
-	return nil
+	return validateTimeString(attr, value, "2006-01-02 15:04:05", "datetime", imsg.ErrNeedDatetimeString, imsg.ErrDatetimeInvalid)
 }
 
 func validateIPValue(attr AttrDef, value any, _ string, _ int) error {
@@ -464,50 +468,46 @@ func validateArrayValue(attr AttrDef, value any, variant string, _ int) error {
 }
 
 func checkStringRules(attr AttrDef, s string, maxLen int) error {
-	n := utf8.RuneCountInString(s)
-	if maxLen > 0 && n > maxLen {
-		return newAttrErr(ErrInvalidAttr, imsg.ErrValueTooLongMax, fmt.Sprintf("attr %q too long (max %d)", attr.Key, maxLen), "key", attr.Key, "max", maxLen)
-	}
-	if attr.Rules != nil {
-		if attr.Rules.MinLength > 0 && n < attr.Rules.MinLength {
-			return newAttrErr(ErrInvalidAttr, imsg.ErrValueTooShort, fmt.Sprintf("attr %q too short", attr.Key), "key", attr.Key)
-		}
-		if attr.Rules.MaxLength > 0 && n > attr.Rules.MaxLength {
-			return newAttrErr(ErrInvalidAttr, imsg.ErrValueTooLong, fmt.Sprintf("attr %q too long", attr.Key), "key", attr.Key)
-		}
-		if attr.Rules.Pattern != "" {
-			re, err := regexp.Compile(attr.Rules.Pattern)
-			if err != nil {
-				return newAttrErr(ErrInvalidAttr, imsg.ErrPatternRuleInvalid, fmt.Sprintf("attr %q invalid pattern rule", attr.Key), "key", attr.Key)
-			}
-			if !re.MatchString(s) {
-				return newAttrErr(ErrInvalidAttr, imsg.ErrPatternMismatch, fmt.Sprintf("attr %q pattern mismatch", attr.Key), "key", attr.Key)
-			}
+	// 声明长度/可检索上限优先校验，超限文案携带具体字符上限；
+	// 长度计数、长度区间与正则校验统一由 pkg/validatorx.StringRule 提供
+	if maxLen > 0 {
+		if err := (validatorx.StringRule{MaxLength: maxLen}).Validate(s); err != nil {
+			return newAttrErr(ErrInvalidAttr, imsg.ErrValueTooLongMax, fmt.Sprintf("attr %q too long (max %d)", attr.Key, maxLen), "key", attr.Key, "max", maxLen)
 		}
 	}
-	return nil
+	if attr.Rules == nil {
+		return nil
+	}
+	switch err := attr.Rules.String().Validate(s); {
+	case err == nil:
+		return nil
+	case errors.Is(err, validatorx.ErrValueTooShort):
+		return newAttrErr(ErrInvalidAttr, imsg.ErrValueTooShort, fmt.Sprintf("attr %q too short", attr.Key), "key", attr.Key)
+	case errors.Is(err, validatorx.ErrValueTooLong):
+		return newAttrErr(ErrInvalidAttr, imsg.ErrValueTooLong, fmt.Sprintf("attr %q too long", attr.Key), "key", attr.Key)
+	case errors.Is(err, validatorx.ErrRulePatternInvalid):
+		return newAttrErr(ErrInvalidAttr, imsg.ErrPatternRuleInvalid, fmt.Sprintf("attr %q invalid pattern rule", attr.Key), "key", attr.Key)
+	case errors.Is(err, validatorx.ErrPatternMismatch):
+		return newAttrErr(ErrInvalidAttr, imsg.ErrPatternMismatch, fmt.Sprintf("attr %q pattern mismatch", attr.Key), "key", attr.Key)
+	default:
+		return err
+	}
 }
 
 func checkNumberRules(attr AttrDef, f float64) error {
 	if attr.Rules == nil {
 		return nil
 	}
-	if attr.Rules.Min != nil && f < *attr.Rules.Min {
+	switch err := attr.Rules.Number().Validate(f); {
+	case err == nil:
+		return nil
+	case errors.Is(err, validatorx.ErrValueBelowMin):
 		return newAttrErr(ErrInvalidAttr, imsg.ErrBelowMin, fmt.Sprintf("attr %q below min", attr.Key), "key", attr.Key, "min", *attr.Rules.Min)
-	}
-	if attr.Rules.Max != nil && f > *attr.Rules.Max {
+	case errors.Is(err, validatorx.ErrValueAboveMax):
 		return newAttrErr(ErrInvalidAttr, imsg.ErrAboveMax, fmt.Sprintf("attr %q above max", attr.Key), "key", attr.Key, "max", *attr.Rules.Max)
+	default:
+		return err
 	}
-	return nil
-}
-
-func optionContains(options []AttrOption, value string) bool {
-	for _, o := range options {
-		if fmt.Sprint(o.Value) == value {
-			return true
-		}
-	}
-	return false
 }
 
 // toFloat 把数值或数值文本转为有限 float64：拒绝 NaN / ±Inf（字符串 "NaN"、"Infinity"

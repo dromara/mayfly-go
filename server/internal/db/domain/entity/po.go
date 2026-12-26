@@ -10,7 +10,7 @@ type DbListPO struct {
 	Database        *string           `json:"database"`
 	Remark          *string           `json:"remark"`
 	InstanceCode    string            `json:"instanceCode"`
-	AuthCertName    string            `json:"authCertName"`
+	AuthCertCode    string            `json:"authCertCode"`
 	CreateTime      *time.Time        `json:"createTime"`
 	Creator         *string           `json:"creator"`
 	CreatorId       *int64            `json:"creatorId"`

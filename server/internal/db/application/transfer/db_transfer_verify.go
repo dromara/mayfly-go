@@ -58,7 +58,7 @@ func (app *DbTransferAppImpl) Verify(ctx context.Context, taskId uint64) (uint64
 	}
 	ctx = withTransferRun(ctx, taskId, runId)
 
-	task, err := app.GetById(taskId)
+	task, err := app.GetById(ctx, taskId)
 	if err != nil {
 		app.runGuard.ReleaseWithRunId(taskId, runId)
 		return 0, errorx.NewBizf("db transfer task [%d] not found", taskId)
@@ -92,7 +92,7 @@ func (app *DbTransferAppImpl) Verify(ctx context.Context, taskId uint64) (uint64
 
 		// 回填校验指标：校验不迁移数据，但仍统计涉及的表数与行数，
 		// 否则日志列表的「表数/行数」两列对校验记录恒为 0，易被误读为「什么都没做」
-		app.setVerifyMetrics(logId, report)
+		app.setVerifyMetrics(ctx, logId, report)
 
 		// 报告写入日志RunLog（可查询）
 		reportJson, err := json.Marshal(report)

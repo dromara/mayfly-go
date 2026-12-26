@@ -21,7 +21,7 @@ type fakeProcinstApp struct {
 	err      error
 }
 
-func (f *fakeProcinstApp) GetById(id uint64, cols ...string) (*flowentity.Procinst, error) {
+func (f *fakeProcinstApp) GetById(ctx context.Context, id uint64, cols ...string) (*flowentity.Procinst, error) {
 	if f.err != nil {
 		return nil, f.err
 	}

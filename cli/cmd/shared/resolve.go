@@ -13,6 +13,12 @@ import (
 // FlagCode 资源编码（统一资源模型的唯一对外标识）
 const FlagCode = "code"
 
+const (
+	// flagID / flagIDs 是旧脚本的隐藏兼容别名：仅把旧标志名映射到资源编码，不再接受数字 id。
+	flagID  = "id"
+	flagIDs = "ids"
+)
+
 // --- 资源注册表 ---
 
 // resourceResolver 描述一种可通过名称解析资源编码的资源
@@ -131,27 +137,46 @@ func registerCodeCompletion(cmd *cobra.Command, flag, resourceType string) {
 	})
 }
 
-// AddResourceCodeFlags 为命令添加资源编码标志 --code，并注册按名称模糊匹配的动态补全。
+// AddResourceCodeFlags 为命令添加资源编码标志 --code（隐藏兼容别名 --id），并注册按名称模糊匹配的动态补全。
+// 两个标志共享同一取值变量，--id 的值同样按资源编码解析。
 func AddResourceCodeFlags(cmd *cobra.Command, resourceType, usage string) {
-	cmd.Flags().String(FlagCode, "", usage)
+	var code string
+	cmd.Flags().StringVar(&code, FlagCode, "", usage)
+	cmd.Flags().StringVar(&code, flagID, "", usage)
+	_ = cmd.Flags().MarkHidden(flagID)
 	registerCodeCompletion(cmd, FlagCode, resourceType)
+	registerCodeCompletion(cmd, flagID, resourceType)
 }
 
-// AddResourceCodesFlags 为支持批量操作命令添加多个资源编码标志 --codes（逗号分隔）。
+// MarkResourceCodeRequired 要求命令至少提供 --code 或隐藏兼容别名 --id 之一。
+func MarkResourceCodeRequired(cmd *cobra.Command) {
+	cmd.MarkFlagsOneRequired(FlagCode, flagID)
+}
+
+// AddResourceCodesFlags 为支持批量操作命令添加多个资源编码标志 --codes（逗号分隔，隐藏兼容别名 --ids）。
 func AddResourceCodesFlags(cmd *cobra.Command, usage string) {
-	cmd.Flags().String("codes", "", usage)
+	var codes string
+	cmd.Flags().StringVar(&codes, "codes", "", usage)
+	cmd.Flags().StringVar(&codes, flagIDs, "", usage)
+	_ = cmd.Flags().MarkHidden(flagIDs)
 }
 
-// HasResourceCodeFlag 判断命令是否显式指定了资源编码
+// HasResourceCodeFlag 判断命令是否显式指定了资源编码（含隐藏兼容别名 --id）
 func HasResourceCodeFlag(cmd *cobra.Command) bool {
-	return cmd.Flags().Lookup(FlagCode) != nil && cmd.Flags().Changed(FlagCode)
+	return flagChanged(cmd, FlagCode) || flagChanged(cmd, flagID)
 }
 
-// GetCodeFromFlags 从 --code / --name 标志解析资源编码：
+func flagChanged(cmd *cobra.Command, name string) bool {
+	f := cmd.Flags().Lookup(name)
+	return f != nil && f.Changed
+}
+
+// GetCodeFromFlags 从 --code（含隐藏别名 --id）/ --name 标志解析资源编码：
 // --code 优先；未给则用 --name 通过列表接口按名称解析编码。
 func GetCodeFromFlags(cmd *cobra.Command, resourceType string) (string, error) {
 	var code string
-	if cmd.Flags().Lookup(FlagCode) != nil && cmd.Flags().Changed(FlagCode) {
+	if HasResourceCodeFlag(cmd) {
+		// --code 与 --id 共享同一取值变量，任一标志被设置都能从 FlagCode 读回最终值。
 		code, _ = cmd.Flags().GetString(FlagCode)
 	}
 	if code = strings.TrimSpace(code); code != "" {
@@ -190,9 +215,12 @@ func ParseCodes(codesStr string) []string {
 	return codes
 }
 
-// GetCodesFromFlags 从 --codes 标志获取多个资源编码。
+// GetCodesFromFlags 从 --codes（含隐藏兼容别名 --ids）标志获取多个资源编码。
 func GetCodesFromFlags(cmd *cobra.Command) []string {
 	if cmd.Flags().Lookup("codes") == nil {
+		return nil
+	}
+	if !flagChanged(cmd, "codes") && !flagChanged(cmd, flagIDs) {
 		return nil
 	}
 	v, _ := cmd.Flags().GetString("codes")

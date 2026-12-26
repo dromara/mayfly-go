@@ -412,7 +412,7 @@ onMounted(() => {
     void loadAll();
 });
 
-watch([() => props.milvusCode, () => milvusStore.authCertName], () => {
+watch([() => props.milvusCode, () => milvusStore.authCertCode], () => {
     resetState();
     void loadAll();
 });

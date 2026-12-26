@@ -9,13 +9,14 @@
     </div>
 
     <!-- 创建角色弹窗 -->
-    <el-dialog v-model="createDialog.visible" :title="$t('milvus.createRole')" width="500px" :close-on-click-modal="false">
-        <auto-form ref="createFormRef" v-model="createForm" :items="createItems" label-width="auto" />
-        <template #footer>
-            <el-button :disabled="createLoading" @click="createDialog.visible = false">{{ $t('common.cancel') }}</el-button>
-            <el-button type="primary" @click="submitCreate" :loading="createLoading">{{ $t('common.confirm') }}</el-button>
-        </template>
-    </el-dialog>
+    <MilvusCreateDialog
+        v-model:visible="createDialog.visible"
+        v-model:form="createForm"
+        :title="$t('milvus.createRole')"
+        :items="createItems"
+        :loading="createLoading"
+        @confirm="submitCreate"
+    />
 
     <!-- 授权弹窗 -->
     <RolesGrantPrivilege ref="grantPrivilegeRef" :milvus-code="milvusCode" @privilege-saved="loadList" />
@@ -23,7 +24,7 @@
 
 <script setup lang="ts">
 import { Msg } from '@/hooks/useI18n';
-import { AutoForm, type AutoFormItem } from '@/components/auto-form';
+import type { AutoFormItem } from '@/components/auto-form';
 import DataTable from '@/components/data-table/DataTable.vue';
 import { TableColumn } from '@/components/data-table';
 import { useMilvusStore } from '@/views/ops/milvus/resource/store';
@@ -31,6 +32,7 @@ import { onMounted, ref, watch } from 'vue';
 import { milvusApi, perms } from '../api';
 import RolesGrantPrivilege from './RolesGrantPrivilege.vue';
 import { useMilvusCreateDialog } from './composables/useMilvusCreateDialog';
+import MilvusCreateDialog from './MilvusCreateDialog.vue';
 
 const props = defineProps<{
     milvusCode: string;
@@ -90,7 +92,7 @@ const loadList = async () => {
     }
 };
 
-const { createDialog, createFormRef, createLoading, createForm, handleCreate, submitCreate } = useMilvusCreateDialog({
+const { createDialog, createLoading, createForm, handleCreate, submitCreate } = useMilvusCreateDialog({
     initialForm: () => ({ roleName: '' }),
     submit: (form) => milvusApi.createRole(props.milvusCode, form),
     reload: () => loadList(),
@@ -120,7 +122,7 @@ onMounted(() => {
     void loadList();
 });
 
-watch([() => props.milvusCode, () => milvusStore.authCertName], () => {
+watch([() => props.milvusCode, () => milvusStore.authCertCode], () => {
     // 仅清空本面板数据；不清空共享 store（否则切到 Collections 等页签时库/集合状态丢失）
     list.value = [];
     void loadList();

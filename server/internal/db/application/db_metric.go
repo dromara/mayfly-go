@@ -53,18 +53,18 @@ const (
 )
 
 // metricSampleInterval 当前生效的采样周期（配置 <=0 时用默认值）
-func metricSampleInterval() time.Duration {
+func metricSampleInterval(ctx context.Context) time.Duration {
 	minutes := defaultMetricSampleMinutes
-	if dbms := config.GetDbms(); dbms != nil && dbms.MetricSampleMinutes > 0 {
+	if dbms := config.GetDbms(ctx); dbms != nil && dbms.MetricSampleMinutes > 0 {
 		minutes = dbms.MetricSampleMinutes
 	}
 	return time.Duration(minutes) * time.Minute
 }
 
 // metricRetention 当前生效的保留期（配置 <=0 时用默认值）
-func metricRetention() time.Duration {
+func metricRetention(ctx context.Context) time.Duration {
 	days := defaultMetricRetainDays
-	if dbms := config.GetDbms(); dbms != nil && dbms.MetricRetainDays > 0 {
+	if dbms := config.GetDbms(ctx); dbms != nil && dbms.MetricRetainDays > 0 {
 		days = dbms.MetricRetainDays
 	}
 	return time.Duration(days) * 24 * time.Hour
@@ -96,7 +96,7 @@ type DbMetricApp interface {
 	Series(ctx context.Context, instanceCode string, metric string, minutes int) (*MetricSeries, error)
 
 	// TimerSample 注册周期采样任务
-	TimerSample()
+	TimerSample(ctx context.Context)
 }
 
 func GetDbMetricApp() DbMetricApp {
@@ -209,10 +209,10 @@ func (a *dbMetricAppImpl) Series(ctx context.Context, instanceCode string, metri
 	if !metricNames[metric] {
 		return nil, errorx.NewBizI(ctx, imsg.ErrMetricUnsupported, "metric", metric)
 	}
-	if minutes <= 0 || minutes > int(metricRetention().Hours()*60) {
+	if minutes <= 0 || minutes > int(metricRetention(ctx).Hours()*60) {
 		minutes = 60
 	}
-	rows, err := a.Repo.Series(instanceCode, metric, time.Now().Add(-time.Duration(minutes)*time.Minute))
+	rows, err := a.Repo.Series(ctx, instanceCode, metric, time.Now().Add(-time.Duration(minutes)*time.Minute))
 	if err != nil {
 		return nil, err
 	}
@@ -235,7 +235,7 @@ func (a *dbMetricAppImpl) Series(ctx context.Context, instanceCode string, metri
 }
 
 // TimerSample 周期采样 + 过期清理
-func (a *dbMetricAppImpl) TimerSample() {
+func (a *dbMetricAppImpl) TimerSample(ctx context.Context) {
 	// 启动先采一轮：否则刚部署后 5 分钟内趋势页签永远是空的，看起来像功能坏了
 	gox.Go(func() {
 		// 不带登录账号：系统内部任务的权限校验按约定直接放行
@@ -246,9 +246,9 @@ func (a *dbMetricAppImpl) TimerSample() {
 
 	// 调度固定 1 分钟一跳，是否真正采样由「距上次采样是否已过配置周期」决定：
 	// 这样把周期从 5 分钟改成 1 分钟、或从 5 改成 30，都不需要重启进程才生效
-	lastSampleAt := time.Now().Add(-metricSampleInterval())
+	lastSampleAt := time.Now().Add(-metricSampleInterval(ctx))
 	_ = taskx.BindCronTaskWithLock("db-metric-sample", "@every 1m", time.Minute, true, func() {
-		if time.Since(lastSampleAt) < metricSampleInterval() {
+		if time.Since(lastSampleAt) < metricSampleInterval(ctx) {
 			return
 		}
 		lastSampleAt = time.Now()
@@ -257,7 +257,7 @@ func (a *dbMetricAppImpl) TimerSample() {
 			logx.ErrorfContext(ctx, "sample db metrics failed: %s", err.Error())
 		}
 		// 清理与采样同轮：过期数据的价值只为画图，留久了只会拖慢查询
-		if rows, err := a.Repo.DeleteBefore(ctx, time.Now().Add(-metricRetention())); err != nil {
+		if rows, err := a.Repo.DeleteBefore(ctx, time.Now().Add(-metricRetention(ctx))); err != nil {
 			logx.WarnfContext(ctx, "purge expired db metric samples failed: %s", err.Error())
 		} else if rows > 0 {
 			logx.Infof("purged %d expired db metric samples", rows)

@@ -14,8 +14,8 @@ import (
 // 脱敏规则与列标签的 CRUD。
 
 // GetRulePageList 分页获取脱敏规则
-func (m *MaskAppImpl) GetRulePageList(condition *entity.DbMaskRuleQuery, orderBy ...string) (*model.PageResult[*entity.DbMaskRule], error) {
-	return m.maskRuleRepo.GetPageList(condition, orderBy...)
+func (m *MaskAppImpl) GetRulePageList(ctx context.Context, condition *entity.DbMaskRuleQuery, orderBy ...string) (*model.PageResult[*entity.DbMaskRule], error) {
+	return m.maskRuleRepo.GetPageList(ctx, condition, orderBy...)
 }
 
 // SaveRule 保存脱敏规则，校验算法与参数合法性
@@ -52,17 +52,17 @@ func (m *MaskAppImpl) DeleteRule(ctx context.Context, id uint64) error {
 }
 
 // GetTagPageList 分页获取列标签
-func (m *MaskAppImpl) GetTagPageList(condition *entity.DbMaskColumnQuery, orderBy ...string) (*model.PageResult[*entity.DbMaskColumn], error) {
+func (m *MaskAppImpl) GetTagPageList(ctx context.Context, condition *entity.DbMaskColumnQuery, orderBy ...string) (*model.PageResult[*entity.DbMaskColumn], error) {
 	// 未指定实例时必须显式携带权限范围；空集合返回空页，绝不能退化成全表查询。
 	if condition.InstanceCode == "" && len(condition.AccessibleInstanceCodes) == 0 {
 		return model.NewEmptyPageResultOf[*entity.DbMaskColumn](condition.PageParam), nil
 	}
-	return m.maskColumnRepo.GetPageList(condition, orderBy...)
+	return m.maskColumnRepo.GetPageList(ctx, condition, orderBy...)
 }
 
 // GetTagById 根据id获取列标签
-func (m *MaskAppImpl) GetTagById(id uint64) (*entity.DbMaskColumn, error) {
-	return m.maskColumnRepo.GetById(id)
+func (m *MaskAppImpl) GetTagById(ctx context.Context, id uint64) (*entity.DbMaskColumn, error) {
+	return m.maskColumnRepo.GetById(ctx, id)
 }
 
 // SaveTag 保存列标签，校验动作对应的算法/规则配置
@@ -79,7 +79,7 @@ func (m *MaskAppImpl) SaveTag(ctx context.Context, tag *entity.DbMaskColumn) err
 			if _, err := masksvc.Get(tag.Algorithm); err != nil {
 				return err
 			}
-		} else if _, err := m.maskRuleRepo.GetById(tag.RuleId); err != nil {
+		} else if _, err := m.maskRuleRepo.GetById(ctx, tag.RuleId); err != nil {
 			return err
 		}
 	case entity.MaskColumnActionExempt:

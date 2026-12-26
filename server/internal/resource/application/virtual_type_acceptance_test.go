@@ -59,11 +59,14 @@ func (m *vtMetrics) CollectMetrics(_ context.Context, _ *entity.Resource, metric
 	return &MetricSnapshot{Values: values, SampledAt: time.Now()}, nil
 }
 
-type vtSubtree struct{ calls int }
+type vtTagNodeProvider struct{ calls int }
 
-func (s *vtSubtree) BuildChildren(_ context.Context, r *entity.Resource, _ []*tagentity.ResourceAuthCert) ([]*tagdto.ResourceTag, error) {
-	s.calls++
-	return []*tagdto.ResourceTag{{Code: r.Code + "-child", Type: tagentity.TagType(r.Type), Name: "child"}}, nil
+func (p *vtTagNodeProvider) BuildNodes(_ context.Context, r *entity.Resource, host *TagNodeHost) error {
+	p.calls++
+	host.Root.Children = append(host.Root.Children, &TreeNodeDescriptor{
+		Code: r.Code + "-child", Type: r.Type, Name: "child",
+	})
+	return nil
 }
 
 func TestVirtualResourceTypeEndToEnd(t *testing.T) {
@@ -72,7 +75,7 @@ func TestVirtualResourceTypeEndToEnd(t *testing.T) {
 
 	tester := &vtConnTester{}
 	metrics := &vtMetrics{}
-	subtree := &vtSubtree{}
+	provider := &vtTagNodeProvider{}
 	// 3 是受管类型但夹具未注册：等价于「刚在 consts 登记、尚无业务实现」的新类型
 	const virtualType int8 = 3
 	if !IsManagedType(virtualType) {
@@ -93,7 +96,7 @@ func TestVirtualResourceTypeEndToEnd(t *testing.T) {
 		WithResourceDescriber(func() ResourceDescriber { return vtDescriber{} }),
 		WithOperationTargetProvider(func() OperationTargetProvider { return vtTargets{} }),
 		WithMetricProvider(func() MetricProvider { return metrics }),
-		WithTagSubtreeBuilder(func() TagSubtreeBuilder { return subtree }),
+		WithTagNodeProvider("vt.child", 10, func() TagNodeProvider { return provider }),
 	)
 
 	// 类型描述：核心按注册信息生成，不认识具体类型
@@ -123,8 +126,8 @@ func TestVirtualResourceTypeEndToEnd(t *testing.T) {
 	if !strings.HasPrefix(vo.Code, "virtual_") {
 		t.Fatalf("code = %q, want virtual_ 前缀", vo.Code)
 	}
-	if subtree.calls == 0 {
-		t.Fatal("TagSubtreeBuilder 未被调用（A03 多层子树能力失效）")
+	if provider.calls == 0 {
+		t.Fatal("TagNodeProvider 未被调用（A03 多层子树能力失效）")
 	}
 
 	// 列表：按标签树可达收敛，这里把该资源授权给账号 1

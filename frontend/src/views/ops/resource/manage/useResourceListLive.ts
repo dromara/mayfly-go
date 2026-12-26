@@ -1,6 +1,6 @@
 import { ref, shallowRef, type ComputedRef } from 'vue';
 import type { ResourceLiveColumn } from '../contracts';
-import { toParentTagPaths } from '../edit/tagPaths';
+import { toParentTagPaths } from '@/views/ops/tag/codePath';
 import { loadLiveColumnValues, type LiveColumnResult } from './liveColumns';
 import type { ResourcePageResult, ResourceVO } from '../types';
 

@@ -28,6 +28,7 @@ const makeCtx = (params: Record<string, unknown>): TreeCommandCtx => {
         kind: redisResource.RedisKind,
         label: String(params.name ?? 'redis'),
         hasChildren: true,
+        path: [],
         params,
     };
     return {

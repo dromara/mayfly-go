@@ -38,7 +38,7 @@
 </template>
 
 <script lang="ts" setup>
-import { computed, useTemplateRef, type PropType } from 'vue';
+import { computed, ref, useTemplateRef, watch, type PropType } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { accessPolicyApi } from './api';
 import ScopeTreeSelect from './ScopeTreeSelect.vue';
@@ -50,6 +50,7 @@ import {
     actionLabelKey,
     clonePatternList,
     dbNameResourceType,
+    ensureKindsLoaded,
     fetchSubjectOptions,
     isDeadWildcardPattern,
     isPatternEntryFilled,
@@ -80,12 +81,37 @@ const { te } = useI18n();
 
 const emit = defineEmits<{ 'val-change': [] }>();
 
+/** 列表页 kinds 可能尚未到货（或列表页未传）：抽屉打开时自行兜底加载，避免种类下拉为空时保存清掉字段 */
+const loadedKinds = ref<AccessKind[]>([]);
+const effectiveKinds = computed(() => (props.kinds.length ? props.kinds : loadedKinds.value));
+
+async function loadKinds() {
+    if (effectiveKinds.value.length) {
+        return;
+    }
+    try {
+        loadedKinds.value = await ensureKindsLoaded();
+    } catch {
+        // 取不到种类时表单按降级处理，不阻塞抽屉打开
+    }
+}
+
+watch(
+    visibleModel,
+    (open) => {
+        if (open) {
+            void loadKinds();
+        }
+    },
+    { immediate: true }
+);
+
 function kindOf(key: string) {
-    return props.kinds.find((item) => item.key === key);
+    return effectiveKinds.value.find((item) => item.key === key);
 }
 
 function kindsOf(scopeType: number) {
-    return props.kinds.filter((item) => item.parent.includes(scopeType));
+    return effectiveKinds.value.filter((item) => item.parent.includes(scopeType));
 }
 
 /** 谓词必填的种类（db.row）：后端规定「带行级谓词的策略效果必须为 allow」，见 PolicyRecord.Validate */
@@ -162,7 +188,7 @@ const items = defineFormItems<AccessPolicyForm>([
         defaultValue: dbNameResourceType,
         // 可选资源类型由 kinds 的 parent 并集推导：没有对象种类的类型没有可配置对象。
         // 走函数选项而不是静态数组：kinds 是异步到货的，静态值会在 setup 期被冻结成空表
-        options: async () => scopeTypeOptionsFromKinds(props.kinds),
+        options: async () => scopeTypeOptionsFromKinds(effectiveKinds.value),
         onChange: (_value, form) => {
             // 换了资源类型，旧作用域与旧对象种类都不再成立：清掉重选，别留下永远不命中的组合
             form.scopeRefs = [];
@@ -342,8 +368,9 @@ const formData = computed<AccessPolicyForm | null>(() => {
         // 改完备注就静默退回种类默认匹配器（授权面静默改变）；下拉里用户看到的就是这个值
         matcher: row.matcher || '',
         // 回填即归一库里与当前种类声明冲突的脏值：字段被 when 隐藏后不参与校验、却仍进保存体，
-        // 后端每次都拒，而界面上没有能清空它的控件——规则就成了「改不了只能删了重建」
-        filter: kind?.filterMode ? row.filter || '' : '',
+        // 后端每次都拒，而界面上没有能清空它的控件——规则就成了「改不了只能删了重建」；
+        // kinds 尚未到货时看不出 filterMode，先保留原值，避免打开即把谓词清空
+        filter: kind ? (kind.filterMode ? row.filter || '' : '') : row.filter || '',
         subjectType: row.subjectType,
         // 全员主体必须不带 id（后端硬拒），同理 subjectIds 在无 id 种类下没有编辑入口
         subjectIds: row.subjectType === 'all' ? [] : [...(row.subjectIds || [])],

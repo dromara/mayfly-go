@@ -79,7 +79,7 @@ describe('资源底座公共层契约', () => {
     it('外部模块统一从公共 barrel 导入底座逻辑（不再散落深路径）', () => {
         const offenders: string[] = [];
         const deepBaseImport =
-            /from\s+['"]@\/views\/ops\/resource\/(?:resource|resourceRegistry|resourceOp|api|types|refLeaves|locateResource|tagResources|model\/|edit\/controls|manage\/(?:rowScope|liveColumns|toolbarGroups)|tree\/(?:index|registry|commands|filter|types|context|events|useLazyTree|useNodeActions))['"]/;
+            /from\s+['"]@\/views\/ops\/resource\/(?:resource|resourceRegistry|resourceOp|api|types|refLeaves|locateResource|tagResources|model\/|edit\/controls|manage\/(?:rowScope|liveColumns|toolbarGroups)|tree\/(?:index|registry|commands|filter|types|context|events|useLazyTree|useNodeActions|nodePath|nodeNormalize|childRegistry|childLoader|pagedChildren))['"]/;
         for (const file of listSources(SRC)) {
             if (file.startsWith(RESOURCE_DIR)) continue;
             const content = readFileSync(file, 'utf-8');
@@ -216,6 +216,12 @@ describe('资源底座公共层契约', () => {
         expect(loader, '模块加载器不得 eager 加载').not.toMatch(/eager:\s*true/);
         expect(loader, '类型 → 模块路径映射必须来自中心元数据生成物').toMatch(/RESOURCE_TYPE_META/);
         expect(loader).toMatch(/ensureResourceModulesLoaded/);
+        // provider 入口由独立非 eager glob 收集，两个分支都经 ensureChildProvidersLoaded 加载
+        expect(loader).toMatch(/import\.meta\.glob\(\[['"]\.\.\/\*\*\/resource\/childProviders\.ts['"]\]\)/);
+        expect(loader).toMatch(/export async function ensureChildProvidersLoaded/);
+        expect(loader, 'ensureResourceModulesLoaded 两个分支都必须加载 provider 入口').toMatch(
+            /ensureChildProvidersLoaded\(\)\]\)/g
+        );
         // 消费方：类型元数据拉取后按返回类型按需加载模块；工作区树按全量加载
         expect(read('views/ops/resource/model/useResourceTypes.ts')).toMatch(/ensureResourceModulesLoaded\(/);
         expect(read('views/ops/resource/op/ResourceOp.vue')).toMatch(/ensureAllResourceModules\(/);

@@ -36,8 +36,8 @@ export interface ResourceTarget {
     /**
      * 非 tag 资源子层的下钻路径（自浅到深，如 redis 的库号、mongo 的库、es 的索引）。
      *
-     * 每一段按 `kind + 该 kind 声明的 locateCode` 命中树节点，支持任意层数：
-     * 新增资源只要给子层贡献者声明 locateCode 就能被定位，公共层无需改动。
+     * 每一段按 `kind + code` 精确匹配子节点 `path` 末段（节点路径化后所有节点都带 path），实现跨层定位；
+     * 公共层无需认识具体资源类型。
      */
     path?: LocateChild[];
 }

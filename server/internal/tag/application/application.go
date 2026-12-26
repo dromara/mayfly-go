@@ -16,6 +16,7 @@ func GetResourceOpLogApp() ResourceOpLog {
 	return ioc.Get[ResourceOpLog]()
 }
 
-func GetTagTreeApp() TagTree {
-	return ioc.Get[TagTree]()
+// GetTagTreeReader 返回标签树只读能力视图，供只需读取标签/资源可达集合的跨模块调用方按窄接口依赖
+func GetTagTreeReader() TagTreeReader {
+	return ioc.Get[TagTreeReader]()
 }

@@ -69,7 +69,7 @@ type PluginInstanceApp interface {
 
 	// GetInstanceDetail 实例详情（config 对象化，与列表 DTO 同构；出参统一为 Item，
 	// 避免 entity.Config string 经 JSON 序列化后双重编码成字符串）
-	GetInstanceDetail(id uint64) (*PluginInstanceItem, error)
+	GetInstanceDetail(ctx context.Context, id uint64) (*PluginInstanceItem, error)
 
 	// CreateInstance 创建实例（校验类型注册过 + config 合法 + code 唯一；
 	// 技能实例由技能接口联动产生，拒绝直建）
@@ -117,14 +117,14 @@ func (a *pluginInstanceAppImpl) ListInstances(ctx context.Context, keyword, plug
 	}
 	cond = cond.OrderByAsc("plugin_type").OrderByAsc("id")
 
-	page, err := a.PageByCond(cond, pageParam)
+	page, err := a.PageByCond(ctx, cond, pageParam)
 	if err != nil {
 		return nil, err
 	}
 
 	// 当前页 skill 实例的 status/version 由应用层批量 IN 查 t_ai_skill 填充（展示字段，非聚合分页）
 	items := make([]*PluginInstanceItem, 0, len(page.List))
-	skillInfo := a.loadSkillInfo(page.List)
+	skillInfo := a.loadSkillInfo(ctx, page.List)
 	for _, inst := range page.List {
 		item := newInstanceItem(inst)
 		if info, ok := skillInfo[inst.Code]; ok {
@@ -168,7 +168,7 @@ type skillDisplayInfo struct {
 }
 
 // loadSkillInfo 批量填充当前页技能实例的展示字段（按 code IN 一次查询）
-func (a *pluginInstanceAppImpl) loadSkillInfo(instances []*entity.PluginInstance) map[string]skillDisplayInfo {
+func (a *pluginInstanceAppImpl) loadSkillInfo(ctx context.Context, instances []*entity.PluginInstance) map[string]skillDisplayInfo {
 	info := make(map[string]skillDisplayInfo)
 	var skillCodes []string
 	for _, inst := range instances {
@@ -179,7 +179,7 @@ func (a *pluginInstanceAppImpl) loadSkillInfo(instances []*entity.PluginInstance
 	if len(skillCodes) == 0 {
 		return info
 	}
-	skills, err := a.skillRepo.SelectByCond(model.NewCond().In("code", skillCodes))
+	skills, err := a.skillRepo.SelectByCond(ctx, model.NewCond().In("code", skillCodes))
 	if err != nil {
 		// 展示字段填充失败不阻断列表返回
 		logx.Warnf("[plugin_instance] load skill display info failed: %v", err)
@@ -191,14 +191,14 @@ func (a *pluginInstanceAppImpl) loadSkillInfo(instances []*entity.PluginInstance
 	return info
 }
 
-func (a *pluginInstanceAppImpl) GetInstanceDetail(id uint64) (*PluginInstanceItem, error) {
-	inst, err := a.GetById(id)
+func (a *pluginInstanceAppImpl) GetInstanceDetail(ctx context.Context, id uint64) (*PluginInstanceItem, error) {
+	inst, err := a.GetById(ctx, id)
 	if err != nil {
 		return nil, err
 	}
 	item := newInstanceItem(inst)
 	if inst.PluginType == entity.PluginTypeSkill {
-		if info, ok := a.loadSkillInfo([]*entity.PluginInstance{inst})[inst.Code]; ok {
+		if info, ok := a.loadSkillInfo(ctx, []*entity.PluginInstance{inst})[inst.Code]; ok {
 			item.SkillId = info.id
 			item.SkillStatus = info.status
 			item.SkillVersion = info.version
@@ -252,7 +252,7 @@ func (a *pluginInstanceAppImpl) CreateInstance(ctx context.Context, req *Instanc
 }
 
 func (a *pluginInstanceAppImpl) UpdateInstance(ctx context.Context, id uint64, req *InstanceSaveReq) error {
-	inst, err := a.GetById(id)
+	inst, err := a.GetById(ctx, id)
 	if err != nil {
 		return err
 	}
@@ -297,7 +297,7 @@ func (a *pluginInstanceAppImpl) UpdateInstance(ctx context.Context, id uint64, r
 }
 
 func (a *pluginInstanceAppImpl) DeleteInstance(ctx context.Context, id uint64) error {
-	inst, err := a.GetById(id)
+	inst, err := a.GetById(ctx, id)
 	if err != nil {
 		return err
 	}
@@ -316,7 +316,7 @@ func (a *pluginInstanceAppImpl) ToggleEnabled(ctx context.Context, id uint64, en
 	if enabled != 0 && enabled != 1 {
 		return errorx.NewBizf("invalid enabled value: %d", enabled)
 	}
-	if _, err := a.GetById(id); err != nil {
+	if _, err := a.GetById(ctx, id); err != nil {
 		return err
 	}
 	// map 更新：enabled=0 为零值，struct 更新会被 GORM 跳过
@@ -365,7 +365,7 @@ func deleteSkillInstance(ctx context.Context, instRepo repository.PluginInstance
 // ============== MCP 运行时 ==============
 
 func (a *pluginInstanceAppImpl) DiscoverTools(ctx context.Context, id uint64) ([]entity.McpToolInfo, error) {
-	inst, err := a.GetById(id)
+	inst, err := a.GetById(ctx, id)
 	if err != nil {
 		return nil, err
 	}

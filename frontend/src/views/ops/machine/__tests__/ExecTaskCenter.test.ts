@@ -34,7 +34,7 @@ const AutoFormStub = defineComponent({
 
 const mountCenter = () =>
     mount(ExecTaskCenter, {
-        props: { visible: true, machineCode: 'machine_7', machineName: 'aliyun', authCertName: 'ac-7' },
+        props: { visible: true, machineCode: 'machine_7', machineName: 'aliyun', authCertCode: 'ac-7' },
         global: {
             mocks: { $t: (key: string) => key },
             directives: { auth: {} },
@@ -66,7 +66,7 @@ describe('ExecTaskCenter', () => {
         await wrapper.find('button').trigger('click');
         await flushPromises();
         const form = wrapper.findComponent(AutoFormStub);
-        expect(form.props('data')).toMatchObject({ machineCode: 'machine_7', authCertName: 'ac-7', timeoutSeconds: 60, retryTimes: 0 });
+        expect(form.props('data')).toMatchObject({ machineCode: 'machine_7', authCertCode: 'ac-7', timeoutSeconds: 60, retryTimes: 0 });
         expect(form.props('items').map((item: { prop: string }) => item.prop)).toEqual(expect.arrayContaining(['name', 'cmd', 'timeoutSeconds', 'retryTimes']));
     });
 

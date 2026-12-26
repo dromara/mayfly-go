@@ -30,13 +30,15 @@ vi.mock('@/views/ops/machine/api', () => ({
 }));
 import { findTriggerCommand, getContributor, resolveNodeMenu, type TreeCommandCtx, type TreeNode } from '@/views/ops/resource';
 import { resetCommandsForTest } from '@/views/ops/resource';
+import { machineAuthCertNodeKey, machineAuthCertNodePath, machineNodeKey, machineNodePath } from '../resource/machineNodeModel';
 
 let machineResource: typeof import('../resource');
 const items = () => resolveNodeMenu(machineResource.MachineKind);
 
 const makeCtx = (params: Record<string, unknown>): TreeCommandCtx => {
     const node: TreeNode = {
-        key: 'aliyun',
+        key: machineNodeKey('aliyun'),
+        path: machineNodePath('aliyun'),
         kind: machineResource.MachineKind,
         label: 'aliyun',
         hasChildren: true,
@@ -99,7 +101,7 @@ describe('机器资源树操作菜单', () => {
     });
 
     it('点击菜单复用资源操作弹窗，并带上机器上下文', () => {
-        const ctx = makeCtx({ code: 'm1', name: 'aliyun', host: '59.110.115.25', variant: 'ssh', status: 1, selectAuthCert: { name: 'ac1' } });
+        const ctx = makeCtx({ code: 'm1', name: 'aliyun', host: '59.110.115.25', variant: 'ssh', status: 1, selectAuthCert: { code: 'ac1' } });
 
         items().find((item) => item.clickId === 'machine.service.manage')!.onClickFunc(ctx);
         items().find((item) => item.clickId === 'machine.probe.manage')!.onClickFunc(ctx);
@@ -108,7 +110,7 @@ describe('机器资源树操作菜单', () => {
 
         expect(showOverlay).toHaveBeenCalledWith('machine_service', expect.anything(), { machineCode: 'm1', machineName: 'aliyun' });
         expect(showOverlay).toHaveBeenCalledWith('machine_probe', expect.anything(), { machineCode: 'm1', machineName: 'aliyun' });
-        expect(showOverlay).toHaveBeenCalledWith('machine_task', expect.anything(), { machineCode: 'm1', machineName: 'aliyun', authCertName: 'ac1' });
+        expect(showOverlay).toHaveBeenCalledWith('machine_task', expect.anything(), { machineCode: 'm1', machineName: 'aliyun', authCertCode: 'ac1' });
         expect(showOverlay).toHaveBeenCalledWith('machine_disk', expect.anything(), { machineCode: 'm1', machineName: 'aliyun' });
     });
 
@@ -123,7 +125,7 @@ describe('机器资源树操作菜单', () => {
                     status: 1,
                     host: '59.110.115.25',
                     port: 22,
-                    authCerts: [{ name: 'ac1', username: 'root' }],
+                    authCerts: [{ code: 'ac1', username: 'root' }],
                 },
             ],
             total: 1,
@@ -134,7 +136,41 @@ describe('机器资源树操作菜单', () => {
 
         const nodes = await contributor.loadRoots!('default/');
 
-        expect(nodes?.[0]?.params?.selectAuthCert).toEqual({ name: 'ac1', username: 'root' });
+        expect(nodes?.[0]?.params?.selectAuthCert).toEqual({ code: 'ac1', username: 'root' });
+        expect(nodes?.[0]?.key).toBe(machineNodeKey('m1'));
+        expect(nodes?.[0]?.path).toEqual(machineNodePath('m1'));
+        expect(nodes?.[0]?.params?.tagPath).toBe('default/');
+    });
+
+    it('凭证子节点 path/key 按机器路径派生，params 为显式快照', async () => {
+        const contributor = getContributor(machineResource.MachineKind)!;
+        const parent: TreeNode = {
+            key: machineNodeKey('m1'),
+            path: machineNodePath('m1'),
+            kind: machineResource.MachineKind,
+            label: 'aliyun',
+            hasChildren: true,
+            params: {
+                code: 'm1',
+                name: 'aliyun',
+                host: '59.110.115.25',
+                port: 22,
+                variant: 'ssh',
+                status: 1,
+                enableRecorder: 0,
+                unknownExtraField: 'should-not-leak',
+                authCerts: [{ code: 'ac1', username: 'root' }],
+                selectAuthCert: { code: 'ac1', username: 'root' },
+            },
+        };
+
+        const nodes = await contributor.loadChildren!(parent);
+
+        expect(nodes).toHaveLength(1);
+        expect(nodes[0].key).toBe(machineAuthCertNodeKey('m1', 'ac1'));
+        expect(nodes[0].path).toEqual(machineAuthCertNodePath('m1', 'ac1'));
+        expect(nodes[0].params?.selectAuthCert).toEqual({ code: 'ac1', username: 'root' });
+        expect(nodes[0].params).not.toHaveProperty('unknownExtraField');
     });
 
     // 双击凭证节点是终端的唯一默认入口（菜单里不占一项），命令与工厂接线只能在这里守住
@@ -144,7 +180,7 @@ describe('机器资源树操作菜单', () => {
             name: 'aliyun',
             variant: 'ssh',
             host: '59.110.115.25',
-            selectAuthCert: { name: 'ac1', username: 'root' },
+            selectAuthCert: { code: 'ac1', username: 'root' },
         });
         ctx.node.kind = machineResource.MachineAuthCertKind;
 
@@ -156,7 +192,7 @@ describe('机器资源树操作菜单', () => {
         const arg = createTab.mock.calls[0][0];
         expect(arg.name).toBe('root@aliyun');
         expect(arg.nodeKey).toBe(ctx.node.key);
-        expect(arg.componentProps).toMatchObject({ machineCode: 'm1', authCertName: 'ac1', variant: 'ssh' });
+        expect(arg.componentProps).toMatchObject({ machineCode: 'm1', authCertCode: 'ac1', variant: 'ssh' });
         // 页签键含凭证名与时间戳：同一机器多凭证不得互相覆盖
         expect(arg.key).toMatch(/^m1\.ac1\.\d+$/);
     });

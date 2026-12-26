@@ -14,6 +14,12 @@ import { runResourceStartupSelfChecks } from './selfCheck';
  */
 const moduleLoaders = import.meta.glob<{ default: ResourceConfig }>(['../**/resource/index.ts', '!../resource/index.ts']);
 
+/**
+ * 子节点 provider 入口（独立非 eager glob）：跨域挂载的 provider 与仅跨域使用的子节点贡献者放这里，
+ * 不依赖父域模块是否被按类型加载——选择器/工作区任一入口 ensure 后都能拿到全部 provider。
+ */
+const childProviderLoaders = import.meta.glob(['../**/resource/childProviders.ts']);
+
 const modulePathByType = (() => {
     const map = new Map<string, string>();
     for (const meta of RESOURCE_TYPE_META) {
@@ -32,6 +38,13 @@ const modulePathByType = (() => {
 
 const loadedPaths = new Set<string>();
 const inflight = new Map<string, Promise<void>>();
+const loadedProviderPaths = new Set<string>();
+const providerInflight = new Map<string, Promise<void>>();
+
+/** 扫描到的 provider 入口路径清单（测试/自检用） */
+export function listChildProviderPaths(): string[] {
+    return Object.keys(childProviderLoaders);
+}
 
 /** 扫描到的资源模块入口路径清单（测试/自检用） */
 export function listResourceModulePaths(): string[] {
@@ -69,6 +82,37 @@ async function loadModuleByPath(path: string): Promise<void> {
     return task;
 }
 
+async function loadChildProviderByPath(path: string): Promise<void> {
+    if (loadedProviderPaths.has(path)) {
+        return;
+    }
+    const loader = childProviderLoaders[path];
+    if (!loader) {
+        return;
+    }
+    let task = providerInflight.get(path);
+    if (!task) {
+        task = loader()
+            .then(() => {
+                loadedProviderPaths.add(path);
+            })
+            .finally(() => {
+                providerInflight.delete(path);
+            });
+        providerInflight.set(path, task);
+    }
+    return task;
+}
+
+/** 加载全部子节点 provider 入口（幂等；失败不标记已加载，后续可重试） */
+export async function ensureChildProvidersLoaded(): Promise<void> {
+    const paths = Object.keys(childProviderLoaders);
+    if (!paths.length) {
+        return;
+    }
+    await Promise.all(paths.map(loadChildProviderByPath));
+}
+
 /**
  * 加载资源模块入口。
  *
@@ -80,10 +124,10 @@ async function loadModuleByPath(path: string): Promise<void> {
 export async function ensureResourceModulesLoaded(types?: (number | string)[]): Promise<void> {
     if (types) {
         const paths = Array.from(new Set(types.map((t) => resourceModulePathOf(t)).filter((p): p is string => !!p)));
-        await Promise.all(paths.map(loadModuleByPath));
+        await Promise.all([...paths.map(loadModuleByPath), ensureChildProvidersLoaded()]);
         return;
     }
-    await Promise.all(Object.keys(moduleLoaders).map(loadModuleByPath));
+    await Promise.all([...Object.keys(moduleLoaders).map(loadModuleByPath), ensureChildProvidersLoaded()]);
 }
 
 /**
@@ -95,8 +139,10 @@ export async function ensureAllResourceModules(): Promise<void> {
     runResourceStartupSelfChecks();
 }
 
-/** 测试辅助：清空加载缓存（与 resetResourcesForTest 配套） */
-export function resetResourceModulesForTest() {
+/** 测试辅助：清空模块与 provider 入口的加载缓存 */
+export function resetResourceModulesForTest(): void {
     loadedPaths.clear();
     inflight.clear();
+    loadedProviderPaths.clear();
+    providerInflight.clear();
 }

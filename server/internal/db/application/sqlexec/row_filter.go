@@ -71,7 +71,7 @@ func rewriteRowFilteredSelect(sql string, stmt sqlstmt.Stmt, filters []string, c
 	}
 
 	filtersExpr := "(" + strings.Join(filters, ") AND (") + ")"
-	core := rest
+	var core string
 	if selectStmt.Where != nil && selectStmt.Where.Text != "" {
 		whereText := selectStmt.Where.Text
 		if !strings.HasSuffix(rest, whereText) {

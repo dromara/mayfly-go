@@ -173,7 +173,7 @@ func sqliteDDLWord(tok tokenizer.Token, words ...string) bool {
 }
 
 func (sd *SQLiteDialect) GetDumpTxnWrapper() dbi.DumpTxnWrapper {
-	return new(DumpTxnWrapper)
+	return new(dbi.NoopDumpTxnWrapper)
 }
 
 // GetSQLSplitter sqlite切割器：反斜杠为普通字符（若按mysql语义会把 '\' 误判为转义引号导致后续语句被吞），

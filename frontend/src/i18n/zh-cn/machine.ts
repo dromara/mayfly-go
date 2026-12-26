@@ -258,7 +258,7 @@ export default {
 
         // cronjob
         cronjob: '计划任务',
-        machineCode: '机器编号',
+        machineName: '机器',
         cronjobRunning: '运行中',
         cronjobNoRun: '未运行',
         cronjobRun: '执行',

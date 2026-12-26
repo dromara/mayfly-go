@@ -154,7 +154,7 @@ func (md *MssqlDialect) FormatTableRef(schema, table string) string {
 }
 
 func (md *MssqlDialect) GetDumpTxnWrapper() dbi.DumpTxnWrapper {
-	return new(DumpTxnWrapper)
+	return dbi.NewIdentityInsertDumpTxnWrapper(mssqlQuoter)
 }
 
 // GetSQLSplitter T-SQL切割器：[标识符]（]] 为转义右括号）、# 为临时表前缀而非注释符、BEGIN..END 块感知

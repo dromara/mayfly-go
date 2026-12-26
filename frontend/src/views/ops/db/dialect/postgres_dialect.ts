@@ -1,4 +1,4 @@
-import { commonCustomKeywords, DataType, DuplicateStrategy } from './types';
+import { commonCustomKeywords, DuplicateStrategy } from './types';
 import type {
     DbDialect,
     DialectCapabilities,
@@ -11,7 +11,7 @@ import type {
     SqlSnippetTemplate,
 } from './types';
 import { createDefaultColumns, defaultColumnConfigs } from './shared/defaultColumns';
-import { appendLimitSql, buildSchemaTable, extractSchema, getDefaultDataType, QuoteEscape, wrapValueDefault } from './shared/utils';
+import { appendLimitSql, buildSchemaTable, extractSchema, QuoteEscape } from './shared/utils';
 import { defineCapabilities, pgSplitOptions } from './shared/capabilities';
 import { limitOffsetPageSnippet } from './shared/snippets';
 import { DbType } from './dbType';
@@ -338,36 +338,6 @@ export class PostgresqlDialect extends SchemaDialectBase {
 
     // ==================== PG 特有的 DDL 方法（基类无法覆盖的差异） ====================
 
-    getCreateTableSql(data: TableEditContext): string {
-        const dbTable = buildSchemaTable(this.quoteIdentifier, data.db, data.tableName);
-        let createSql = '';
-        let tableCommentSql = '';
-        let columCommentSql = '';
-
-        // 创建表结构
-        let pks = [] as string[];
-        let fields: string[] = [];
-        data.fields.res.forEach((item: ColumnDefinition) => {
-            item.name && fields.push(this.genColumnBasicSql(item));
-            if (item.isPrimaryKey) {
-                pks.push(this.quoteIdentifier(item.name));
-            }
-            // 列注释
-            if (item.comment) {
-                columCommentSql += `COMMENT ON COLUMN ${dbTable}.${this.quoteIdentifier(item.name)} IS '${QuoteEscape(item.comment)}';`;
-            }
-        });
-        // 建表（必须带 schema 限定，否则会建到 search_path 的首个 schema 而非目标 schema）
-        const pkClause = pks.length > 0 ? `,\n  PRIMARY KEY (${pks.join(',')})` : '';
-        createSql = `CREATE TABLE ${dbTable} (\n  ${fields.join(',\n  ')}${pkClause}\n);`;
-        // 表注释
-        if (data.tableComment) {
-            tableCommentSql = `COMMENT ON TABLE ${dbTable} IS '${QuoteEscape(data.tableComment)}';`;
-        }
-
-        return createSql + tableCommentSql + columCommentSql;
-    }
-
     getCreateIndexSql(tableData: TableEditContext): string {
         let dbTable = buildSchemaTable(this.quoteIdentifier, tableData.db, tableData.tableName);
         let schema = extractSchema(tableData.db);
@@ -380,11 +350,6 @@ export class PostgresqlDialect extends SchemaDialectBase {
             }
         });
         return sql.join(';');
-    }
-
-    getDropTableSql(db: string, table: string): string {
-        // 必须带 schema 限定，否则会落到连接 search_path 的首个 schema 而删错表
-        return `DROP TABLE ${buildSchemaTable(this.quoteIdentifier, db, table)}`;
     }
 
     /**
@@ -539,14 +504,6 @@ export class PostgresqlDialect extends SchemaDialectBase {
             sql += `ALTER TABLE ${dbTable} RENAME TO ${this.quoteIdentifier(tableData.tableName)};`;
         }
         return sql;
-    }
-
-    getDataType(columnType: string): DataType {
-        return getDefaultDataType(columnType) as DataType;
-    }
-
-    wrapValue(columnType: string, value: unknown): string | number {
-        return wrapValueDefault(columnType, value) as string | number;
     }
 
     getBatchInsertPreviewSql(tableName: string, fieldArr: string[], duplicateStrategy: DuplicateStrategy): string {

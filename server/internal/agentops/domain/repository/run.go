@@ -27,10 +27,10 @@ type Run interface {
 	base.Repo[*entity.Run]
 
 	// GetPageList 分页查询运行记录（按触发类型/状态/装配档/触发源/归属账号过滤）
-	GetPageList(condition *entity.Run, pageParam model.PageParam, orderBy ...string) (*model.PageResult[*entity.Run], error)
+	GetPageList(ctx context.Context, condition *entity.Run, pageParam model.PageParam, orderBy ...string) (*model.PageResult[*entity.Run], error)
 
 	// GetByIdempotencyKey 按幂等键查询已存在的运行（去重短路用）；不存在返回 model.ErrNotFound
-	GetByIdempotencyKey(key string) (*entity.Run, error)
+	GetByIdempotencyKey(ctx context.Context, key string) (*entity.Run, error)
 
 	// ExistsActiveByTriggerRef 判断指定触发源是否存在「非终态」运行（entity.ActiveRunStatuses）。
 	// 供 cron 触发的重叠防护：同一任务上一次运行尚未收尾时跳过本次触发，避免异步模型下堆叠。

@@ -288,11 +288,11 @@ func (a *tableAclAppImpl) SaveColumn(ctx context.Context, acl *dto.ColumnAclVO) 
 		return errorx.NewBiz("table and column cannot be empty")
 	}
 	pattern := aclColumnPattern(table, column)
-	dbCode, err := a.getAclDbCode(acl.DbCode)
+	dbCode, err := a.getAclDbCode(ctx, acl.DbCode)
 	if err != nil {
 		return err
 	}
-	if err := a.ensureAclBelongs(acl.Id, AccessKindDbColumn, dbCode, "column acl rule does not belong to this db"); err != nil {
+	if err := a.ensureAclBelongs(ctx, acl.Id, AccessKindDbColumn, dbCode, "column acl rule does not belong to this db"); err != nil {
 		return err
 	}
 	records, err := a.policyApp.ListByScope(ctx, int8(tagentity.TagTypeDb), dbCode, AccessKindDbColumn)

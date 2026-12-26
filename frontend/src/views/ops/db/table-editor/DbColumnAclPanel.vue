@@ -38,12 +38,7 @@
                 <el-form-item :label="$t('db.columnAcl.column')" required>
                     <el-input v-model="form.columnName" :placeholder="$t('db.columnAcl.columnPlaceholder')" clearable />
                 </el-form-item>
-                <el-form-item :label="$t('db.tableAcl.roles')">
-                    <el-select v-model="form.roleIds" multiple filterable clearable class="w-full" :placeholder="$t('db.tableAcl.allAccounts')">
-                        <el-option v-for="role in roles" :key="role.id" :label="`${role.name} [${role.code}]`" :value="role.id" />
-                    </el-select>
-                    <div class="text-xs text-muted-foreground mt-1">{{ $t('db.tableAcl.rolesTip') }}</div>
-                </el-form-item>
+                <AclRoleFormItem v-model="form.roleIds" :roles="roles" />
                 <el-form-item :label="$t('db.comment')">
                     <el-input v-model="form.remark" :placeholder="$t('db.columnAcl.remarkPlaceholder')" clearable />
                 </el-form-item>
@@ -57,115 +52,59 @@
 </template>
 
 <script lang="ts" setup>
-import { onMounted, reactive, ref } from 'vue';
-import { Msg, useI18nConfirm } from '@/hooks/useI18n';
 import { dbColumnAclApi } from '../api';
-import type { DbColumnAcl } from '../types';
+import type { DbColumnAcl, DbColumnAclSaveForm } from '../types';
+import AclRoleFormItem from './AclRoleFormItem.vue';
+import { useAclCrud } from './useAclCrud';
 import { useAclRoles } from './useAclRoles';
-import { DbInst } from '../db';
 
 const props = defineProps<{ dbCode: string; dbName: string }>();
 
-const rules = ref<DbColumnAcl[]>([]);
-const loading = ref(false);
-const saving = ref(false);
-const removingId = ref<number | null>(null);
-const formVisible = ref(false);
+interface ColumnAclForm {
+    id?: number;
+    tableName: string;
+    columnName: string;
+    roleIds: number[];
+    remark: string;
+}
+
 const { roles, roleNames } = useAclRoles();
 
-const form = reactive<{ id?: number; tableName: string; columnName: string; roleIds: number[]; remark: string }>({
-    tableName: '',
-    columnName: '',
-    roleIds: [],
-    remark: '',
-});
-
-const reset = () => {
-    form.id = undefined;
-    form.tableName = '';
-    form.columnName = '';
-    form.roleIds = [];
-    form.remark = '';
-};
-
-/** 新增：清空表单后开弹窗（与编辑共用同一个弹窗） */
-const openCreate = () => {
-    reset();
-    formVisible.value = true;
-};
-
-const load = async () => {
-    loading.value = true;
-    try {
-        rules.value = await dbColumnAclApi.list.request({ dbCode: props.dbCode });
-    } catch {
-        /* 请求层已提示 */
-    } finally {
-        loading.value = false;
-    }
-};
-
-const edit = (row: DbColumnAcl) => {
-    form.id = row.id;
-    form.tableName = row.tableName;
-    form.columnName = row.columnName;
-    form.roleIds = [...(row.roleIds ?? [])];
-    form.remark = row.remark ?? '';
-    formVisible.value = true;
-};
-
-const remove = async (row: DbColumnAcl) => {
-    if (removingId.value !== null) return;
+const { rules, loading, saving, removingId, formVisible, form, openCreate, edit, remove, save } = useAclCrud<
+    DbColumnAcl,
+    ColumnAclForm,
+    DbColumnAclSaveForm
+>({
+    dbCode: () => props.dbCode,
+    dbName: () => props.dbName,
+    list: (dbCode) => dbColumnAclApi.list.request({ dbCode }),
+    save: (payload) => dbColumnAclApi.save.request(payload),
+    update: (payload) => dbColumnAclApi.update.request(payload),
+    remove: (id) => dbColumnAclApi.remove.request({ id }),
+    createForm: () => ({
+        id: undefined,
+        tableName: '',
+        columnName: '',
+        roleIds: [],
+        remark: '',
+    }),
+    toForm: (row) => ({
+        id: row.id,
+        tableName: row.tableName,
+        columnName: row.columnName,
+        roleIds: [...(row.roleIds ?? [])],
+        remark: row.remark ?? '',
+    }),
+    toPayload: (form, dbCode) => ({
+        id: form.id,
+        dbCode,
+        tableName: form.tableName.trim(),
+        columnName: form.columnName.trim(),
+        roleIds: form.roleIds,
+        remark: form.remark,
+    }),
+    validate: (form) => (form.tableName.trim() && form.columnName.trim() ? null : 'db.columnAcl.required'),
     // 删错等于把这一列的保护摘掉，确认框里带表.列名
-    if (!(await useI18nConfirm('db.columnAcl.deleteConfirm', { target: `${row.tableName}.${row.columnName}` }))) {
-        return;
-    }
-    removingId.value = row.id;
-    try {
-        await dbColumnAclApi.remove.request({ id: row.id });
-        Msg.deleteSuccess();
-        await load();
-        DbInst.invalidateSchema(props.dbCode, props.dbName);
-    } catch {
-        /* 请求层已提示 */
-    } finally {
-        removingId.value = null;
-    }
-};
-
-const save = async () => {
-    if (!form.tableName.trim() || !form.columnName.trim()) {
-        Msg.warning('db.columnAcl.required');
-        return;
-    }
-    if (saving.value) return;
-    saving.value = true;
-    try {
-        const payload = {
-            id: form.id,
-            dbCode: props.dbCode,
-            tableName: form.tableName.trim(),
-            columnName: form.columnName.trim(),
-            roleIds: form.roleIds,
-            remark: form.remark,
-        };
-        if (form.id) {
-            await dbColumnAclApi.update.request(payload);
-        } else {
-            await dbColumnAclApi.save.request(payload);
-        }
-        Msg.saveSuccess();
-        formVisible.value = false;
-        reset();
-        await load();
-        // 规则变了，表清单/补全的本地缓存必须跟着失效，否则新保护的表还会被提示出来
-        DbInst.invalidateSchema(props.dbCode, props.dbName);
-    } catch {
-        /* 请求层已提示 */
-    } finally {
-        saving.value = false;
-    }
-};
-
-onMounted(load);
+    deleteConfirm: (row) => ({ key: 'db.columnAcl.deleteConfirm', params: { target: `${row.tableName}.${row.columnName}` } }),
+});
 </script>

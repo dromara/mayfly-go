@@ -56,30 +56,30 @@ func (p *Procdef) ReqConfs() *req.Confs {
 func (p *Procdef) GetProcdefPage(rc *req.Ctx) {
 	cond, page := rc.BindQueryAndPage[entity.Procdef]()
 
-	res, err := p.procdefApp.GetPageList(cond, page)
+	res, err := p.procdefApp.GetPageList(rc.MetaCtx, cond, page)
 	biz.ErrIsNil(err)
 	resVo := model.PageResultConv[*entity.ProcdefPagePO, *vo.Procdef](res)
 
-	p.tagTreeRelateApp.FillTagInfo(tagentity.TagRelateTypeFlowDef, collx.ArrayMap(resVo.List, func(mvo *vo.Procdef) tagentity.IRelateTag {
+	biz.ErrIsNil(p.tagTreeRelateApp.FillTagInfo(rc.MetaCtx, tagentity.TagRelateTypeFlowDef, collx.ArrayMap(resVo.List, func(mvo *vo.Procdef) tagentity.IRelateTag {
 		return mvo
-	})...)
+	})...))
 
 	rc.ResData = resVo
 }
 
 func (p *Procdef) GetProcdefDetail(rc *req.Ctx) {
-	def, err := p.procdefApp.GetById(cast.ToUint64(rc.PathParam("id")))
+	def, err := p.procdefApp.GetById(rc.MetaCtx, cast.ToUint64(rc.PathParam("id")))
 	biz.ErrIsNil(err)
 	res := new(vo.Procdef)
 	biz.ErrIsNil(structx.Copy(res, def))
 
-	p.tagTreeRelateApp.FillTagInfo(tagentity.TagRelateTypeFlowDef, res)
+	biz.ErrIsNil(p.tagTreeRelateApp.FillTagInfo(rc.MetaCtx, tagentity.TagRelateTypeFlowDef, res))
 
 	bizMsgTmpl := &msgentity.MsgTmplBiz{
 		BizId:   res.Id,
 		BizType: application.FlowTaskNotifyBizKey,
 	}
-	if p.msgTmplBizApp.GetByCond(bizMsgTmpl) == nil {
+	if p.msgTmplBizApp.GetByCond(rc.MetaCtx, bizMsgTmpl) == nil {
 		res.MsgTmplId = &bizMsgTmpl.TmplId
 	}
 
@@ -146,7 +146,7 @@ func (a *Procdef) SaveFlowDef(rc *req.Ctx) {
 
 func (a *Procdef) GetFlowDef(rc *req.Ctx) {
 	defId := cast.ToUint64(rc.PathParam("id"))
-	procdef, err := a.procdefApp.GetById(defId)
+	procdef, err := a.procdefApp.GetById(rc.MetaCtx, defId)
 	biz.ErrIsNil(err)
 	rc.ResData = procdef.GetFlowDef()
 }

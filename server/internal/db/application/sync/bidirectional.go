@@ -113,7 +113,7 @@ func (m *BidirectionalSyncManager) buildReverseTask(forward *entity.DataSyncTask
 
 // validateReverseTask 校验反向任务配置一致性
 func (m *BidirectionalSyncManager) validateReverseTask(ctx context.Context, forwardTask *entity.DataSyncTask) error {
-	reverseTask, err := m.taskApp.GetById(forwardTask.ReverseTaskId)
+	reverseTask, err := m.taskApp.GetById(ctx, forwardTask.ReverseTaskId)
 	if err != nil {
 		return fmt.Errorf("reverse task [%d] not found: %s", forwardTask.ReverseTaskId, err.Error())
 	}

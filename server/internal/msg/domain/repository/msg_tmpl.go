@@ -1,6 +1,7 @@
 package repository
 
 import (
+	"context"
 	"mayfly-go/internal/msg/domain/entity"
 	"mayfly-go/pkg/base"
 	"mayfly-go/pkg/model"
@@ -9,7 +10,7 @@ import (
 type MsgTmpl interface {
 	base.Repo[*entity.MsgTmpl]
 
-	GetPageList(condition *entity.MsgTmpl, pageParam model.PageParam, orderBy ...string) (*model.PageResult[*entity.MsgTmpl], error)
+	GetPageList(ctx context.Context, condition *entity.MsgTmpl, pageParam model.PageParam, orderBy ...string) (*model.PageResult[*entity.MsgTmpl], error)
 }
 
 type MsgTmplChannel interface {

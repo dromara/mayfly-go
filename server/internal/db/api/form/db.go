@@ -9,7 +9,7 @@ type DbForm struct {
 	Database        string                   `json:"database"`
 	Remark          string                   `json:"remark"`
 	InstanceCode    string                   `binding:"required" json:"instanceCode"`
-	AuthCertName    string                   `json:"authCertName"`
+	AuthCertCode    string                   `json:"authCertCode"`
 }
 
 type DbSQLSaveForm struct {

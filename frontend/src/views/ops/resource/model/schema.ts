@@ -9,8 +9,13 @@
  * 子字段定义来自 field.children，因此支持任意层级的对象/列表嵌套而不需要改动编译层。
  */
 import type { AutoFormItem } from '@/components/auto-form/types';
+import { i18n } from '@/i18n';
 import { variantIconOf } from './variantIcon';
 import type { ResourceSchemaField, ResourceTypeDesc, ResourceVO } from '../types';
+
+/** 规则失败提示：显式 message 优先（i18n key 或原文），否则使用默认 key。
+ * 返回求值函数延迟翻译（async-validator 支持函数 message），语言切换后校验时取最新文案 */
+const ruleMessage = (message: string | undefined, defaultKey: string) => (): string => i18n.global.t(message ?? defaultKey);
 
 /** 字段值来源：公共列 / 内置 extra / 自定义 extra.custom / 敏感值 secret */
 export type ResourceFieldSource = 'common' | 'extra' | 'custom' | 'secret';
@@ -196,13 +201,13 @@ function applyFieldProps(item: AutoFormItem, field: ResourceSchemaField, rawLabe
         rules.push({
             min: field.rules.minLength,
             max: field.rules.maxLength,
-            message: field.rules.message ?? 'common.lengthRuleMsg',
+            message: ruleMessage(field.rules.message, 'common.lengthRuleMsg'),
             trigger: 'blur',
         });
     }
     if (field.rules?.pattern) {
         try {
-            rules.push({ pattern: new RegExp(field.rules.pattern), message: field.rules.message ?? 'common.patternRuleMsg', trigger: 'blur' });
+            rules.push({ pattern: new RegExp(field.rules.pattern), message: ruleMessage(field.rules.message, 'common.patternRuleMsg'), trigger: 'blur' });
         } catch {
             // 非法正则由后端权威校验兜底，不得让整个 schema 编译抛错白屏
         }

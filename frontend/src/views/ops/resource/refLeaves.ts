@@ -24,8 +24,8 @@ export interface ResourceRefLeaf {
 export interface ResourceRefLeafDef<P extends object = Record<string, any>> {
     /** 可引用叶子的节点 kind（须由贡献者声明 selectable） */
     kind: string;
-    /** 该叶子所属资源类型数值：引用面板据此加载标签树根 */
-    rootResourceType: number;
+    /** 该叶子所属资源类型数值列表（跨域挂载的引用可声明多个根类型）：引用面板据此加载标签树根 */
+    rootResourceTypes: number[];
     /** 节点装饰（如把物理库节点叶子化，不展开下层） */
     transformNode?: (node: TreeNodeData) => TreeNodeData;
     /**
@@ -49,10 +49,14 @@ export function registerRefLeaf<P extends object = Record<string, any>>(def: Res
     if (typeof def.build !== 'function') {
         throw new Error(`[ref-leaf] registerRefLeaf(${def.kind}) 缺少 build：必须声明节点 params → 引用载荷的转换函数`);
     }
+    if (!Array.isArray(def.rootResourceTypes) || def.rootResourceTypes.length === 0) {
+        throw new Error(`[ref-leaf] registerRefLeaf(${def.kind}) 缺少 rootResourceTypes：必须声明非空资源类型数组`);
+    }
+    const normalized: ResourceRefLeafDef<any> = { ...def, rootResourceTypes: [...new Set(def.rootResourceTypes)] };
     if (defs.has(def.kind)) {
         reportDuplicateRegistration('resource-ref-leaf', def.kind);
     }
-    defs.set(def.kind, def);
+    defs.set(def.kind, normalized);
 }
 
 /** 按 kind 取引用叶子定义；未登记返回 undefined（调用方必须显式拒绝，不得兜底成别的类型） */
@@ -72,7 +76,7 @@ export function resetRefLeavesForTest() {
  * 不随模块 import 先后（glob 收集顺序）漂移。
  */
 export function refLeafRootTypes(): number[] {
-    return [...new Set(Array.from(defs.values()).map((d) => d.rootResourceType))].sort((a, b) => a - b);
+    return [...new Set(Array.from(defs.values()).flatMap((d) => d.rootResourceTypes))].sort((a, b) => a - b);
 }
 
 /** 按 kind 应用节点装饰（未登记 kind 原样返回） */
@@ -82,7 +86,7 @@ export function transformRefNode(node: TreeNodeData): TreeNodeData {
 
 /**
  * 引用叶子声明自检（DEV 启动期调用，与 validateResourceTreeLinks / validateMenuCommands 同一套路）：
- * 引用面板按 kind 查表、按 rootResourceType 加载标签树根——任一处对不上，
+ * 引用面板按 kind 查表、按 rootResourceTypes 加载标签树根——任一处对不上，
  * 该资源在引用面板里会静默消失或选了无法引用，必须在启动期显式暴露。
  *
  * @returns 问题描述列表（空数组表示声明完整）
@@ -96,8 +100,14 @@ export function validateRefLeaves(): string[] {
         } else if (!contributor.selectable) {
             problems.push(`引用叶子 kind ${def.kind} 的贡献者未声明 selectable，选择场景选不到该节点`);
         }
-        if (!getRootContributor(def.rootResourceType)) {
-            problems.push(`引用叶子 kind ${def.kind} 的 rootResourceType ${def.rootResourceType} 无根贡献者，引用面板加载不到该类型的树`);
+        if (!Array.isArray(def.rootResourceTypes) || def.rootResourceTypes.length === 0) {
+            problems.push(`引用叶子 kind ${def.kind} 的 rootResourceTypes 为空，引用面板加载不到该类型的树`);
+            continue;
+        }
+        for (const type of def.rootResourceTypes) {
+            if (!getRootContributor(type)) {
+                problems.push(`引用叶子 kind ${def.kind} 的 rootResourceTypes 中 ${type} 无根贡献者，引用面板加载不到该类型的树`);
+            }
         }
     }
     return problems;

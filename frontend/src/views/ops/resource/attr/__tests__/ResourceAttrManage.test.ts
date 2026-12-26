@@ -297,9 +297,17 @@ describe('资源属性定义管理页', () => {
         const listVisible = itemOf(items, 'listVisible');
         const options = itemOf(items, 'options');
         const attrKey = itemOf(items, 'attrKey');
+        const resourceType = itemOf(items, 'resourceType');
 
-        // 新建默认值
+        // 新建默认值：全部类型下默认归属全局，且允许显式选择归属
         expect(form).toMatchObject({ resourceType: 0, dataType: 'string', required: false, sort: 0 });
+        expect(disabledOf(resourceType, form)).toBe(false);
+        const typeOptions = await (resourceType.options as (f: Record<string, any>) => Promise<unknown[]>)(form);
+        expect(typeOptions).toEqual([
+            { value: 0, label: 'resource.attr.globalType' },
+            { value: 1, label: 'tag.machine' },
+            { value: 2, label: 'tag.db' },
+        ]);
 
         // secret：密文不可检索/唯一/列表可见，且不保留默认值
         Object.assign(form, { dataType: 'secret', searchable: true, uniqueAttr: true, listVisible: true, defaultValue: 'plain' });
@@ -369,6 +377,39 @@ describe('资源属性定义管理页', () => {
         Object.assign(form, { id: 7 });
         expect(disabledOf(attrKey, form)).toBe(true);
         expect(disabledOf(dataType, form)).toBe(true);
+        expect(disabledOf(resourceType, form)).toBe(true);
+    });
+
+    it('列表展示归属类型列；具体类型页签下新建归属锁定当前类型', async () => {
+        api.attrList.mockResolvedValue([def({ id: 1, resourceType: 0 }), def({ id: 2, resourceType: 2 })]);
+        const wrapper = mountPage();
+        await flushPromises();
+
+        const table = wrapper.findComponent({ name: 'DataTableStub' });
+        const cols = table.props('columns') as any[];
+        const typeCol = cols.find((c) => c.prop === 'resourceType');
+        expect(typeCol).toBeTruthy();
+        expect(typeCol.getValueByData({ resourceType: 0 })).toBe('resource.attr.globalType');
+        expect(typeCol.getValueByData({ resourceType: 2 })).toBe('tag.db');
+
+        // 指定类型页签：新建归属固定为当前类型且不可改
+        await wrapper.find('[data-testid="resource-attr-type-2"]').trigger('click');
+        await flushPromises();
+        await wrapper.find('[data-testid="resource-attr-create"]').trigger('click');
+        let drawer = drawerOf(wrapper);
+        let form = drawer.props('data') as Record<string, any>;
+        expect(form.resourceType).toBe(2);
+        expect(disabledOf(itemOf(drawer.props('items') as AutoFormItem[], 'resourceType'), form)).toBe(true);
+
+        // 全部类型页签：默认全局归属，允许在表单里选择归属
+        drawer.vm.$emit('cancel');
+        await wrapper.find('[data-testid="resource-attr-type-0"]').trigger('click');
+        await flushPromises();
+        await wrapper.find('[data-testid="resource-attr-create"]').trigger('click');
+        drawer = drawerOf(wrapper);
+        form = drawer.props('data') as Record<string, any>;
+        expect(form.resourceType).toBe(0);
+        expect(disabledOf(itemOf(drawer.props('items') as AutoFormItem[], 'resourceType'), form)).toBe(false);
     });
 
     // 规则字段只在该类型真的支持规则时出现：填了永不生效的规则比不给入口更糟

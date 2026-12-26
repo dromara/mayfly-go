@@ -40,11 +40,3 @@ export function isPrivilegeGroupBelongsToTab(groupName: string, tabType: string)
     // custom: 排除所有固定权限组
     return !FIXED_PRIVILEGE_GROUP_NAMES.includes(groupName);
 }
-
-/** 权限组所属分类（未命中任何固定组即 custom） */
-export function privilegeGroupCategory(groupName: string): 'cluster' | 'database' | 'collection' | 'custom' {
-    if (PRIVILEGE_GROUP_CATEGORIES.CLUSTER.groupNames.includes(groupName)) return 'cluster';
-    if (PRIVILEGE_GROUP_CATEGORIES.DATABASE.groupNames.includes(groupName)) return 'database';
-    if (PRIVILEGE_GROUP_CATEGORIES.COLLECTION.groupNames.includes(groupName)) return 'collection';
-    return 'custom';
-}

@@ -21,7 +21,7 @@ type resetLogRepo struct {
 	updated map[uint64]*entity.DataSyncLog
 }
 
-func (r *resetLogRepo) SelectByCond(_ any, _ ...string) ([]*entity.DataSyncLog, error) {
+func (r *resetLogRepo) SelectByCond(ctx context.Context, _ any, _ ...string) ([]*entity.DataSyncLog, error) {
 	return r.running, nil
 }
 

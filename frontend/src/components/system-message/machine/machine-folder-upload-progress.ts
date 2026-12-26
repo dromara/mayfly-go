@@ -32,7 +32,7 @@ interface FileOutcome {
 
 /** 文件夹上传整体状态 */
 export interface FolderUploadProgress {
-    authCertName: string;
+    authCertCode: string;
     path: string;
     folderName: string;
     totalFiles: number; // 文件夹总文件数

@@ -1,5 +1,6 @@
 import { ResourceTypeEnum } from '@/common/commonEnum';
 import { registerCommand, registerContributor, registerMenu, type TreeCommandCtx, type TreeNode } from '@/views/ops/resource';
+import { encodeNodePath } from '@/views/ops/resource';
 import { esApi } from '@/views/ops/es/api';
 import type { EsIndex } from '../types';
 import { defineResourceConfig } from '@/views/ops/resource';
@@ -23,6 +24,12 @@ const NodeEs = defineAsyncComponent(() => import('./NodeEs.vue'));
  */
 export const EsInstKind = 'es-inst';
 export const EsIndexKind = 'es-index';
+
+/** es 实例根节点 path 段 */
+export const esNodePath = (code: string) => [{ kind: EsInstKind, code }];
+
+/** es 实例根节点 key（path 编码） */
+export const esNodeKey = (code: string) => encodeNodePath(esNodePath(code));
 
 const EsIndexIcon = { name: 'Document' };
 
@@ -81,10 +88,20 @@ registerContributor({
     loadRoots: async (tagPath) => {
         const list = await listSortedResourcesByTag(ResourceTypeEnum.Es.value, tagPath ?? '');
         return list.map((x) => ({
-            key: `${x.code}`,
+            key: esNodeKey(x.code),
+            path: esNodePath(x.code),
             kind: EsInstKind,
             label: x.name,
-            params: { ...x, tagPath: tagPath ?? '' },
+            params: {
+                code: x.code,
+                name: x.name,
+                host: x.host,
+                port: x.port,
+                variant: x.variant,
+                status: x.status,
+                remark: x.remark,
+                tagPath: tagPath ?? '',
+            },
         }));
     },
     loadChildren: async (node: TreeNode) => {
@@ -93,14 +110,23 @@ registerContributor({
         const list = (await esApi.proxyReq<EsIndex[]>('get', code, '/_cat/indices/?h=index,health,status,docs.count,store.size&format=json')) ?? [];
         return list
             .filter((idx) => !!idx?.index && !idx.index.startsWith('.'))
-            .map((idx) => ({
-                key: `${node.key}.${idx.index}`,
-                kind: EsIndexKind,
-                label: idx.index,
-                icon: EsIndexIcon,
-                badge: idx['docs.count'] || undefined,
-                params: { ...node.params, indexName: idx.index },
-            }));
+            .map((idx) => {
+                const path = [...node.path, { kind: EsIndexKind, code: idx.index }];
+                return {
+                    key: encodeNodePath(path),
+                    path,
+                    kind: EsIndexKind,
+                    label: idx.index,
+                    icon: EsIndexIcon,
+                    badge: idx['docs.count'] || undefined,
+                    params: {
+                        code: node.params.code,
+                        name: node.params.name,
+                        tagPath: node.params.tagPath,
+                        indexName: idx.index,
+                    },
+                };
+            });
     },
 });
 

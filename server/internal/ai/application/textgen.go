@@ -65,7 +65,7 @@ func fastModelConfig(conf *aiconfig.ModelConfig) (*aiconfig.ModelConfig, bool) {
 
 // fastChatModel 同源配置 + 关闭思考的模型实例（protocol 层按配置指纹缓存，重复取零成本）
 func fastChatModel(ctx context.Context) (model.AgenticModel, bool) {
-	clone, ok := fastModelConfig(aiconfig.GetModel())
+	clone, ok := fastModelConfig(aiconfig.GetModel(ctx))
 	if !ok {
 		return nil, false
 	}

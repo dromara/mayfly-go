@@ -117,6 +117,7 @@ const (
 	ErrResCodeImmutable
 	ErrResTypeMismatch
 	ErrConnTesterNotRegistered
+	ErrAuthCertRefCodeEmpty
 
 	// msgIdEnd 必须是本 const 块的最后一项：它只用于文案齐备性断言（见 imsg_test.go），
 	// 不参与任何渲染。有了它，新增消息常量时无需再同步修改测试里的条数

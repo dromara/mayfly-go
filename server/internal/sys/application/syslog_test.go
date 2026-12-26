@@ -28,7 +28,7 @@ func (r *captureSyslogRepo) Insert(ctx context.Context, e *entity.SysLog) error 
 	return nil
 }
 
-func (r *captureSyslogRepo) GetPageList(*entity.SysLogQuery, ...string) (*model.PageResult[*entity.SysLog], error) {
+func (r *captureSyslogRepo) GetPageList(context.Context, *entity.SysLogQuery, ...string) (*model.PageResult[*entity.SysLog], error) {
 	return nil, nil
 }
 

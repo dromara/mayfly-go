@@ -22,6 +22,7 @@ import { storeToRefs } from 'pinia';
 import { useThemeConfig } from '@/store/themeConfig';
 import { useRoutesList } from '@/store/routesList';
 import { useWindowSize } from '@vueuse/core';
+import { filterVisibleRoutes } from '../filterRoutes';
 
 const Logo = defineAsyncComponent(() => import('@/layout/logo/index.vue'));
 const Vertical = defineAsyncComponent(() => import('@/layout/navMenu/vertical.vue'));
@@ -73,18 +74,7 @@ const setFilterRoutes = () => {
     if (themeConfig.value.layout === 'columns') {
         return false;
     }
-    state.menuList = filterRoutesFun(routesList.value);
-};
-
-// 路由过滤递归函数
-const filterRoutesFun = (arr: RouteItem[]) => {
-    return arr
-        .filter((item: RouteItem) => !item.meta?.isHide)
-        .map((item: RouteItem) => {
-            item = Object.assign({}, item);
-            if (item.children) item.children = filterRoutesFun(item.children);
-            return item;
-        });
+    state.menuList = filterVisibleRoutes(routesList.value);
 };
 
 // 监听 themeConfig 配置文件的变化，更新菜单 el-scrollbar 的高度

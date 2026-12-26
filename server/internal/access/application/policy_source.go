@@ -10,6 +10,7 @@ import (
 
 	"mayfly-go/internal/access/domain/entity"
 	"mayfly-go/internal/access/domain/repository"
+	"mayfly-go/pkg/gormx"
 )
 
 // policyCacheTtl 策略候选集的缓存时长。
@@ -54,13 +55,22 @@ type policyCacheEntry struct {
 var _ PolicySource = (*policySourceImpl)(nil)
 var _ PolicyCache = (*policySourceImpl)(nil)
 
-func (s *policySourceImpl) ListByObject(_ context.Context, obj entity.Object) ([]entity.Policy, error) {
+func (s *policySourceImpl) ListByObject(ctx context.Context, obj entity.Object) ([]entity.Policy, error) {
 	// 资源本体（Kind 为空）不参与对象级策略：它的授权只由资源树表达，
 	// 这里若也查策略，会让「给库配的规则」和「库本身可达」两套语义互相污染
 	if obj.Kind == "" {
 		return nil, nil
 	}
 	refs := obj.Scope.CoveringRefs()
+	// 事务内不读写共享缓存：缓存可能是事务开始前的快照（看不见本事务写入），
+	// 也不能把未提交结果写回缓存供其他请求读到；按 ctx 走事务连接查库。
+	if gormx.InTx(ctx) {
+		records, err := s.policyRepo.ListCandidates(ctx, obj.Scope.Type, obj.Kind, refs)
+		if err != nil {
+			return nil, err
+		}
+		return clonePolicies(activePolicies(records)), nil
+	}
 	// 候选集已按作用域预筛，缓存键必须带上作用域：共用别的作用域的候选集等于漏判
 	key := policyCacheKey(obj.Scope.Type, obj.Kind, refs)
 
@@ -72,7 +82,7 @@ func (s *policySourceImpl) ListByObject(_ context.Context, obj entity.Object) ([
 		return clonePolicies(entry.policies), nil
 	}
 
-	records, err := s.policyRepo.ListCandidates(obj.Scope.Type, obj.Kind, refs)
+	records, err := s.policyRepo.ListCandidates(ctx, obj.Scope.Type, obj.Kind, refs)
 	if err != nil {
 		return nil, err
 	}
@@ -99,11 +109,11 @@ func (s *policySourceImpl) ListByObject(_ context.Context, obj entity.Object) ([
 }
 
 // ListByKind 诊断面取全量候选：不快取，诊断要反映当前配置而不是 TTL 内的旧快照。
-func (s *policySourceImpl) ListByKind(_ context.Context, scopeType int8, kind string) ([]entity.Policy, error) {
+func (s *policySourceImpl) ListByKind(ctx context.Context, scopeType int8, kind string) ([]entity.Policy, error) {
 	if kind == "" {
 		return nil, nil
 	}
-	records, err := s.policyRepo.ListByKind(scopeType, kind)
+	records, err := s.policyRepo.ListByKind(ctx, scopeType, kind)
 	if err != nil {
 		return nil, err
 	}

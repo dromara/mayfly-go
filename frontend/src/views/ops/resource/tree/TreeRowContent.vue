@@ -2,7 +2,7 @@
     <!-- 懒加载占位行（淡入，见引擎动效样式） -->
     <div
         v-if="node.kind === LOADING_KIND"
-        class="tree-row-placeholder h-7 flex items-center text-(--el-text-color-secondary) select-none"
+        class="tree-row-placeholder h-[26px] flex items-center text-(--el-text-color-secondary) select-none"
         :style="{ paddingLeft: '4px' }"
     >
         <SvgIcon name="Loading" class="is-loading text-xs" />
@@ -12,7 +12,7 @@
     <!-- 加载失败行：点击重试加载父节点子树 -->
     <div
         v-else-if="node.kind === ERROR_KIND"
-        class="tree-row-placeholder h-7 flex items-center text-(--el-color-danger) cursor-pointer select-none"
+        class="tree-row-placeholder h-[26px] flex items-center text-(--el-color-danger) cursor-pointer select-none"
         :style="{ paddingLeft: '4px' }"
         @click.stop="$emit('retry', node)"
     >

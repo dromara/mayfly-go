@@ -30,8 +30,8 @@ const (
 // MachineProbe 机器探测配置、执行与历史查询。
 type MachineProbe interface {
 	base.App[*entity.MachineProbe]
-	GetPageList(condition *entity.MachineProbe, pageParam model.PageParam, orderBy ...string) (*model.PageResult[*entity.MachineProbe], error)
-	GetCheckPageList(condition *entity.MachineProbeCheck, pageParam model.PageParam, orderBy ...string) (*model.PageResult[*entity.MachineProbeCheck], error)
+	GetPageList(ctx context.Context, condition *entity.MachineProbe, pageParam model.PageParam, orderBy ...string) (*model.PageResult[*entity.MachineProbe], error)
+	GetCheckPageList(ctx context.Context, condition *entity.MachineProbeCheck, pageParam model.PageParam, orderBy ...string) (*model.PageResult[*entity.MachineProbeCheck], error)
 	SaveProbe(ctx context.Context, probe *entity.MachineProbe) error
 	DeleteProbe(ctx context.Context, probeId uint64) error
 	RunNow(ctx context.Context, probeId uint64) (*entity.MachineProbeCheck, error)
@@ -52,12 +52,12 @@ type machineProbeAppImpl struct {
 
 var _ MachineProbe = (*machineProbeAppImpl)(nil)
 
-func (m *machineProbeAppImpl) GetPageList(condition *entity.MachineProbe, pageParam model.PageParam, orderBy ...string) (*model.PageResult[*entity.MachineProbe], error) {
-	return m.GetRepo().GetPageList(condition, pageParam, orderBy...)
+func (m *machineProbeAppImpl) GetPageList(ctx context.Context, condition *entity.MachineProbe, pageParam model.PageParam, orderBy ...string) (*model.PageResult[*entity.MachineProbe], error) {
+	return m.GetRepo().GetPageList(ctx, condition, pageParam, orderBy...)
 }
 
-func (m *machineProbeAppImpl) GetCheckPageList(condition *entity.MachineProbeCheck, pageParam model.PageParam, orderBy ...string) (*model.PageResult[*entity.MachineProbeCheck], error) {
-	return m.probeCheckRepo.GetPageList(condition, pageParam, orderBy...)
+func (m *machineProbeAppImpl) GetCheckPageList(ctx context.Context, condition *entity.MachineProbeCheck, pageParam model.PageParam, orderBy ...string) (*model.PageResult[*entity.MachineProbeCheck], error) {
+	return m.probeCheckRepo.GetPageList(ctx, condition, pageParam, orderBy...)
 }
 
 func (m *machineProbeAppImpl) SaveProbe(ctx context.Context, probe *entity.MachineProbe) error {
@@ -91,7 +91,7 @@ func (m *machineProbeAppImpl) SaveProbe(ctx context.Context, probe *entity.Machi
 	}
 	defer m.opsGuard.Release(key, runId)
 
-	old, err := m.GetById(probe.Id)
+	old, err := m.GetById(ctx, probe.Id)
 	if err != nil {
 		return errorx.NewBiz("probe not found")
 	}
@@ -188,7 +188,7 @@ func (m *machineProbeAppImpl) executeProbe(ctx context.Context, probeId uint64, 
 	}
 	defer m.opsGuard.Release(key, runId)
 
-	probe, err := m.GetById(probeId)
+	probe, err := m.GetById(ctx, probeId)
 	if err != nil {
 		return nil, errorx.NewBiz("probe not found")
 	}

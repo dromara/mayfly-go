@@ -1,5 +1,6 @@
 import { ResourceTypeEnum } from '@/common/commonEnum';
 import { registerCommand, registerContributor, registerMenu, type TreeCommandCtx } from '@/views/ops/resource';
+import { encodeNodePath } from '@/views/ops/resource';
 import { defineResourceConfig } from '@/views/ops/resource';
 import { createResourceOpTab } from '@/views/ops/resource';
 import { listSortedResourcesByTag } from '@/views/ops/resource';
@@ -45,6 +46,12 @@ const getContainerOpTabCompInst = async (container: Record<string, unknown>, nod
  */
 export const ContainerKind = 'container';
 
+/** 容器节点 path 段 */
+export const containerNodePath = (code: string) => [{ kind: ContainerKind, code }];
+
+/** 容器节点 key（path 编码） */
+export const containerNodeKey = (code: string) => encodeNodePath(containerNodePath(code));
+
 // 容器节点单击：打开容器操作 tab
 registerCommand({
     id: 'container.open',
@@ -68,11 +75,21 @@ registerContributor({
     loadRoots: async (tagPath) => {
         const list = await listSortedResourcesByTag(ResourceTypeEnum.Container.value, tagPath ?? '');
         return list.map((x) => ({
-            key: `${x.code}`,
+            key: containerNodeKey(x.code),
+            path: containerNodePath(x.code),
             kind: ContainerKind,
             label: x.name,
             icon: Icon,
-            params: { ...x, tagPath: tagPath ?? '' },
+            params: {
+                code: x.code,
+                name: x.name,
+                variant: x.variant,
+                host: x.host,
+                port: x.port,
+                status: x.status,
+                remark: x.remark,
+                tagPath: tagPath ?? '',
+            },
         }));
     },
 });

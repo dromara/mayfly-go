@@ -28,7 +28,7 @@ func (m *Msg) GetMsgs(rc *req.Ctx) {
 	condition := &entity.Msg{
 		RecipientId: int64(rc.GetLoginAccount().Id),
 	}
-	res, err := m.msgApp.GetPageList(condition, rc.GetPageParam())
+	res, err := m.msgApp.GetPageList(rc.MetaCtx, condition, rc.GetPageParam())
 	biz.ErrIsNil(err)
 	rc.ResData = res
 }
@@ -39,7 +39,7 @@ func (m *Msg) GetUnreadCount(rc *req.Ctx) {
 		RecipientId: int64(rc.GetLoginAccount().Id),
 		Status:      entity.MsgStatusUnRead,
 	}
-	count, err := m.msgApp.CountByCond(condition)
+	count, err := m.msgApp.CountByCond(rc.MetaCtx, condition)
 	biz.ErrIsNil(err)
 	rc.ResData = count
 }

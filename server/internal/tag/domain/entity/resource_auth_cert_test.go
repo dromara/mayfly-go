@@ -14,7 +14,7 @@ import (
 // 这行才真正生效，本用例钉住它不再退回去
 func TestCiphertextClearStripsPassphrase(t *testing.T) {
 	ac := &ResourceAuthCert{
-		Name:           "prod-key",
+		Code:           "prod-key",
 		CiphertextType: AuthCertCiphertextTypePrivateKey,
 	}
 	ac.Ciphertext = "cipher-of-password"
@@ -32,7 +32,7 @@ func TestCiphertextClearStripsPassphrase(t *testing.T) {
 
 // 公共授权凭证的密文刻意保留（靠它做继承），只清口令
 func TestCiphertextClearKeepsPublicCiphertext(t *testing.T) {
-	ac := &ResourceAuthCert{Name: "public", CiphertextType: AuthCertCiphertextTypePublic}
+	ac := &ResourceAuthCert{Code: "public", CiphertextType: AuthCertCiphertextTypePublic}
 	ac.Ciphertext = "shared-cipher"
 	ac.SetExtraValue(ExtraKeyPassphrase, "cipher-of-passphrase")
 	ac.SetExtraValue(ExtraKeyRedisNodePassword, "cipher-of-node-password")

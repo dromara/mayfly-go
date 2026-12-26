@@ -29,7 +29,7 @@ type fakeMaskConfigApp struct {
 	value *entity.Config
 }
 
-func (f *fakeMaskConfigApp) GetConfig(_ string) *entity.Config {
+func (f *fakeMaskConfigApp) GetConfig(_ context.Context, _ string) *entity.Config {
 	if f.value == nil {
 		return &entity.Config{}
 	}
@@ -42,7 +42,7 @@ type fakeMaskRoleApp struct {
 	roleIds []uint64
 }
 
-func (f *fakeMaskRoleApp) GetAccountRoles(_ uint64) ([]*entity.AccountRole, error) {
+func (f *fakeMaskRoleApp) GetAccountRoles(ctx context.Context, _ uint64) ([]*entity.AccountRole, error) {
 	roles := make([]*entity.AccountRole, 0, len(f.roleIds))
 	for _, id := range f.roleIds {
 		roles = append(roles, &entity.AccountRole{RoleId: id})
@@ -63,7 +63,7 @@ type emptyMaskRuleRepo struct {
 	repository.MaskRule
 }
 
-func (emptyMaskRuleRepo) ListEnabled() ([]*dbentity.DbMaskRule, error) {
+func (emptyMaskRuleRepo) ListEnabled(ctx context.Context) ([]*dbentity.DbMaskRule, error) {
 	return nil, nil
 }
 
@@ -71,7 +71,7 @@ type invalidMaskColumnRepo struct {
 	repository.MaskColumn
 }
 
-func (invalidMaskColumnRepo) ListByInstance(string) ([]*dbentity.DbMaskColumn, error) {
+func (invalidMaskColumnRepo) ListByInstance(context.Context, string) ([]*dbentity.DbMaskColumn, error) {
 	return []*dbentity.DbMaskColumn{{Id: 1, DbName: "app"}}, nil
 }
 

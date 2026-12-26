@@ -95,7 +95,7 @@ type SkillSaveReq struct {
 // ============== 元数据管理 ==============
 
 func (a *skillPluginAppImpl) ListSkills(ctx context.Context) ([]*entity.Skill, error) {
-	return a.ListByCond(model.NewCond().OrderByAsc("code"))
+	return a.ListByCond(ctx, model.NewCond().OrderByAsc("code"))
 }
 
 func (a *skillPluginAppImpl) GetInstructions(ctx context.Context, id uint64) (string, error) {
@@ -144,7 +144,7 @@ func (a *skillPluginAppImpl) CreateSkill(ctx context.Context, req *SkillSaveReq)
 }
 
 func (a *skillPluginAppImpl) UpdateSkill(ctx context.Context, id uint64, req *SkillSaveReq) error {
-	skillRow, err := a.GetById(id)
+	skillRow, err := a.GetById(ctx, id)
 	if err != nil {
 		return err
 	}
@@ -162,7 +162,7 @@ func (a *skillPluginAppImpl) UpdateSkill(ctx context.Context, id uint64, req *Sk
 }
 
 func (a *skillPluginAppImpl) DeleteSkill(ctx context.Context, id uint64) error {
-	skillRow, err := a.GetById(id)
+	skillRow, err := a.GetById(ctx, id)
 	if err != nil {
 		return err
 	}
@@ -228,7 +228,7 @@ func (a *skillPluginAppImpl) UpsertResource(ctx context.Context, skillId uint64,
 	if err := validateResourcePath(resPath); err != nil {
 		return nil, err
 	}
-	if _, err := a.GetById(skillId); err != nil {
+	if _, err := a.GetById(ctx, skillId); err != nil {
 		return nil, err
 	}
 	if err := a.upsertResourceRow(ctx, skillId, resPath, content); err != nil {
@@ -290,7 +290,7 @@ func (a *skillPluginAppImpl) ImportZip(ctx context.Context, data []byte) (*entit
 		return nil, errorx.NewBizf("invalid frontmatter name: %v", err)
 	}
 
-	existing, err := a.ListByCond(&entity.Skill{Code: code})
+	existing, err := a.ListByCond(ctx, &entity.Skill{Code: code})
 	if err != nil {
 		return nil, err
 	}
@@ -375,7 +375,7 @@ func (a *skillPluginAppImpl) ImportZip(ctx context.Context, data []byte) (*entit
 }
 
 func (a *skillPluginAppImpl) ExportZip(ctx context.Context, id uint64) (string, []byte, error) {
-	skillRow, err := a.GetById(id)
+	skillRow, err := a.GetById(ctx, id)
 	if err != nil {
 		return "", nil, err
 	}
@@ -417,7 +417,7 @@ func (a *skillPluginAppImpl) ListPublishedSkills(ctx context.Context) ([]*skill.
 		enabledCodes[mustSkillConfig(inst.Config).SkillCode] = true
 	}
 
-	skills, err := a.ListByCond(model.NewCond().Eq("status", entity.SkillStatusPublished).OrderByAsc("code"))
+	skills, err := a.ListByCond(ctx, model.NewCond().Eq("status", entity.SkillStatusPublished).OrderByAsc("code"))
 	if err != nil {
 		return nil, err
 	}

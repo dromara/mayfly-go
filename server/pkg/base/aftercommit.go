@@ -37,6 +37,12 @@ func (q *afterCommitQueue) drain() []func(context.Context) error {
 	return pending
 }
 
+// ErrAfterCommitRequiresManagedTx 在直接用 gormx.Begin 开启的事务里登记提交后动作。
+//
+// 那种事务没有提交钩子，动作无法等到提交点；立即执行等于把外部副作用提前到事务内，
+// 回滚后副作用已经发生。正确做法是用 base.Tx / base.TxWith（或应用层 Tx）开启事务
+var ErrAfterCommitRequiresManagedTx = errors.New("AfterCommit requires a transaction created by base.Tx/TxWith")
+
 // AfterCommit 登记一个「仅当本事务提交成功后才执行」的动作。
 //
 // 存在这条入口的原因：外部副作用（对目标实例执行 SQL、下发机器/Redis 命令、调用模型、发通知）
@@ -48,7 +54,8 @@ func (q *afterCommitQueue) drain() []func(context.Context) error {
 // 记账」的（审批通过后的业务回放），必须与状态位配合使用：在同一事务里把待处理状态一并落库，
 // 使崩溃后的记录是「已完成但业务待处理」这种可被发现、可重驱动的状态，而不是无痕丢失
 //
-// ctx 未绑定事务时立即执行并返回其错误：此时没有需要等待的提交点
+// ctx 未绑定事务时立即执行并返回其错误：此时没有需要等待的提交点。ctx 绑定了不由
+// Tx/TxWith 创建的事务时返回 ErrAfterCommitRequiresManagedTx：没有提交点可等，绝不提前执行
 func AfterCommit(ctx context.Context, action func(ctx context.Context) error) error {
 	if action == nil {
 		return nil
@@ -56,6 +63,9 @@ func AfterCommit(ctx context.Context, action func(ctx context.Context) error) er
 	if queue := afterCommitQueueFromCtx(ctx); queue != nil {
 		queue.add(action)
 		return nil
+	}
+	if gormx.InTx(ctx) {
+		return ErrAfterCommitRequiresManagedTx
 	}
 	return action(ctx)
 }

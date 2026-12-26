@@ -64,7 +64,7 @@ func (p *Procinst) GetProcinstPage(rc *req.Ctx) {
 		cond.CreatorId = laId
 	}
 
-	res, err := p.procinstApp.GetPageList(cond)
+	res, err := p.procinstApp.GetPageList(rc.MetaCtx, cond)
 	biz.ErrIsNil(err)
 	rc.ResData = res
 }
@@ -110,14 +110,14 @@ func (p *Procinst) GetProcinstDetail(rc *req.Ctx) {
 	// 读接口必须与写接口同一归属口径：详情含 bizForm（SQL 全文 / 变更提案）与全部审批意见，
 	// 此前只按自增 id 取数，任意登录账号遍历 id 即可读全量工单
 	biz.ErrIsNil(p.procinstApp.CanViewProcinst(rc.MetaCtx, instId))
-	pi, err := p.procinstApp.GetById(instId)
+	pi, err := p.procinstApp.GetById(rc.MetaCtx, instId)
 	biz.ErrIsNil(err, "procinst not found")
 	pivo := new(vo.ProcinstVO)
 	biz.ErrIsNil(structx.Copy(pivo, pi))
 
 	// 流程定义信息：定义可能已被删除（实例是快照），取不到不影响详情展示，
 	// 旧写法直接解引用 nil 会 panic
-	if procdef, procdefErr := p.procdefApp.GetById(pi.ProcdefId); procdefErr == nil && procdef != nil {
+	if procdef, procdefErr := p.procdefApp.GetById(rc.MetaCtx, pi.ProcdefId); procdefErr == nil && procdef != nil {
 		procdef.FlowDef = "" // 流程定义信息不需要返回
 		pivo.Procdef = procdef
 	}

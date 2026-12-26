@@ -24,7 +24,7 @@ import (
 //
 // 所有迁移均幂等设计：AutoMigrate 按列比对、数据步骤按 key / 列查重后跳过、
 // 删列前先回填——重复执行安全（由全链直调重跑与升级路径用例共同覆盖）。
-// 原生 SQL 只能用 MySQL 与 SQLite 的方言交集：时间一律 Go 侧传参；
+// 原生 SQL 只能用 MySQL / PostgreSQL / SQLite 三方言交集：时间一律 Go 侧传参；
 // 裸 ALTER TABLE 的标识符经 clause.Table / clause.Column 交给驱动引用。
 func v1122() []*gormigrate.Migration {
 	return []*gormigrate.Migration{
@@ -680,7 +680,7 @@ func updateBuiltinRunbookInstructions(tx *gorm.DB) error {
 //
 // 全程不拼接列名到 SQL（取行时不指定列、回写时只写 extra 列），避免动态标识符进语句；
 // 回填的读写全在 Go 侧完成：MySQL 的 JSON_SET 与 SQLite 的 json_* 签名不一致，
-// 而本仓迁移必须同时跑通两种方言（见 sqlite_full_chain_test 与迁移方言交集约束）。
+// 而本仓迁移必须同时跑通三种方言（见链级全链测试与迁移方言交集约束）。
 
 // displayColumnSpec 一条「旧列 → Extra 键」的回填规则
 type displayColumnSpec struct {
@@ -716,11 +716,9 @@ func collapseAgentOpsDisplayColumns(tx *gorm.DB) error {
 		if err := backfillColumnIntoExtra(tx, spec); err != nil {
 			return err
 		}
-		// 不用 Migrator().DropColumn：glebarez/sqlite 在该驱动版本里它对实体不再声明的列是
-		// 静默空操作（实测 err==nil 但列仍在），旧列会以 NULL 留在库里并继续被旧代码误读。
-		// 裸语句是 MySQL 与 SQLite(>=3.35) 的方言交集，标识符由 clause.Table/Column 交给驱动引用
-		if err := tx.Exec("ALTER TABLE ? DROP COLUMN ?",
-			clause.Table{Name: spec.table}, clause.Column{Name: spec.oldColumn}).Error; err != nil {
+		// 删列走 migrationx.DropColumn：绕开 glebarez/sqlite Migrator().DropColumn 对未声明列的
+		// 静默空操作与重建表丢索引，并保持 MySQL / PostgreSQL / SQLite 行为一致
+		if err := migrationx.DropColumn(tx, spec.table, spec.oldColumn); err != nil {
 			return err
 		}
 	}
@@ -851,10 +849,8 @@ func foldAgentOpsTargetResourcesIntoInstruction(tx *gorm.DB) error {
 		}
 	}
 
-	// 不用 Migrator().DropColumn：glebarez/sqlite 对实体不再声明的列是静默空操作（实测 err==nil
-	// 但列仍在）；裸语句是 MySQL 与 SQLite(>=3.35) 的方言交集
-	return tx.Exec("ALTER TABLE ? DROP COLUMN ?",
-		clause.Table{Name: "t_aiops_task"}, clause.Column{Name: targetResourcesColumn}).Error
+	// 删列走 migrationx.DropColumn：绕开 glebarez/sqlite 对未声明列的静默空操作与重建表丢索引
+	return migrationx.DropColumn(tx, "t_aiops_task", targetResourcesColumn)
 }
 
 // seedAgentDiagnosisNotifyTmpl 落一条「运维诊断结果通知」模板（按 code 查重，幂等且不覆盖）。

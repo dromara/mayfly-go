@@ -30,7 +30,7 @@ type govMemStore struct {
 	loadErr error
 }
 
-func (m *govMemStore) Load() (bool, error) {
+func (m *govMemStore) Load(ctx context.Context) (bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.engaged, m.loadErr
@@ -118,13 +118,13 @@ func TestGovernanceKillSwitch(t *testing.T) {
 	g := govSetup(t)
 	govUseMemKillSwitch(t)
 
-	require.False(t, g.KillSwitch(), "默认未急停")
+	require.False(t, g.KillSwitch(context.Background()), "默认未急停")
 
 	require.NoError(t, g.SetKillSwitch(context.Background(), true))
-	require.True(t, g.KillSwitch(), "拉起后应急停")
+	require.True(t, g.KillSwitch(context.Background()), "拉起后应急停")
 
 	require.NoError(t, g.SetKillSwitch(context.Background(), false))
-	require.False(t, g.KillSwitch(), "解除后恢复自动化派发")
+	require.False(t, g.KillSwitch(context.Background()), "解除后恢复自动化派发")
 }
 
 func TestGovernanceKillSwitchFailOpen(t *testing.T) {
@@ -133,7 +133,7 @@ func TestGovernanceKillSwitchFailOpen(t *testing.T) {
 
 	// 先拉起并让缓存生效
 	require.NoError(t, g.SetKillSwitch(context.Background(), true))
-	require.True(t, g.KillSwitch())
+	require.True(t, g.KillSwitch(context.Background()))
 
 	// 存储读失败 + 缓存过期：fail-open 沿用上次缓存值，不误判、不 panic
 	mem.mu.Lock()
@@ -142,7 +142,7 @@ func TestGovernanceKillSwitchFailOpen(t *testing.T) {
 	g.ksMu.Lock()
 	g.ksLoaded = time.Time{}
 	g.ksMu.Unlock()
-	require.True(t, g.KillSwitch(), "读失败应沿用上次缓存（fail-open）")
+	require.True(t, g.KillSwitch(context.Background()), "读失败应沿用上次缓存（fail-open）")
 
 	// 存储恢复后读到新值
 	mem.mu.Lock()
@@ -152,7 +152,7 @@ func TestGovernanceKillSwitchFailOpen(t *testing.T) {
 	g.ksMu.Lock()
 	g.ksLoaded = time.Time{}
 	g.ksMu.Unlock()
-	require.False(t, g.KillSwitch(), "存储恢复后应读到新值")
+	require.False(t, g.KillSwitch(context.Background()), "存储恢复后应读到新值")
 }
 
 func TestGovernanceStats(t *testing.T) {
@@ -298,7 +298,7 @@ func TestGovernanceStuckApprovedMatchesStallPredicate(t *testing.T) {
 		"只有「approved 且无执行运行且已过静默期」这一条算停滞；把在途的也算进去就是假警报")
 
 	// 看板报的必须正是清扫会去动的那一批：同一判据、同一批 id
-	swept, serr := g.proposalRepo.SelectByCond(stalledProposalCond(), "id")
+	swept, serr := g.proposalRepo.SelectByCond(ctx, stalledProposalCond(), "id")
 	require.NoError(t, serr)
 	require.Len(t, swept, 1, "清扫判据应恰好选中那一条真停滞的提案")
 	require.Equal(t, stalledId, swept[0].Id, "看板计为停滞的与清扫判为停滞的必须是同一条，否则两个权威互相矛盾")

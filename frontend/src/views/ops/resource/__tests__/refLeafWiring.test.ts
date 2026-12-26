@@ -24,11 +24,11 @@ describe('资源模块引用叶子接线', () => {
 
         const def = getRefLeaf('db')!;
         expect(def.transformNode?.({ key: 'k', kind: 'db', label: 'l', hasChildren: true }).hasChildren).toBe(false);
-        expect(def.build({ name: 'inst', db: 'mydb', dbCode: 'dbcode', authCertName: 'ac1', username: 'u1' })).toEqual({
+        expect(def.build({ name: 'inst', db: 'mydb', dbCode: 'dbcode', authCertCode: 'ac1', username: 'u1' })).toEqual({
             resourceType: 'db',
             label: 'inst/mydb',
             description: 'dbcode',
-            extra: { code: 'dbcode', db: 'mydb', authCertName: 'ac1', username: 'u1' },
+            extra: { code: 'dbcode', db: 'mydb', authCertCode: 'ac1', username: 'u1' },
         });
     });
 
@@ -42,10 +42,10 @@ describe('资源模块引用叶子接线', () => {
             host: '10.0.0.1',
             port: 22,
             code: 'c1',
-            selectAuthCert: { name: 'ac1', username: 'root' },
+            selectAuthCert: { code: 'ac1', username: 'root' },
         });
 
         expect(payload.description).toBe('root@10.0.0.1:22');
-        expect(payload.extra).toEqual({ code: 'c1', ip: '10.0.0.1', port: '22', authCertName: 'ac1', username: 'root' });
+        expect(payload.extra).toEqual({ code: 'c1', ip: '10.0.0.1', port: '22', authCertCode: 'ac1', username: 'root' });
     });
 });

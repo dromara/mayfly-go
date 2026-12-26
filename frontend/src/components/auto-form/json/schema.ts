@@ -210,3 +210,20 @@ export interface AutoFormJsonSchema {
 export const isJsonFormSchema = (data: unknown): data is AutoFormJsonSchema => {
     return typeof data === 'object' && data !== null && !Array.isArray(data) && (data as AutoFormJsonSchema).version === JSON_FORM_SCHEMA_VERSION;
 };
+
+/**
+ * JSON 文本 → v1 JSON 表单 Schema（空串、解析失败或结构不符时返回空 Schema）。
+ *
+ * 系统配置参数与脚本入参编辑抽屉共用同一容错口径，避免各自重复 try/catch 与兑底形状。
+ */
+export const parseJsonFormSchema = (raw: string | null | undefined): AutoFormJsonSchema => {
+    if (!raw) {
+        return { version: JSON_FORM_SCHEMA_VERSION, fields: [] };
+    }
+    try {
+        const parsed: unknown = JSON.parse(raw);
+        return isJsonFormSchema(parsed) ? parsed : { version: JSON_FORM_SCHEMA_VERSION, fields: [] };
+    } catch {
+        return { version: JSON_FORM_SCHEMA_VERSION, fields: [] };
+    }
+};

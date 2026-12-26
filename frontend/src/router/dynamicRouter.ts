@@ -34,6 +34,8 @@ export async function initBackendRoutes() {
         // 获取路由和权限
         const menuAndPermission = await openApi.getPermissions();
         useUserInfo().userInfo.permissions = menuAndPermission.permissions;
+        // 账号 id 供入口显隐区分超管（见 components/auth/auth.ts isAdmin），与后端 consts.AdminId 对齐
+        useUserInfo().userInfo.accountId = menuAndPermission.accountId;
         const menuRoute = menuAndPermission.menus;
         // 菜单授权单独保存：角色可能只勾菜单下子权限（父菜单半选落表）而缺入口基础码，
         // 前端入口判定需要以菜单授权兜底（见 components/auth/auth.ts 的 hasMenu）

@@ -14,12 +14,12 @@ import (
 
 // fakeCatalogTagTree 只实现目录展开用到的 GetAccountTags，其余方法走嵌入接口
 type fakeCatalogTagTree struct {
-	tagapp.TagTree
+	tagapp.TagTreeReader
 	codePaths []string
 	queries   []*tagentity.TagTreeQuery
 }
 
-func (f *fakeCatalogTagTree) GetAccountTags(_ uint64, query *tagentity.TagTreeQuery) tagdto.SimpleTagTrees {
+func (f *fakeCatalogTagTree) GetAccountTags(ctx context.Context, _ uint64, query *tagentity.TagTreeQuery) tagdto.SimpleTagTrees {
 	f.queries = append(f.queries, query)
 	res := make(tagdto.SimpleTagTrees, 0, len(f.codePaths))
 	for _, cp := range f.codePaths {
@@ -28,10 +28,10 @@ func (f *fakeCatalogTagTree) GetAccountTags(_ uint64, query *tagentity.TagTreeQu
 	return res
 }
 
-func withCatalogTagTree(t *testing.T, tree tagapp.TagTree) {
+func withCatalogTagTree(t *testing.T, tree tagapp.TagTreeReader) {
 	t.Helper()
 	old := catalogTagTreeApp
-	catalogTagTreeApp = func() tagapp.TagTree { return tree }
+	catalogTagTreeApp = func() tagapp.TagTreeReader { return tree }
 	t.Cleanup(func() { catalogTagTreeApp = old })
 }
 
@@ -77,7 +77,7 @@ func TestMachineTargetProviderListTargetsScopesToVisibleCerts(t *testing.T) {
 	if len(targets) != 2 {
 		t.Fatalf("expected 2 targets for mc-1, got %d: %+v", len(targets), targets)
 	}
-	if targets[0].Extra["authCertName"] != "certA" || targets[1].Extra["authCertName"] != "certB" {
+	if targets[0].Extra["authCertCode"] != "certA" || targets[1].Extra["authCertCode"] != "certB" {
 		t.Fatalf("unexpected cert names: %+v", targets)
 	}
 	if targets[0].Id != "mc-1:certA" || targets[0].Detail["ip"] != "10.0.0.1" || targets[0].Detail["port"] != "22" {

@@ -13,7 +13,7 @@ type TagTreeItem struct {
 	NamePath string         `json:"namePath"`
 }
 
-func (m *TagTreeVOS) ToTrees(pid uint64) []*TagTreeItem {
+func (m *TagTreeVOS) ToTrees() []*TagTreeItem {
 	var ttis []*TagTreeItem
 	if len(*m) == 0 {
 		return ttis

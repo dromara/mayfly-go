@@ -27,7 +27,7 @@ func v1123() []*gormigrate.Migration {
 				if !tx.Migrator().HasTable("t_db_instance") {
 					return nil
 				}
-				if tx.Migrator().HasColumn(&migrationx.LegacyDbInstance{}, "tls_material") {
+				if migrationx.ModelHasColumn(tx, &migrationx.LegacyDbInstance{}, "tls_material") {
 					return nil
 				}
 				return tx.Migrator().AddColumn(&migrationx.LegacyDbInstance{}, "TLSMaterialEnc")

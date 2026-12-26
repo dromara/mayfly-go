@@ -39,7 +39,6 @@ export default {
             dm: 'DM',
             clickhouse: 'ClickHouse',
         },
-        network: 'Network Protocol',
         serviceName: 'Service Name',
         sid: 'SID',
         tlsServerName: 'TLS Server Name (SNI)',

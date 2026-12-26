@@ -68,9 +68,9 @@
             <TerminalBody
                 ref="terminal"
                 :cmd="terminalDialog.cmd"
-                :socket-url="getMachineTerminalSocketUrl(props.authCertName ?? '')"
+                :socket-url="getMachineTerminalSocketUrl(props.authCertCode ?? '')"
                 :machine-code="machineCode ?? undefined"
-                :auth-cert-name="props.authCertName"
+                :auth-cert-code="props.authCertCode"
                 :file-id="0"
                 :variant="'ssh'"
             />
@@ -103,7 +103,7 @@ const ScriptEdit = defineAsyncComponent(() => import('./ScriptEdit.vue'));
 const TerminalBody = defineAsyncComponent(() => import('@/components/terminal/TerminalBody.vue'));
 
 const props = defineProps({
-    authCertName: { type: String },
+    authCertCode: { type: String },
     title: { type: String },
 });
 
@@ -237,7 +237,7 @@ const run = async (script: MachineScriptVO) => {
     // 如果脚本类型为有结果类型，则显示结果信息
     if (script.type == ScriptResultEnum.Result.value || noResult) {
         const res = await machineApi.runScript.request({
-            acName: props.authCertName ?? '',
+            acCode: props.authCertCode ?? '',
             scriptId: script.id ?? 0,
             params: JSON.stringify(state.scriptParamsDialog.params),
         });

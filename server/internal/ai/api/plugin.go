@@ -3,7 +3,6 @@ package api
 import (
 	"bytes"
 	"io"
-	"strconv"
 
 	"mayfly-go/internal/ai/api/form"
 	"mayfly-go/internal/ai/application"
@@ -62,7 +61,7 @@ func (a *AiPlugin) ListSkills(rc *req.Ctx) {
 }
 
 func (a *AiPlugin) GetSkill(rc *req.Ctx) {
-	skill, err := a.skillPlugin.GetById(pathParamId(rc))
+	skill, err := a.skillPlugin.GetById(rc.MetaCtx, rc.PathId("id", imsg.ErrInvalidIdParam))
 	biz.ErrIsNil(err)
 	rc.ResData = skill
 }
@@ -81,7 +80,7 @@ func (a *AiPlugin) CreateSkill(rc *req.Ctx) {
 
 func (a *AiPlugin) UpdateSkill(rc *req.Ctx) {
 	formBody := rc.BindJson[form.SkillSaveRequest]()
-	biz.ErrIsNil(a.skillPlugin.UpdateSkill(rc.MetaCtx, pathParamId(rc), &application.SkillSaveReq{
+	biz.ErrIsNil(a.skillPlugin.UpdateSkill(rc.MetaCtx, rc.PathId("id", imsg.ErrInvalidIdParam), &application.SkillSaveReq{
 		Code:         formBody.Code,
 		Description:  formBody.Description,
 		AllowedTools: formBody.AllowedTools,
@@ -90,42 +89,42 @@ func (a *AiPlugin) UpdateSkill(rc *req.Ctx) {
 }
 
 func (a *AiPlugin) DeleteSkill(rc *req.Ctx) {
-	biz.ErrIsNil(a.skillPlugin.DeleteSkill(rc.MetaCtx, pathParamId(rc)))
+	biz.ErrIsNil(a.skillPlugin.DeleteSkill(rc.MetaCtx, rc.PathId("id", imsg.ErrInvalidIdParam)))
 }
 
 // GetSkillInstructions 读取 SKILL.md 原文（frontmatter + 正文）
 func (a *AiPlugin) GetSkillInstructions(rc *req.Ctx) {
-	instructions, err := a.skillPlugin.GetInstructions(rc.MetaCtx, pathParamId(rc))
+	instructions, err := a.skillPlugin.GetInstructions(rc.MetaCtx, rc.PathId("id", imsg.ErrInvalidIdParam))
 	biz.ErrIsNil(err)
 	rc.ResData = map[string]string{"content": instructions}
 }
 
 func (a *AiPlugin) PublishSkill(rc *req.Ctx) {
-	biz.ErrIsNil(a.skillPlugin.Publish(rc.MetaCtx, pathParamId(rc)))
+	biz.ErrIsNil(a.skillPlugin.Publish(rc.MetaCtx, rc.PathId("id", imsg.ErrInvalidIdParam)))
 }
 
 func (a *AiPlugin) UnpublishSkill(rc *req.Ctx) {
-	biz.ErrIsNil(a.skillPlugin.Unpublish(rc.MetaCtx, pathParamId(rc)))
+	biz.ErrIsNil(a.skillPlugin.Unpublish(rc.MetaCtx, rc.PathId("id", imsg.ErrInvalidIdParam)))
 }
 
 // ============== 技能资源 ==============
 
 func (a *AiPlugin) ListSkillResources(rc *req.Ctx) {
-	resources, err := a.skillPlugin.ListResources(rc.MetaCtx, pathParamId(rc))
+	resources, err := a.skillPlugin.ListResources(rc.MetaCtx, rc.PathId("id", imsg.ErrInvalidIdParam))
 	biz.ErrIsNil(err)
 	rc.ResData = resources
 }
 
 func (a *AiPlugin) UpsertSkillResource(rc *req.Ctx) {
 	formBody := rc.BindJson[form.SkillResourceRequest]()
-	res, err := a.skillPlugin.UpsertResource(rc.MetaCtx, pathParamId(rc), formBody.Path, formBody.Content)
+	res, err := a.skillPlugin.UpsertResource(rc.MetaCtx, rc.PathId("id", imsg.ErrInvalidIdParam), formBody.Path, formBody.Content)
 	biz.ErrIsNil(err)
 	rc.ResData = res
 }
 
 func (a *AiPlugin) DeleteSkillResource(rc *req.Ctx) {
 	resPath := rc.Query("path")
-	biz.ErrIsNil(a.skillPlugin.DeleteResource(rc.MetaCtx, pathParamId(rc), resPath))
+	biz.ErrIsNil(a.skillPlugin.DeleteResource(rc.MetaCtx, rc.PathId("id", imsg.ErrInvalidIdParam), resPath))
 }
 
 // ============== 技能 zip 导入导出 ==============
@@ -150,7 +149,7 @@ func (a *AiPlugin) ImportSkillZip(rc *req.Ctx) {
 
 // ExportSkillZip 导出技能 zip（{code}.zip 下载）
 func (a *AiPlugin) ExportSkillZip(rc *req.Ctx) {
-	filename, data, err := a.skillPlugin.ExportZip(rc.MetaCtx, pathParamId(rc))
+	filename, data, err := a.skillPlugin.ExportZip(rc.MetaCtx, rc.PathId("id", imsg.ErrInvalidIdParam))
 	biz.ErrIsNil(err)
 	rc.Download(bytes.NewReader(data), filename)
 }
@@ -170,7 +169,7 @@ func (a *AiPlugin) ListInstances(rc *req.Ctx) {
 }
 
 func (a *AiPlugin) GetInstance(rc *req.Ctx) {
-	instance, err := a.pluginInstance.GetInstanceDetail(pathParamId(rc))
+	instance, err := a.pluginInstance.GetInstanceDetail(rc.MetaCtx, rc.PathId("id", imsg.ErrInvalidIdParam))
 	biz.ErrIsNil(err)
 	rc.ResData = instance
 }
@@ -184,23 +183,23 @@ func (a *AiPlugin) CreateInstance(rc *req.Ctx) {
 
 func (a *AiPlugin) UpdateInstance(rc *req.Ctx) {
 	formBody := rc.BindJson[form.PluginInstanceSaveRequest]()
-	biz.ErrIsNil(a.pluginInstance.UpdateInstance(rc.MetaCtx, pathParamId(rc), toInstanceSaveReq(formBody)))
+	biz.ErrIsNil(a.pluginInstance.UpdateInstance(rc.MetaCtx, rc.PathId("id", imsg.ErrInvalidIdParam), toInstanceSaveReq(formBody)))
 }
 
 func (a *AiPlugin) DeleteInstance(rc *req.Ctx) {
-	biz.ErrIsNil(a.pluginInstance.DeleteInstance(rc.MetaCtx, pathParamId(rc)))
+	biz.ErrIsNil(a.pluginInstance.DeleteInstance(rc.MetaCtx, rc.PathId("id", imsg.ErrInvalidIdParam)))
 }
 
 // DiscoverInstanceTools 连接测试 + 工具发现（实时连接，不落库；健康状态回写）
 func (a *AiPlugin) DiscoverInstanceTools(rc *req.Ctx) {
-	tools, err := a.pluginInstance.DiscoverTools(rc.MetaCtx, pathParamId(rc))
+	tools, err := a.pluginInstance.DiscoverTools(rc.MetaCtx, rc.PathId("id", imsg.ErrInvalidIdParam))
 	biz.ErrIsNil(err)
 	rc.ResData = tools
 }
 
 func (a *AiPlugin) ToggleInstanceEnabled(rc *req.Ctx) {
 	formBody := rc.BindJson[form.PluginInstanceToggleRequest]()
-	biz.ErrIsNil(a.pluginInstance.ToggleEnabled(rc.MetaCtx, pathParamId(rc), formBody.Enabled))
+	biz.ErrIsNil(a.pluginInstance.ToggleEnabled(rc.MetaCtx, rc.PathId("id", imsg.ErrInvalidIdParam), formBody.Enabled))
 }
 
 // toInstanceSaveReq 表单转应用层请求（config 对象转 JSON 字符串）
@@ -212,13 +211,4 @@ func toInstanceSaveReq(formBody *form.PluginInstanceSaveRequest) *application.In
 		Description: formBody.Description,
 		Config:      string(formBody.Config),
 	}
-}
-
-// ============== 工具函数 ==============
-
-// pathParamId 解析路径参数 :id
-func pathParamId(rc *req.Ctx) uint64 {
-	id, err := strconv.ParseUint(rc.PathParam("id"), 10, 64)
-	biz.ErrIsNilAppendErr(err, "invalid id param: %s")
-	return id
 }

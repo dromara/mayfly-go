@@ -8,8 +8,11 @@ import { ElTreeV2 } from 'element-plus';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 
 import { VirtualTree } from '@/components/virtual-tree';
+import { registerChildProvider, resetChildProvidersForTest } from '../childRegistry';
 import { registerContributor, resetContributorsForTest } from '../registry';
 import { registerCommand, registerMenu, resetCommandsForTest } from '../commands';
+import { encodeNodePath } from '../nodePath';
+import { MachineKind } from '@/views/ops/machine/resource/machineNodeModel';
 import TreeContainer from '../TreeContainer.vue';
 import { LOADING_KIND } from '../types';
 import type { TreeNodeData } from '../types';
@@ -39,6 +42,7 @@ const makeChildren = (parent: string, kind: string) => Array.from({ length: 3 },
 beforeEach(() => {
     // 注册表是模块级单例：先清空再注册，避免跨用例重复注册触发 [dev-registration] 告警
     resetContributorsForTest();
+    resetChildProvidersForTest();
     resetCommandsForTest();
     registerContributor({
         kind: 'root',
@@ -216,6 +220,95 @@ describe('TreeContainer 挂载与水合', () => {
     });
 });
 
+describe('TreeContainer ChildProvider 子级挂载与聚合', () => {
+    it('不改父贡献者即可挂 provider 子级：展开水合后按 (order, id) 聚合渲染', async () => {
+        const rootPath = [{ kind: 'prov-root', code: 'p1' }];
+        const rootKey = encodeNodePath(rootPath);
+        registerContributor({ kind: 'prov-root', hasChildren: true });
+        registerContributor({ kind: 'prov-child' });
+        const loadLate = vi.fn(async (n: { path: Array<{ kind: string; code: string }> }) => [
+            { path: [...n.path, { kind: 'prov-child', code: 'second' }], kind: 'prov-child', label: 'second-child' },
+        ]);
+        const loadEarly = vi.fn(async (n: { path: Array<{ kind: string; code: string }> }) => [
+            { path: [...n.path, { kind: 'prov-child', code: 'first' }], kind: 'prov-child', label: 'first-child' },
+        ]);
+        registerChildProvider({ id: 'ut.tc.late', parentKinds: ['prov-root'], order: 20, childKinds: ['prov-child'], loadChildren: loadLate });
+        registerChildProvider({ id: 'ut.tc.early', parentKinds: ['prov-root'], order: 10, childKinds: ['prov-child'], loadChildren: loadEarly });
+
+        const wrapper = mount(TreeContainer, {
+            props: {
+                loadRoot: async () => [{ key: rootKey, kind: 'prov-root', label: 'prov', path: rootPath }],
+                interactive: true,
+            },
+            global: {
+                components: { ElTreeV2 },
+                config: { globalProperties: { $t: (k: string) => k } as any },
+            },
+        });
+        await nextTick();
+        await nextTick();
+        const treeV2 = wrapper.findComponent(ElTreeV2);
+        treeV2.vm.$emit(
+            'node-expand',
+            { key: rootKey, kind: 'prov-root', label: 'prov', params: {}, hasChildren: true },
+            { key: rootKey, level: 0, data: { key: rootKey } }
+        );
+        await nextTick();
+        await nextTick();
+        await nextTick();
+        await flushPromises();
+
+        expect(loadEarly).toHaveBeenCalledTimes(1);
+        expect(loadLate).toHaveBeenCalledTimes(1);
+        const html = wrapper.html();
+        expect(html).toContain('first-child');
+        expect(html).toContain('second-child');
+        expect(html.indexOf('first-child')).toBeLessThan(html.indexOf('second-child'));
+        wrapper.unmount();
+    });
+
+    it('跨域 provider 夹具：子域 provider 挂到 MachineKind，不改机器模块即可在主树展开加载', async () => {
+        const scriptCfgKind = 'machine-script-config';
+        registerContributor({ kind: MachineKind, hasChildren: true });
+        registerContributor({ kind: scriptCfgKind });
+        registerChildProvider({
+            id: 'machine.scripts',
+            parentKinds: [MachineKind],
+            order: 20,
+            childKinds: [scriptCfgKind],
+            loadChildren: async (n) => [
+                { path: [...n.path, { kind: scriptCfgKind, code: 'self' }], kind: scriptCfgKind, label: 'Script Config' },
+            ],
+        });
+        const rootPath = [{ kind: MachineKind, code: 'machine_1' }];
+        const rootKey = encodeNodePath(rootPath);
+        const wrapper = mount(TreeContainer, {
+            props: {
+                loadRoot: async () => [{ key: rootKey, kind: MachineKind, label: 'machine_1', path: rootPath }],
+                interactive: true,
+            },
+            global: {
+                components: { ElTreeV2 },
+                config: { globalProperties: { $t: (k: string) => k } as any },
+            },
+        });
+        await nextTick();
+        await nextTick();
+        const treeV2 = wrapper.findComponent(ElTreeV2);
+        treeV2.vm.$emit(
+            'node-expand',
+            { key: rootKey, kind: MachineKind, label: 'machine_1', path: rootPath, params: {}, hasChildren: true },
+            { key: rootKey, level: 0, data: { key: rootKey } }
+        );
+        await nextTick();
+        await nextTick();
+        await flushPromises();
+
+        expect(wrapper.html()).toContain('Script Config');
+        wrapper.unmount();
+    });
+});
+
 describe('TreeContainer 查找接线', () => {
     /**
      * 计数与高亮都靠容器这一层接线（expose matchedKeys / provide 生效查询词），接错不会编译报错，
@@ -314,7 +407,7 @@ describe('TreeContainer 查找接线', () => {
 
         const fm = wrapper.findComponent(ElTreeV2).props('filterMethod') as (query: string, node: Record<string, unknown>) => boolean;
         expect(typeof fm).toBe('function');
-        const loading = (parentKey: string) => ({ key: `${parentKey}__loading`, kind: LOADING_KIND, label: 'common.processing', params: {}, parentKey });
+        const loading = (parentKey: string) => ({ key: `${parentKey}__loading`, kind: LOADING_KIND, label: '', labelKey: 'common.processing', params: {}, parentKey });
         // 父节点命中视图筛选 → 占位放行（el-tree-v2 才不会判「子节点全隐藏」而藏掉箭头）
         expect(fm('', loading('r1'))).toBe(true);
         // 父节点不命中 → 占位照常隐藏，不把无关子树顺带放出来

@@ -44,8 +44,8 @@ func seedRefFixtures(t *testing.T, db *gorm.DB) {
 		`INSERT INTO t_flow_procinst (id, biz_form) VALUES (1, '{"id":1,"other":"keep"}')`,
 		`CREATE TABLE t_aiops_task (id INTEGER PRIMARY KEY AUTOINCREMENT, extra TEXT)`,
 		`INSERT INTO t_aiops_task (id, extra) VALUES (1, '{"instructionSegments":[{"type":"resource","extra":{"id":1,"resourceType":1,"other":"k"}}]}')`,
-		`CREATE TABLE t_aiops_proposal (id INTEGER PRIMARY KEY AUTOINCREMENT, params TEXT)`,
-		`INSERT INTO t_aiops_proposal (id, params) VALUES (1, '{"machineId":1,"dbId":2,"keep":"k"}'), (2, '{"machineId":1,"machineCode":"m1","keep":"same"}'), (3, '{"machineId":1,"machineCode":"other","keep":"conflict"}')`,
+		`CREATE TABLE t_aiops_proposal (id INTEGER PRIMARY KEY AUTOINCREMENT, status TEXT NOT NULL DEFAULT 'pending', params TEXT)`,
+		`INSERT INTO t_aiops_proposal (id, status, params) VALUES (1, 'pending', '{"machineId":1,"dbId":2,"keep":"k"}'), (2, 'executed', '{"machineId":1,"machineCode":"m1","keep":"same"}'), (3, 'rejected', '{"machineId":1,"machineCode":"other","keep":"conflict"}')`,
 	}
 	for _, s := range stmts {
 		require.NoError(t, db.Exec(s).Error, s)

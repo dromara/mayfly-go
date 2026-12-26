@@ -134,17 +134,7 @@ func (l *Lexer) ParseCreateStmt() sqlstmt.Stmt {
 
 // ParseAlterStmt ALTER语句骨架：跳至语句结束，包装为DdlStmt(ALTER)
 func (l *Lexer) ParseAlterStmt() sqlstmt.Stmt {
-	start := l.Pos
-	// 同样先提取再 Skip（Skip 之后 Pos 已到末尾，ddlRenamePairs 会扫不到 TO）
-	target := l.ddlTargetObject()
-	renames := l.ddlRenamePairs()
-	l.SkipToNextStatement()
-	return &sqlstmt.DdlStmt{
-		Base:    sqlstmt.Base{Text: l.TextFrom(start)},
-		DdlKind: "ALTER",
-		Target:  target,
-		Renames: renames,
-	}
+	return l.parseRenameDdlStmt("ALTER")
 }
 
 // ParseDropStmt DROP语句骨架：跳至语句结束，包装为DdlStmt(DROP)
@@ -162,14 +152,19 @@ func (l *Lexer) ParseDropStmt() sqlstmt.Stmt {
 // parseDdlStmt 非结构化 DDL 骨架：跳至语句结束并包装为 DdlStmt(DDL)。
 // TRUNCATE / COMMENT ON / GRANT / REVOKE / RENAME / ANALYZE 等只需语句边界与文本，无需结构化建模
 func (l *Lexer) parseDdlStmt() sqlstmt.Stmt {
+	return l.parseRenameDdlStmt("DDL")
+}
+
+// parseRenameDdlStmt 带改名对提取的 DDL 骨架（ALTER/DDL 共用）：须先提取再 Skip
+// （Skip 之后 Pos 已到语句末尾，ddlRenamePairs 会扫不到 TO）
+func (l *Lexer) parseRenameDdlStmt(kind string) sqlstmt.Stmt {
 	start := l.Pos
-	// 必须在 Skip 之前提取：SkipToNextStatement 会把 Pos 推到语句末尾，之后再扫就是空的
 	target := l.ddlTargetObject()
 	renames := l.ddlRenamePairs()
 	l.SkipToNextStatement()
 	return &sqlstmt.DdlStmt{
 		Base:    sqlstmt.Base{Text: l.TextFrom(start)},
-		DdlKind: "DDL",
+		DdlKind: kind,
 		Target:  target,
 		Renames: renames,
 	}

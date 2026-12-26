@@ -9,6 +9,7 @@ import (
 	"mayfly-go/internal/ai/application/resource"
 	aiconfig "mayfly-go/internal/ai/config"
 	"mayfly-go/internal/ai/domain/entity"
+	"mayfly-go/internal/ai/imsg"
 	"mayfly-go/internal/ai/protocol"
 	"mayfly-go/internal/ai/skill"
 	fileapp "mayfly-go/internal/file/application"
@@ -58,7 +59,7 @@ func (a *Ai) ReqConfs() *req.Confs {
 // 模型配置行的值里含 apiKey，而公开的 /sys/configs/value 只适合无凭据的配置，
 // 状态探测不应成为密钥的下发通道。
 func (a *Ai) AiStatus(rc *req.Ctx) {
-	conf := aiconfig.GetModel()
+	conf := aiconfig.GetModel(rc.MetaCtx)
 	rc.ResData = collx.Kvs(
 		"enabled", conf.Model != "" && conf.BaseUrl != "" && conf.ApiKey != "",
 		"model", conf.Model,
@@ -108,8 +109,7 @@ func (a *Ai) CreateConversation(rc *req.Ctx) {
 
 // DeleteConversation 删除会话（仅归属账号可删：否则任意登录账号可按 id 删除别人的会话）
 func (a *Ai) DeleteConversation(rc *req.Ctx) {
-	id, err := strconv.ParseUint(rc.PathParam("id"), 10, 64)
-	biz.ErrIsNil(err)
+	id := rc.PathId("id", imsg.ErrConvNotFound)
 	biz.ErrIsNil(a.conversationApp.AssertOwned(rc.MetaCtx, id))
 	biz.ErrIsNil(a.conversationApp.DeleteConversation(rc.MetaCtx, id))
 }
@@ -188,8 +188,7 @@ func toChatResourceVOs(list []*resource.Resource) []*vo.ChatResourceVO {
 //
 // 先过会话读取授权：路径里的 convId 是递增整数，不校归属时任何登录账号可枚举别人的会话内容
 func (a *Ai) ChatTurnItems(rc *req.Ctx) {
-	convId, err := strconv.ParseUint(rc.PathParam("id"), 10, 64)
-	biz.ErrIsNil(err)
+	convId := rc.PathId("id", imsg.ErrConvNotFound)
 	biz.ErrIsNil(a.conversationApp.AssertReadable(rc.MetaCtx, convId))
 	beforeTurnId := rc.Query("beforeTurnId")
 	limit := rc.QueryIntDefault("limit", 20)
@@ -206,8 +205,7 @@ func (a *Ai) ChatTurnItems(rc *req.Ctx) {
 
 // ChatItemsByTurn 按 turnId 加载单个 turn 的 items（同样需会话读取授权）
 func (a *Ai) ChatItemsByTurn(rc *req.Ctx) {
-	convId, err := strconv.ParseUint(rc.PathParam("id"), 10, 64)
-	biz.ErrIsNil(err)
+	convId := rc.PathId("id", imsg.ErrConvNotFound)
 	biz.ErrIsNil(a.conversationApp.AssertReadable(rc.MetaCtx, convId))
 	turnId := rc.PathParam("turnId")
 

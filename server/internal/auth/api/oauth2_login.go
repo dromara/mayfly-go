@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"mayfly-go/internal/auth/api/vo"
@@ -52,14 +53,14 @@ func (o *Oauth2Login) ReqConfs() *req.Confs {
 }
 
 func (a *Oauth2Login) OAuth2Login(rc *req.Ctx) {
-	client, _ := a.getOAuthClient()
+	client, _ := a.getOAuthClient(rc.MetaCtx)
 	state := stringx.Rand(32)
 	biz.ErrIsNilAppendErr(cache.Set("oauth2:state:"+state, "login", 5*time.Minute), "cache oauth2 state failed: %s")
 	rc.Redirect(http.StatusFound, client.AuthCodeURL(state))
 }
 
 func (a *Oauth2Login) OAuth2Bind(rc *req.Ctx) {
-	client, _ := a.getOAuthClient()
+	client, _ := a.getOAuthClient(rc.MetaCtx)
 	state := stringx.Rand(32)
 	biz.ErrIsNilAppendErr(cache.Set("oauth2:state:"+state, "bind:"+strconv.FormatUint(rc.GetLoginAccount().Id, 10),
 		5*time.Minute), "cache oauth2 state failed: %s")
@@ -67,7 +68,7 @@ func (a *Oauth2Login) OAuth2Bind(rc *req.Ctx) {
 }
 
 func (a *Oauth2Login) OAuth2Callback(rc *req.Ctx) {
-	client, oauth := a.getOAuthClient()
+	client, oauth := a.getOAuthClient(rc.MetaCtx)
 
 	code := rc.Query("code")
 	biz.NotEmpty(code, "code cannot be empty")
@@ -117,16 +118,16 @@ func (a *Oauth2Login) OAuth2Callback(rc *req.Ctx) {
 
 		account := new(sysentity.Account)
 		account.Id = accountId
-		err = a.accountApp.GetByCond(model.NewModelCond(account).Columns("username"))
+		err = a.accountApp.GetByCond(rc.MetaCtx, model.NewModelCond(account).Columns("username"))
 		biz.ErrIsNilAppendErr(err, "this account does not exist")
 		rc.ReqParam = collx.Kvs("username", account.Username, "type", "bind")
 
-		err = a.oauth2App.GetOAuthAccount(&entity.Oauth2Account{
+		err = a.oauth2App.GetOAuthAccount(rc.MetaCtx, &entity.Oauth2Account{
 			AccountId: accountId,
 		}, "account_id", "identity")
 		biz.IsTrue(err != nil, "the account has been linked by another user")
 
-		err = a.oauth2App.GetOAuthAccount(&entity.Oauth2Account{
+		err = a.oauth2App.GetOAuthAccount(rc.MetaCtx, &entity.Oauth2Account{
 			Identity: userId,
 		}, "account_id", "identity")
 		biz.IsTrue(err != nil, "you are bound to another account")
@@ -153,7 +154,7 @@ func (a *Oauth2Login) OAuth2Callback(rc *req.Ctx) {
 func (a *Oauth2Login) doLoginAction(rc *req.Ctx, userId string, oauth *config.Oauth2Login) {
 	// 查询用户是否存在
 	oauthAccount := &entity.Oauth2Account{Identity: userId}
-	err := a.oauth2App.GetOAuthAccount(oauthAccount, "account_id", "identity")
+	err := a.oauth2App.GetOAuthAccount(rc.MetaCtx, oauthAccount, "account_id", "identity")
 	ctx := rc.MetaCtx
 	var accountId uint64
 	isFirst := false
@@ -189,20 +190,20 @@ func (a *Oauth2Login) doLoginAction(rc *req.Ctx, userId string, oauth *config.Oa
 	}
 
 	// 进行登录
-	account, err := a.accountApp.GetById(accountId, "Id", "Name", "Username", "Password", "Status", "LastLoginTime", "LastLoginIp", "OtpSecret")
+	account, err := a.accountApp.GetById(rc.MetaCtx, accountId, "Id", "Name", "Username", "Password", "Status", "LastLoginTime", "LastLoginIp", "OtpSecret")
 	biz.ErrIsNilAppendErr(err, "get user info error: %s")
 
 	clientIp := getIpAndRegion(rc)
 	rc.ReqParam = collx.Kvs("username", account.Username, "ip", clientIp, "type", "login")
 
-	res := LastLoginCheck(ctx, account, config.GetAccountLoginSecurity(), clientIp)
+	res := LastLoginCheck(ctx, account, config.GetAccountLoginSecurity(rc.MetaCtx), clientIp)
 	res["action"] = "oauthLogin"
 	res["isFirstOauth2Login"] = isFirst
 	rc.ResData = res
 }
 
-func (a *Oauth2Login) getOAuthClient() (*oauth2.Config, *config.Oauth2Login) {
-	oath2LoginConfig := config.GetOauth2Login()
+func (a *Oauth2Login) getOAuthClient(ctx context.Context) (*oauth2.Config, *config.Oauth2Login) {
+	oath2LoginConfig := config.GetOauth2Login(ctx)
 	biz.IsTrue(oath2LoginConfig.Enable, "please configure oauth2 or enable oauth2 login first")
 	biz.IsTrue(oath2LoginConfig.ClientId != "", "oauth2 clientId cannot be empty")
 
@@ -221,10 +222,10 @@ func (a *Oauth2Login) getOAuthClient() (*oauth2.Config, *config.Oauth2Login) {
 
 func (a *Oauth2Login) Oauth2Status(ctx *req.Ctx) {
 	res := &vo.Oauth2Status{}
-	oauth2LoginConfig := config.GetOauth2Login()
+	oauth2LoginConfig := config.GetOauth2Login(ctx.MetaCtx)
 	res.Enable = oauth2LoginConfig.Enable
 	if res.Enable {
-		err := a.oauth2App.GetOAuthAccount(&entity.Oauth2Account{
+		err := a.oauth2App.GetOAuthAccount(ctx.MetaCtx, &entity.Oauth2Account{
 			AccountId: ctx.GetLoginAccount().Id,
 		}, "account_id", "identity")
 		res.Bind = err == nil
@@ -239,7 +240,7 @@ func (a *Oauth2Login) Oauth2Unbind(rc *req.Ctx) {
 
 // 获取oauth2登录配置信息，因为有些字段是敏感字段，故单独使用接口获取
 func (c *Oauth2Login) Oauth2Config(rc *req.Ctx) {
-	oauth2LoginConfig := config.GetOauth2Login()
+	oauth2LoginConfig := config.GetOauth2Login(rc.MetaCtx)
 	rc.ResData = collx.M{
 		"enable": oauth2LoginConfig.Enable,
 		"name":   oauth2LoginConfig.Name,

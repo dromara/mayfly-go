@@ -1,26 +1,15 @@
 <template>
-    <el-select v-model="localValue" multiple :placeholder="$t('alert.selectNotifyChannel')" style="width: 100%">
+    <el-select v-model="modelValue" multiple :placeholder="$t('alert.selectNotifyChannel')" style="width: 100%">
         <el-option v-for="ch in channels" :key="ch.id" :label="ch.name" :value="ch.id" />
     </el-select>
 </template>
 
 <script lang="ts" setup>
-import { computed, onMounted, ref } from 'vue';
+import { onMounted, ref } from 'vue';
 import { Msg } from '@/hooks/useI18n';
 import { channelApi } from '@/views/msg/api';
 
-const props = defineProps<{
-    modelValue: number[];
-}>();
-
-const emit = defineEmits<{
-    (e: 'update:modelValue', value: number[]): void;
-}>();
-
-const localValue = computed({
-    get: () => props.modelValue || [],
-    set: (val) => emit('update:modelValue', val),
-});
+const modelValue = defineModel<number[]>({ default: () => [] });
 
 const channels = ref<{ id: number; name: string }[]>([]);
 

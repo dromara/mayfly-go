@@ -28,7 +28,7 @@ import (
 type MachineCronJob struct {
 	machineCronJobApp application.MachineCronJob `inject:"T"`
 	tagTreeRelateApp  tagapp.TagTreeRelate       `inject:"T"`
-	tagTreeApp        tagapp.TagTreeService      `inject:"T"`
+	tagTreeApp        tagapp.TagTreeReader       `inject:"T"`
 	accessApp         accessapp.Access           `inject:"T"`
 }
 
@@ -56,7 +56,7 @@ func (m *MachineCronJob) MachineCronJobs(rc *req.Ctx) {
 	biz.ErrIsNil(err)
 	cond.Ids = jobIds
 
-	pageRes, err := m.machineCronJobApp.GetPageList(cond, pageParam)
+	pageRes, err := m.machineCronJobApp.GetPageList(rc.MetaCtx, cond, pageParam)
 	biz.ErrIsNil(err)
 	resVo := model.PageResultConv[*entity.MachineCronJob, *vo.MachineCronJobVO](pageRes)
 	vos := resVo.List
@@ -65,9 +65,9 @@ func (m *MachineCronJob) MachineCronJobs(rc *req.Ctx) {
 		mcj.Running = scheduler.ExistKey(mcj.Key)
 	}
 
-	m.tagTreeRelateApp.FillTagInfo(tagentity.TagRelateTypeMachineCronJob, collx.ArrayMap(vos, func(mvo *vo.MachineCronJobVO) tagentity.IRelateTag {
+	biz.ErrIsNil(m.tagTreeRelateApp.FillTagInfo(rc.MetaCtx, tagentity.TagRelateTypeMachineCronJob, collx.ArrayMap(vos, func(mvo *vo.MachineCronJobVO) tagentity.IRelateTag {
 		return mvo
-	})...)
+	})...))
 
 	rc.ResData = resVo
 }
@@ -102,7 +102,7 @@ func (m *MachineCronJob) RunCronJob(rc *req.Ctx) {
 	biz.NotEmpty(cronJobKey, "cronJob key cannot be empty")
 	job := new(entity.MachineCronJob)
 	job.Key = cronJobKey
-	biz.ErrIsNil(m.machineCronJobApp.GetByCond(job))
+	biz.ErrIsNil(m.machineCronJobApp.GetByCond(rc.MetaCtx, job))
 	biz.ErrIsNil(m.checkJobAccess(rc.MetaCtx, job.Id))
 	m.machineCronJobApp.RunCronJob(cronJobKey)
 }
@@ -110,7 +110,7 @@ func (m *MachineCronJob) RunCronJob(rc *req.Ctx) {
 func (m *MachineCronJob) CronJobExecs(rc *req.Ctx) {
 	cond, pageParam := rc.BindQueryAndPage[entity.MachineCronJobExec]()
 	biz.ErrIsNil(m.checkJobAccess(rc.MetaCtx, cond.CronJobId))
-	res, err := m.machineCronJobApp.GetExecPageList(cond, pageParam)
+	res, err := m.machineCronJobApp.GetExecPageList(rc.MetaCtx, cond, pageParam)
 	biz.ErrIsNil(err)
 	rc.ResData = res
 }
@@ -124,7 +124,7 @@ func (m *MachineCronJob) accessibleJobIds(ctx context.Context) ([]uint64, error)
 		return nil, nil
 	}
 
-	tagPaths, err := m.tagTreeRelateApp.GetTagPathsByAccountId(account.Id)
+	tagPaths, err := m.tagTreeRelateApp.GetTagPathsByAccountId(ctx, account.Id)
 	if err != nil {
 		return nil, err
 	}
@@ -133,7 +133,7 @@ func (m *MachineCronJob) accessibleJobIds(ctx context.Context) ([]uint64, error)
 	}
 
 	var tags []*tagentity.TagTree
-	if err := m.tagTreeApp.ListByQuery(&tagentity.TagTreeQuery{CodePathLikes: tagPaths}, &tags); err != nil {
+	if err := m.tagTreeApp.ListByQuery(ctx, &tagentity.TagTreeQuery{CodePathPrefixes: tagPaths}, &tags); err != nil {
 		return nil, err
 	}
 	tagIds := collx.ArrayMap[*tagentity.TagTree, uint64](tags, func(tag *tagentity.TagTree) uint64 { return tag.Id })
@@ -141,7 +141,7 @@ func (m *MachineCronJob) accessibleJobIds(ctx context.Context) ([]uint64, error)
 		return []uint64{}, nil
 	}
 
-	relates, err := m.tagTreeRelateApp.ListByCond(model.NewCond().Eq("relate_type", tagentity.TagRelateTypeMachineCronJob).In("tag_id", tagIds))
+	relates, err := m.tagTreeRelateApp.ListByCond(ctx, model.NewCond().Eq("relate_type", tagentity.TagRelateTypeMachineCronJob).In("tag_id", tagIds))
 	if err != nil {
 		return nil, err
 	}
@@ -151,11 +151,11 @@ func (m *MachineCronJob) accessibleJobIds(ctx context.Context) ([]uint64, error)
 }
 
 func (m *MachineCronJob) checkJobAccess(ctx context.Context, jobId uint64) error {
-	job, err := m.machineCronJobApp.GetById(jobId)
+	job, err := m.machineCronJobApp.GetById(ctx, jobId)
 	if err != nil {
 		return errorx.NewBiz("cronjob not found")
 	}
-	tagPaths, err := m.tagTreeRelateApp.GetTagPathsByRelate(tagentity.TagRelateTypeMachineCronJob, job.Id)
+	tagPaths, err := m.tagTreeRelateApp.GetTagPathsByRelate(ctx, tagentity.TagRelateTypeMachineCronJob, job.Id)
 	if err != nil {
 		return err
 	}

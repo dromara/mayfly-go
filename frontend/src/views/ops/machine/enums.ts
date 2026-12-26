@@ -49,16 +49,6 @@ export const getProbeDefaultPort = (type: unknown): number | undefined => {
 };
 
 /**
- * 取协议对应的默认端口（端口属协议知识，与协议枚举同源维护，不得在各视图重复硬编码）
- *
- * 入参为 AutoForm 联动回调给出的原始值；非协议枚举值返回 undefined，由调用方保持当前端口。
- */
-export const getProtocolDefaultPort = (variant: unknown): number | undefined => {
-    const matched = Object.values(MachineProtocolEnum).find((item) => item.value === String(variant));
-    return matched?.extra?.defaultPort;
-};
-
-/**
  * 公共脚本归属的虚拟机器 code（对应后端 application.Common_Script_Machine_Code）
  *
  * 公共脚本不挂在某台真实机器下，列表筛选与保存均用空串表达“全局可见”。

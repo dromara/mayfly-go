@@ -48,12 +48,7 @@
                     <!-- 白名单是全局模式：配了任意一条 allow，该库其余表对所有账号不可见，必须当场讲清 -->
                     <div v-if="form.effect === 2" class="text-xs text-warning-readable mt-1">{{ $t('db.tableAcl.whitelistTip') }}</div>
                 </el-form-item>
-                <el-form-item :label="$t('db.tableAcl.roles')">
-                    <el-select v-model="form.roleIds" multiple filterable clearable class="w-full" :placeholder="$t('db.tableAcl.allAccounts')">
-                        <el-option v-for="role in roles" :key="role.id" :label="`${role.name} [${role.code}]`" :value="role.id" />
-                    </el-select>
-                    <div class="text-xs text-muted-foreground mt-1">{{ $t('db.tableAcl.rolesTip') }}</div>
-                </el-form-item>
+                <AclRoleFormItem v-model="form.roleIds" :roles="roles" />
                 <el-form-item :label="$t('db.comment')">
                     <el-input v-model="form.remark" :placeholder="$t('db.tableAcl.remarkPlaceholder')" clearable />
                 </el-form-item>
@@ -67,116 +62,60 @@
 </template>
 
 <script lang="ts" setup>
-import { onMounted, reactive, ref } from 'vue';
-import { Msg, useI18nConfirm } from '@/hooks/useI18n';
 import { dbTableAclApi } from '../api';
-import type { DbTableAcl } from '../types';
+import type { DbTableAcl, DbTableAclSaveForm } from '../types';
+import AclRoleFormItem from './AclRoleFormItem.vue';
+import { useAclCrud } from './useAclCrud';
 import { useAclRoles } from './useAclRoles';
-import { DbInst } from '../db';
 
 const props = defineProps<{ dbCode: string; dbName: string }>();
 
-const rules = ref<DbTableAcl[]>([]);
-const loading = ref(false);
-const saving = ref(false);
-const removingId = ref<number | null>(null);
-const formVisible = ref(false);
+interface TableAclForm {
+    id?: number;
+    tableName: string;
+    effect: number;
+    roleIds: number[];
+    remark: string;
+}
+
 const { roles, roleNames } = useAclRoles();
 
-const form = reactive<{ id?: number; tableName: string; effect: number; roleIds: number[]; remark: string }>({
-    tableName: '',
-    // 默认「禁止」：白名单是全局模式切换，不能是新建规则时的默认值
-    effect: 1,
-    roleIds: [],
-    remark: '',
-});
-
-const reset = () => {
-    form.id = undefined;
-    form.tableName = '';
-    form.effect = 1;
-    form.roleIds = [];
-    form.remark = '';
-};
-
-/** 新增：清空表单后开弹窗（与编辑共用同一个弹窗，避免两套录入界面） */
-const openCreate = () => {
-    reset();
-    formVisible.value = true;
-};
-
-const load = async () => {
-    loading.value = true;
-    try {
-        rules.value = await dbTableAclApi.list.request({ dbCode: props.dbCode });
-    } catch {
-        /* 请求层已提示 */
-    } finally {
-        loading.value = false;
-    }
-};
-
-const edit = (row: DbTableAcl) => {
-    form.id = row.id;
-    form.tableName = row.tableName;
-    form.effect = row.effect === 2 ? 2 : 1;
-    form.roleIds = [...(row.roleIds ?? [])];
-    form.remark = row.remark ?? '';
-    formVisible.value = true;
-};
-
-const remove = async (row: DbTableAcl) => {
-    if (removingId.value !== null) return;
+const { rules, loading, saving, removingId, formVisible, form, openCreate, edit, remove, save } = useAclCrud<
+    DbTableAcl,
+    TableAclForm,
+    DbTableAclSaveForm
+>({
+    dbCode: () => props.dbCode,
+    dbName: () => props.dbName,
+    list: (dbCode) => dbTableAclApi.list.request({ dbCode }),
+    save: (payload) => dbTableAclApi.save.request(payload),
+    update: (payload) => dbTableAclApi.update.request(payload),
+    remove: (id) => dbTableAclApi.remove.request({ id }),
+    createForm: () => ({
+        id: undefined,
+        tableName: '',
+        // 默认「禁止」：白名单是全局模式切换，不能是新建规则时的默认值
+        effect: 1,
+        roleIds: [],
+        remark: '',
+    }),
+    toForm: (row) => ({
+        id: row.id,
+        tableName: row.tableName,
+        effect: row.effect === 2 ? 2 : 1,
+        roleIds: [...(row.roleIds ?? [])],
+        remark: row.remark ?? '',
+    }),
+    toPayload: (form, dbCode) => ({
+        id: form.id,
+        dbCode,
+        tableName: form.tableName.trim(),
+        effect: form.effect,
+        roleIds: form.roleIds,
+        remark: form.remark,
+    }),
+    validate: (form) => (form.tableName.trim() ? null : 'db.tableAcl.tableRequired'),
     // 删错等于把这张表的保护摘掉，必须确认并说清删的是哪张表
-    if (!(await useI18nConfirm('db.tableAcl.deleteConfirm', { table: row.tableName }))) {
-        return;
-    }
-    removingId.value = row.id;
-    try {
-        await dbTableAclApi.remove.request({ id: row.id });
-        Msg.deleteSuccess();
-        await load();
-        DbInst.invalidateSchema(props.dbCode, props.dbName);
-    } catch {
-        /* 请求层已提示 */
-    } finally {
-        removingId.value = null;
-    }
-};
-
-const save = async () => {
-    if (!form.tableName.trim()) {
-        Msg.warning('db.tableAcl.tableRequired');
-        return;
-    }
-    if (saving.value) return;
-    saving.value = true;
-    try {
-        const payload = {
-            id: form.id,
-            dbCode: props.dbCode,
-            tableName: form.tableName.trim(),
-            effect: form.effect,
-            roleIds: form.roleIds,
-            remark: form.remark,
-        };
-        if (form.id) {
-            await dbTableAclApi.update.request(payload);
-        } else {
-            await dbTableAclApi.save.request(payload);
-        }
-        Msg.saveSuccess();
-        formVisible.value = false;
-        reset();
-        await load();
-        // 规则变了，表清单/补全的本地缓存必须跟着失效，否则新保护的表还会被提示出来
-        DbInst.invalidateSchema(props.dbCode, props.dbName);
-    } catch {
-        /* 请求层已提示 */
-    } finally {
-        saving.value = false;
-    }
-};
-
-onMounted(load);
+    deleteConfirm: (row) => ({ key: 'db.tableAcl.deleteConfirm', params: { table: row.tableName } }),
+});
 </script>

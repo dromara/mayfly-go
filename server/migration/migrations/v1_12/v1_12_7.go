@@ -393,7 +393,7 @@ func unifyMachineCmdIntoAccessPolicy(tx *gorm.DB) error {
 func addPolicyScopeGroup(tx *gorm.DB) error {
 	migrator := tx.Migrator()
 	for _, column := range []string{"ScopeGroup", "ScopeHead"} {
-		if migrator.HasColumn(&accessentity.PolicyRecord{}, column) {
+		if migrationx.ModelHasColumn(tx, &accessentity.PolicyRecord{}, column) {
 			continue
 		}
 		// 本批首条迁移已 AutoMigrate 建表，新列在这里一次补齐（不拆成两条迁移 ID）
@@ -452,7 +452,7 @@ func addPolicyScopeGroup(tx *gorm.DB) error {
 // 显示成空白项。幂等：列已存在则跳过加列，UPDATE 只命中 status=0 的行，重跑影响 0 行。
 func addPolicyStatus(tx *gorm.DB) error {
 	migrator := tx.Migrator()
-	if !migrator.HasColumn(&accessentity.PolicyRecord{}, "Status") {
+	if !migrationx.ModelHasColumn(tx, &accessentity.PolicyRecord{}, "Status") {
 		if err := migrator.AddColumn(&accessentity.PolicyRecord{}, "Status"); err != nil {
 			return err
 		}

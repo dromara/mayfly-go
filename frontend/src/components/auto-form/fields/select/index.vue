@@ -53,8 +53,10 @@ const { type, value, disabled, placeholder, enumValues, selectOptions, isOptionD
     modelValue
 );
 
-/** 统一选项来源：select 类型走异步加载结果，enum 类型走 enums 解析 */
-const resolvedOptions = computed<AutoFormSelectOption[]>(() => (type.value === 'select' ? selectOptions.value : enumValues.value));
+/** 统一选项来源：select / multiEnum 走 options 加载结果，enum 类型走 enums 解析 */
+const resolvedOptions = computed<AutoFormSelectOption[]>(() =>
+    type.value === 'select' || type.value === 'multiEnum' ? selectOptions.value : enumValues.value
+);
 
 /** 是否存在声明了图标的选项：一个都没有时保留 EP 默认 label 渲染，不改变既有形状 */
 const hasIconOptions = computed(() => resolvedOptions.value.some((o) => !!o.icon));

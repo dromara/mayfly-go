@@ -143,7 +143,7 @@ func TestTransfer2FileProducesRecoverableEncryptedBackup(t *testing.T) {
 
 	// 异步执行：等日志离开 Running 状态
 	require.Eventually(t, func() bool {
-		l := app.getTransferLog(logId)
+		l := app.getTransferLog(context.Background(), logId)
 		return l != nil && l.Status != entity.DbTransferLogStatusRunning
 	}, 5*time.Second, 20*time.Millisecond, "transfer2File 未在超时内完成")
 	// 等协程彻底收尾：不等它结束，用例退出会与仍在写任务状态的协程抢全局 DB 句柄
@@ -198,7 +198,7 @@ func TestTransfer2FileZipProducesRecoverableArchive(t *testing.T) {
 	app.transfer2File(context.Background(), logId, task, []dbi.Table{{TableName: "t"}})
 
 	require.Eventually(t, func() bool {
-		l := app.getTransferLog(logId)
+		l := app.getTransferLog(context.Background(), logId)
 		return l != nil && l.Status != entity.DbTransferLogStatusRunning
 	}, 5*time.Second, 20*time.Millisecond, "transfer2File(zip) 未在超时内完成")
 	// 等协程彻底收尾：不等它结束，用例退出会与仍在写任务状态的协程抢全局 DB 句柄

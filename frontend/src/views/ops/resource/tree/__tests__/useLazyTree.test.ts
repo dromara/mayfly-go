@@ -1,5 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { registerChildProvider, resetChildProvidersForTest } from '../childRegistry';
+import { loadNodeChildren } from '../childLoader';
+import { encodeNodePath } from '../nodePath';
 import { getContributor, registerContributor, resetContributorsForTest } from '../registry';
 import { LOADING_KIND, type TreeNodeData } from '../types';
 import { useLazyTree } from '../useLazyTree';
@@ -19,6 +22,7 @@ const setupContributors = () => {
 beforeEach(() => {
     // 注册表是模块级单例：先清空再注册，避免跨用例重复注册触发 [dev-registration] 告警
     resetContributorsForTest();
+    resetChildProvidersForTest();
     setupContributors();
 });
 
@@ -518,6 +522,142 @@ describe('tree/useLazyTree 懒加载水合层', () => {
         setRoot([{ key: 'r1', kind: 'root', label: 'r1-new' }]);
         expect(version.value, '换根必须推进版本').toBeGreaterThan(afterInit);
         expect(getNode('r1')?.label).toBe('r1-new');
+    });
+
+    it('path 派生节点身份：根与子 key 按 path 重写，占位 path=[]，appendChildren 传父 path', async () => {
+        const rootPath = [{ kind: 'p-root', code: 'r1' }];
+        const childPath = [...rootPath, { kind: 'p-child', code: 'c1' }];
+        const appendPath = [...rootPath, { kind: 'p-child', code: 'c2' }];
+        registerContributor({
+            kind: 'p-root',
+            hasChildren: true,
+            loadChildren: async () => [{ key: 'raw-child', kind: 'p-child', label: 'c1', path: childPath }],
+        });
+        registerContributor({ kind: 'p-child' });
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        const { data, init, expandNode, getNode, appendChildren } = useLazyTree({
+            loadChildren: async (n) => getContributor(n.kind)!.loadChildren!(n),
+            loadRoot: async () => [{ key: 'raw-root', kind: 'p-root', label: 'r1', path: rootPath }],
+        });
+        await init();
+        const rootKey = encodeNodePath(rootPath);
+        expect(data.value[0].key).toBe(rootKey);
+        expect(data.value[0].children?.[0].path).toEqual([]);
+        expect(warn).toHaveBeenCalledWith(expect.stringContaining('节点 key 与 path 不一致'));
+
+        await expandNode(rootKey);
+        const childKey = encodeNodePath(childPath);
+        expect(getNode(childKey)).toMatchObject({ key: childKey, path: childPath, parentKey: rootKey });
+
+        appendChildren(rootKey, [{ key: 'raw-more', kind: 'p-child', label: 'c2', path: appendPath }]);
+        expect(getNode(encodeNodePath(appendPath))).toMatchObject({ path: appendPath, parentKey: rootKey });
+        warn.mockRestore();
+    });
+
+    it('预构子树递归传递 path：子级 key 由 path 派生并带 parentKey', async () => {
+        const rootPath = [{ kind: 'frame-root', code: 'f' }];
+        const childPath = [...rootPath, { kind: 'frame-child', code: 'c' }];
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        const { data, init, getNode } = useLazyTree({
+            loadChildren: async () => [],
+            loadRoot: async () => [
+                {
+                    key: 'raw',
+                    kind: 'frame-root',
+                    label: 'f',
+                    path: rootPath,
+                    children: [{ key: 'raw-c', kind: 'frame-child', label: 'c', path: childPath }],
+                },
+            ],
+        });
+        await init();
+        const rootKey = encodeNodePath(rootPath);
+        const childKey = encodeNodePath(childPath);
+        expect(data.value[0].key).toBe(rootKey);
+        expect(getNode(childKey)).toMatchObject({ key: childKey, path: childPath, parentKey: rootKey });
+        warn.mockRestore();
+    });
+
+    it('ChildProvider 联动 hasChildren：父节点带 path 时无需贡献者声明即可展开并聚合 provider 子级', async () => {
+        const rootPath = [{ kind: 'prov-parent', code: 'p1' }];
+        const childPath = [...rootPath, { kind: 'prov-child', code: 'c1' }];
+        registerContributor({ kind: 'prov-parent' });
+        registerContributor({ kind: 'prov-child' });
+        registerChildProvider({
+            id: 'ut.tree.prov',
+            parentKinds: ['prov-parent'],
+            order: 10,
+            childKinds: ['prov-child'],
+            loadChildren: async (n) => [{ path: [...n.path, { kind: 'prov-child', code: 'c1' }], kind: 'prov-child', label: 'c1' }],
+        });
+        const { init, expandNode, getNode } = useLazyTree({
+            loadChildren: (n) => loadNodeChildren(n),
+            loadRoot: async () => [
+                { key: 'ignored', kind: 'prov-parent', label: 'p', path: rootPath },
+                { key: 'plain', kind: 'prov-parent', label: 'noPath' },
+            ],
+        });
+        await init();
+        const rootKey = encodeNodePath(rootPath);
+        expect(getNode(rootKey)!.hasChildren).toBe(true);
+        expect(getNode(rootKey)!.children?.[0].kind).toBe(LOADING_KIND);
+        expect(getNode('plain')!.hasChildren).toBe(false);
+
+        await expandNode(rootKey);
+        const childKey = encodeNodePath(childPath);
+        expect(getNode(rootKey)!.children!.map((c) => c.key)).toEqual([childKey]);
+        expect(getNode(childKey)!.parentKey).toBe(rootKey);
+    });
+
+    it('同一资源挂多个标签分支：key 带标签作用域互不冲突，展开/水合按分支独立；外部 path key 回查命中副本', async () => {
+        registerContributor({ kind: 'tag', hasChildren: true });
+        registerContributor({ kind: 'multi-root', hasChildren: true });
+        let rootLoadCount = 0;
+        const { init, expandNode, getNode, refresh, expandedKeys } = useLazyTree({
+            loadRoot: async () => [
+                { key: 'tag-a/', kind: 'tag', label: 'a' },
+                { key: 'tag-b/', kind: 'tag', label: 'b' },
+            ],
+            loadChildren: async (node) => {
+                if (node.kind === 'tag') {
+                    const path = [{ kind: 'multi-root', code: 'r1' }];
+                    return [{ key: encodeNodePath(path), kind: 'multi-root', label: 'root', path }];
+                }
+                if (node.kind === 'multi-root') {
+                    rootLoadCount++;
+                    const path = [...node.path, { kind: 'leaf', code: 'x' }];
+                    return [{ key: encodeNodePath(path), kind: 'leaf', label: `leaf-${rootLoadCount}`, path }];
+                }
+                return [];
+            },
+        });
+        await init();
+        await expandNode('tag-a/');
+        await expandNode('tag-b/');
+
+        const aRoot = getNode('tag-a/multi-root:r1');
+        const bRoot = getNode('tag-b/multi-root:r1');
+        expect(aRoot?.key).toBe('tag-a/multi-root:r1');
+        expect(bRoot?.key).toBe('tag-b/multi-root:r1');
+        expect(aRoot).not.toBe(bRoot);
+        expect(aRoot?.keyScope).toBe('tag-a/');
+        expect(bRoot?.keyScope).toBe('tag-b/');
+
+        // 展开 A 分支副本不影响 B 分支副本
+        await expandNode('tag-a/multi-root:r1');
+        expect(expandedKeys.value.has('tag-a/multi-root:r1')).toBe(true);
+        expect(expandedKeys.value.has('tag-b/multi-root:r1')).toBe(false);
+        expect(getNode('tag-a/multi-root:r1/leaf:x')?.label).toBe('leaf-1');
+        expect(getNode('tag-b/multi-root:r1/leaf:x')).toBeUndefined();
+        expect(getNode('tag-b/multi-root:r1')?.loaded).toBe(false);
+
+        // 外部仅持 path 编码 key（无标签作用域）：回查命中副本，刷新同时重载各分支副本
+        expect(getNode('multi-root:r1')?.key).toBe('tag-a/multi-root:r1');
+        await refresh('multi-root:r1');
+        expect(rootLoadCount).toBe(2);
+        expect(getNode('tag-a/multi-root:r1/leaf:x')?.label).toBe('leaf-2');
+        expect(getNode('tag-b/multi-root:r1')?.loaded).toBe(false);
+        expect(getNode('tag-b/multi-root:r1')?.children?.[0]?.kind).toBe(LOADING_KIND);
     });
 
     /** 展开态以水合层的返回值为准（getNode 仅用于断言便捷性） */

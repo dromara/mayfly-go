@@ -84,15 +84,20 @@ func (u Uint64) MarshalJSON() ([]byte, error) {
 // Uint64 转为内置 uint64。
 func (u Uint64) Uint64() uint64 { return uint64(u) }
 
+// parseBigIntLoose 精确解析整数文本（允许 1.0 / 1e3 形态）为任意精度整数，不做浮点舍入。
+func parseBigIntLoose(raw string) (*big.Int, bool) {
+	r, ok := new(big.Rat).SetString(raw)
+	if !ok || !r.IsInt() {
+		return nil, false
+	}
+	return r.Num(), true
+}
+
 // parseInt64Loose 精确解析整数文本（允许 1.0 / 1e3 形态）：只接受数学意义上的整数，
 // 拒绝小数、NaN/Inf 与超出 int64 范围的值，不做浮点舍入。
 func parseInt64Loose(raw string) (int64, bool) {
-	r, ok := new(big.Rat).SetString(raw)
-	if !ok || !r.IsInt() {
-		return 0, false
-	}
-	n := r.Num()
-	if !n.IsInt64() {
+	n, ok := parseBigIntLoose(raw)
+	if !ok || !n.IsInt64() {
 		return 0, false
 	}
 	return n.Int64(), true
@@ -100,12 +105,8 @@ func parseInt64Loose(raw string) (int64, bool) {
 
 // parseUint64Loose 精确解析非负整数文本（允许 1.0 / 1e3 形态），拒绝负数/小数/越界。
 func parseUint64Loose(raw string) (uint64, bool) {
-	r, ok := new(big.Rat).SetString(raw)
-	if !ok || !r.IsInt() {
-		return 0, false
-	}
-	n := r.Num()
-	if n.Sign() < 0 || !n.IsUint64() {
+	n, ok := parseBigIntLoose(raw)
+	if !ok || n.Sign() < 0 || !n.IsUint64() {
 		return 0, false
 	}
 	return n.Uint64(), true

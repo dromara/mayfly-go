@@ -198,8 +198,9 @@ describe('首页工作台', () => {
         expect(wrapper.text()).toContain('SQL 变更审批');
         expect(wrapper.text()).toContain('CPU 使用率过高');
         expect(wrapper.text()).toContain('prod-web-01');
-        // 资源名为空的事件回退到「类型#资源编码」：旧字段 resourceId 已不存在，写错会直出 undefined
-        expect(wrapper.text()).toContain('machine_noName01');
+        // 资源名为空的事件回退到资源类型名，不展示内部资源编码（旧字段 resourceId 已不存在，写错会直出 undefined）
+        expect(wrapper.text()).not.toContain('machine_noName01');
+        expect(wrapper.text()).toContain('tag.machine');
         expect(wrapper.text()).not.toContain('undefined');
         expect(wrapper.findAll('.op-item').length).toBe(1);
 

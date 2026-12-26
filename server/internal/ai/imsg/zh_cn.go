@@ -24,7 +24,7 @@ var Zh_CN = map[i18n.MsgId]string{
 
 	// Machine tools
 	MachineCommandExecToolDesc: "MachineCommandExec【远程命令执行】",
-	MachineCommandExecToolInfo: "【机器】远程命令执行工具 - 在远程机器上执行命令并返回输出结果。适用于查看系统状态、管理服务、查看日志等场景。\n\n【命令使用指南】\n1. 查看日志文件：\n   - 大日志文件(>1MB)：使用 `tail -n 100 /path/to/log` 查看最新100行，或 `grep 'ERROR' /path/to/log | tail -n 50` 过滤错误\n   - 搜索特定内容：使用 `grep -i 'error|exception|failed' /path/to/log` 而不是 cat\n   - 渐进式分析：使用 `less /path/to/log` 或 `head -n 50 /path/to/log` 分段查看\n   - 统计错误数量：使用 `grep -c 'ERROR' /path/to/log`\n2. 查看大文件：使用 `head`、`tail`、`less` 而不是 `cat`\n3. 监控实时日志：使用 `tail -f /path/to/log` (注意：会持续输出，需要手动停止)\n\n【重要】如果用户没有指定授权凭证名称(authCertName)，请直接调用此工具并只提供命令，系统会自动弹出资产选择界面让用户选择机器。不要询问用户授权凭证名称！\n\n【重要】每次调用必须在 remark 参数中简要说明本次执行命令的目的，便于用户理解与审批。",
+	MachineCommandExecToolInfo: "【机器】远程命令执行工具 - 在远程机器上执行命令并返回输出结果。适用于查看系统状态、管理服务、查看日志等场景。\n\n【命令使用指南】\n1. 查看日志文件：\n   - 大日志文件(>1MB)：使用 `tail -n 100 /path/to/log` 查看最新100行，或 `grep 'ERROR' /path/to/log | tail -n 50` 过滤错误\n   - 搜索特定内容：使用 `grep -i 'error|exception|failed' /path/to/log` 而不是 cat\n   - 渐进式分析：使用 `less /path/to/log` 或 `head -n 50 /path/to/log` 分段查看\n   - 统计错误数量：使用 `grep -c 'ERROR' /path/to/log`\n2. 查看大文件：使用 `head`、`tail`、`less` 而不是 `cat`\n3. 监控实时日志：使用 `tail -f /path/to/log` (注意：会持续输出，需要手动停止)\n\n【重要】如果用户没有指定授权凭证编码(authCertCode)，请直接调用此工具并只提供命令，系统会自动弹出资产选择界面让用户选择机器。不要询问用户授权凭证编码！\n\n【重要】每次调用必须在 remark 参数中简要说明本次执行命令的目的，便于用户理解与审批。",
 	MachineInfoIncomplete:      "缺少机器信息，请完善参数",
 	CommandExecApprovalReason:  "执行命令可能涉及高危操作，请审批",
 	InterruptExpired:           "该中断已失效或服务已重启，请重新发送消息发起任务",
@@ -32,7 +32,7 @@ var Zh_CN = map[i18n.MsgId]string{
 
 	// Resource tool
 	ResourceListToolDesc: "ListResources【资源清单查询】",
-	ResourceListToolInfo: "【资源】资源清单查询工具 - 查询当前用户有权限操作的全部资源（机器、数据库等）及定位信息（code/ip/库名等）。适用场景：\n1. 用户询问有哪些机器/数据库等资源，或要求检查所有机器状态、整体巡检前，先用本工具获取资源清单；\n2. 用户未明确指定目标资源时，先用本工具获取资源列表，再结合用户描述选定目标或让用户选择；\n3. 需要资源定位参数（如机器的 authCertName、数据库的 dbCode）却未知时，先用本工具查询。返回的资源 code 可直接用于后续工具调用参数。",
+	ResourceListToolInfo: "【资源】资源清单查询工具 - 查询当前用户有权限操作的全部资源（机器、数据库等）及定位信息（code/ip/库名等）。适用场景：\n1. 用户询问有哪些机器/数据库等资源，或要求检查所有机器状态、整体巡检前，先用本工具获取资源清单；\n2. 用户未明确指定目标资源时，先用本工具获取资源列表，再结合用户描述选定目标或让用户选择；\n3. 需要资源定位参数（如机器的 authCertCode、数据库的 dbCode）却未知时，先用本工具查询。返回的资源 code 可直接用于后续工具调用参数。",
 
 	// 面向用户的入口错误
 	ErrConvLoginRequired:  "请先登录后再操作会话",
@@ -47,4 +47,5 @@ var Zh_CN = map[i18n.MsgId]string{
 	ErrUnknownAgentProfile:   "未知的智能体档位：{{.profileId}}",
 	ErrSkillZipTooLarge:      "技能包过大，请拆分后重新上传",
 	ErrAlertEventAppNotReady: "告警事件服务未就绪，请稍后重试",
+	ErrInvalidIdParam:        "ID 参数不合法",
 }

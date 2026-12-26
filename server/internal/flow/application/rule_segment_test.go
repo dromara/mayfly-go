@@ -50,14 +50,14 @@ type segmentRepoStub struct {
 	*base.RepoImpl[*entity.RuleSegment]
 }
 
-func (s *segmentRepoStub) GetPageList(condition *entity.RuleSegmentQuery, orderBy ...string) (*model.PageResult[*entity.RuleSegment], error) {
+func (s *segmentRepoStub) GetPageList(ctx context.Context, condition *entity.RuleSegmentQuery, orderBy ...string) (*model.PageResult[*entity.RuleSegment], error) {
 	qd := model.NewCond().Eq("biz_type", condition.BizType).Like("name", condition.Name).OrderBy(orderBy...)
-	return s.PageByCond(qd, condition.PageParam)
+	return s.PageByCond(context.Background(), qd, condition.PageParam)
 }
 
-func (s *segmentRepoStub) GetByRef(ref string) *entity.RuleSegment {
+func (s *segmentRepoStub) GetByRef(ctx context.Context, ref string) *entity.RuleSegment {
 	segment := &entity.RuleSegment{Ref: ref}
-	if err := s.GetByCond(segment); err != nil {
+	if err := s.GetByCond(context.Background(), segment); err != nil {
 		return nil
 	}
 	return segment
@@ -67,7 +67,7 @@ type procdefRepoStub struct {
 	*base.RepoImpl[*entity.Procdef]
 }
 
-func (p *procdefRepoStub) GetPageList(*entity.Procdef, model.PageParam, ...string) (*model.PageResult[*entity.ProcdefPagePO], error) {
+func (p *procdefRepoStub) GetPageList(context.Context, *entity.Procdef, model.PageParam, ...string) (*model.PageResult[*entity.ProcdefPagePO], error) {
 	return nil, nil
 }
 
@@ -75,8 +75,8 @@ type policyHisRepoStub struct {
 	*base.RepoImpl[*entity.ProcdefPolicyHis]
 }
 
-func (r *policyHisRepoStub) ListByProcdef(procdefId uint64, limit int) ([]*entity.ProcdefPolicyHis, error) {
-	page, err := r.PageByCond(model.NewCond().Eq("procdef_id", procdefId).OrderBy("id DESC"), model.PageParam{PageNum: 1, PageSize: limit})
+func (r *policyHisRepoStub) ListByProcdef(ctx context.Context, procdefId uint64, limit int) ([]*entity.ProcdefPolicyHis, error) {
+	page, err := r.PageByCond(context.Background(), model.NewCond().Eq("procdef_id", procdefId).OrderBy("id DESC"), model.PageParam{PageNum: 1, PageSize: limit})
 	if err != nil {
 		return nil, err
 	}
@@ -331,7 +331,7 @@ func TestTriggerEvaluationExpandsSegment(t *testing.T) {
 	// 条件组被删掉后策略不会静默放行，而是 fail-closed
 	require.NoError(t, segmentApp.SaveRuleSegment(ctx, newSegment("other", "其它", segTestBizType, conditionLeaf("sql", "contains", "x"))))
 	var stored entity.RuleSegment
-	require.NoError(t, segmentApp.GetByCond(&stored))
+	require.NoError(t, segmentApp.GetByCond(ctx, &stored))
 	require.NoError(t, segmentApp.DeleteRuleSegment(ctx, stored.Id))
 
 	after := trigger.NewContext(ctx, segTestBizType, 1, map[string]string{"sql": "delete from orders"}, nil).WithSegments(segmentApp.Resolver(ctx))

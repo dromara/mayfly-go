@@ -96,7 +96,7 @@ func (b *machineBatchExecImpl) runOne(ctx context.Context, machineCode string, c
 		res.Error = i18n.TC(ctx, imsg.ErrBatchConnFailed, "reason", err.Error())
 		return res
 	}
-	res.AuthCertName = cli.Info.AuthCertName
+	res.AuthCertCode = cli.Info.AuthCertCode
 	res.Username = cli.Info.Username
 
 	// 命令治理：与终端/API/AI 同一入口（禁止级拒绝该台，提醒级随结果回传）

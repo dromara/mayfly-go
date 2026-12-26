@@ -14,6 +14,7 @@ import (
 	"mayfly-go/internal/db/imsg"
 	"mayfly-go/pkg/errorx"
 	"mayfly-go/pkg/logx"
+	"mayfly-go/pkg/validatorx"
 )
 
 // getSrcConn 获取同步任务源库连接（dbm.Conn 对相同连接信息复用连接池，成本可控），
@@ -40,18 +41,14 @@ func singleTableForIndex(sel *sqlstmt.SelectStmt) (schema, name string, ok bool)
 	ref := sel.From[0]
 	// 解析器把 `FROM (SELECT ...) t` 整体塞进 Name（含括号与 alias），
 	// 用与增量字段一致的标识符白名单二次拒绝非物理表名（子查询、函数、表达式等）。
-	if !plainIdentReg.MatchString(ref.Name) {
+	if !validatorx.IsIdentifier(ref.Name) {
 		return "", "", false
 	}
-	if ref.Schema != "" && !plainIdentReg.MatchString(ref.Schema) {
+	if ref.Schema != "" && !validatorx.IsIdentifier(ref.Schema) {
 		return "", "", false
 	}
 	return ref.Schema, ref.Name, true
 }
-
-// plainIdentReg 单个未加引号的 SQL 标识符（表名/schema 名）：字母或下划线开头，后接字母数字下划线。
-// 与 identifierReg（用于列，允许 `a.b` 两级）不同——这里只匹配单段。
-var plainIdentReg = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
 // validateIncrementalFieldIndex 校验增量字段在源表上至少作为某条索引的首列存在（P1）。
 //
@@ -124,11 +121,8 @@ func ValidateIncrementalFieldIndex(ctx context.Context, srcConn *dbi.DbConn, tas
 	return errorx.NewBizf("incremental field %q is not the leading column of any index or the leading primary key column on source table %s; every run will scan the full table with filesort. add an index, or enable 'skip index validation' to override this check.", physicalCol, table)
 }
 
-// identifierReg 同步增量字段标识符白名单：形如 id / a.id。
-// UpdField/UpdFieldSrc会直接拼入where与order by子句，白名单杜绝SQL注入面
-var identifierReg = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)?$`)
-
 // validateDataSyncSQL 校验同步任务的DataSQL与增量字段合法性（保存与运行双重拦截）：
+// 增量字段（UpdField/UpdFieldSrc 等）会直接拼入 where 与 order by 子句，统一走 validatorx 标识符白名单杜绝 SQL 注入面
 //  1. UpdField/UpdFieldSrc必须匹配标识符白名单
 //  2. DataSQL必须是**单条**SELECT/WITH查询（拒绝DML/DDL/多语句）
 //  3. CursorInclusivity 与同步模式的组合不得语义矛盾（见 validateCursorSemantics）
@@ -161,21 +155,21 @@ func validateDataSyncSQL(ctx context.Context, dialect dbi.Dialect, task *entity.
 	if err := validateCursorSemantics(task); err != nil {
 		return err
 	}
-	if task.UpdField != "" && !identifierReg.MatchString(task.UpdField) {
+	if task.UpdField != "" && !validatorx.IsQualifiedIdentifier(task.UpdField) {
 		return errorx.NewBizf("invalid updField [%s]: only identifiers like [id] or [a.id] are allowed", task.UpdField)
 	}
-	if task.UpdFieldSecondary != "" && !identifierReg.MatchString(task.UpdFieldSecondary) {
+	if task.UpdFieldSecondary != "" && !validatorx.IsQualifiedIdentifier(task.UpdFieldSecondary) {
 		return errorx.NewBizf("invalid updFieldSecondary [%s]: only identifiers like [id] or [a.id] are allowed", task.UpdFieldSecondary)
 	}
-	if task.UpdFieldSrc != "" && !identifierReg.MatchString(task.UpdFieldSrc) {
+	if task.UpdFieldSrc != "" && !validatorx.IsQualifiedIdentifier(task.UpdFieldSrc) {
 		return errorx.NewBizf("invalid updFieldSrc [%s]: only identifiers like [id] or [a.id] are allowed", task.UpdFieldSrc)
 	}
 	// SoftDeleteField 同样为标识符，需白名单校验（防止 SQL 注入）
-	if task.SoftDeleteField != "" && !identifierReg.MatchString(task.SoftDeleteField) {
+	if task.SoftDeleteField != "" && !validatorx.IsQualifiedIdentifier(task.SoftDeleteField) {
 		return errorx.NewBizf("invalid softDeleteField [%s]: only identifiers like [id] or [a.id] are allowed", task.SoftDeleteField)
 	}
 	// BiDirTimestampField 用于冲突检测 SELECT，需白名单校验
-	if task.BiDirTimestampField != "" && !identifierReg.MatchString(task.BiDirTimestampField) {
+	if task.BiDirTimestampField != "" && !validatorx.IsQualifiedIdentifier(task.BiDirTimestampField) {
 		return errorx.NewBizf("invalid biDirTimestampField [%s]: only identifiers like [id] or [a.id] are allowed", task.BiDirTimestampField)
 	}
 

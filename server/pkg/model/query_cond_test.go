@@ -325,3 +325,23 @@ func TestModelCondColumnScanFollowsORMTag(t *testing.T) {
 		t.Error("embedded:false 的字段被当作表态来源")
 	}
 }
+
+// TestEqStrictNilBecomesIsNull 严格等值遇到 nil 不能生成 `col = NULL`（SQL 里恒不成立，
+// 条件静默不命中）；0/""/false 等零值是有效取值，不得被当成 NULL
+func TestEqStrictNilBecomesIsNull(t *testing.T) {
+	exprs := whereExprs(NewCond().EqStrict("deleteTime", nil))
+	if len(exprs) != 1 || exprs[0] != "delete_time IS NULL" {
+		t.Errorf("EqStrict(nil) produced %+v, want [delete_time IS NULL]", exprs)
+	}
+
+	var ptr *string
+	exprs = whereExprs(NewCond().EqStrict("remark", ptr))
+	if len(exprs) != 1 || exprs[0] != "remark IS NULL" {
+		t.Errorf("EqStrict(typed nil ptr) produced %+v, want [remark IS NULL]", exprs)
+	}
+
+	exprs = whereExprs(NewCond().EqStrict("status", 0))
+	if len(exprs) != 1 || exprs[0] != "status = ?" {
+		t.Errorf("EqStrict(0) produced %+v, want [status = ?]", exprs)
+	}
+}

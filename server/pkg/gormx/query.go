@@ -1,8 +1,8 @@
 package gormx
 
 import (
+	"context"
 	"errors"
-	"mayfly-go/pkg/global"
 	"mayfly-go/pkg/model"
 	"strings"
 
@@ -70,8 +70,8 @@ func (q *Query) Joins(joins string) *Query {
 	return q
 }
 
-func (q *Query) GenGdb() *gorm.DB {
-	return q.genGdbOn(global.Db)
+func (q *Query) GenGdb(ctx context.Context) *gorm.DB {
+	return q.genGdbOn(DB(ctx))
 }
 
 func (q *Query) genGdbOn(db *gorm.DB) *gorm.DB {

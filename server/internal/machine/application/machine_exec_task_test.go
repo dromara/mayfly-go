@@ -41,7 +41,7 @@ type execTaskRepoStub struct {
 	updateFn func(context.Context, any, any) (int64, error)
 }
 
-func (r *execTaskRepoStub) GetById(id uint64, _ ...string) (*entity.MachineExecTask, error) {
+func (r *execTaskRepoStub) GetById(ctx context.Context, id uint64, _ ...string) (*entity.MachineExecTask, error) {
 	copyTask := *r.task
 	return &copyTask, nil
 }
@@ -116,17 +116,17 @@ func (s *execTaskMachineStub) ToMachineInfoByAc(_ context.Context, _ string) (*m
 
 func TestTaskCodePathsPropagatesLookupError(t *testing.T) {
 	app := &machineExecTaskAppImpl{machineApp: &execTaskMachineStub{err: errors.New("db down")}}
-	_, err := taskCodePaths(context.Background(), app, &entity.MachineExecTask{AuthCertName: "ac"})
+	_, err := taskCodePaths(context.Background(), app, &entity.MachineExecTask{AuthCertCode: "ac"})
 	require.Error(t, err, "机器信息取不到必须上抛，不得当成无标签放行命令管控")
 
 	app.machineApp = &execTaskMachineStub{info: &mcm.MachineInfo{CodePath: []string{"team/host"}}}
-	paths, err := taskCodePaths(context.Background(), app, &entity.MachineExecTask{AuthCertName: "ac"})
+	paths, err := taskCodePaths(context.Background(), app, &entity.MachineExecTask{AuthCertCode: "ac"})
 	require.NoError(t, err)
 	require.Equal(t, []string{"team/host"}, paths)
 }
 
 func TestExecuteTaskFailsClosedOnMachineLookupError(t *testing.T) {
-	repo := &execTaskRepoStub{task: &entity.MachineExecTask{Id: 1, Status: entity.MachineExecTaskPending, Cmd: "ls", AuthCertName: "ac"}}
+	repo := &execTaskRepoStub{task: &entity.MachineExecTask{Id: 1, Status: entity.MachineExecTaskPending, Cmd: "ls", AuthCertCode: "ac"}}
 	app := &machineExecTaskAppImpl{opsGuard: &machineOpsGuardImpl{}, machineApp: &execTaskMachineStub{err: errors.New("db down")}}
 	app.Repo = repo
 

@@ -65,7 +65,7 @@ func TestTerminalRunStatusesMatchesIsTerminal(t *testing.T) {
 // 不同的审批凭据（一条能执行、一条挂在审批上），是典型的双真源。
 // 空 map 不写入：否则 Extra 里会留一个「有键无内容」的假凭据，让人误以为已批准
 func TestApprovedActionsRoundTrip(t *testing.T) {
-	actions := map[string]string{"MachineCommandExec": `{"command":"true","authCertName":"tVUcRFKwOC"}`}
+	actions := map[string]string{"MachineCommandExec": `{"command":"true","authCertCode":"tVUcRFKwOC"}`}
 
 	run := &Run{}
 	run.SetApprovedActions(actions)

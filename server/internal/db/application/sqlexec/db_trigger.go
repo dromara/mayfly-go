@@ -109,36 +109,9 @@ func dbTriggerFields() []trigger.TriggerField {
 		{Key: dbFieldDmlTableCount, TitleKey: "flow.field.dmlTableCount", Group: "statement", Type: trigger.TypeNumber},
 		// 以下四个都要查库，全部做成惰性派生：条件没引用到就不会付这次 EXPLAIN/内省的开销，
 		// 未绑定流程定义的库更是完全不进入这条路径（见 evaluateSQLTrigger 的 procdef 空判）
-		{
-			Key: dbFieldEstimatedRows, TitleKey: "flow.field.estimatedRows", Group: "risk", Type: trigger.TypeNumber,
-			Resolve: func(tc *trigger.Context) (any, error) {
-				res, err := explainOnce(tc)
-				if err != nil {
-					return nil, err
-				}
-				return res.Rows, nil
-			},
-		},
-		{
-			Key: dbFieldEstimateKind, TitleKey: "flow.field.estimateKind", Group: "risk", Type: trigger.TypeString,
-			Resolve: func(tc *trigger.Context) (any, error) {
-				res, err := explainOnce(tc)
-				if err != nil {
-					return nil, err
-				}
-				return res.EstimateKind, nil
-			},
-		},
-		{
-			Key: dbFieldFullScan, TitleKey: "flow.field.fullScan", Group: "risk", Type: trigger.TypeBool,
-			Resolve: func(tc *trigger.Context) (any, error) {
-				res, err := explainOnce(tc)
-				if err != nil {
-					return nil, err
-				}
-				return res.FullScan, nil
-			},
-		},
+		explainField(dbFieldEstimatedRows, "flow.field.estimatedRows", trigger.TypeNumber, func(res *dbi.ExplainResult) any { return res.Rows }),
+		explainField(dbFieldEstimateKind, "flow.field.estimateKind", trigger.TypeString, func(res *dbi.ExplainResult) any { return res.EstimateKind }),
+		explainField(dbFieldFullScan, "flow.field.fullScan", trigger.TypeBool, func(res *dbi.ExplainResult) any { return res.FullScan }),
 		{
 			Key: dbFieldTargetTableNoPk, TitleKey: "flow.field.targetTableNoPk", Group: "risk", Type: trigger.TypeBool,
 			Resolve: func(tc *trigger.Context) (any, error) {
@@ -158,6 +131,20 @@ func dbTriggerFields() []trigger.TriggerField {
 	}
 }
 
+// explainField 构造由执行计划派生的惰性字段：三处风险字段共用同一份 explainOnce 结果。
+func explainField(key, titleKey string, fieldType trigger.FieldType, pick func(res *dbi.ExplainResult) any) trigger.TriggerField {
+	return trigger.TriggerField{
+		Key: key, TitleKey: titleKey, Group: "risk", Type: fieldType,
+		Resolve: func(tc *trigger.Context) (any, error) {
+			res, err := explainOnce(tc)
+			if err != nil {
+				return nil, err
+			}
+			return pick(res), nil
+		},
+	}
+}
+
 // attachDbFacts 附加库定位信息，供上面这些要查库的派生字段按需取连接。
 //
 // 只放标量（dbCode + 库名）而不放连接对象：事实集合会被写进日志与试算回显，
@@ -170,37 +157,40 @@ func attachDbFacts(attributes map[string]any, dbConn *dbi.DbConn) {
 	attributes[dbAttrDbName] = dbConn.Info.Database
 }
 
+// derivedValue 取派生字段的原始值；取不到（方言不支持、连接不可用、字段未提供）一律上抛 error，
+// 由调用方决定 fail-closed 还是跳过，不得静默当成零值。
+func derivedValue(tc *trigger.Context, key string) (any, error) {
+	field, ok := trigger.FieldOf(DbSQLExecFlowBizType, key)
+	if !ok {
+		return nil, errorx.NewBizf("trigger field %s is not registered", key)
+	}
+	value, found, err := tc.FieldValue(field)
+	if err != nil {
+		return nil, err
+	}
+	if !found {
+		return nil, errorx.NewBizf("trigger field %s has no value for this statement", key)
+	}
+	return value, nil
+}
+
 // derivedNumber 取数值型派生字段。
 //
 // 取不到（方言不支持、连接不可用、字段未提供）一律上抛 error 而不是返回 0：
 // 返回 0 会让「估算行数超阈值需审批」在算不出来的库上永远不命中，即配了规则却静默不生效
 func derivedNumber(tc *trigger.Context, key string) (float64, error) {
-	field, ok := trigger.FieldOf(DbSQLExecFlowBizType, key)
-	if !ok {
-		return 0, errorx.NewBizf("trigger field %s is not registered", key)
-	}
-	value, found, err := tc.FieldValue(field)
+	value, err := derivedValue(tc, key)
 	if err != nil {
 		return 0, err
-	}
-	if !found {
-		return 0, errorx.NewBizf("trigger field %s has no value for this statement", key)
 	}
 	return cast.ToFloat64(value), nil
 }
 
 // derivedBool 取布尔型派生字段，语义同 derivedNumber：算不出来就是无法判定
 func derivedBool(tc *trigger.Context, key string) (bool, error) {
-	field, ok := trigger.FieldOf(DbSQLExecFlowBizType, key)
-	if !ok {
-		return false, errorx.NewBizf("trigger field %s is not registered", key)
-	}
-	value, found, err := tc.FieldValue(field)
+	value, err := derivedValue(tc, key)
 	if err != nil {
 		return false, err
-	}
-	if !found {
-		return false, errorx.NewBizf("trigger field %s has no value for this statement", key)
 	}
 	return trigger.ParamBool(map[string]any{"value": value}, "value"), nil
 }

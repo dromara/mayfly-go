@@ -70,6 +70,7 @@ func TestRegistrySummaryReflectsHooks(t *testing.T) {
 		t.Fatalf("摘要条数 %d 与已注册类型数 %d 不一致", len(summary), len(types))
 	}
 	hasConnTester := false
+	hasDbTagNodes := false
 	for i, s := range summary {
 		if s.Type != types[i] {
 			t.Errorf("摘要未按类型值升序: 第 %d 条 type=%d, want %d", i, s.Type, types[i])
@@ -81,9 +82,15 @@ func TestRegistrySummaryReflectsHooks(t *testing.T) {
 			if h == "connTester" {
 				hasConnTester = true
 			}
+			if s.Type == consts.ResourceTypeDbInstance && h == "tagNodes(db.dbs@10)" {
+				hasDbTagNodes = true
+			}
 		}
 	}
 	if !hasConnTester {
 		t.Fatal("摘要未反映任何 connTester 钩子（钩子采集失效）")
+	}
+	if !hasDbTagNodes {
+		t.Fatal("摘要未反映 db 的 tagNodes(db.dbs@10)（provider 摘要失效）")
 	}
 }

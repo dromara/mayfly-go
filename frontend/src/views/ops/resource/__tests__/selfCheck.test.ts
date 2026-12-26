@@ -12,6 +12,7 @@ vi.mock('@/components/contextmenu', async () => {
 
 import { registerResource, resetResourcesForTest } from '../resourceRegistry';
 import { registerContributor, resetContributorsForTest } from '../tree/registry';
+import { registerChildProvider, resetChildProvidersForTest } from '../tree/childRegistry';
 import { registerMenu, resetCommandsForTest } from '../tree/commands';
 import { registerRefLeaf, resetRefLeavesForTest } from '../refLeaves';
 import { resourceRegistryDigest, resourceSelfChecks, runResourceStartupSelfChecks, validateAllResourceRegistrations } from '../selfCheck';
@@ -19,6 +20,7 @@ import { resourceRegistryDigest, resourceSelfChecks, runResourceStartupSelfCheck
 const resetAll = () => {
     resetResourcesForTest();
     resetContributorsForTest();
+    resetChildProvidersForTest();
     resetCommandsForTest();
     resetRefLeavesForTest();
 };
@@ -38,21 +40,27 @@ describe('资源底座启动期自检 selfCheck', () => {
         vi.restoreAllMocks();
     });
 
-    it('validateAllResourceRegistrations 汇总四类校验并带归因前缀', () => {
+    it('validateAllResourceRegistrations 汇总全部校验并带归因前缀', () => {
         // tree-links：注册了资源类型但根贡献者缺 loadRoots
         registerResource(778, { resourceType: 778 });
         registerContributor({ kind: 'sc-root-missing-roots', resourceType: 778 });
         // contributor-resource-types：同类型被两个贡献者声明为根
         registerContributor({ kind: 'sc-root-a', resourceType: 777 });
         registerContributor({ kind: 'sc-root-b', resourceType: 777, loadRoots: async () => [] });
+        // kind-format：kind 含路径分隔符
+        registerContributor({ kind: 'sc/bad:kind' });
+        // child-providers：父 kind 无对应贡献者
+        registerChildProvider({ id: 'sc-provider', parentKinds: ['sc-ghost-parent'], order: 1, childKinds: ['sc-ghost-child'], loadChildren: async () => [] });
         // menu-commands：菜单引用了未注册命令
         registerMenu({ command: 'ghost.sc', kinds: ['k'] });
         // ref-leaves：叶子 kind 无对应贡献者
-        registerRefLeaf({ kind: 'sc-leaf', rootResourceType: 777, build: () => ({ resourceType: 'x', label: '', extra: {} }) });
+        registerRefLeaf({ kind: 'sc-leaf', rootResourceTypes: [777], build: () => ({ resourceType: 'x', label: '', extra: {} }) });
 
         const problems = validateAllResourceRegistrations();
         expect(problems.some((p) => p.startsWith('[tree-links]') && p.includes('loadRoots'))).toBe(true);
         expect(problems.some((p) => p.startsWith('[contributor-resource-types]') && p.includes('777'))).toBe(true);
+        expect(problems.some((p) => p.startsWith('[kind-format]') && p.includes('sc/bad:kind'))).toBe(true);
+        expect(problems.some((p) => p.startsWith('[child-providers]') && p.includes('sc-provider'))).toBe(true);
         expect(problems.some((p) => p.startsWith('[menu-commands]') && p.includes('ghost.sc'))).toBe(true);
         expect(problems.some((p) => p.startsWith('[ref-leaves]') && p.includes('sc-leaf'))).toBe(true);
     });
@@ -99,12 +107,14 @@ describe('启动装配摘要 resourceRegistryDigest', () => {
             },
         });
         registerContributor({ kind: 'dg-root-20', resourceType: 20, loadRoots: async () => [] });
+        registerContributor({ kind: 'dg-child', resourceType: 21 });
+        registerChildProvider({ id: 'dg.p', parentKinds: ['dg-root-20'], order: 1, childKinds: ['dg-child'], loadChildren: async () => [] });
         registerResource(3, { resourceType: 3 });
 
         const lines = resourceRegistryDigest();
         expect(lines.length).toBe(2);
         // 数值序：3 在 20 前（不能按字符串排序）
-        expect(lines[0]).toBe('type=3 root=- rowActions=0 liveColumns=0 toolbarActions=0');
-        expect(lines[1]).toBe('type=20 root=dg-root-20 rowActions=2 liveColumns=1 toolbarActions=1');
+        expect(lines[0]).toBe('type=3 root=- rowActions=0 liveColumns=0 toolbarActions=0 childProviders=0');
+        expect(lines[1]).toBe('type=20 root=dg-root-20 rowActions=2 liveColumns=1 toolbarActions=1 childProviders=1');
     });
 });

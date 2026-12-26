@@ -49,24 +49,36 @@ func TestInstancePoolInvalidationWiring(t *testing.T) {
 	l.AfterDelete(context.Background(), r)
 }
 
-// TestInstanceDeleteInvalidatesPools 删除实例必须回收它名下全部连接池。
+// TestInstanceDeleteInvalidatesPools 删除实例必须级联清理名下库配置，并回收它名下全部连接池。
 //
-// 统一资源模型下实例删除由资源模块承接，db 模块通过 DeleteGuard 拦住仍挂有库记录的实例；
-// 保存与删除共用资源核心的 WithPoolEvictListener（AfterSave/AfterDelete 一对回调），
-// 因此删除路径的关池由注册项本身保证，不会与保存路径分叉。
+// 统一资源模型下实例删除由资源模块承接：db 模块通过 DeleteCleaner 在删除事务内级联删除
+// 名下库配置（及其从属数据），不再以「仍有库」拒绝删除；保存与删除共用资源核心的
+// WithPoolEvictListener（AfterSave/AfterDelete 一对回调），因此删除路径的关池由注册项本身保证，
+// 不会与保存路径分叉。
 func TestInstanceDeleteInvalidatesPools(t *testing.T) {
 	body := readSource(t, "resource_type.go")
 
-	start := strings.Index(body, "func (dbDeleteGuard) GuardDelete(")
+	if !strings.Contains(body, "resourceapp.WithDeleteCleaner(func() resourceapp.DeleteCleaner { return dbDeleteCleaner{} })") {
+		t.Fatal("数据库实例必须注册 DeleteCleaner 级联清理名下库配置")
+	}
+	if strings.Contains(body, "NewAttrErr(resourceapp.ErrInvalidAttr, imsg.ErrDbInstanceHasDatabases") {
+		t.Fatal("删除实例不得再因名下仍有库配置而报错拒绝")
+	}
+	start := strings.Index(body, "func (dbDeleteCleaner) CleanupDelete(")
 	if start == -1 {
-		t.Fatal("dbDeleteGuard.GuardDelete 应存在")
+		t.Fatal("dbDeleteCleaner.CleanupDelete 应存在")
 	}
 	fn := body[start:]
 	if end := strings.Index(fn[1:], "\nfunc "); end != -1 {
 		fn = fn[:end+1]
 	}
-	if !strings.Contains(fn, "CountByCondCtx(ctx, &entity.Db{InstanceCode: r.Code})") {
-		t.Fatal("删除实例前必须校验实例下是否仍有库记录，避免悬空引用")
+	if !strings.Contains(fn, `Eq("instance_code", r.Code)`) {
+		t.Fatal("删除实例必须按实例 code 清理名下库配置，避免悬空引用")
+	}
+	for _, repo := range []string{"repository.DbSQL]", "repository.DbSQLExec]"} {
+		if !strings.Contains(fn, repo) {
+			t.Fatalf("删除实例必须级联清理库配置的从属数据（缺 %s）", repo)
+		}
 	}
 
 	if !strings.Contains(body, "resourceapp.WithPoolEvictListener(closeInstanceConns)") {
@@ -78,7 +90,7 @@ func TestInstanceDeleteInvalidatesPools(t *testing.T) {
 //
 // t_db.Database 在「全部库」模式下是空串，按它拼出的键恒为 `db-<id>:`，与真实键
 // （`db-<id>:<用户实际打开的库位>`）无交集，于是删库配置后一条池也关不到，只能等对端空闲超时。
-// 键清单的唯一真源是实例反向索引，所以 CloseDb 只能接库 id
+// 库配置的池按 dbCode 前缀统一回收（含未建成连接的空池），因此 CloseDb 只能接库 code
 func TestCloseDbTakesNoDerivedLocator(t *testing.T) {
 	src, err := os.ReadFile("db.go")
 	if err != nil {

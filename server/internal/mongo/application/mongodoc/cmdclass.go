@@ -37,39 +37,32 @@ const (
 	LevelAdmin                   // 服务器管理
 )
 
+// levelMeta 每级语义的名称与所需权限码；下标与 Level 枚举值一一对应。
+var levelMeta = [...]struct {
+	name string
+	perm string
+}{
+	LevelRead:       {name: "read"},
+	LevelDataSave:   {name: "dataSave", perm: PermDataSave},
+	LevelDataDel:    {name: "dataDel", perm: PermDataDel},
+	LevelStructSave: {name: "structSave", perm: PermDDLSave},
+	LevelStructDel:  {name: "structDel", perm: PermDDLDel},
+	LevelAdmin:      {name: "admin", perm: PermCmdAdmin},
+}
+
 func (l Level) String() string {
-	switch l {
-	case LevelRead:
-		return "read"
-	case LevelDataSave:
-		return "dataSave"
-	case LevelDataDel:
-		return "dataDel"
-	case LevelStructSave:
-		return "structSave"
-	case LevelStructDel:
-		return "structDel"
-	default:
-		return "admin"
+	if int(l) >= 0 && int(l) < len(levelMeta) {
+		return levelMeta[l].name
 	}
+	return "admin"
 }
 
 // PermissionCode 该级别要求的权限码；LevelRead 返回空串，表示只受资源可见性约束。
 func (l Level) PermissionCode() string {
-	switch l {
-	case LevelDataSave:
-		return PermDataSave
-	case LevelDataDel:
-		return PermDataDel
-	case LevelStructSave:
-		return PermDDLSave
-	case LevelStructDel:
-		return PermDDLDel
-	case LevelAdmin:
-		return PermCmdAdmin
-	default:
-		return ""
+	if int(l) >= 0 && int(l) < len(levelMeta) {
+		return levelMeta[l].perm
 	}
+	return ""
 }
 
 // NeedConfirm 执行前是否需要二次确认：会销毁数据或越出当前集合范围的一律需要。

@@ -1,6 +1,6 @@
 import { ref } from 'vue';
 import { i18n } from '@/i18n';
-import { AlertPriorityEnum, AlertEventStatusEnum, AlertMetricMetaEnum } from './enums';
+import { AlertPriorityEnum, AlertMetricMetaEnum } from './enums';
 import { alertRuleApi } from './api';
 import type { AlertOverviewData, MetricDefinition, ResourceMetrics } from './types';
 import { ResourceTypeEnum } from '@/common/commonEnum';
@@ -64,27 +64,6 @@ export function getPriorityTagType(priority: number): string {
             return 'info';
         default:
             return 'success';
-    }
-}
-
-/** 获取事件状态展示文本 */
-export function getStatusLabel(status: number): string {
-    const item = Object.values(AlertEventStatusEnum).find((e) => e.value === status);
-    return item ? t(item.label) : String(status);
-}
-
-/** 获取事件状态对应的 Tag 类型 */
-export function getStatusTagType(status: number): string {
-    const { Firing, Acknowledged, Recovered } = AlertEventStatusEnum;
-    switch (status) {
-        case Firing.value:
-            return 'danger';
-        case Acknowledged.value:
-            return 'warning';
-        case Recovered.value:
-            return 'success';
-        default:
-            return 'info';
     }
 }
 

@@ -204,7 +204,7 @@ func TryApplyResumedParams(ctx context.Context, args any) bool {
 //
 // 为什么「合并」与「回写」必须是同一个动作：补全值只写进内存 args 时，工具能拿到真凭证执行成功，
 // 但历史里那条 tool_call 的 arguments 仍是模型最初提交的空值——审计与前端回显同实际执行不一致
-// （真机核实：output 里是实际连接的凭证，payload 的 authCertName 却为空）。回写原先只挂在
+// （真机核实：output 里是实际连接的凭证，payload 的 authCertCode 却为空）。回写原先只挂在
 // ResumeParamCompletion 的 eino 分支上，而真机实际走的是 TryApplyResumedParams 的缓存分支：它
 // apply 成功后直接 return，整段回写被跳过。绑定到本函数后，任何恢复来源都不会再次漏掉回写。
 func applyResumedPayload(ctx context.Context, toolCallId string, payload collx.M, args any) error {
@@ -329,7 +329,7 @@ func InterruptOrResumeParamCompletion(ctx context.Context, toolDesc string, args
 			opts = options[0]
 		}
 		// 无人值守运行里弹卡片 = 把整轮挂在一个永不应答的中断上（真机：事件触发的诊断运行
-		// 卡在 authCertName 为空，整轮 interrupted、运行记 failed、摘要就是那句「请完善参数」，
+		// 卡在 authCertCode 为空，整轮 interrupted、运行记 failed、摘要就是那句「请完善参数」，
 		// 7139 tokens 花完零产出）。这里改为把「缺哪些参数 + 有哪些可选值」直接回传给模型：
 		// 模型上一步已经调过 ListResources，完全有能力自己补全；RecoverRetry 与工具体内
 		// 「缺必填参数要求重试」同一恢复语义，不会把运行整体判为不可重试

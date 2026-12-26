@@ -87,7 +87,7 @@ func (c *conversationAppImpl) authConversation(ctx context.Context, convId uint6
 	if la == nil || la.Id == 0 {
 		return nil, nil, errorx.NewBizI(ctx, imsg.ErrConvLoginRequired)
 	}
-	conv, err := c.GetById(convId, "id", "creatorId", "source")
+	conv, err := c.GetById(ctx, convId, "id", "creatorId", "source")
 	if err != nil || conv == nil {
 		return nil, nil, errorx.NewBizI(ctx, imsg.ErrConvNotFound)
 	}
@@ -144,7 +144,7 @@ func (c *conversationAppImpl) ListConversations(ctx context.Context, query *dto.
 		Ne("source", entity.ConversationSourceSystem).
 		Eq("status", entity.ConversationStatusActive).
 		OrderByDesc("id")
-	return c.ListByCond(cond)
+	return c.ListByCond(ctx, cond)
 }
 
 func (c *conversationAppImpl) CreateConversation(ctx context.Context, req *dto.CreateConversationReq) (*entity.Conversation, error) {
@@ -229,7 +229,7 @@ func (c *conversationAppImpl) AppendTurnItems(ctx context.Context, items ...*ent
 
 func (c *conversationAppImpl) GetByCode(ctx context.Context, code string) (*entity.Conversation, error) {
 	conv := &entity.Conversation{Code: code}
-	err := c.GetByCond(conv)
+	err := c.GetByCond(ctx, conv)
 	if err != nil {
 		return nil, err
 	}

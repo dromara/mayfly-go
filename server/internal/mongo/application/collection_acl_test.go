@@ -74,7 +74,9 @@ func (f *fakeCollectionAccess) RowFilters(ctx context.Context, scope accessentit
 
 type fakeTagPaths struct{ paths []string }
 
-func (f fakeTagPaths) ListTagPathByTypeAndCode(int8, string) []string { return f.paths }
+func (f fakeTagPaths) ListTagPathByTypeAndCode(context.Context, int8, string) ([]string, error) {
+	return f.paths, nil
+}
 
 func newCollectionAcl(access accessapp.Access, paths ...string) *collectionAclAppImpl {
 	return &collectionAclAppImpl{accessApp: access, tagApp: fakeTagPaths{paths: paths}}

@@ -27,7 +27,7 @@ import (
 type Procinst interface {
 	base.App[*entity.Procinst]
 
-	GetPageList(condition *entity.ProcinstQuery, orderBy ...string) (*model.PageResult[*entity.Procinst], error)
+	GetPageList(ctx context.Context, condition *entity.ProcinstQuery, orderBy ...string) (*model.PageResult[*entity.Procinst], error)
 
 	// ExecuteBizHandle 领取并执行该流程实例的业务回放（对目标实例执行 SQL、下发命令等）。
 	//
@@ -78,12 +78,12 @@ var _ Procinst = (*procinstAppImpl)(nil)
 
 var _ (Procinst) = (*procinstAppImpl)(nil)
 
-func (p *procinstAppImpl) GetPageList(condition *entity.ProcinstQuery, orderBy ...string) (*model.PageResult[*entity.Procinst], error) {
-	return p.Repo.GetPageList(condition, orderBy...)
+func (p *procinstAppImpl) GetPageList(ctx context.Context, condition *entity.ProcinstQuery, orderBy ...string) (*model.PageResult[*entity.Procinst], error) {
+	return p.Repo.GetPageList(ctx, condition, orderBy...)
 }
 
 func (p *procinstAppImpl) StartProc(ctx context.Context, procdefId uint64, reqParam *dto.StarProc) (*entity.Procinst, error) {
-	procdef, err := p.procdefApp.GetById(procdefId)
+	procdef, err := p.procdefApp.GetById(ctx, procdefId)
 	if err != nil {
 		return nil, errorx.NewBizI(ctx, imsg.ErrProcdefNotExist)
 	}
@@ -114,7 +114,7 @@ func (p *procinstAppImpl) StartProc(ctx context.Context, procdefId uint64, reqPa
 		// 只有「确实不存在」才走新建：读失败必须上抛——否则一次超时就会生成同 (biz_type,biz_key) 的
 		// 第二条活实例，两条审批流各自通过后业务被回放两次（该列没有唯一索引兜底）
 		existProcinst := &entity.Procinst{BizType: reqParam.BizType, BizKey: bizKey}
-		if err := p.GetByCond(existProcinst); err != nil {
+		if err := p.GetByCond(ctx, existProcinst); err != nil {
 			if !errors.Is(err, model.ErrNotFound) {
 				return nil, err
 			}
@@ -165,7 +165,7 @@ func (p *procinstAppImpl) CanViewProcinst(ctx context.Context, procinstId uint64
 	if la == nil {
 		return errorx.NewBizI(ctx, imsg.ErrOperationForbidden)
 	}
-	procinst, err := p.GetById(procinstId)
+	procinst, err := p.GetById(ctx, procinstId)
 	if err != nil {
 		return err
 	}
@@ -173,12 +173,12 @@ func (p *procinstAppImpl) CanViewProcinst(ctx context.Context, procinstId uint64
 		return nil
 	}
 
-	candidates, err := p.procinstTaskCandidateRepo.SelectByCond(&entity.ProcinstTaskCandidate{ProcinstId: procinstId})
+	candidates, err := p.procinstTaskCandidateRepo.SelectByCond(ctx, &entity.ProcinstTaskCandidate{ProcinstId: procinstId})
 	if err != nil {
 		return err
 	}
 	selfCandidates := map[string]struct{}{fmt.Sprintf("%d", la.Id): {}}
-	if roles, roleErr := p.roleApp.GetAccountRoles(la.Id); roleErr == nil {
+	if roles, roleErr := p.roleApp.GetAccountRoles(ctx, la.Id); roleErr == nil {
 		for _, r := range roles {
 			selfCandidates[fmt.Sprintf("role:%d", r.RoleId)] = struct{}{}
 		}
@@ -202,7 +202,7 @@ func (p *procinstAppImpl) CanViewProcinst(ctx context.Context, procinstId uint64
 // （那是 CancelBizHandle 的管辖范围）；与审批完成并发时也无人判赢，后写者覆盖前者。
 // CAS 下只有一方判赢，输的一方拿到明确的业务拒绝，而不是「成功但什么也没发生」
 func (p *procinstAppImpl) CancelProc(ctx context.Context, procinstId uint64) error {
-	procinst, err := p.GetById(procinstId)
+	procinst, err := p.GetById(ctx, procinstId)
 	if err != nil {
 		return errorx.NewBizI(ctx, imsg.ErrProcinstNotExist)
 	}
@@ -241,7 +241,7 @@ func (p *procinstAppImpl) CancelProc(ctx context.Context, procinstId uint64) err
 // assertBizHandleOwnedPending 校验工单处于「已完成+待处理」且当前登录者为属主或管理员。
 // 供改期/取消共用；真正的写入另用 CAS 兜住「校验后被清扫抢先领取」的窗口。
 func (p *procinstAppImpl) assertBizHandleOwnedPending(ctx context.Context, procinstId uint64) error {
-	procinst, err := p.GetById(procinstId)
+	procinst, err := p.GetById(ctx, procinstId)
 	if err != nil || procinst == nil {
 		return errorx.NewBizI(ctx, imsg.ErrProcinstNotExist)
 	}
@@ -308,7 +308,7 @@ func (p *procinstAppImpl) CancelBizHandle(ctx context.Context, procinstId uint64
 }
 
 func (p *procinstAppImpl) CompletedProc(ctx context.Context, procinstId uint64) error {
-	procinst, err := p.GetById(procinstId)
+	procinst, err := p.GetById(ctx, procinstId)
 	if err != nil {
 		return err
 	}

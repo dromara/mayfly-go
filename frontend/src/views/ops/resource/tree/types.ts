@@ -11,12 +11,17 @@ export interface TreeNodeData {
     /** 稳定身份（kind + 业务 code，禁用时间戳/下标） */
     key: string;
     kind: NodeKind;
-    /** i18n key 或最终文本 */
+    /** 节点名称原文（资源名/路径等）；固定文案节点用 labelKey 显式声明翻译 */
     label: string;
     /**
-     * 展示文本覆盖：缺省由 `t(label)` 得出（见 tree/filter.nodeDisplayLabel）。
+     * 展示文本的 i18n key：菜单/占位等固定文案节点显式声明，行渲染与过滤统一经 `t(labelKey)` 翻译；
+     * 缺省则 label 即最终文本（资源名通常带点如 schema.table，不在 label 上猜 key）
+     */
+    labelKey?: string;
+    /**
+     * 展示文本覆盖：缺省取 labelKey 译文，无 labelKey 则 label 原文（见 tree/filter.nodeDisplayLabel）。
      *
-     * 仅当节点界面看到的文字与 label 不同时才需声明：行渲染、搜索过滤、命中高亮、命中计数
+     * 仅当节点界面看到的文字与 label/labelKey 不同时才需声明：行渲染、搜索过滤、命中高亮、命中计数
      * 四条路径均取同一个值，贡献者自行渲染另一套文本而不声明本字段，就会让「看到的」与「能搜到的」分叉。
      */
     displayLabel?: string;
@@ -28,10 +33,18 @@ export interface TreeNodeData {
     disabled?: boolean;
     /**
      * 随节点透传给子级的数据载体（如 VO 字段、tagPath、库名）。
-     * 写入整具名 VO 时需展开（`params: { ...vo }`）：interface / class 无隐式索引签名，不能直接赋给本类型；
-     * 子级读取时用 `node.params as XxxNodeParams` 收窄回具体形状。
+     * 写入整具名 VO 时需显式字段构造（禁止全量展开复制父参数）：interface / class 无隐式索引签名，
+     * 不能直接赋给本类型；子级读取时用 `node.params as XxxNodeParams` 收窄回具体形状。
      */
     params?: Record<string, unknown>;
+    /**
+     * 节点路径（非标签业务节点的身份真源，自资源根起逐层 {kind, code}）。
+     * 非空时节点 key 由 path 派生；标签分支内再叠加标签 codePath 作用域（见 tree/nodePath.encodeScopedNodeKey），
+     * 使同一资源挂多个标签时各分支副本 key 唯一。标签骨架与内部占位节点为空/缺省（key 沿用 codePath / 占位规则）。
+     */
+    path?: LocateChild[];
+    /** 内部维护（归一阶段写入）：资源节点 key 的标签分支作用域（标签 codePath）；贡献者不要填写 */
+    keyScope?: string;
     /** 展开能力覆盖提示：显式给出时优先生效（如引用面板将库节点叶子化），否则由贡献者判定 */
     hasChildren?: boolean;
     /** 预构子树（如标签骨架，内存中即可构建的层级）；贡献者懒加载产出一般不填 */
@@ -41,6 +54,8 @@ export interface TreeNodeData {
 /** 容器内节点（含水合状态）；params 由水合层兜底非空 */
 export interface TreeNode extends TreeNodeData {
     params: Record<string, unknown>;
+    /** 归一后的节点路径（标签/占位节点为空数组，不参与路径编码） */
+    path: LocateChild[];
     /** 是否存在子节点（决定展开箭头） */
     hasChildren: boolean;
     /** 子节点是否已加载（懒加载水合标记） */
@@ -93,7 +108,10 @@ export interface LocateAccess {
     rootLoaded: boolean;
 }
 
-/** 下钻一段：kind=树节点类型，code=该 kind 的 locateCode 返回值 */
+/**
+ * 节点路径段，同时也是外部定位段：kind=树节点类型，code=该层稳定业务码。
+ * 声明了 locateCode 的 kind，其返回值必须与节点 path 末段的 code 一致（归一阶段 DEV 校验）。
+ */
 export interface LocateChild {
     kind: string;
     code: string;
@@ -103,7 +121,7 @@ export interface LocateChild {
  * 外部跳转标识：先按标签路径定位到资源节点，再（可选）沿 path 逐段下钻。
  *
  * path 用于非 tag 资源的层级（如 redis 的库号：它不是标签树节点类型，
- * 无法出现在 codePath 里），每段按 kind + 该 kind 声明的 locateCode 命中。
+ * 无法出现在 codePath 里），每段按 `pathEndsWith(节点 path, 段)` 精确匹配节点路径末段。
  */
 export interface LocateIdentity {
     codePath: string;
@@ -126,3 +144,6 @@ export interface TreeCommandCtx {
 /** 内置占位节点类型（懒加载水合层使用） */
 export const LOADING_KIND = '__loading__';
 export const ERROR_KIND = '__error__';
+
+/** 标签骨架节点 kind（协议常量与占位 kind 同处，供 childRegistry/nodePath 无环引用） */
+export const TAG_NODE_KIND = 'tag';

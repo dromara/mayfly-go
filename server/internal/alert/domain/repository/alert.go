@@ -12,8 +12,8 @@ import (
 type AlertRule interface {
 	base.Repo[*entity.AlertRule]
 
-	GetAlertRuleList(condition *entity.AlertRuleQuery, orderBy ...string) (*model.PageResult[*entity.AlertRule], error)
-	ListEnabled() ([]*entity.AlertRule, error)
+	GetAlertRuleList(ctx context.Context, condition *entity.AlertRuleQuery, orderBy ...string) (*model.PageResult[*entity.AlertRule], error)
+	ListEnabled(ctx context.Context) ([]*entity.AlertRule, error)
 
 	// UpdateAllColumns 整表单覆盖式更新规则：显式点名全部业务列，使零值也能真实落库。
 	//
@@ -34,7 +34,7 @@ type AlertRule interface {
 type AlertEvent interface {
 	base.Repo[*entity.AlertEvent]
 
-	GetAlertEventList(condition *entity.AlertEventQuery, orderBy ...string) (*model.PageResult[*entity.AlertEvent], error)
+	GetAlertEventList(ctx context.Context, condition *entity.AlertEventQuery, orderBy ...string) (*model.PageResult[*entity.AlertEvent], error)
 	FindActive(ctx context.Context, ruleId uint64, resourceCode string) (*entity.AlertEvent, error)
 	// CreateIfNotActive 原子地检查并创建活跃事件（防止 TOCTOU 竞态）
 	// 返回 (创建的事件, 是否已存在活跃事件, error)
@@ -72,9 +72,9 @@ type AlertEvent interface {
 type AlertSilence interface {
 	base.Repo[*entity.AlertSilence]
 
-	GetAlertSilenceList(condition *entity.AlertSilenceQuery, orderBy ...string) (*model.PageResult[*entity.AlertSilence], error)
+	GetAlertSilenceList(ctx context.Context, condition *entity.AlertSilenceQuery, orderBy ...string) (*model.PageResult[*entity.AlertSilence], error)
 	// ListActive 获取当前生效的静默规则
-	ListActive() ([]*entity.AlertSilence, error)
+	ListActive(ctx context.Context) ([]*entity.AlertSilence, error)
 	// UpdateAllColumns 整表单覆盖式更新：显式点名全部业务列，使备注清空等零值也能真实落库
 	UpdateAllColumns(ctx context.Context, silence *entity.AlertSilence) error
 }
@@ -83,8 +83,8 @@ type AlertSilence interface {
 type AlertEscalation interface {
 	base.Repo[*entity.AlertEscalation]
 
-	GetAlertEscalationList(condition *entity.AlertEscalationQuery, orderBy ...string) (*model.PageResult[*entity.AlertEscalation], error)
-	ListEnabled() ([]*entity.AlertEscalation, error)
+	GetAlertEscalationList(ctx context.Context, condition *entity.AlertEscalationQuery, orderBy ...string) (*model.PageResult[*entity.AlertEscalation], error)
+	ListEnabled(ctx context.Context) ([]*entity.AlertEscalation, error)
 	// UpdateAllColumns 整表单覆盖式更新：显式点名全部业务列，使备注清空等零值也能真实落库
 	UpdateAllColumns(ctx context.Context, escalation *entity.AlertEscalation) error
 }
@@ -93,8 +93,8 @@ type AlertEscalation interface {
 type AlertInhibition interface {
 	base.Repo[*entity.AlertInhibition]
 
-	GetAlertInhibitionList(condition *entity.AlertInhibitionQuery, orderBy ...string) (*model.PageResult[*entity.AlertInhibition], error)
-	ListEnabled() ([]*entity.AlertInhibition, error)
+	GetAlertInhibitionList(ctx context.Context, condition *entity.AlertInhibitionQuery, orderBy ...string) (*model.PageResult[*entity.AlertInhibition], error)
+	ListEnabled(ctx context.Context) ([]*entity.AlertInhibition, error)
 	// UpdateAllColumns 整表单覆盖式更新：显式点名全部业务列，使备注清空等零值也能真实落库
 	UpdateAllColumns(ctx context.Context, inhibition *entity.AlertInhibition) error
 }
@@ -103,8 +103,8 @@ type AlertInhibition interface {
 type AlertNotifyPolicy interface {
 	base.Repo[*entity.AlertNotifyPolicy]
 
-	GetAlertNotifyPolicyList(condition *entity.AlertNotifyPolicyQuery, orderBy ...string) (*model.PageResult[*entity.AlertNotifyPolicy], error)
-	ListEnabled() ([]*entity.AlertNotifyPolicy, error)
+	GetAlertNotifyPolicyList(ctx context.Context, condition *entity.AlertNotifyPolicyQuery, orderBy ...string) (*model.PageResult[*entity.AlertNotifyPolicy], error)
+	ListEnabled(ctx context.Context) ([]*entity.AlertNotifyPolicy, error)
 	// UpdateAllColumns 整表单覆盖式更新：显式点名全部业务列，使渠道/接收人切换为空、备注清空等零值也能真实落库
 	UpdateAllColumns(ctx context.Context, policy *entity.AlertNotifyPolicy) error
 }

@@ -97,6 +97,22 @@ func TestWebhookSourceNormalize(t *testing.T) {
 	require.Equal(t, int64(1700000000), evt.OccurredAt)
 	require.Equal(t, "kept-in-payload", evt.Payload["extra"], "未识别字段整体留在 Payload")
 
+	// 过渡期兼容：未传 resourceCode 时读取 resourceId，值按资源编码处理
+	legacyEvt, err := s.Normalize(context.Background(), map[string]any{"resourceId": "db_legacy_code"})
+	require.NoError(t, err)
+	require.Equal(t, "db_legacy_code", legacyEvt.ResourceCode)
+
+	// 同时给出时 resourceCode 优先；非字符串的 resourceId 不当作 code
+	preferEvt, err := s.Normalize(context.Background(), map[string]any{
+		"resourceCode": "db_new_code",
+		"resourceId":   "db_legacy_code",
+	})
+	require.NoError(t, err)
+	require.Equal(t, "db_new_code", preferEvt.ResourceCode)
+	numericEvt, err := s.Normalize(context.Background(), map[string]any{"resourceId": float64(12)})
+	require.NoError(t, err)
+	require.Empty(t, numericEvt.ResourceCode)
+
 	// 非 JSON 对象 → 拒绝
 	_, err = s.Normalize(context.Background(), "not-an-object")
 	require.Error(t, err)

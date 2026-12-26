@@ -63,7 +63,7 @@ func NewAlertNotifier() service.AlertNotifier {
 
 // NotifyWithTarget 使用指定通知目标发送告警
 func (n *alertNotifierImpl) NotifyWithTarget(ctx context.Context, event *entity.AlertEvent, rule *entity.AlertRule, target service.NotifyTarget) (int, error) {
-	channels, err := n.loadChannelsByIds(target.ChannelIds)
+	channels, err := n.loadChannelsByIds(ctx, target.ChannelIds)
 	if err != nil {
 		return 0, err
 	}
@@ -72,7 +72,7 @@ func (n *alertNotifierImpl) NotifyWithTarget(ctx context.Context, event *entity.
 		return 0, nil
 	}
 
-	tmpl, err := n.findTmpl(tmplCodeAlertNotify, defaultAlertNotifyTmpl)
+	tmpl, err := n.findTmpl(ctx, tmplCodeAlertNotify, defaultAlertNotifyTmpl)
 	if err != nil {
 		return 0, err
 	}
@@ -83,7 +83,7 @@ func (n *alertNotifierImpl) NotifyWithTarget(ctx context.Context, event *entity.
 
 // NotifyRecoverWithTarget 使用指定通知目标发送恢复通知
 func (n *alertNotifierImpl) NotifyRecoverWithTarget(ctx context.Context, event *entity.AlertEvent, rule *entity.AlertRule, target service.NotifyTarget) (int, error) {
-	channels, err := n.loadChannelsByIds(target.ChannelIds)
+	channels, err := n.loadChannelsByIds(ctx, target.ChannelIds)
 	if err != nil {
 		return 0, err
 	}
@@ -92,7 +92,7 @@ func (n *alertNotifierImpl) NotifyRecoverWithTarget(ctx context.Context, event *
 		return 0, nil
 	}
 
-	tmpl, err := n.findTmpl(tmplCodeAlertRecover, defaultAlertRecoverTmpl)
+	tmpl, err := n.findTmpl(ctx, tmplCodeAlertRecover, defaultAlertRecoverTmpl)
 	if err != nil {
 		return 0, err
 	}
@@ -264,11 +264,11 @@ func formatDuration(start, end time.Time) string {
 }
 
 // loadChannelsByIds 按渠道ID列表加载渠道，并过滤掉已禁用渠道
-func (n *alertNotifierImpl) loadChannelsByIds(channelIds []uint64) ([]*msgentity.MsgChannel, error) {
+func (n *alertNotifierImpl) loadChannelsByIds(ctx context.Context, channelIds []uint64) ([]*msgentity.MsgChannel, error) {
 	if len(channelIds) == 0 {
 		return nil, nil
 	}
-	channels, err := n.msgChannelApp.GetByIds(channelIds)
+	channels, err := n.msgChannelApp.GetByIds(ctx, channelIds)
 	if err != nil {
 		return nil, err
 	}
@@ -356,7 +356,7 @@ func truncateRunes(s string, max int) string {
 }
 
 // findTmpl 按编码查找消息模板（带 TTL 缓存）；模板不存在时回退到内置默认模板
-func (n *alertNotifierImpl) findTmpl(code string, fallback func() *msgentity.MsgTmpl) (*msgentity.MsgTmpl, error) {
+func (n *alertNotifierImpl) findTmpl(ctx context.Context, code string, fallback func() *msgentity.MsgTmpl) (*msgentity.MsgTmpl, error) {
 	n.tmplMu.RLock()
 	if entry, ok := n.tmplCache[code]; ok && entry.tmpl != nil && time.Since(entry.cachedAt) < tmplCacheTTL {
 		tmpl := entry.tmpl
@@ -365,7 +365,7 @@ func (n *alertNotifierImpl) findTmpl(code string, fallback func() *msgentity.Msg
 	}
 	n.tmplMu.RUnlock()
 
-	tmpls, err := n.msgTmplApp.ListByCond(model.NewCond().Eq("code", code))
+	tmpls, err := n.msgTmplApp.ListByCond(ctx, model.NewCond().Eq("code", code))
 	if err != nil {
 		return nil, err
 	}

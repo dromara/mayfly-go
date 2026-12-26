@@ -154,7 +154,7 @@ func TestBuildMachineInfoWiresProxyAndTunnel(t *testing.T) {
 	me.SshTunnelMachineCode = "machine_tunnel"
 	me.Spec.EnableRecorder = true
 
-	ac := &tagentity.ResourceAuthCert{Name: "ac-1", Username: "root", Ciphertext: "cipher"}
+	ac := &tagentity.ResourceAuthCert{Code: "ac-1", Username: "root", Ciphertext: "cipher"}
 	tunnelCalls := 0
 	mi, err := buildMachineInfo(context.Background(), me, ac, map[string]string{entity.SecretKeyProxyPassword: "secret"}, machineInfoDeps{
 		tunnel: func(_ context.Context, code string) (*mcm.MachineInfo, error) {

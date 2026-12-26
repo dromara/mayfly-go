@@ -13,7 +13,7 @@ import (
 type Account interface {
 	base.App[*entity.Account]
 
-	GetPageList(condition *entity.AccountQuery, orderBy ...string) (*model.PageResult[*entity.Account], error)
+	GetPageList(ctx context.Context, condition *entity.AccountQuery, orderBy ...string) (*model.PageResult[*entity.Account], error)
 
 	Create(ctx context.Context, account *entity.Account) error
 
@@ -30,12 +30,12 @@ type accountAppImpl struct {
 	accountRoleRepo repository.AccountRole `inject:"T"`
 }
 
-func (a *accountAppImpl) GetPageList(condition *entity.AccountQuery, orderBy ...string) (*model.PageResult[*entity.Account], error) {
-	return a.GetRepo().GetPageList(condition)
+func (a *accountAppImpl) GetPageList(ctx context.Context, condition *entity.AccountQuery, orderBy ...string) (*model.PageResult[*entity.Account], error) {
+	return a.GetRepo().GetPageList(ctx, condition)
 }
 
 func (a *accountAppImpl) Create(ctx context.Context, account *entity.Account) error {
-	if a.GetByCond(&entity.Account{Username: account.Username}) == nil {
+	if a.GetByCond(ctx, &entity.Account{Username: account.Username}) == nil {
 		return errorx.NewBizI(ctx, imsg.ErrUsernameExist)
 	}
 	account.Status = entity.AccountEnable
@@ -45,7 +45,7 @@ func (a *accountAppImpl) Create(ctx context.Context, account *entity.Account) er
 func (a *accountAppImpl) Update(ctx context.Context, account *entity.Account) error {
 	if account.Username != "" {
 		unAcc := &entity.Account{Username: account.Username}
-		err := a.GetByCond(unAcc)
+		err := a.GetByCond(ctx, unAcc)
 		if err == nil && unAcc.Id != account.Id {
 			return errorx.NewBizI(ctx, imsg.ErrUsernameExist)
 		}

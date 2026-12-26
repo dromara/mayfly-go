@@ -10,7 +10,7 @@
         class="w-full"
         @visible-change="onVisibleChange"
     >
-        <el-option v-for="m in options" :key="m.code" :label="`${m.name} (${m.code})`" :value="m.code" />
+        <el-option v-for="m in options" :key="m.code" :label="m.name" :value="m.code" />
     </el-select>
 </template>
 
@@ -64,19 +64,41 @@ const fetchPage = async (keyword: string) => {
             options.value = [];
             return;
         }
-        // 逐类型各取首页后合并（跨类型统一列表会混入大量非隧道资源，分页可能把隧道资源挤出首页）
-        const pages = await Promise.all(types.map((type) => resourceApi.page.request({ type, pageNum: 1, pageSize, keyword })));
+        // 服务端按类型（及声明的隧道变体）收窄取数：避免非隧道变体占满首页把可用隧道资源挤出；
+        // 逐变体并发取首页后合并，单次展示总条数仍受 pageSize 限制
+        const targets: { type: number; variant?: string }[] = [];
+        for (const d of descs) {
+            const allowed = d.capabilities?.tunnelVariants ?? [];
+            if (allowed.length) {
+                for (const variant of allowed) {
+                    targets.push({ type: d.type, variant });
+                }
+            } else {
+                targets.push({ type: d.type });
+            }
+        }
+        const pages = await Promise.all(
+            targets.map((target) => resourceApi.page.request({ type: target.type, variant: target.variant, pageNum: 1, pageSize, keyword }))
+        );
         if (mySeq !== seq) {
             return;
         }
         // 子类型是否可作隧道由类型声明（capabilities.tunnelVariants）决定，控件不写死具体子类型值；
-        // 未声明则该类型全部子类型都可作隧道
-        const variantsOf = new Map(descs.map((d) => [d.type, d.capabilities?.tunnelVariants ?? []]));
+        // 未声明则该类型全部子类型都可作隧道（含未填变体的资源）；声明后无变体的资源不得入选
+        const allowedByType = new Map(descs.map((d) => [d.type, d.capabilities?.tunnelVariants ?? []]));
+        const seen = new Set<string>();
         const list = pages
             .flatMap((res) => res?.list ?? [])
             .filter((m) => {
-                const allowed = variantsOf.get(m.type);
-                return !allowed?.length || !m.variant || allowed.includes(m.variant);
+                if (seen.has(m.code)) {
+                    return false;
+                }
+                const allowed = allowedByType.get(m.type);
+                if (allowed?.length && (!m.variant || !allowed.includes(m.variant))) {
+                    return false;
+                }
+                seen.add(m.code);
+                return true;
             })
             .slice(0, pageSize);
         const chosen = selected.value;

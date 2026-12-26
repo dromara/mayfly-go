@@ -2,6 +2,7 @@ package persistence
 
 import (
 	"context"
+	"errors"
 	"mayfly-go/internal/resource/domain/entity"
 	"mayfly-go/internal/resource/domain/repository"
 	"mayfly-go/pkg/base"
@@ -17,6 +18,9 @@ import (
 //
 // 通用能力全部复用基座 base.RepoImpl（增删改查、按条件读取、存在性、计数、分页；
 // 事务内读取用基座的 ctx 版入口）。这里只保留基座表达不了的资源专属写入与查询。
+
+// likeKeywordEscaper 把关键字转义为 SQL LIKE（ESCAPE '!'）字面量，避免 _ % ! 被当作通配/转义符
+var likeKeywordEscaper = strings.NewReplacer("!", "!!", "%", "!%", "_", "!_")
 
 type resourceRepoImpl struct {
 	base.RepoImpl[*entity.Resource]
@@ -63,8 +67,14 @@ func (r *resourceRepoImpl) SoftDelete(ctx context.Context, code string) error {
 		"secret_keys":  "",
 	}
 	cond := model.NewCond().Eq("code", code).Eq(model.DeletedColumn, model.ModelUndeleted)
-	_, err := gormx.UpdateByCond(ctx, &entity.Resource{}, values, cond)
-	return err
+	rows, err := gormx.UpdateByCond(ctx, &entity.Resource{}, values, cond)
+	if err != nil {
+		return err
+	}
+	if rows == 0 {
+		return model.ErrNotFound
+	}
+	return nil
 }
 
 func (r *resourceRepoImpl) UpdateStatus(ctx context.Context, code string, status int8) error {
@@ -91,8 +101,8 @@ func (r *resourceRepoImpl) PageList(ctx context.Context, cond *repository.Resour
 		q = q.Where("code IN ?", cond.Codes)
 	}
 	if kw := strings.TrimSpace(cond.Keyword); kw != "" {
-		like := "%" + kw + "%"
-		q = q.Where("(LOWER(name) LIKE LOWER(?) OR LOWER(code) LIKE LOWER(?) OR LOWER(host) LIKE LOWER(?))", like, like, like)
+		like := "%" + likeKeywordEscaper.Replace(kw) + "%"
+		q = q.Where("(LOWER(name) LIKE LOWER(?) ESCAPE '!' OR LOWER(code) LIKE LOWER(?) ESCAPE '!' OR LOWER(host) LIKE LOWER(?) ESCAPE '!')", like, like, like)
 	}
 	if cond.Variant != "" {
 		q = q.Where("variant = ?", cond.Variant)
@@ -133,7 +143,7 @@ func (r *resourceRepoImpl) PageList(ctx context.Context, cond *repository.Resour
 }
 
 func (r *resourceRepoImpl) CountByTunnelMachineCode(ctx context.Context, machineCode string) (int64, error) {
-	return r.CountByCondCtx(ctx, model.NewCond().Eq("ssh_tunnel_machine_code", machineCode))
+	return r.CountByCond(ctx, model.NewCond().Eq("ssh_tunnel_machine_code", machineCode))
 }
 
 type attrDefRepoImpl struct {
@@ -173,6 +183,43 @@ func (r *typeStateRepoImpl) Save(ctx context.Context, st *entity.ResourceTypeSta
 	st.UpdatedAt = &now
 	// 主键即 resource_type：Save 走 upsert（不存在则插入，存在则整行更新）
 	return gormx.DB(ctx).Save(st).Error
+}
+
+// StartRebuild 条件抢占重建状态：仅非 rebuilding 状态可写入；
+// 无状态行时插入新行，并发插入冲突则按已存在且被占用处理
+func (r *typeStateRepoImpl) StartRebuild(ctx context.Context, st *entity.ResourceTypeState) (bool, error) {
+	now := time.Now()
+	st.UpdatedAt = &now
+	res := gormx.DB(ctx).Model(&entity.ResourceTypeState{}).
+		Where("resource_type = ? AND state <> ?", st.ResourceType, entity.TypeStateRebuilding).
+		Updates(map[string]any{
+			"schema_version": st.SchemaVersion,
+			"state":          st.State,
+			"task_key":       st.TaskKey,
+			"cursor":         st.Cursor,
+			"last_error":     st.LastError,
+			"started_at":     st.StartedAt,
+			"finished_at":    st.FinishedAt,
+			"updated_at":     st.UpdatedAt,
+		})
+	if res.Error != nil {
+		return false, res.Error
+	}
+	if res.RowsAffected > 0 {
+		return true, nil
+	}
+	if _, err := r.Get(ctx, st.ResourceType); err == nil {
+		return false, nil
+	} else if !errors.Is(err, model.ErrNotFound) {
+		return false, err
+	}
+	if err := gormx.DB(ctx).Create(st).Error; err != nil {
+		if _, gerr := r.Get(ctx, st.ResourceType); gerr == nil {
+			return false, nil
+		}
+		return false, err
+	}
+	return true, nil
 }
 
 var _ repository.Resource = (*resourceRepoImpl)(nil)

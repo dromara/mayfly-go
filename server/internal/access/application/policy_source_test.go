@@ -7,6 +7,7 @@ import (
 	"mayfly-go/internal/access/domain/entity"
 	"mayfly-go/internal/access/domain/repository"
 	"mayfly-go/internal/pkg/consts"
+	"mayfly-go/pkg/base"
 
 	"github.com/stretchr/testify/require"
 )
@@ -18,8 +19,8 @@ type hookCandidatesRepo struct {
 	hook func()
 }
 
-func (r *hookCandidatesRepo) ListCandidates(scopeType int8, kind string, refs []string) ([]*entity.PolicyRecord, error) {
-	records, err := r.Policy.ListCandidates(scopeType, kind, refs)
+func (r *hookCandidatesRepo) ListCandidates(ctx context.Context, scopeType int8, kind string, refs []string) ([]*entity.PolicyRecord, error) {
+	records, err := r.Policy.ListCandidates(ctx, scopeType, kind, refs)
 	if err != nil {
 		return nil, err
 	}
@@ -29,6 +30,43 @@ func (r *hookCandidatesRepo) ListCandidates(scopeType int8, kind string, refs []
 		hook()
 	}
 	return records, nil
+}
+
+// TestPolicySourceDoesNotUseSharedCacheInTx 事务内读取必须走事务连接见到未提交写入，
+// 且不读写共享缓存（否则既可能读到事务前快照，也可能把未提交结果暴露给其他请求）。
+func TestPolicySourceDoesNotUseSharedCacheInTx(t *testing.T) {
+	policyApp := setupRuleApp(t)
+	ctx := context.Background()
+	source := &policySourceImpl{policyRepo: policyApp.policyRepo}
+	policyApp.policyCache = source
+	obj := entity.Object{
+		Scope: entity.Scope{Type: consts.ResourceTypeMachine, Ref: "default/1|m1/"},
+		Kind:  "machine.command",
+		Name:  "rm",
+	}
+	// 预热缓存为空
+	prewarmed, err := source.ListByObject(ctx, obj)
+	require.NoError(t, err)
+	require.Empty(t, prewarmed)
+
+	require.NoError(t, base.Tx(ctx, func(txCtx context.Context) error {
+		if err := policyApp.SaveRule(txCtx, newRule("default/1|m1/")); err != nil {
+			return err
+		}
+		hits, err := source.ListByObject(txCtx, obj)
+		require.NoError(t, err)
+		require.Len(t, hits, 1, "事务内应读到本事务刚写入的策略")
+		key := policyCacheKey(obj.Scope.Type, obj.Kind, obj.Scope.CoveringRefs())
+		source.mu.RLock()
+		cached := len(source.cache[key].policies)
+		source.mu.RUnlock()
+		require.Zero(t, cached, "事务内读取不得写入共享缓存")
+		return nil
+	}))
+
+	hits, err := source.ListByObject(ctx, obj)
+	require.NoError(t, err)
+	require.Len(t, hits, 1)
 }
 
 // TestPolicySourceCacheReturnsIsolatedCopies 缓存命中与未命中都返回副本：

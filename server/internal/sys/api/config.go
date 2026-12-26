@@ -35,7 +35,7 @@ func (c *Config) ReqConfs() *req.Confs {
 func (c *Config) Configs(rc *req.Ctx) {
 	condition := &entity.Config{Key: rc.Query("key")}
 	condition.Permission = rc.GetLoginAccount().Username
-	res, err := c.configApp.GetPageList(condition, rc.GetPageParam())
+	res, err := c.configApp.GetPageList(rc.MetaCtx, condition, rc.GetPageParam())
 	biz.ErrIsNil(err)
 	rc.ResData = res
 }
@@ -44,7 +44,7 @@ func (c *Config) GetConfigValueByKey(rc *req.Ctx) {
 	key := rc.Query("key")
 	biz.NotEmpty(key, "key cannot be empty")
 
-	config := c.configApp.GetConfig(key)
+	config := c.configApp.GetConfig(rc.MetaCtx, key)
 	// 判断是否为公开配置
 	if config.Permission != "all" {
 		rc.ResData = ""

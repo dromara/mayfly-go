@@ -37,46 +37,29 @@ func init() {
 			col.NumPrecision = 0
 			col.NumScale = 0
 		}
+		// fixed 返回固定目标类型并清空列的长度/精度
+		fixed := func(dt *dbi.DbDataType) func(*dbi.Column) *dbi.DbDataType {
+			return func(col *dbi.Column) *dbi.DbDataType {
+				cl(col)
+				return dt
+			}
+		}
 
 		// 字符串类 — 全部归 String
 		for _, cat := range []dbi.TypeCategory{dbi.TCVarchar, dbi.TCChar, dbi.TCText, dbi.TCMediumtext, dbi.TCLongtext} {
-			b.RegisterRule(cat, func(col *dbi.Column) *dbi.DbDataType {
-				cl(col)
-				return String
-			})
+			b.RegisterRule(cat, fixed(String))
 		}
 
 		// 整数/布尔/位类
-		b.RegisterRule(dbi.TCBit, func(col *dbi.Column) *dbi.DbDataType {
-			cl(col)
-			return UInt8
-		})
-		b.RegisterRule(dbi.TCBool, func(col *dbi.Column) *dbi.DbDataType {
-			cl(col)
-			return Bool
-		})
-		b.RegisterRule(dbi.TCInt1, func(col *dbi.Column) *dbi.DbDataType {
-			cl(col)
-			return Int8
-		})
-		b.RegisterRule(dbi.TCInt2, func(col *dbi.Column) *dbi.DbDataType {
-			cl(col)
-			return Int16
-		})
-		b.RegisterRule(dbi.TCInt4, func(col *dbi.Column) *dbi.DbDataType {
-			cl(col)
-			return Int32
-		})
-		b.RegisterRule(dbi.TCInt8, func(col *dbi.Column) *dbi.DbDataType {
-			cl(col)
-			return Int64
-		})
+		b.RegisterRule(dbi.TCBit, fixed(UInt8))
+		b.RegisterRule(dbi.TCBool, fixed(Bool))
+		b.RegisterRule(dbi.TCInt1, fixed(Int8))
+		b.RegisterRule(dbi.TCInt2, fixed(Int16))
+		b.RegisterRule(dbi.TCInt4, fixed(Int32))
+		b.RegisterRule(dbi.TCInt8, fixed(Int64))
 
 		// 数值类
-		b.RegisterRule(dbi.TCNumeric, func(col *dbi.Column) *dbi.DbDataType {
-			cl(col)
-			return Float64
-		})
+		b.RegisterRule(dbi.TCNumeric, fixed(Float64))
 		b.RegisterRule(dbi.TCDecimal, func(col *dbi.Column) *dbi.DbDataType {
 			dbi.FillUnboundedDecimal(col, 38, 19)
 			dbi.ClampDecimalPrecision(col, 76, 76)
@@ -84,58 +67,25 @@ func init() {
 		})
 
 		// 无符号整数类
-		b.RegisterRule(dbi.TCUnsignedInt8, func(col *dbi.Column) *dbi.DbDataType {
-			cl(col)
-			return UInt64
-		})
-		b.RegisterRule(dbi.TCUnsignedInt4, func(col *dbi.Column) *dbi.DbDataType {
-			cl(col)
-			return UInt32
-		})
-		b.RegisterRule(dbi.TCUnsignedInt2, func(col *dbi.Column) *dbi.DbDataType {
-			cl(col)
-			return UInt16
-		})
-		b.RegisterRule(dbi.TCUnsignedInt1, func(col *dbi.Column) *dbi.DbDataType {
-			cl(col)
-			return UInt8
-		})
+		b.RegisterRule(dbi.TCUnsignedInt8, fixed(UInt64))
+		b.RegisterRule(dbi.TCUnsignedInt4, fixed(UInt32))
+		b.RegisterRule(dbi.TCUnsignedInt2, fixed(UInt16))
+		b.RegisterRule(dbi.TCUnsignedInt1, fixed(UInt8))
 
 		// 日期时间类
-		b.RegisterRule(dbi.TCDate, func(col *dbi.Column) *dbi.DbDataType {
-			cl(col)
-			return Date
-		})
-		b.RegisterRule(dbi.TCTime, func(col *dbi.Column) *dbi.DbDataType {
-			cl(col)
-			return DateTime
-		})
-		b.RegisterRule(dbi.TCDateTime, func(col *dbi.Column) *dbi.DbDataType {
-			cl(col)
-			return DateTime
-		})
-		b.RegisterRule(dbi.TCTimestamp, func(col *dbi.Column) *dbi.DbDataType {
-			cl(col)
-			return DateTime
-		})
+		b.RegisterRule(dbi.TCDate, fixed(Date))
+		b.RegisterRule(dbi.TCTime, fixed(DateTime))
+		b.RegisterRule(dbi.TCDateTime, fixed(DateTime))
+		b.RegisterRule(dbi.TCTimestamp, fixed(DateTime))
 
 		// 二进制类 — 以String承载
 		for _, cat := range []dbi.TypeCategory{dbi.TCBinary, dbi.TCVarbinary, dbi.TCMediumblob, dbi.TCBlob, dbi.TCLongblob} {
-			b.RegisterRule(cat, func(col *dbi.Column) *dbi.DbDataType {
-				cl(col)
-				return String
-			})
+			b.RegisterRule(cat, fixed(String))
 		}
 
 		// Enum/JSON
-		b.RegisterRule(dbi.TCEnum, func(col *dbi.Column) *dbi.DbDataType {
-			cl(col)
-			return String
-		})
-		b.RegisterRule(dbi.TCJSON, func(col *dbi.Column) *dbi.DbDataType {
-			cl(col)
-			return String
-		})
+		b.RegisterRule(dbi.TCEnum, fixed(String))
+		b.RegisterRule(dbi.TCJSON, fixed(String))
 	})
 }
 

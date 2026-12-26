@@ -19,9 +19,9 @@ func newMachineExecTaskRepo() repository.MachineExecTask {
 	return &machineExecTaskRepoImpl{}
 }
 
-func (m *machineExecTaskRepoImpl) GetPageList(condition *entity.MachineExecTask, pageParam model.PageParam, orderBy ...string) (*model.PageResult[*entity.MachineExecTask], error) {
+func (m *machineExecTaskRepoImpl) GetPageList(ctx context.Context, condition *entity.MachineExecTask, pageParam model.PageParam, orderBy ...string) (*model.PageResult[*entity.MachineExecTask], error) {
 	qd := model.NewCond().Like("name", condition.Name).Eq("machine_code", condition.MachineCode).Eq("status", condition.Status).OrderBy(orderBy...)
-	return m.PageByCond(qd, pageParam)
+	return m.PageByCond(ctx, qd, pageParam)
 }
 
 func (m *machineExecTaskRepoImpl) ListPending(ctx context.Context, limit int) ([]*entity.MachineExecTask, error) {

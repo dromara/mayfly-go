@@ -39,7 +39,6 @@ export default {
             dm: '达梦 DM',
             clickhouse: 'ClickHouse',
         },
-        network: '网络协议',
         serviceName: '服务名（Service Name）',
         sid: 'SID',
         tlsServerName: 'TLS 主机名（SNI）',

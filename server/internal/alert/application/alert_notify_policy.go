@@ -21,7 +21,7 @@ type AlertNotifyPolicy interface {
 	base.App[*entity.AlertNotifyPolicy]
 
 	SaveAlertNotifyPolicy(ctx context.Context, policy *entity.AlertNotifyPolicy) error
-	GetAlertNotifyPolicyList(condition *entity.AlertNotifyPolicyQuery, orderBy ...string) (*model.PageResult[*entity.AlertNotifyPolicy], error)
+	GetAlertNotifyPolicyList(ctx context.Context, condition *entity.AlertNotifyPolicyQuery, orderBy ...string) (*model.PageResult[*entity.AlertNotifyPolicy], error)
 	DeleteNotifyPolicy(ctx context.Context, id uint64) error
 	ChangeStatus(ctx context.Context, id uint64, status int8) error
 
@@ -72,12 +72,12 @@ func (a *alertNotifyPolicyAppImpl) SaveAlertNotifyPolicy(ctx context.Context, po
 	return nil
 }
 
-func (a *alertNotifyPolicyAppImpl) GetAlertNotifyPolicyList(condition *entity.AlertNotifyPolicyQuery, orderBy ...string) (*model.PageResult[*entity.AlertNotifyPolicy], error) {
-	return a.GetRepo().GetAlertNotifyPolicyList(condition, orderBy...)
+func (a *alertNotifyPolicyAppImpl) GetAlertNotifyPolicyList(ctx context.Context, condition *entity.AlertNotifyPolicyQuery, orderBy ...string) (*model.PageResult[*entity.AlertNotifyPolicy], error) {
+	return a.GetRepo().GetAlertNotifyPolicyList(ctx, condition, orderBy...)
 }
 
 func (a *alertNotifyPolicyAppImpl) DeleteNotifyPolicy(ctx context.Context, id uint64) error {
-	if _, err := a.GetById(id); err != nil {
+	if _, err := a.GetById(ctx, id); err != nil {
 		return errorx.NewBizI(ctx, imsg.ErrNotifyPolicyNotFound, "id", id)
 	}
 	if err := a.labelBindingApp.DeleteByTarget(ctx, labelentity.LabelTargetAlertNotifyPolicy, labelTargetCode(id)); err != nil {
@@ -87,7 +87,7 @@ func (a *alertNotifyPolicyAppImpl) DeleteNotifyPolicy(ctx context.Context, id ui
 }
 
 func (a *alertNotifyPolicyAppImpl) ChangeStatus(ctx context.Context, id uint64, status int8) error {
-	policy, err := a.GetById(id)
+	policy, err := a.GetById(ctx, id)
 	if err != nil {
 		return errorx.NewBizI(ctx, imsg.ErrNotifyPolicyNotFound, "id", id)
 	}
@@ -102,7 +102,7 @@ func (a *alertNotifyPolicyAppImpl) ChangeStatus(ctx context.Context, id uint64, 
 // 标签绑定批量加载（一次查询代替 N 次）；回填后的标签值由调用方用 parseRuleLabels 解析。
 // 匹配语义：策略 MatchLabels 为空匹配所有事件，非空要求事件标签包含其全部键值对（AND 子集）
 func (a *alertNotifyPolicyAppImpl) ListEnabledWithLabels(ctx context.Context) ([]*entity.AlertNotifyPolicy, error) {
-	policies, err := a.GetRepo().ListEnabled()
+	policies, err := a.GetRepo().ListEnabled(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -133,7 +133,7 @@ func (a *alertNotifyPolicyAppImpl) ListEnabledWithLabels(ctx context.Context) ([
 }
 
 func (a *alertNotifyPolicyAppImpl) GetChannelDistribution(ctx context.Context) (map[string]int64, error) {
-	policies, err := a.GetRepo().ListEnabled()
+	policies, err := a.GetRepo().ListEnabled(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -142,7 +142,7 @@ func (a *alertNotifyPolicyAppImpl) GetChannelDistribution(ctx context.Context) (
 		return map[string]int64{}, nil
 	}
 	// 只取名称列。渠道被删除后查不出来，该渠道因此不计入分布（与旧 INNER JOIN 同义）
-	channels, err := a.msgChannelApp.GetByIds(channelIds, "name")
+	channels, err := a.msgChannelApp.GetByIds(ctx, channelIds, "name")
 	if err != nil {
 		return nil, err
 	}

@@ -2,7 +2,7 @@
     <el-tree-select
         v-bind="$attrs"
         ref="treeRef"
-        popper-class="resource-select-tree-popper"
+        :popper-class="RESOURCE_SELECT_POPPER_CLASS"
         :highlight-current="true"
         :indent="10"
         :load="loadNode"
@@ -13,8 +13,10 @@
         filterable
         :filter-method="onSelectFilter"
         :filter-node-method="filterNode"
-        v-model="modelValue"
+        :model-value="modelValue"
+        @update:model-value="onModelValueUpdate"
         @change="changeNode"
+        @visible-change="onVisibleChange"
     >
         <template #prefix="{ node, data }">
             <slot name="iconPrefix" :node="node" :data="data" />
@@ -31,15 +33,19 @@
 </template>
 
 <script lang="ts" setup>
-import { computed, ref, useTemplateRef } from 'vue';
+import { computed, provide, ref, useTemplateRef } from 'vue';
 import type { PropType } from 'vue';
 
 import {
+    childKeyScope,
     getContributor,
     isNodeSelectable,
+    loadNodeChildren,
     nodeMatchesQuery,
-    resolveHasChildren,
+    normalizeNodeData,
+    resolveNodeHasChildren,
     toNodeMatcher,
+    warnDuplicateNodeKeys,
     TreeApiKey,
     TreeFilterQueryKey,
     type NodeMatcher,
@@ -50,7 +56,8 @@ import {
 import { loadResourceTags } from '../tagResources';
 import { ensureResourceModulesLoaded } from '../resourceModules';
 import TreeNodeRow from '../tree/TreeNodeRow.vue';
-import { provide } from 'vue';
+import type { RevealTreeNode } from './revealNode';
+import { useResourceSelectReveal, type SelectTreeHandle } from './useResourceSelectReveal';
 
 /**
  * 资源选择下拉树：复用 ops 资源树的贡献者数据链路（tag 骨架 + 标签下直接平铺的资源懒加载）。
@@ -100,14 +107,22 @@ const treeProps = {
     label: 'label',
     children: 'children',
     isLeaf: 'isLeaf',
+    disabled: 'disabled',
 };
 
+/** 选择器节点：el-tree Node 数据 + 定位展开所需的结构成员 */
+type ResourceSelectNode = RevealTreeNode & { data: TreeNodeData };
+
+const RESOURCE_SELECT_POPPER_CLASS = 'resource-select-tree-popper';
+
 const emit = defineEmits<{ change: [data: TreeNodeData] }>();
-const treeRef = useTemplateRef<{ filter: (val: string) => void; getNode: (key: string | number) => { data: TreeNodeData } | undefined; blur: () => void }>(
-    'treeRef'
-);
+const treeRef = useTemplateRef<SelectTreeHandle<ResourceSelectNode>>('treeRef');
 
 const modelValue = defineModel<string | number>('modelValue');
+const { onVisibleChange } = useResourceSelectReveal(
+    () => treeRef.value,
+    () => modelValue.value
+);
 
 // 当前过滤词：由 onSelectFilter 写入（见下），同时驱动引擎过滤与行内命中高亮
 const filterText = ref('');
@@ -143,19 +158,22 @@ const isLeafNode = (node: TreeNodeData) => {
     if (props.leafKinds.includes(node.kind)) {
         return true;
     }
-    const contributor = getContributor(node.kind);
-    return !(contributor && resolveHasChildren(contributor, node as TreeNode));
+    return !resolveNodeHasChildren(node);
 };
 
 /**
- * 加载树节点（懒加载分发到对应贡献者）
+ * 加载树节点（懒加载分发到对应贡献者与 ChildProvider 聚合；与主树同一套归一与判叶）
  */
-const loadNode = async (node: { level: number; data: TreeNodeData }, resolve: (data: TreeNodeData[]) => void) => {
+const loadNode = async (node: { level: number; data: TreeNodeData }, resolve: (data: TreeNodeData[]) => void, reject?: () => void) => {
     if (typeof resolve !== 'function') {
         return;
     }
 
-    let nodes: TreeNodeData[] = [];
+    const parentData = node.data;
+    const parentKey = node.level === 0 ? undefined : parentData.key;
+    const parentPath = node.level === 0 ? undefined : parentData.path ?? [];
+    const parentScope = node.level === 0 ? undefined : childKeyScope(parentData);
+    let loaded: TreeNodeData[] = [];
     try {
         if (node.level == 0) {
             // 选择器可能直接挂在从未打开过工作区树的页面上（同步/迁移/脱敏等），而资源模块是
@@ -164,39 +182,68 @@ const loadNode = async (node: { level: number; data: TreeNodeData }, resolve: (d
             await ensureResourceModulesLoaded([props.resourceType]).catch((err) => {
                 console.error('[resource-select] 资源模块加载失败:', props.resourceType, err);
             });
-            nodes = await loadResourceTags([props.resourceType]);
+            loaded = await loadResourceTags([props.resourceType]);
         } else if (node.data.children?.length) {
             // 预构子树（标签骨架）：内存中直接透传，不走贡献者懒加载
-            nodes = node.data.children;
+            loaded = node.data.children;
         } else if (props.load) {
-            nodes = await props.load(node);
+            loaded = await props.load(node);
         } else {
-            nodes = (await getContributor(node.data.kind)?.loadChildren?.(node.data as TreeNode)) ?? [];
+            const parent = normalizeNodeData(parentData);
+            const parentNode: TreeNode = { ...parent, hasChildren: parent.hasChildren ?? resolveNodeHasChildren(parent), children: undefined };
+            loaded = await loadNodeChildren(parentNode);
         }
     } catch (e: unknown) {
         console.error(e);
+        // 加载失败不 resolve([])：空数组会把节点定型为已加载叶子，永久抹掉重试入口；
+        // 通知懒加载树本次失败（loading 复位、loaded 保持 false），再次展开即可重试
+        reject?.();
+        return;
     }
 
-    // 标记叶子（leafKinds 强制叶子 / 贡献者无展开能力默认叶子）；params 兜底非空（对齐 useLazyTree 契约，
-    // el-tree-select 点击任意节点都会触发 change，下游 changeNode 依赖 params 可安全取参）
-    nodes.forEach((n) => {
-        n.params = n.params ?? {};
-        (n as TreeNode & { isLeaf?: boolean }).isLeaf = isLeafNode(n);
-    });
+    // 统一归一（path 派生 key + 标签分支作用域 / params 兜底 / parentPath 校验），与主树水合层同源
+    let nodes: TreeNodeData[] = loaded.map((n) => normalizeNodeData(n, parentKey, parentPath, parentScope));
+    warnDuplicateNodeKeys(nodes, parentKey);
 
     // 如果提供了节点转换函数，调用它来处理每个节点
     if (props.transformNode) {
         nodes = nodes.map((n) => props.transformNode!(n));
     }
 
+    // 标记叶子（leafKinds 强制叶子 / 贡献者或 provider 无展开能力默认叶子）；params 兜底非空
+    // （对齐 useLazyTree 契约，el-tree-select 点击任意节点都会触发 change，下游 changeNode 依赖 params 可安全取参）
+    nodes.forEach((n) => {
+        n.params = n.params ?? {};
+        const leafNode = n as TreeNode & { isLeaf?: boolean };
+        if (leafNode.isLeaf === undefined) {
+            leafNode.isLeaf = isLeafNode(n);
+        }
+    });
+
     resolve(nodes);
 };
 
-const changeNode = (val: string | number) => {
+const onModelValueUpdate = (val: string | number | undefined) => {
+    // 清空允许透传；选中值仅接受命中 selectable 且未禁用的节点，避免 el-tree-select 对可点但不可选节点直接污染 v-model
+    if (val === undefined || val === '') {
+        modelValue.value = val;
+        return;
+    }
     const node = treeRef.value?.getNode(val);
-    // 仅命中选择粒度的节点才是有效选择：标签/中间层节点的点击仅用于展开，
+    if (!node || node.data.disabled || !matchSelectable(node.data)) {
+        return;
+    }
+    modelValue.value = val;
+};
+
+const changeNode = (val: string | number | undefined) => {
+    if (val === undefined || val === '') {
+        return;
+    }
+    const node = treeRef.value?.getNode(val);
+    // 仅命中选择粒度且未禁用的节点才是有效选择：标签/中间层节点的点击仅用于展开，
     // 不外抛 change 也不关闭下拉（守卫单源收口，消费方 change 回调可直取 params）
-    if (!node || !matchSelectable(node.data)) {
+    if (!node || node.data.disabled || !matchSelectable(node.data)) {
         return;
     }
     emit('change', node.data);

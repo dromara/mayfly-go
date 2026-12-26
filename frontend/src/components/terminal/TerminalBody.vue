@@ -51,7 +51,7 @@ const props = withDefaults(
         /** 机器ID（用于文件传输） */
         machineCode?: string;
         /** 授权凭证名（用于文件传输） */
-        authCertName?: string;
+        authCertCode?: string;
         /** 文件ID（用于文件传输） */
         fileId?: number;
         /** 协议类型（用于文件传输） */
@@ -59,7 +59,7 @@ const props = withDefaults(
         /** 追加到右键菜单的自定义菜单项（供容器层注入拆分等能力，本组件不感知具体业务，开闭原则扩展点） */
         extraMenuItems?: ContextmenuItem[];
     }>(),
-    { mountInit: true, machineCode: '', authCertName: '', fileId: 0, variant: 'ssh' }
+    { mountInit: true, machineCode: '', authCertCode: '', fileId: 0, variant: 'ssh' }
 );
 
 const emit = defineEmits(['statusChange']);
@@ -540,14 +540,14 @@ const showContextMenu = (event: MouseEvent, selectedText: string) => {
             .withPermission('machine:file'),
         new ContextmenuItem('uploadFile', 'components.terminal.uploadFileToCurrentDir')
             .withIcon('Upload')
-            .withHideFunc(() => !props.machineCode || !props.authCertName)
+            .withHideFunc(() => !props.machineCode || !props.authCertCode)
             .withOnClick(() => {
                 triggerFilesUpload();
             })
             .withPermission('machine:file:upload'),
         new ContextmenuItem('uploadFolder', 'components.terminal.uploadFolderToCurrentDir')
             .withIcon('Upload')
-            .withHideFunc(() => !props.machineCode || !props.authCertName)
+            .withHideFunc(() => !props.machineCode || !props.authCertCode)
             .withOnClick(() => {
                 triggerFolderUpload();
             })
@@ -594,7 +594,7 @@ const getCurrentPath = (): Promise<string> => {
 };
 
 const { downloadSelectedFile, triggerFilesUpload, triggerFolderUpload, handleFileDrop } = useTerminalFileTransfer(
-    () => ({ machineCode: props.machineCode, authCertName: props.authCertName, fileId: props.fileId, variant: props.variant }),
+    () => ({ machineCode: props.machineCode, authCertCode: props.authCertCode, fileId: props.fileId, variant: props.variant }),
     getCurrentPath
 );
 

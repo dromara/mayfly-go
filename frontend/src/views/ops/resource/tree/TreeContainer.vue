@@ -49,7 +49,8 @@ import { findTriggerCommand, resolveNodeActions, resolveNodeMenu, runTreeCommand
 import { TreeApiKey, TreeFilterQueryKey } from './context';
 import { DEFAULT_TREE_SCOPE, treeEvents } from './events';
 import { collectMatchKeys, collectVisibleRowKeys, isNodeVisible, nextMatchIndex, nodeDisplayLabel, withPlaceholderFollow, type NodeVisibilityFilter } from './filter';
-import { getContributor, isNodeSelectable } from './registry';
+import { loadNodeChildren } from './childLoader';
+import { isNodeSelectable } from './registry';
 import type { LocateIdentity } from './types';
 import { type LocateOutcome, type LocateResolver, type TreeNode, type TreeNodeData, type TreeApi } from './types';
 import TreeRowContent from './TreeRowContent.vue';
@@ -108,7 +109,7 @@ const contextmenuRef = useTemplateRef<InstanceType<typeof Contextmenu>>('context
 const TREE_ROW_HEIGHT = 26;
 
 const { data, version, expandedKeys, init, expandNode, collapseNode, refresh, appendChildren, ensureVisible, getNode, onAfterHydrate } = useLazyTree({
-    loadChildren: async (node) => decorate((await getContributor(node.kind)?.loadChildren?.(node)) ?? []),
+    loadChildren: async (node) => decorate(await loadNodeChildren(node)),
     loadRoot: async () => decorate(await props.loadRoot()),
 });
 
@@ -231,8 +232,10 @@ let rootLoaded = false;
 /** 解析待定位目标为节点 key（容器不认识具体标识协议，identity 模式委托注入的解析器） */
 async function resolvePendingLocate(pending: PendingLocate): Promise<LocateOutcome> {
     if (pending.mode === 'key') {
-        if (getNode(pending.value)) {
-            return { status: 'resolved', key: pending.value };
+        const node = getNode(pending.value);
+        // 外部可能传入无标签作用域的 path 编码 key：定位命中的真实节点 key 以树内索引为准
+        if (node) {
+            return { status: 'resolved', key: node.key };
         }
         return rootLoaded ? { status: 'missing' } : { status: 'pending' };
     }
@@ -440,7 +443,7 @@ const visibleRowCount = computed(() => visibleRowKeys.value.length);
 /** 游标行的展示文本：行由引擎渲染，宿主拿不到文本，只能由容器读出给它写无障碍播报 */
 const currentLabel = computed(() => {
     const node = currentKey.value ? getNode(currentKey.value) : null;
-    return node ? nodeDisplayLabel(node as { label?: unknown; displayLabel?: unknown }) : '';
+    return node ? nodeDisplayLabel(node) : '';
 });
 
 /** 清空游标与引擎高亮 */

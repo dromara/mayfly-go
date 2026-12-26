@@ -7,7 +7,6 @@ import (
 	"mayfly-go/internal/db/dbm/dbi"
 	"mayfly-go/pkg/errorx"
 	"mayfly-go/pkg/utils/collx"
-	"mayfly-go/pkg/utils/stringx"
 	"strings"
 
 	"github.com/spf13/cast"
@@ -59,26 +58,7 @@ func (pd *PgsqlMetadata) GetDbNames() ([]string, error) {
 }
 
 func (pd *PgsqlMetadata) GetTables(tableNames ...string) ([]dbi.Table, error) {
-	dialect := pd.di.GetDialect()
-	names := strings.Join(collx.ArrayMap[string, string](tableNames, func(val string) string {
-		return fmt.Sprintf("'%s'", dbi.QuoteEscape(dialect.Quoter().Trim(val)))
-	}), ",")
-
-	var res []map[string]any
-	var err error
-
-	sql, err := stringx.TemplateParse(metaSQL.Get(PGSQL_TABLE_INFO_KEY), collx.M{"tableNames": names})
-	if err != nil {
-		return nil, err
-	}
-
-	_, res, err = pd.di.Query(sql)
-	if err != nil {
-		return nil, err
-	}
-
-	tables := pgTables(res)
-	return tables, nil
+	return dbi.QueryTablesByName(pd.di, metaSQL.Get(PGSQL_TABLE_INFO_KEY), tableNames, dbi.QuoteEscape, pgTable)
 }
 
 // SearchTables 服务端按表名 ILIKE 下推 + 限量（dbi.TableSearcher）：超大 schema 无需先拉全量再过滤。
@@ -104,28 +84,30 @@ func (pd *PgsqlMetadata) SearchTables(like string, limit int, offset int) ([]dbi
 	return pgTables(res), nil
 }
 
-// pgTables 将 PGSQL_TABLE_INFO / PGSQL_TABLE_SEARCH 的行结果映射为 dbi.Table（两路径共用，消除重复）。
+// pgTables 将 PGSQL_TABLE_SEARCH 的行结果映射为 dbi.Table。
 func pgTables(res []map[string]any) []dbi.Table {
 	tables := make([]dbi.Table, 0, len(res))
 	for _, re := range res {
-		tables = append(tables, dbi.Table{
-			TableName:    cast.ToString(re["tableName"]),
-			TableComment: cast.ToString(re["tableComment"]),
-			CreateTime:   cast.ToString(re["createTime"]),
-			TableRows:    cast.ToInt(re["tableRows"]),
-			DataLength:   cast.ToInt64(re["dataLength"]),
-			IndexLength:  cast.ToInt64(re["indexLength"]),
-		})
+		tables = append(tables, pgTable(re))
 	}
 	return tables
 }
 
+// pgTable 将 PGSQL_TABLE_INFO / PGSQL_TABLE_SEARCH 的单行结果映射为 dbi.Table。
+func pgTable(re map[string]any) dbi.Table {
+	return dbi.Table{
+		TableName:    cast.ToString(re["tableName"]),
+		TableComment: cast.ToString(re["tableComment"]),
+		CreateTime:   cast.ToString(re["createTime"]),
+		TableRows:    cast.ToInt(re["tableRows"]),
+		DataLength:   cast.ToInt64(re["dataLength"]),
+		IndexLength:  cast.ToInt64(re["indexLength"]),
+	}
+}
+
 // 获取列元信息, 如列名等
 func (pd *PgsqlMetadata) GetColumns(tableNames ...string) ([]dbi.Column, error) {
-	dialect := pd.di.GetDialect()
-	tableName := strings.Join(collx.ArrayMap[string, string](tableNames, func(val string) string {
-		return fmt.Sprintf("'%s'", dbi.QuoteEscape(dialect.Quoter().Trim(val)))
-	}), ",")
+	tableName := dbi.QuoteTableNames(pd.di, tableNames, dbi.QuoteEscape)
 
 	_, res, err := pd.di.Query(fmt.Sprintf(metaSQL.Get(PGSQL_COLUMN_MA_KEY), tableName))
 	if err != nil {

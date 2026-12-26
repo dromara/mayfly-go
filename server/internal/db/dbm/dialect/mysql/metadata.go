@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"mayfly-go/internal/db/dbm/dbi"
 	"mayfly-go/pkg/utils/collx"
-	"mayfly-go/pkg/utils/stringx"
 	"strings"
 
 	"github.com/spf13/cast"
@@ -52,36 +51,19 @@ func (md *MysqlMetadata) GetDbNames() ([]string, error) {
 }
 
 func (md *MysqlMetadata) GetTables(tableNames ...string) ([]dbi.Table, error) {
-	dialect := md.di.GetDialect()
-	names := strings.Join(collx.ArrayMap[string, string](tableNames, func(val string) string {
-		return fmt.Sprintf("'%s'", dbi.QuoteEscapeBackslash(dialect.Quoter().Trim(val)))
-	}), ",")
+	return dbi.QueryTablesByName(md.di, metaSQL.Get(MYSQL_TABLE_INFO_KEY), tableNames, dbi.QuoteEscapeBackslash, mysqlTable)
+}
 
-	var res []map[string]any
-	var err error
-
-	sql, err := stringx.TemplateParse(metaSQL.Get(MYSQL_TABLE_INFO_KEY), collx.M{"tableNames": names})
-	if err != nil {
-		return nil, err
+// mysqlTable 将 MYSQL_TABLE_INFO 的行结果映射为 dbi.Table。
+func mysqlTable(re map[string]any) dbi.Table {
+	return dbi.Table{
+		TableName:    cast.ToString(re["tableName"]),
+		TableComment: cast.ToString(re["tableComment"]),
+		CreateTime:   cast.ToString(re["createTime"]),
+		TableRows:    cast.ToInt(re["tableRows"]),
+		DataLength:   cast.ToInt64(re["dataLength"]),
+		IndexLength:  cast.ToInt64(re["indexLength"]),
 	}
-
-	_, res, err = md.di.Query(sql)
-	if err != nil {
-		return nil, err
-	}
-
-	tables := make([]dbi.Table, 0)
-	for _, re := range res {
-		tables = append(tables, dbi.Table{
-			TableName:    cast.ToString(re["tableName"]),
-			TableComment: cast.ToString(re["tableComment"]),
-			CreateTime:   cast.ToString(re["createTime"]),
-			TableRows:    cast.ToInt(re["tableRows"]),
-			DataLength:   cast.ToInt64(re["dataLength"]),
-			IndexLength:  cast.ToInt64(re["indexLength"]),
-		})
-	}
-	return tables, nil
 }
 
 // SearchTables 把表名 LIKE 过滤下推到 information_schema，避免超大 schema 全量取回后内存过滤。
@@ -144,10 +126,7 @@ func columnDefaultOf(val any, nullable bool) string {
 
 // 获取列元信息, 如列名等
 func (md *MysqlMetadata) GetColumns(tableNames ...string) ([]dbi.Column, error) {
-	dialect := md.di.GetDialect()
-	tableName := strings.Join(collx.ArrayMap[string, string](tableNames, func(val string) string {
-		return fmt.Sprintf("'%s'", dbi.QuoteEscapeBackslash(dialect.Quoter().Trim(val)))
-	}), ",")
+	tableName := dbi.QuoteTableNames(md.di, tableNames, dbi.QuoteEscapeBackslash)
 
 	_, res, err := md.di.Query(fmt.Sprintf(metaSQL.Get(MYSQL_COLUMN_MA_KEY), tableName))
 	if err != nil {

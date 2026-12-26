@@ -187,9 +187,9 @@ const resourceOptions = computed(() => {
     return rt ? chatResources.value.filter((r) => r.resourceType === rt) : [];
 });
 
-/** 资源展示名带定位信息（同名资源靠 ip/code 区分），落库值为 code；无端口不臆造默认端口（22 仅对 SSH 有意义） */
+/** 资源展示名带定位信息（同名资源靠 ip/描述区分），落库值为 code；无端口不臆造默认端口（22 仅对 SSH 有意义） */
 function resourceLabel(r: ChatResource): string {
-    const detail = r.ip ? (r.port ? `${r.ip}:${r.port}` : r.ip) : r.code || r.description || '';
+    const detail = r.ip ? (r.port ? `${r.ip}:${r.port}` : r.ip) : r.description || '';
     return detail ? t('agentops.matchResOption', { name: r.name, detail }) : r.name;
 }
 

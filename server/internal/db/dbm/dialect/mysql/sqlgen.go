@@ -64,15 +64,9 @@ func (msg *SQLGenerator) GenIndexDDL(table dbi.Table, indexes []dbi.Index) ([]st
 		if index.IsUnique {
 			unique = "unique"
 		}
-		names, err := dbi.PortableIndexColumnNames(index)
+		colNames, err := dbi.QuotedIndexColumns(index, quoter.QuoteIdent)
 		if err != nil {
 			return nil, err
-		}
-		// 逐个按标识符引用：不能复用Quotes（其Quote会按空格/点切分片段，
-		// 含空格的真实列名会被切成两段而生成非法DDL）
-		colNames := make([]string, 0, len(names))
-		for _, name := range names {
-			colNames = append(colNames, quoter.QuoteIdent(name))
 		}
 
 		// 暂时先处理单个索引的情况，多个涉及获取索引时的合并等，以及前端调整等，后续完善

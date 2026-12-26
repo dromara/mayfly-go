@@ -7,8 +7,6 @@ import (
 	sqlparserSqlite "mayfly-go/internal/db/dbm/sqlparser/sqlite"
 	"mayfly-go/internal/db/dbm/sqlparser/tokenizer"
 	"mayfly-go/pkg/errorx"
-	"mayfly-go/pkg/utils/collx"
-	"mayfly-go/pkg/utils/stringx"
 	"regexp"
 	"strings"
 
@@ -54,36 +52,19 @@ func (sd *SQLiteMetadata) GetDbNames() ([]string, error) {
 
 // 获取表基础元信息, 如表名等
 func (sd *SQLiteMetadata) GetTables(tableNames ...string) ([]dbi.Table, error) {
-	dialect := sd.di.GetDialect()
-	names := strings.Join(collx.ArrayMap[string, string](tableNames, func(val string) string {
-		return fmt.Sprintf("'%s'", dbi.QuoteEscape(dialect.Quoter().Trim(val)))
-	}), ",")
+	return dbi.QueryTablesByName(sd.di, metaSQL.Get(SQLITE_TABLE_INFO_KEY), tableNames, dbi.QuoteEscape, sqliteTable)
+}
 
-	var res []map[string]any
-	var err error
-
-	sql, err := stringx.TemplateParse(metaSQL.Get(SQLITE_TABLE_INFO_KEY), collx.M{"tableNames": names})
-	if err != nil {
-		return nil, err
+// sqliteTable 将 SQLITE_TABLE_INFO 的行结果映射为 dbi.Table。
+func sqliteTable(re map[string]any) dbi.Table {
+	return dbi.Table{
+		TableName:    cast.ToString(re["tableName"]),
+		TableComment: cast.ToString(re["tableComment"]),
+		CreateTime:   cast.ToString(re["createTime"]),
+		TableRows:    cast.ToInt(re["tableRows"]),
+		DataLength:   cast.ToInt64(re["dataLength"]),
+		IndexLength:  cast.ToInt64(re["indexLength"]),
 	}
-
-	_, res, err = sd.di.Query(sql)
-	if err != nil {
-		return nil, err
-	}
-
-	tables := make([]dbi.Table, 0)
-	for _, re := range res {
-		tables = append(tables, dbi.Table{
-			TableName:    cast.ToString(re["tableName"]),
-			TableComment: cast.ToString(re["tableComment"]),
-			CreateTime:   cast.ToString(re["createTime"]),
-			TableRows:    cast.ToInt(re["tableRows"]),
-			DataLength:   cast.ToInt64(re["dataLength"]),
-			IndexLength:  cast.ToInt64(re["indexLength"]),
-		})
-	}
-	return tables, nil
 }
 
 // GetDataTypes 正则提取字段类型中的关键字，

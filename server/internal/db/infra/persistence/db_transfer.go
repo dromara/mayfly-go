@@ -1,6 +1,7 @@
 package persistence
 
 import (
+	"context"
 	"mayfly-go/internal/db/domain/entity"
 	"mayfly-go/internal/db/domain/repository"
 	"mayfly-go/pkg/base"
@@ -19,7 +20,7 @@ func newDbTransferTaskRepo() repository.DbTransferTask {
 }
 
 // 分页获取数据迁移任务列表
-func (d *dbTransferTaskRepoImpl) GetPageList(condition *entity.DbTransferTaskQuery, orderBy ...string) (*model.PageResult[*entity.DbTransferTask], error) {
+func (d *dbTransferTaskRepoImpl) GetPageList(ctx context.Context, condition *entity.DbTransferTaskQuery, orderBy ...string) (*model.PageResult[*entity.DbTransferTask], error) {
 	qd := model.NewCond().
 		Like("task_name", condition.Name).
 		Eq("status", condition.Status).
@@ -35,7 +36,7 @@ func (d *dbTransferTaskRepoImpl) GetPageList(condition *entity.DbTransferTaskQue
 		qd.In("src_db_code", condition.AccessibleDbCodes).
 			And("(mode = ? OR target_db_code = '' OR target_db_code IN ("+placeholders+"))", append([]any{entity.DbTransferTaskModeFile}, args...)...)
 	}
-	return d.PageByCond(qd, condition.PageParam)
+	return d.PageByCond(ctx, qd, condition.PageParam)
 }
 
 type dbTransferCheckpointRepoImpl struct {
@@ -49,8 +50,8 @@ func newDbTransferCheckpointRepo() repository.DbTransferCheckpoint {
 }
 
 // GetByTaskId 获取指定任务的检查点，不存在返回nil
-func (d *dbTransferCheckpointRepoImpl) GetByTaskId(taskId uint64) (*entity.DbTransferCheckpoint, error) {
-	list, err := d.SelectByCond(model.NewCond().Eq("task_id", taskId))
+func (d *dbTransferCheckpointRepoImpl) GetByTaskId(ctx context.Context, taskId uint64) (*entity.DbTransferCheckpoint, error) {
+	list, err := d.SelectByCond(ctx, model.NewCond().Eq("task_id", taskId))
 	if err != nil || len(list) == 0 {
 		return nil, err
 	}
@@ -75,9 +76,9 @@ var transferLogListColumns = []string{
 }
 
 // GetPageList 分页获取指定任务的日志列表
-func (d *dbTransferLogRepoImpl) GetPageList(condition *entity.DbTransferLogQuery, orderBy ...string) (*model.PageResult[*entity.DbTransferLog], error) {
+func (d *dbTransferLogRepoImpl) GetPageList(ctx context.Context, condition *entity.DbTransferLogQuery, orderBy ...string) (*model.PageResult[*entity.DbTransferLog], error) {
 	// task_id 用 EqStrict：调用方未传 taskId（零值）时按 task_id = 0 过滤返回空集，
 	// 用 Eq 会因零值被忽略而不加条件，退化成跨任务的全量查询
 	qd := model.NewCond().EqStrict("task_id", condition.TaskId).OrderBy(orderBy...)
-	return d.PageByCond(qd, condition.PageParam, transferLogListColumns...)
+	return d.PageByCond(ctx, qd, condition.PageParam, transferLogListColumns...)
 }

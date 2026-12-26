@@ -2,6 +2,7 @@ package archguard
 
 import (
 	"fmt"
+	"go/ast"
 	"go/parser"
 	"go/token"
 	"io/fs"
@@ -207,21 +208,29 @@ func TestCorePackagesHaveTests(t *testing.T) {
 	assertNoViolations(t, "基座包必须有回归用例", violations)
 }
 
-// TestNoCtxlessReadsInsideTxClosure 事务闭包内不得调用不收上下文的基座读入口。
+// txReadEntries 事务闭包内的读必须使用事务 ctx 的基座/仓储入口方法名。
 //
-// 基座读入口目前还不接受 ctx（那是未完成的那部分改造）：事务内的读会去连接池另要一条连接，
-// 于是它必然读不到本事务尚未提交的写入 —— 查重、差异比较、引用校验这类判断会按旧数据放行，
-// 这是正确性问题而不是性能问题。第二重代价在可用性上：事务占着一条连接不放，并发一高，事务内
-// 的读就排队等空闲连接；元数据库默认是本地文件库（SQLite），部署把 max-open-conns 调小之后就
-// 是长时间不返回，单连接的极端配置下甚至是永远等不到。两个后果都不报错
-// 两个后果都不报错，所以这条约束必须由守卫固定，而不是靠人记住
+// 读走哪条连接只由首参 ctx 决定。事务闭包内传 context.Background()/context.TODO() 或外层请求 ctx
+// 会落到连接池的另一条连接：看不到本事务尚未提交的写入（查重、差异比较、引用校验按旧数据放行），
+// 事务占着连接不放时还会排队等连接，单连接配置下直接挂死。两种后果都不报错，只能由守卫固定。
+var txReadEntries = map[string]bool{
+	"GetById": true, "GetByIds": true, "GetByCond": true,
+	"SelectById": true, "SelectByIds": true, "SelectByCond": true,
+	"SelectOneByCond": true, "SelectModelByCond": true, "SelectByQuery": true,
+	"ListByCond": true, "ListByCondToAny": true, "PageByCond": true,
+	"CountByCond": true, "Exists": true, "CursorByCond": true,
+	"SelectByCondWithOffset": true, "SelectByCondToAny": true, "PageQuery": true,
+}
+
+// TestTxClosureReadsUseTxCtx 事务闭包内的基座读必须传入事务闭包提供的那条 ctx。
 //
-// 判定按读入口的方法名：仓储方法包装了这些读（自身收 ctx 但内部不用）在文本上看不见，因此新增
-// 这类包装时，读要么留在事务之前，要么把 ctx 真正接到读上。
+// 基座读入口已统一为 ctx 首参（pkg/base、pkg/gormx 不再提供 *Ctx 重复入口），读走哪条连接完全
+// 取决于首参。事务闭包内若传 context.Background()/context.TODO() 或外层请求 ctx，读会绕过事务
+// 连接：既读不到本事务尚未提交的写入，也会在事务占满连接池时等不到空闲连接。
 //
-// 事务闭包内登记的「提交后动作」（AfterCommit / RunAfterCommit）闭包**不算违规**：它在事务提交
-// 之后执行，动作 ctx 也已脱事务绑定，此时去连接池读是正确姿势。不放开它会把唯一正确的写法判成错
-func TestNoCtxlessReadsInsideTxClosure(t *testing.T) {
+// 事务闭包内登记的「提交后动作」（AfterCommit / RunAfterCommit）闭包不算违规：它在事务提交
+// 之后执行，动作 ctx 也已脱事务绑定，此时去连接池读是正确姿势
+func TestTxClosureReadsUseTxCtx(t *testing.T) {
 	root := serverRoot(t)
 	var violations []string
 
@@ -229,100 +238,204 @@ func TestNoCtxlessReadsInsideTxClosure(t *testing.T) {
 		if isTestFile(path) {
 			continue
 		}
-		src := readFile(t, path)
 		rel := mustRel(root, path)
-		safe := afterCommitSpans(src)
-		for _, span := range txClosureSpans(src) {
-			for _, read := range ctxlessReadEntries {
-				offset := strings.Index(src[span.bodyStart:span.bodyEnd], read)
-				if offset < 0 {
+		fset := token.NewFileSet()
+		file, err := parser.ParseFile(fset, path, nil, 0)
+		if err != nil {
+			t.Fatalf("parse %s failed: %v", rel, err)
+		}
+		walkTxClosures(file, nil, func(call *ast.CallExpr, name string) {
+			violations = append(violations, fmt.Sprintf("%s:%d: %s 在事务闭包内未传事务 ctx（读走连接池，看不到本事务未提交写入）",
+				rel, fset.Position(call.Pos()).Line, name))
+		})
+	}
+
+	assertNoViolations(t, "事务闭包内的读必须使用事务 ctx：把读移到事务之前，或把闭包提供的事务 ctx 传给读入口", violations)
+}
+
+// TestBaseReadEntriesCtxFirst 基座读入口必须以 ctx 为首参，且不得恢复 *Ctx 重复变体。
+//
+// 同义入口并存时调用方可以无感知地选到不带 ctx 的那条，事务内读到旧数据/占满连接池的问题
+// 会重新出现。因此统一为 ctx 首参，且 pkg/base、pkg/gormx 不得再出现 GetByIdCtx 这类变体
+func TestBaseReadEntriesCtxFirst(t *testing.T) {
+	root := serverRoot(t)
+	entryNames := []string{
+		"GetById", "GetByIds", "GetByCond", "ListByCondToAny", "ListByCond",
+		"PageByCond", "CountByCond", "Exists", "CursorByCond",
+		"SelectByCondToAny", "SelectByCond", "SelectByCondWithOffset",
+		"SelectBySQL", "PageQuery", "GenGdb",
+	}
+	entries := make(map[string]bool, len(entryNames))
+	for _, name := range entryNames {
+		entries[name] = true
+	}
+	var violations []string
+
+	for _, pkg := range []string{"pkg/base", "pkg/gormx"} {
+		for _, path := range goFiles(t, filepath.Join(root, pkg)) {
+			if isTestFile(path) {
+				continue
+			}
+			rel := mustRel(root, path)
+			fset := token.NewFileSet()
+			file, err := parser.ParseFile(fset, path, nil, 0)
+			if err != nil {
+				t.Fatalf("parse %s failed: %v", rel, err)
+			}
+			for _, decl := range file.Decls {
+				fd, ok := decl.(*ast.FuncDecl)
+				if !ok {
 					continue
 				}
-				at := span.bodyStart + offset
-				if coveredByAny(safe, at) {
-					continue
+				name := fd.Name.Name
+				if base, has := strings.CutSuffix(name, "Ctx"); has && entries[base] {
+					violations = append(violations, fmt.Sprintf("%s:%d: 不得提供 *Ctx 重复读入口 %s", rel, fset.Position(fd.Pos()).Line, name))
 				}
-				violations = append(violations, fmt.Sprintf("%s:%d: %s 在事务闭包内调用，读不会走事务所在的那条连接",
-					rel, lineOf(src, at), strings.TrimSuffix(read, "(")))
+				if entries[name] && fd.Name.IsExported() && !firstParamIsContext(fd.Type) {
+					violations = append(violations, fmt.Sprintf("%s:%d: 读入口 %s 必须以 context.Context 为首参", rel, fset.Position(fd.Pos()).Line, name))
+				}
 			}
 		}
 	}
 
-	assertNoViolations(t, "事务闭包内不得调用不收上下文的基座读入口：把读移到事务之前，或让读真正接上 ctx", violations)
+	assertNoViolations(t, "基座读入口统一以 ctx 为首参，不得恢复 *Ctx 重复变体：事务连接只经首参 ctx 传播", violations)
 }
 
-// ctxlessReadEntries 基座里所有「不收上下文」的读入口方法名。新增同类入口必须同步补进来，
-// 否则守卫会漏掉它
-var ctxlessReadEntries = []string{
-	"GetById(", "GetByIds(", "GetByCond(",
-	"SelectById(", "SelectByIds(", "SelectByCond(", "SelectOneByCond(",
-	"SelectModelByCond(", "SelectByQuery(", "ListByCond(", "ListByCondToAny(",
-	"PageByCond(", "CountByCond(",
-}
-
-type closureSpan struct {
-	bodyStart int
-	bodyEnd   int
-}
-
-// afterCommitSpans 找出登记「提交后动作」的闭包体范围，这些位置里的读不受事务连接约束
-func afterCommitSpans(src string) []closureSpan {
-	var spans []closureSpan
-	for _, marker := range []string{"AfterCommit(", "RunAfterCommit("} {
-		spans = append(spans, closureSpansFor(src, marker)...)
+func firstParamIsContext(ft *ast.FuncType) bool {
+	if ft.Params == nil || len(ft.Params.List) == 0 {
+		return false
 	}
-	return spans
+	sel, ok := ft.Params.List[0].Type.(*ast.SelectorExpr)
+	if !ok {
+		return false
+	}
+	id, ok := sel.X.(*ast.Ident)
+	return ok && id.Name == "context" && sel.Sel.Name == "Context"
 }
 
-func coveredByAny(spans []closureSpan, at int) bool {
-	for _, sp := range spans {
-		if at >= sp.bodyStart && at < sp.bodyEnd {
-			return true
+// walkTxClosures 遍历节点，在 Tx/TxWith 闭包内以 txParams 记录事务 ctx 参数名并检查基座读
+func walkTxClosures(node ast.Node, txParams []string, report func(*ast.CallExpr, string)) {
+	ast.Inspect(node, func(n ast.Node) bool {
+		switch x := n.(type) {
+		case *ast.CallExpr:
+			if isTxCall(x) {
+				for _, arg := range x.Args {
+					if lit, ok := arg.(*ast.FuncLit); ok {
+						next := txParams
+						if p := funcLitCtxParam(lit); p != "" && p != "_" {
+							next = append(append([]string(nil), txParams...), p)
+						}
+						walkTxClosures(lit.Body, next, report)
+					} else {
+						walkTxClosures(arg, txParams, report)
+					}
+				}
+				return false
+			}
+			if isAfterCommitCall(x) {
+				for _, arg := range x.Args {
+					if _, isLit := arg.(*ast.FuncLit); !isLit {
+						walkTxClosures(arg, txParams, report)
+					}
+				}
+				return false
+			}
+			if len(txParams) > 0 {
+				if name := readEntryName(x); name != "" && (len(x.Args) == 0 || !exprRefsAny(x.Args[0], txParams)) {
+					report(x, name)
+				}
+			}
+		case *ast.FuncLit:
+			walkTxClosures(x.Body, txParams, report)
+			return false
 		}
+		return true
+	})
+}
+
+// TestTxClosureReadGuardCatchesNonTxCtx 守卫自检：事务闭包内传非事务 ctx 的读必须被报告，
+// 传入闭包 txCtx 的读与 AfterCommit 闭包内的读不得误报
+func TestTxClosureReadGuardCatchesNonTxCtx(t *testing.T) {
+	src := `package p
+func f(ctx context.Context, repo any) {
+	_ = base.Tx(ctx, func(txCtx context.Context) error {
+		_, _ = repo.GetById(context.Background(), 1)
+		_, _ = repo.GetById(txCtx, 2)
+		_ = base.AfterCommit(txCtx, func() error {
+			_, _ = repo.GetById(context.Background(), 3)
+			return nil
+		})
+		return nil
+	})
+}`
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, "probe.go", src, 0)
+	if err != nil {
+		t.Fatalf("parse probe source: %v", err)
+	}
+	var got []string
+	walkTxClosures(file, nil, func(call *ast.CallExpr, name string) {
+		got = append(got, fmt.Sprintf("%s:%d", name, fset.Position(call.Pos()).Line))
+	})
+	if len(got) != 1 || !strings.HasPrefix(got[0], "GetById:") {
+		t.Fatalf("want exactly the context.Background() read reported, got %v", got)
+	}
+}
+
+func isTxCall(call *ast.CallExpr) bool {
+	sel, ok := call.Fun.(*ast.SelectorExpr)
+	return ok && (sel.Sel.Name == "Tx" || sel.Sel.Name == "TxWith")
+}
+
+func isAfterCommitCall(call *ast.CallExpr) bool {
+	switch fun := call.Fun.(type) {
+	case *ast.SelectorExpr:
+		return fun.Sel.Name == "AfterCommit" || fun.Sel.Name == "RunAfterCommit"
+	case *ast.Ident:
+		return fun.Name == "AfterCommit" || fun.Name == "RunAfterCommit"
 	}
 	return false
 }
 
-// closureSpansFor 找出 marker(...) 之后每个 func(...) 闭包体的字节范围
-func closureSpansFor(src, marker string) []closureSpan {
-	var spans []closureSpan
-	search := 0
-	for {
-		hit := strings.Index(src[search:], marker)
-		if hit < 0 {
-			break
-		}
-		after := search + hit + len(marker)
-		fnRel := strings.Index(src[after:], "func(")
-		if fnRel < 0 {
-			search = after
-			continue
-		}
-		fnAt := after + fnRel
-		braceRel := strings.IndexByte(src[fnAt:], '{')
-		if braceRel < 0 {
-			search = fnAt
-			continue
-		}
-		brace := fnAt + braceRel
-		end := matchingBrace(src, brace)
-		if end < 0 {
-			search = brace
-			continue
-		}
-		spans = append(spans, closureSpan{bodyStart: brace + 1, bodyEnd: end})
-		search = end
+func funcLitCtxParam(lit *ast.FuncLit) string {
+	if lit.Type.Params == nil || len(lit.Type.Params.List) == 0 {
+		return ""
 	}
-	return spans
+	first := lit.Type.Params.List[0]
+	if len(first.Names) == 0 {
+		return ""
+	}
+	return first.Names[0].Name
 }
 
-// txClosureSpans 找出所有 .Tx(...) / .TxWith(...) 调用中事务闭包体的字节范围
-func txClosureSpans(src string) []closureSpan {
-	var spans []closureSpan
-	for _, marker := range []string{".Tx(", ".TxWith("} {
-		spans = append(spans, closureSpansFor(src, marker)...)
+func readEntryName(call *ast.CallExpr) string {
+	switch fun := call.Fun.(type) {
+	case *ast.SelectorExpr:
+		if txReadEntries[fun.Sel.Name] {
+			return fun.Sel.Name
+		}
+	case *ast.Ident:
+		if txReadEntries[fun.Name] {
+			return fun.Name
+		}
 	}
-	return spans
+	return ""
+}
+
+func exprRefsAny(expr ast.Expr, names []string) bool {
+	found := false
+	ast.Inspect(expr, func(n ast.Node) bool {
+		if id, ok := n.(*ast.Ident); ok {
+			for _, name := range names {
+				if id.Name == name {
+					found = true
+					return false
+				}
+			}
+		}
+		return !found
+	})
+	return found
 }
 
 // matchingBrace 从 open 处的左花括号起配对，跳过字符串、字符、原始字符串与行注释里的花括号
@@ -384,11 +497,6 @@ func matchingBrace(src string, open int) int {
 	return -1
 }
 
-// lineOf 返回字节偏移所在的行号（1 基）
-func lineOf(src string, at int) int {
-	return 1 + strings.Count(src[:at], "\n")
-}
-
 func imported(path, pkg string) bool {
 	fileSet := token.NewFileSet()
 	parsed, err := parser.ParseFile(fileSet, path, nil, parser.ImportsOnly)
@@ -401,6 +509,78 @@ func imported(path, pkg string) bool {
 		}
 	}
 	return false
+}
+
+// TestResourceTagTreeSingleWriter 资源标签子树的写入口唯一：
+//
+// 资源/凭证/库配置只表达业务事实，t_tag_tree 资源节点（含任意层级后代）的增删改一律由
+// 资源标签投影器整树对账完成。任何模块再直调 SaveResourceTag 或恢复旧写方法（RelateTagsByCodeAndType、
+// UpdateTagName、ChangeParentTag、DeleteTagByParam）都会造成第二个写者，必须拦在门禁。
+// 标签管理接口（TagTree/TagTreeManager）只能操作普通标签，不得暴露资源标签写能力。
+func TestResourceTagTreeSingleWriter(t *testing.T) {
+	root := serverRoot(t)
+	projectorFile := "internal/resource/application/tag_projector.go"
+	legacyWriters := []string{"RelateTagsByCodeAndType", "UpdateTagName", "ChangeParentTag", "DeleteTagByParam"}
+	var violations []string
+
+	for _, path := range goFiles(t, filepath.Join(root, "internal")) {
+		if isTestFile(path) {
+			continue
+		}
+		rel := mustRel(root, path)
+		for i, line := range codeLines(readFile(t, path)) {
+			trimmed := strings.TrimSpace(line)
+			if trimmed == "" {
+				continue
+			}
+			// 唯一的资源标签写者是资源侧投影器；tag 自身只保留方法实现，不得再内部直调
+			if strings.Contains(line, ".SaveResourceTag(") && rel != projectorFile {
+				violations = append(violations, fmt.Sprintf("%s:%d: SaveResourceTag 只能由资源标签投影器调用: %s", rel, i+1, trimmed))
+			}
+			for _, legacy := range legacyWriters {
+				if strings.Contains(line, legacy) {
+					violations = append(violations, fmt.Sprintf("%s:%d: 旧资源标签写入口 %s 已移除，不得恢复: %s", rel, i+1, legacy, trimmed))
+				}
+			}
+		}
+	}
+
+	// 标签管理对外接口不得暴露资源标签写能力（否则调用方会绕过投影器）
+	tagTreeFile := filepath.Join(root, "internal/tag/application/tag_tree.go")
+	src := readFile(t, tagTreeFile)
+	for _, iface := range []string{"TagTree", "TagTreeManager"} {
+		body, ok := interfaceBody(src, iface)
+		if !ok {
+			violations = append(violations, fmt.Sprintf("internal/tag/application/tag_tree.go: 接口 %s 不存在", iface))
+			continue
+		}
+		for _, forbidden := range []string{"SaveResourceTag", "ResourceTagWriter"} {
+			if strings.Contains(body, forbidden) {
+				violations = append(violations, fmt.Sprintf("internal/tag/application/tag_tree.go: 接口 %s 不得暴露资源标签写入口（%s）", iface, forbidden))
+			}
+		}
+	}
+
+	assertNoViolations(t, "资源标签子树只允许投影器一个写者：从属对象变更先表达业务事实，再由投影器 ReconcileResource 整树对账；标签管理只操作普通标签", violations)
+}
+
+// interfaceBody 提取 type <name> interface { ... } 的声明体
+func interfaceBody(src, name string) (string, bool) {
+	marker := "type " + name + " interface {"
+	start := strings.Index(src, marker)
+	if start < 0 {
+		return "", false
+	}
+	braceRel := strings.IndexByte(src[start:], '{')
+	if braceRel < 0 {
+		return "", false
+	}
+	brace := start + braceRel
+	end := matchingBrace(src, brace)
+	if end < 0 {
+		return "", false
+	}
+	return src[brace+1 : end], true
 }
 
 func readFile(t *testing.T, path string) string {

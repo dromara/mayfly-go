@@ -20,14 +20,14 @@ import (
 
 // CommandExecParam 命令执行参数
 type CommandExecParam struct {
-	AuthCertName string `json:"authCertName" jsonschema_description:"授权凭证名称"`
+	AuthCertCode string `json:"authCertCode" jsonschema_description:"授权凭证编码"`
 	Command      string `json:"command" jsonschema_description:"要执行的命令" jsonschema:"required"`
 	Remark       string `json:"remark" jsonschema_description:"命令作用说明，简要描述该命令的用途或目的（供用户审批与事后审计理解）" jsonschema:"required"`
 }
 
 // CommandExecOutput 命令执行输出
 type CommandExecOutput struct {
-	AuthCertName string `json:"authCertName" jsonschema_description:"授权凭证名称"`
+	AuthCertCode string `json:"authCertCode" jsonschema_description:"授权凭证编码"`
 	MachineCode  string `json:"machineCode" jsonschema_description:"机器编码"`
 	MachineName  string `json:"machineName" jsonschema_description:"机器名称"`
 	MachineIp    string `json:"machineIp" jsonschema_description:"机器IP地址"`
@@ -117,9 +117,9 @@ func GetCommandExec() (tool.InvokableTool, error) {
 
 			tools.TryApplyResumedParams(ctx, param)
 			// 检查必要参数，触发参数完善
-			if param.AuthCertName == "" {
+			if param.AuthCertCode == "" {
 				if err := tools.InterruptOrResumeParamCompletion(ctx, tools.ToolNameMachineCommandExec, param, i18n.TC(ctx, imsg.MachineInfoIncomplete), "machine", []tools.CompletionParamInfo{
-					{Param: "authCertName", Name: "授权凭证名称"},
+					{Param: "authCertCode", Name: "授权凭证编码"},
 				}, queryMachineOptions(ctx)); err != nil {
 					return nil, err
 				}
@@ -136,17 +136,17 @@ func GetCommandExec() (tool.InvokableTool, error) {
 			}
 
 			// 获取机器客户端（提前获取，用于 MachineCmdConf 检查）
-			cli, err := application.GetMachineApp().GetCliByAc(ctx, param.AuthCertName)
+			cli, err := application.GetMachineApp().GetCliByAc(ctx, param.AuthCertCode)
 			if err != nil {
 				// 模型首轮不查清单、直接拿机器名/ip 当凭证名传（实测固定造成一次 `ac not found` 空转）。
 				// 该机器只有唯一可操作凭证时不存在歧义，确定性纠正；多凭证不猜，保持原错交给参数补全由人选
-				if cert, ok := resolveUniqueAuthCert(ctx, param.AuthCertName); ok {
+				if cert, ok := resolveUniqueAuthCert(ctx, param.AuthCertCode); ok {
 					if retried, retryErr := application.GetMachineApp().GetCliByAc(ctx, cert); retryErr == nil {
-						param.AuthCertName, cli, err = cert, retried, nil
+						param.AuthCertCode, cli, err = cert, retried, nil
 					}
 				}
 				if err != nil {
-					return nil, tools.NewToolError(fmt.Errorf("auth cert %q: %w", param.AuthCertName, err), tools.RecoverRetry)
+					return nil, tools.NewToolError(fmt.Errorf("auth cert %q: %w", param.AuthCertCode, err), tools.RecoverRetry)
 				}
 			}
 
@@ -185,7 +185,7 @@ func GetCommandExec() (tool.InvokableTool, error) {
 
 			// 即使执行失败也返回输出，让AI能看到错误信息
 			return &CommandExecOutput{
-				AuthCertName: param.AuthCertName,
+				AuthCertCode: param.AuthCertCode,
 				MachineCode:  machineInfo.Code,
 				MachineName:  machineInfo.Name,
 				MachineIp:    machineInfo.Ip,

@@ -42,7 +42,7 @@ type Db struct {
 	dbApp           application.Db                `inject:"T"`
 	dbSQLExecApp    sqlexec.DbSQLExec             `inject:"T"`
 	dbDataImportApp application.DbDataImport      `inject:"T"`
-	tagApp          tagapp.TagTreeService         `inject:"T"`
+	tagApp          tagapp.TagTreeReader          `inject:"T"`
 	accessApp       accessapp.Access              `inject:"T"`
 	exportTicketApp application.DbExportTicketApp `inject:"T"`
 }
@@ -118,9 +118,9 @@ func (d *Db) Dbs(rc *req.Ctx) {
 	queryCond := rc.BindQuery[entity.DbQuery]()
 
 	// 不存在可访问标签id，即没有可操作数据
-	tags := d.tagApp.GetAccountTags(rc.GetLoginAccount().Id, &tagentity.TagTreeQuery{
-		TypePaths:     collx.AsArray(tagentity.NewTypePaths(tagentity.TagTypeDbInstance, tagentity.TagTypeAuthCert, tagentity.TagTypeDb)),
-		CodePathLikes: collx.AsArray(queryCond.TagPath),
+	tags := d.tagApp.GetAccountTags(rc.MetaCtx, rc.GetLoginAccount().Id, &tagentity.TagTreeQuery{
+		TypePaths:        collx.AsArray(tagentity.NewTypePaths(tagentity.TagTypeDbInstance, tagentity.TagTypeAuthCert, tagentity.TagTypeDb)),
+		CodePathPrefixes: collx.AsArray(queryCond.TagPath),
 	})
 	if len(tags) == 0 {
 		rc.ResData = model.NewEmptyPageResult[any]()
@@ -128,7 +128,7 @@ func (d *Db) Dbs(rc *req.Ctx) {
 	}
 	queryCond.Codes = tags.GetCodes()
 
-	res, err := d.dbApp.GetPageList(queryCond)
+	res, err := d.dbApp.GetPageList(rc.MetaCtx, queryCond)
 	biz.ErrIsNil(err)
 	resVo := model.PageResultConv[*entity.DbListPO, *vo.DbListVO](res)
 	dbvos := resVo.List
@@ -181,7 +181,7 @@ func (d *Db) DeleteDb(rc *req.Ctx) {
 func (d *Db) ExecSQL(rc *req.Ctx) {
 	form := rc.BindJson[form.DbSQLExecForm]()
 
-	ctx, cancel := context.WithTimeout(rc.MetaCtx, time.Duration(config.GetDbms().SQLExecTl)*time.Second)
+	ctx, cancel := context.WithTimeout(rc.MetaCtx, time.Duration(config.GetDbms(rc.MetaCtx).SQLExecTl)*time.Second)
 	defer cancel()
 
 	dbCode := getDbCode(rc)
@@ -730,7 +730,7 @@ func rfc5987Encode(val string) string {
 // assertDbResourceAccess 功能权限只说明“能操作这类资源”，资源标签才说明“能操作哪一个库”。
 func assertDbResourceAccess(rc *req.Ctx, dbApp application.Db, dbCode string) *entity.Db {
 	biz.NotEmpty(dbCode, "dbCode error")
-	db, err := dbApp.GetByCode(dbCode)
+	db, err := dbApp.GetByCode(rc.MetaCtx, dbCode)
 	biz.ErrIsNil(err)
 	biz.IsTrue(db != nil && db.Code != "", "db not found")
 	biz.ErrIsNil(accessapp.GetAccess().CheckByCode(rc.MetaCtx, int8(tagentity.TagTypeDb), db.Code))
@@ -759,7 +759,7 @@ func assertTableMetadataAccess(rc *req.Ctx, dbCode string, tables ...string) {
 func accessibleDbCodes(rc *req.Ctx, tagApp tagapp.TagTreeReader) []string {
 	la := rc.GetLoginAccount()
 	biz.IsTrue(la != nil && la.Id != 0, "login account not found")
-	codes := tagApp.GetAccountResourceCodes(la.Id, "", tagentity.TagTypeDb)
+	codes := tagApp.GetAccountResourceCodes(rc.MetaCtx, la.Id, "", tagentity.TagTypeDb)
 	if len(codes) == 0 {
 		return nil
 	}
